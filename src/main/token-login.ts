@@ -73,6 +73,89 @@ async function readClearance(ses: Electron.Session): Promise<string | null> {
   }
 }
 
+// Auto-acquire the Cloudflare clearance cookies for Discord without any user
+// action. cf_clearance is bound to the browser + IP + User-Agent, NOT to the
+// Discord account, so loading discord.com in a hidden Chromium window (which
+// runs Cloudflare's JS challenge like a real browser) yields a cookie that is
+// valid for API requests made from the same machine — provided the SAME
+// User-Agent is used on those requests. This is what lets a friend who only
+// pastes a token still get the browser context that stops secondary accounts
+// from being flagged, with zero manual steps.
+export async function fetchClearance(
+  parent: BrowserWindow | null,
+  userAgent: string
+): Promise<string | null> {
+  const partition = `temp-cf-${Date.now()}-${Math.random().toString(36).slice(2)}`
+  const ses = session.fromPartition(partition, { cache: false })
+  const win = new BrowserWindow({
+    parent: parent ?? undefined,
+    show: false,
+    width: 480,
+    height: 720,
+    webPreferences: {
+      partition,
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      devTools: false
+    }
+  })
+
+  const COOKIE_NAMES = ['cf_clearance', '__dcfduid', '__sdcfduid', '__cfruid']
+  const buildCookieString = async (): Promise<{ str: string | null; hasCf: boolean }> => {
+    try {
+      const cookies = await ses.cookies.get({ url: 'https://discord.com' })
+      const parts = cookies
+        .filter((c) => COOKIE_NAMES.includes(c.name))
+        .map((c) => `${c.name}=${c.value}`)
+      return {
+        str: parts.length ? parts.join('; ') : null,
+        hasCf: parts.some((p) => p.startsWith('cf_clearance='))
+      }
+    } catch {
+      return { str: null, hasCf: false }
+    }
+  }
+  const wipe = async (): Promise<void> => {
+    try {
+      await ses.clearStorageData()
+    } catch {
+      /* best-effort */
+    }
+    try {
+      await ses.clearCache()
+    } catch {
+      /* best-effort */
+    }
+  }
+
+  return await new Promise<string | null>((resolve) => {
+    let settled = false
+    const started = Date.now()
+    const finish = (cookie: string | null): void => {
+      if (settled) return
+      settled = true
+      clearInterval(poll)
+      void wipe().finally(() => {
+        if (!win.isDestroyed()) win.destroy()
+        resolve(cookie)
+      })
+    }
+    const poll = setInterval(() => {
+      void buildCookieString().then(({ str, hasCf }) => {
+        const elapsed = Date.now() - started
+        // Best case: Cloudflare issued a clearance → take it immediately.
+        if (hasCf) finish(str)
+        // Otherwise, after a short grace, the device cookies (__dcfduid…) are
+        // enough browser context — no challenge means none is needed anyway.
+        else if (str && elapsed > 8000) finish(str)
+        else if (elapsed > 20000) finish(str)
+      })
+    }, 500)
+    win.loadURL('https://discord.com/app', { userAgent }).catch(() => finish(null))
+  })
+}
+
 async function captureViaLogin(
   parent: BrowserWindow | null
 ): Promise<{ ok: boolean; token?: string; cookie?: string | null; error?: string }> {

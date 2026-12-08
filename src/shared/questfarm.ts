@@ -88,6 +88,7 @@ export const QF2 = {
   oauthList: 'qf:oauthList',
   oauthRevoke: 'qf:oauthRevoke',
   setCookie: 'qf:setCookie',
+  autoCookie: 'qf:autoCookie',
   journal: 'qf:journal',
   clearJournal: 'qf:clearJournal',
   event: 'qf:event'
@@ -114,6 +115,8 @@ export interface QuestFarmApi {
   oauthRevoke(id: string): Promise<QfOAuthApp[]>
   /** Bind this account's cf_clearance cookie (from a logged-in browser) to reduce anti-automation flagging. */
   setCookie(cookie: string): Promise<QfState>
+  /** Auto-acquire the cf_clearance cookie in a hidden window (no manual step). */
+  autoCookie(): Promise<QfState>
   /** The persisted claimed-quests journal, newest first. */
   journal(): Promise<QfJournalEntry[]>
   /** Wipe the journal. */

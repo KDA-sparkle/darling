@@ -11,9 +11,15 @@ import {
   type QfStats
 } from '@shared/questfarm'
 import { revealEntry, revealEntrySecret, setEntrySecret } from '../../vault'
+import { fetchClearance } from '../../token-login'
 // Vendored, pure-fetch logic from the original "discordquest farm token" project.
 // The module exposes { QuestManager, DiscordAPI, USER_AGENT } as ESM named exports.
 import { QuestManager as QuestManagerRaw, DiscordAPI as DiscordAPIRaw } from './questManager.js'
+import { USER_AGENT as UA_RAW } from './net.js'
+
+// The exact desktop User-Agent the quest requests use — the cf_clearance cookie
+// must be fetched with this same UA to be accepted by Cloudflare.
+const REQUEST_UA = UA_RAW as string
 
 const QuestManager = QuestManagerRaw as unknown as new (
   token: string,
@@ -84,6 +90,29 @@ export function setupQuestFarm(getWindow: () => BrowserWindow | null): () => voi
     if (win && !win.isDestroyed()) win.webContents.send(QF2.event, payload)
   }
 
+  const pushLog = (level: string, msg: string): void => {
+    const l: QfLog = { level, msg, at: Date.now() }
+    logs.push(l)
+    if (logs.length > 400) logs = logs.slice(-300)
+    emit({ kind: 'log', log: l })
+  }
+
+  // Auto-acquire the account's browser context (cf_clearance) with no manual
+  // step — the key fix for a friend who only pastes a token.
+  const autoFetchCookie = async (): Promise<boolean> => {
+    pushLog('info', 'récupération du cookie cf_clearance…')
+    const cookie = await fetchClearance(getWindow(), REQUEST_UA)
+    if (!cookie) {
+      pushLog('warn', 'cookie non récupéré (réessaie, ou colle-le à la main)')
+      return false
+    }
+    sessCookie = cookie
+    if (connectedVaultId) setEntrySecret(connectedVaultId, 'cookie', cookie)
+    pushLog('ok', cookie.includes('cf_clearance=') ? 'cookie cf_clearance récupéré ✓' : 'contexte navigateur récupéré ✓')
+    emit({ kind: 'state', running: !!active })
+    return true
+  }
+
   const state = (): QfState => ({
     hasToken: !!token,
     user,
@@ -141,6 +170,9 @@ export function setupQuestFarm(getWindow: () => BrowserWindow | null): () => voi
       if (!me || me.__status__) return { ok: false, error: 'Invalid token' }
       token = t
       user = me.username ?? null
+      // No cookie yet (pasted token, or account never device-bound)? Fetch the
+      // Cloudflare clearance automatically in the background — zero manual step.
+      if (!sessCookie.trim()) void autoFetchCookie()
       return { ok: true, user: user ?? undefined }
     } catch (err) {
       return { ok: false, error: (err as Error).message }
@@ -207,6 +239,12 @@ export function setupQuestFarm(getWindow: () => BrowserWindow | null): () => voi
     return state()
   })
 
+  ipcMain.handle(QF2.autoCookie, async () => {
+    if (!token) return state()
+    await autoFetchCookie()
+    return state()
+  })
+
   // ---- persistent journal ----
   ipcMain.handle(QF2.journal, () => loadJournal())
   ipcMain.handle(QF2.clearJournal, () => {
@@ -225,6 +263,7 @@ export function setupQuestFarm(getWindow: () => BrowserWindow | null): () => voi
     ipcMain.removeHandler(QF2.oauthList)
     ipcMain.removeHandler(QF2.oauthRevoke)
     ipcMain.removeHandler(QF2.setCookie)
+    ipcMain.removeHandler(QF2.autoCookie)
     ipcMain.removeHandler(QF2.journal)
     ipcMain.removeHandler(QF2.clearJournal)
   }

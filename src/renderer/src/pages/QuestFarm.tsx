@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { KeyRound, Play, Radar, ScrollText, Square, Swords, Trash2 } from 'lucide-react'
+import { KeyRound, Play, Radar, RefreshCw, ScrollText, Square, Swords, Trash2 } from 'lucide-react'
 import { useApp } from '../lib/store'
 import { cx } from '../lib/format'
 import { Card, ConsoleBox, EmptyState, PageHeader, Segmented, SectionTitle } from '../components/ui'
@@ -73,6 +73,7 @@ export function QuestFarm(): ReactNode {
   const [achBypass, setAchBypass] = useState(false)
   const [tab, setTab] = useState<Tab>('quests')
   const [cookie, setCookie] = useState('')
+  const [cookieBusy, setCookieBusy] = useState(false)
   const [oauth, setOauth] = useState<QfOAuthApp[] | null>(null)
   const [journal, setJournal] = useState<QfJournalEntry[] | null>(null)
   const logRef = useRef<HTMLDivElement | null>(null)
@@ -154,7 +155,7 @@ export function QuestFarm(): ReactNode {
             onDisconnect={() => window.questfarm.forget().then(setS)}
           />
 
-          {s?.canBindCookie && (
+          {s?.hasToken && (
             <Card className="space-y-2.5">
               <div className="flex items-center justify-between">
                 <span className="text-[14px] font-semibold text-ink">{t('qf.cookie.title')}</span>
@@ -163,22 +164,40 @@ export function QuestFarm(): ReactNode {
                 </span>
               </div>
               <p className="text-[11.5px] leading-relaxed text-faint">{t('qf.cookie.hint')}</p>
-              <input
-                className="input"
-                value={cookie}
-                onChange={(e) => setCookie(e.target.value)}
-                placeholder="cf_clearance=…"
-              />
               <button
-                className="btn-quiet w-full"
-                disabled={!cookie.trim()}
+                className="btn-primary w-full"
+                disabled={cookieBusy}
                 onClick={() => {
-                  void window.questfarm.setCookie(cookie).then(setS)
-                  setCookie('')
+                  setCookieBusy(true)
+                  void window.questfarm
+                    .autoCookie()
+                    .then(setS)
+                    .finally(() => setCookieBusy(false))
                 }}
               >
-                {t('qf.cookie.save')}
+                <RefreshCw className={cx('size-4', cookieBusy && 'animate-spin')} /> {t('qf.cookie.auto')}
               </button>
+              <details className="text-[11.5px] text-faint">
+                <summary className="cursor-pointer select-none hover:text-muted">{t('qf.cookie.manual')}</summary>
+                <div className="mt-2 space-y-2">
+                  <input
+                    className="input"
+                    value={cookie}
+                    onChange={(e) => setCookie(e.target.value)}
+                    placeholder="cf_clearance=…"
+                  />
+                  <button
+                    className="btn-quiet w-full"
+                    disabled={!cookie.trim()}
+                    onClick={() => {
+                      void window.questfarm.setCookie(cookie).then(setS)
+                      setCookie('')
+                    }}
+                  >
+                    {t('qf.cookie.save')}
+                  </button>
+                </div>
+              </details>
             </Card>
           )}
 
