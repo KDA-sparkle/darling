@@ -124,6 +124,7 @@ const questfarm: QuestFarmApi = {
   stop: () => ipcRenderer.invoke(QF2.stop),
   oauthList: () => ipcRenderer.invoke(QF2.oauthList),
   oauthRevoke: (id) => ipcRenderer.invoke(QF2.oauthRevoke, id),
+  setCookie: (cookie) => ipcRenderer.invoke(QF2.setCookie, cookie),
   journal: () => ipcRenderer.invoke(QF2.journal),
   clearJournal: () => ipcRenderer.invoke(QF2.clearJournal),
   onEvent: (cb) => {

@@ -61,6 +61,10 @@ export interface QfState {
   running: boolean
   dryRun: boolean
   achievementBypass: boolean
+  /** Whether the connected account has a cf_clearance cookie bound (anti-flag). */
+  hasCookie: boolean
+  /** True while connected via a saved vault account (cookie can be bound). */
+  canBindCookie: boolean
   stats: QfStats
   quests: QfQuest[]
   logs: QfLog[]
@@ -83,6 +87,7 @@ export const QF2 = {
   stop: 'qf:stop',
   oauthList: 'qf:oauthList',
   oauthRevoke: 'qf:oauthRevoke',
+  setCookie: 'qf:setCookie',
   journal: 'qf:journal',
   clearJournal: 'qf:clearJournal',
   event: 'qf:event'
@@ -107,6 +112,8 @@ export interface QuestFarmApi {
   oauthList(): Promise<QfOAuthApp[]>
   /** Revoke one OAuth2 grant by its id; returns the refreshed list. */
   oauthRevoke(id: string): Promise<QfOAuthApp[]>
+  /** Bind this account's cf_clearance cookie (from a logged-in browser) to reduce anti-automation flagging. */
+  setCookie(cookie: string): Promise<QfState>
   /** The persisted claimed-quests journal, newest first. */
   journal(): Promise<QfJournalEntry[]>
   /** Wipe the journal. */

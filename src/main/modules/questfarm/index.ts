@@ -10,16 +10,19 @@ import {
   type QfState,
   type QfStats
 } from '@shared/questfarm'
-import { revealEntry } from '../../vault'
+import { revealEntry, revealEntrySecret, setEntrySecret } from '../../vault'
 // Vendored, pure-fetch logic from the original "discordquest farm token" project.
 // The module exposes { QuestManager, DiscordAPI, USER_AGENT } as ESM named exports.
 import { QuestManager as QuestManagerRaw, DiscordAPI as DiscordAPIRaw } from './questManager.js'
 
 const QuestManager = QuestManagerRaw as unknown as new (
   token: string,
-  opts: { dryRun?: boolean; lang?: string; achievementBypass?: boolean }
+  opts: { dryRun?: boolean; lang?: string; achievementBypass?: boolean; cookie?: string }
 ) => QuestManagerInstance
-const DiscordAPI = DiscordAPIRaw as unknown as new (token: string) => { get(path: string): Promise<unknown> }
+const DiscordAPI = DiscordAPIRaw as unknown as new (
+  token: string,
+  opts?: { cookie?: string }
+) => { get(path: string): Promise<unknown> }
 
 interface QuestManagerInstance {
   stats: QfStats
@@ -36,6 +39,12 @@ interface QuestManagerInstance {
 export function setupQuestFarm(getWindow: () => BrowserWindow | null): () => void {
   let token: string | null = null
   let user: string | null = null
+  // Per-account cf_clearance cookie (loaded from the vault entry, shared with
+  // Badges). Sent on every request so secondary accounts aren't flagged.
+  let sessCookie = ''
+  // The connected saved account (when connected from the vault), so the cookie
+  // can be bound to the right entry.
+  let connectedVaultId: string | null = null
   let active: QuestManagerInstance | null = null
   let dryRun = false
   let achievementBypass = false
@@ -81,6 +90,8 @@ export function setupQuestFarm(getWindow: () => BrowserWindow | null): () => voi
     running: !!active,
     dryRun,
     achievementBypass,
+    hasCookie: !!sessCookie.trim(),
+    canBindCookie: !!connectedVaultId,
     stats: stats(),
     quests: lastQuests,
     logs: logs.slice(-300)
@@ -121,8 +132,11 @@ export function setupQuestFarm(getWindow: () => BrowserWindow | null): () => voi
   ipcMain.handle(QF2.useToken, async (_e, opts: { vaultId?: string; token?: string }) => {
     const t = resolveToken(opts)
     if (!t) return { ok: false, error: 'No token provided' }
+    // Bind this session to the account's own cookie (saved vault accounts only).
+    connectedVaultId = opts.vaultId ?? null
+    sessCookie = opts.vaultId ? revealEntrySecret(opts.vaultId, 'cookie') ?? '' : ''
     try {
-      const api = new DiscordAPI(t)
+      const api = new DiscordAPI(t, { cookie: sessCookie })
       const me = (await api.get('/users/@me')) as { username?: string; __status__?: number } | null
       if (!me || me.__status__) return { ok: false, error: 'Invalid token' }
       token = t
@@ -138,13 +152,15 @@ export function setupQuestFarm(getWindow: () => BrowserWindow | null): () => voi
     active = null
     token = null
     user = null
+    sessCookie = ''
+    connectedVaultId = null
     lastQuests = []
     return state()
   })
 
   ipcMain.handle(QF2.scan, async () => {
     if (!token) return []
-    const tmp = new QuestManager(token, { lang: 'fr' })
+    const tmp = new QuestManager(token, { lang: 'fr', cookie: sessCookie })
     lastQuests = await tmp.fetchQuests()
     return lastQuests
   })
@@ -154,7 +170,7 @@ export function setupQuestFarm(getWindow: () => BrowserWindow | null): () => voi
     if (active) return { ok: true }
     dryRun = !!opts?.dryRun
     achievementBypass = !!opts?.achievementBypass
-    const m = new QuestManager(token, { dryRun, achievementBypass, lang: 'fr' })
+    const m = new QuestManager(token, { dryRun, achievementBypass, lang: 'fr', cookie: sessCookie })
     attach(m)
     active = m
     emit({ kind: 'state', running: true })
@@ -172,15 +188,23 @@ export function setupQuestFarm(getWindow: () => BrowserWindow | null): () => voi
   // ---- OAuth2 authorization management ----
   ipcMain.handle(QF2.oauthList, async () => {
     if (!token) return []
-    const tmp = new QuestManager(token, { lang: 'fr' })
+    const tmp = new QuestManager(token, { lang: 'fr', cookie: sessCookie })
     return tmp.listOAuth()
   })
 
   ipcMain.handle(QF2.oauthRevoke, async (_e, id: string) => {
     if (!token || !id) return []
-    const tmp = new QuestManager(token, { lang: 'fr' })
+    const tmp = new QuestManager(token, { lang: 'fr', cookie: sessCookie })
     await tmp.revokeOAuth(id)
     return tmp.listOAuth()
+  })
+
+  // ---- per-account cf_clearance cookie (anti-flag) ----
+  ipcMain.handle(QF2.setCookie, (_e, cookie: string) => {
+    sessCookie = (cookie ?? '').trim()
+    // Persist onto the connected account's vault entry (shared with Badges).
+    if (connectedVaultId) setEntrySecret(connectedVaultId, 'cookie', sessCookie)
+    return state()
   })
 
   // ---- persistent journal ----
@@ -200,6 +224,7 @@ export function setupQuestFarm(getWindow: () => BrowserWindow | null): () => voi
     ipcMain.removeHandler(QF2.stop)
     ipcMain.removeHandler(QF2.oauthList)
     ipcMain.removeHandler(QF2.oauthRevoke)
+    ipcMain.removeHandler(QF2.setCookie)
     ipcMain.removeHandler(QF2.journal)
     ipcMain.removeHandler(QF2.clearJournal)
   }

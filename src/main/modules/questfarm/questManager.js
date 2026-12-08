@@ -164,22 +164,31 @@ const isClaimed = (q) => Boolean(pick(userStatus(q), 'claimed_at', 'claimedAt'))
 /* ----------------------------------------------------------------- client */
 
 class DiscordAPI {
-  constructor(token) {
+  constructor(token, opts = {}) {
     this.token = token;
     this.superProps = null;
+    // Per-account browser context (cf_clearance cookie). Sending it makes the
+    // request look like it comes from that account's real logged-in browser
+    // session instead of a headless client, which is what triggers Discord's
+    // anti-automation re-auth / token rotation on secondary accounts.
+    this.cookie = opts.cookie || '';
   }
 
   headers() {
-    return {
+    const h = {
       Authorization: this.token,
       'User-Agent': USER_AGENT,
       'X-Super-Properties': this.superProps,
       'X-Discord-Locale': 'en-US',
+      'X-Discord-Timezone': 'Europe/Paris',
+      'X-Debug-Options': 'bugReporterEnabled',
       Origin: 'https://discord.com',
       Referer: 'https://discord.com/channels/@me',
       'Content-Type': 'application/json',
       Accept: '*/*',
     };
+    if (this.cookie) h.Cookie = this.cookie;
+    return h;
   }
 
   async request(method, path, payload) {
@@ -226,10 +235,10 @@ class DiscordAPI {
 /* ---------------------------------------------------------------- manager */
 
 class QuestManager extends EventEmitter {
-  constructor(token, { dryRun = false, lang = 'fr', achievementBypass = false } = {}) {
+  constructor(token, { dryRun = false, lang = 'fr', achievementBypass = false, cookie = '' } = {}) {
     super();
     this.lang = lang;
-    this.api = new DiscordAPI(token);
+    this.api = new DiscordAPI(token, { cookie });
     this.dryRun = dryRun;
     this.achievementBypass = achievementBypass;
     this.stopped = false;

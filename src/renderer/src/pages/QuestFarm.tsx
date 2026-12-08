@@ -72,6 +72,7 @@ export function QuestFarm(): ReactNode {
   const [dryRun, setDryRun] = useState(false)
   const [achBypass, setAchBypass] = useState(false)
   const [tab, setTab] = useState<Tab>('quests')
+  const [cookie, setCookie] = useState('')
   const [oauth, setOauth] = useState<QfOAuthApp[] | null>(null)
   const [journal, setJournal] = useState<QfJournalEntry[] | null>(null)
   const logRef = useRef<HTMLDivElement | null>(null)
@@ -152,6 +153,34 @@ export function QuestFarm(): ReactNode {
             onConnect={connect}
             onDisconnect={() => window.questfarm.forget().then(setS)}
           />
+
+          {s?.canBindCookie && (
+            <Card className="space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="text-[14px] font-semibold text-ink">{t('qf.cookie.title')}</span>
+                <span className={cx('text-[11.5px] font-medium', s.hasCookie ? 'text-ok' : 'text-faint')}>
+                  {s.hasCookie ? t('qf.cookie.set') : t('qf.cookie.none')}
+                </span>
+              </div>
+              <p className="text-[11.5px] leading-relaxed text-faint">{t('qf.cookie.hint')}</p>
+              <input
+                className="input"
+                value={cookie}
+                onChange={(e) => setCookie(e.target.value)}
+                placeholder="cf_clearance=…"
+              />
+              <button
+                className="btn-quiet w-full"
+                disabled={!cookie.trim()}
+                onClick={() => {
+                  void window.questfarm.setCookie(cookie).then(setS)
+                  setCookie('')
+                }}
+              >
+                {t('qf.cookie.save')}
+              </button>
+            </Card>
+          )}
 
           {s?.hasToken && (
             <Card className="space-y-3">
