@@ -1,5 +1,15 @@
-import { BrowserWindow, ipcMain } from 'electron'
-import { QF2, type QfLog, type QfQuest, type QfState, type QfStats } from '@shared/questfarm'
+import { app, BrowserWindow, ipcMain } from 'electron'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import {
+  QF2,
+  type QfJournalEntry,
+  type QfLog,
+  type QfOAuthApp,
+  type QfQuest,
+  type QfState,
+  type QfStats
+} from '@shared/questfarm'
 import { revealEntry } from '../../vault'
 // Vendored, pure-fetch logic from the original "discordquest farm token" project.
 // The module exposes { QuestManager, DiscordAPI, USER_AGENT } as ESM named exports.
@@ -7,17 +17,20 @@ import { QuestManager as QuestManagerRaw, DiscordAPI as DiscordAPIRaw } from './
 
 const QuestManager = QuestManagerRaw as unknown as new (
   token: string,
-  opts: { dryRun?: boolean; lang?: string }
+  opts: { dryRun?: boolean; lang?: string; achievementBypass?: boolean }
 ) => QuestManagerInstance
 const DiscordAPI = DiscordAPIRaw as unknown as new (token: string) => { get(path: string): Promise<unknown> }
 
 interface QuestManagerInstance {
   stats: QfStats
   dryRun: boolean
+  achievementBypass: boolean
   on(ev: string, cb: (payload: unknown) => void): void
   stop(): void
   loop(intervalMs: number): Promise<void>
   fetchQuests(): Promise<QfQuest[]>
+  listOAuth(): Promise<QfOAuthApp[]>
+  revokeOAuth(id: string): Promise<boolean>
 }
 
 export function setupQuestFarm(getWindow: () => BrowserWindow | null): () => void {
@@ -25,9 +38,37 @@ export function setupQuestFarm(getWindow: () => BrowserWindow | null): () => voi
   let user: string | null = null
   let active: QuestManagerInstance | null = null
   let dryRun = false
+  let achievementBypass = false
   let lastQuests: QfQuest[] = []
   let logs: QfLog[] = []
   const stats = (): QfStats => active?.stats ?? { found: 0, completed: 0, claimed: 0, credits: 0 }
+
+  // ---- persistent claimed-quests journal (survives restarts) ----
+  const dir = join(app.getPath('userData'), 'questfarm')
+  const journalPath = join(dir, 'journal.json')
+  const loadJournal = (): QfJournalEntry[] => {
+    try {
+      const raw = JSON.parse(readFileSync(journalPath, 'utf8'))
+      return Array.isArray(raw) ? (raw as QfJournalEntry[]) : []
+    } catch {
+      return []
+    }
+  }
+  const saveJournal = (entries: QfJournalEntry[]): void => {
+    try {
+      mkdirSync(dir, { recursive: true })
+      writeFileSync(journalPath, JSON.stringify(entries, null, 2), 'utf8')
+    } catch {
+      /* best-effort */
+    }
+  }
+  const recordClaim = (entry: QfJournalEntry): QfJournalEntry[] => {
+    const entries = loadJournal()
+    // de-dupe by quest id: keep the latest claim for a given quest
+    const next = [entry, ...entries.filter((e) => e.id !== entry.id)].slice(0, 500)
+    saveJournal(next)
+    return next
+  }
 
   const emit = (payload: unknown): void => {
     const win = getWindow()
@@ -39,6 +80,7 @@ export function setupQuestFarm(getWindow: () => BrowserWindow | null): () => voi
     user,
     running: !!active,
     dryRun,
+    achievementBypass,
     stats: stats(),
     quests: lastQuests,
     logs: logs.slice(-300)
@@ -61,6 +103,10 @@ export function setupQuestFarm(getWindow: () => BrowserWindow | null): () => voi
       emit({ kind: 'quests', quests: q })
     })
     m.on('stats', (s) => emit({ kind: 'stats', stats: s }))
+    m.on('claim', (entry) => {
+      recordClaim(entry as QfJournalEntry)
+      emit({ kind: 'claim', entry })
+    })
     m.on('progress', () => {
       /* progress is reflected on the next quests emit */
     })
@@ -103,11 +149,12 @@ export function setupQuestFarm(getWindow: () => BrowserWindow | null): () => voi
     return lastQuests
   })
 
-  ipcMain.handle(QF2.start, (_e, opts: { dryRun?: boolean; intervalMs?: number }) => {
+  ipcMain.handle(QF2.start, (_e, opts: { dryRun?: boolean; achievementBypass?: boolean; intervalMs?: number }) => {
     if (!token) return { ok: false, error: 'No token' }
     if (active) return { ok: true }
     dryRun = !!opts?.dryRun
-    const m = new QuestManager(token, { dryRun, lang: 'fr' })
+    achievementBypass = !!opts?.achievementBypass
+    const m = new QuestManager(token, { dryRun, achievementBypass, lang: 'fr' })
     attach(m)
     active = m
     emit({ kind: 'state', running: true })
@@ -122,5 +169,38 @@ export function setupQuestFarm(getWindow: () => BrowserWindow | null): () => voi
     active?.stop()
   })
 
-  return () => active?.stop()
+  // ---- OAuth2 authorization management ----
+  ipcMain.handle(QF2.oauthList, async () => {
+    if (!token) return []
+    const tmp = new QuestManager(token, { lang: 'fr' })
+    return tmp.listOAuth()
+  })
+
+  ipcMain.handle(QF2.oauthRevoke, async (_e, id: string) => {
+    if (!token || !id) return []
+    const tmp = new QuestManager(token, { lang: 'fr' })
+    await tmp.revokeOAuth(id)
+    return tmp.listOAuth()
+  })
+
+  // ---- persistent journal ----
+  ipcMain.handle(QF2.journal, () => loadJournal())
+  ipcMain.handle(QF2.clearJournal, () => {
+    saveJournal([])
+    return [] as QfJournalEntry[]
+  })
+
+  return () => {
+    active?.stop()
+    ipcMain.removeHandler(QF2.getState)
+    ipcMain.removeHandler(QF2.useToken)
+    ipcMain.removeHandler(QF2.forget)
+    ipcMain.removeHandler(QF2.scan)
+    ipcMain.removeHandler(QF2.start)
+    ipcMain.removeHandler(QF2.stop)
+    ipcMain.removeHandler(QF2.oauthList)
+    ipcMain.removeHandler(QF2.oauthRevoke)
+    ipcMain.removeHandler(QF2.journal)
+    ipcMain.removeHandler(QF2.clearJournal)
+  }
 }

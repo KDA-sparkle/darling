@@ -37,11 +37,30 @@ export interface QfLog {
   at: number
 }
 
+/** An application the account has granted OAuth2 access to. */
+export interface QfOAuthApp {
+  id: string
+  appId: string | null
+  name: string
+  icon: string | null
+  scopes: string[]
+}
+
+/** A persisted record of a claimed quest (survives restarts). */
+export interface QfJournalEntry {
+  id: string
+  name: string
+  reward: string | null
+  orbs: number
+  at: number
+}
+
 export interface QfState {
   hasToken: boolean
   user: string | null
   running: boolean
   dryRun: boolean
+  achievementBypass: boolean
   stats: QfStats
   quests: QfQuest[]
   logs: QfLog[]
@@ -51,6 +70,7 @@ export interface QfStartOptions {
   vaultId?: string
   token?: string
   dryRun?: boolean
+  achievementBypass?: boolean
   intervalMs?: number
 }
 
@@ -61,6 +81,10 @@ export const QF2 = {
   scan: 'qf:scan',
   start: 'qf:start',
   stop: 'qf:stop',
+  oauthList: 'qf:oauthList',
+  oauthRevoke: 'qf:oauthRevoke',
+  journal: 'qf:journal',
+  clearJournal: 'qf:clearJournal',
   event: 'qf:event'
 } as const
 
@@ -69,6 +93,7 @@ export type QfEvent =
   | { kind: 'quests'; quests: QfQuest[] }
   | { kind: 'stats'; stats: QfStats }
   | { kind: 'state'; running: boolean }
+  | { kind: 'claim'; entry: QfJournalEntry }
 
 export interface QuestFarmApi {
   getState(): Promise<QfState>
@@ -78,5 +103,13 @@ export interface QuestFarmApi {
   scan(): Promise<QfQuest[]>
   start(opts: QfStartOptions): Promise<{ ok: boolean; error?: string }>
   stop(): Promise<void>
+  /** Applications the account has authorized over OAuth2. */
+  oauthList(): Promise<QfOAuthApp[]>
+  /** Revoke one OAuth2 grant by its id; returns the refreshed list. */
+  oauthRevoke(id: string): Promise<QfOAuthApp[]>
+  /** The persisted claimed-quests journal, newest first. */
+  journal(): Promise<QfJournalEntry[]>
+  /** Wipe the journal. */
+  clearJournal(): Promise<QfJournalEntry[]>
   onEvent(cb: (e: QfEvent) => void): () => void
 }

@@ -14,7 +14,8 @@ const api: SuiteApi = {
   setSettings: (patch) => ipcRenderer.invoke(IPC.settingsSet, patch),
   vault: {
     list: () => ipcRenderer.invoke(IPC.vaultList),
-    add: (label, token, username = null) => ipcRenderer.invoke(IPC.vaultAdd, label, token, username),
+    add: (label, token, username = null, cookie = null) =>
+      ipcRenderer.invoke(IPC.vaultAdd, label, token, username, cookie),
     reveal: (id) => ipcRenderer.invoke(IPC.vaultReveal, id),
     remove: (id) => ipcRenderer.invoke(IPC.vaultRemove, id)
   },
@@ -120,6 +121,10 @@ const questfarm: QuestFarmApi = {
   scan: () => ipcRenderer.invoke(QF2.scan),
   start: (opts) => ipcRenderer.invoke(QF2.start, opts),
   stop: () => ipcRenderer.invoke(QF2.stop),
+  oauthList: () => ipcRenderer.invoke(QF2.oauthList),
+  oauthRevoke: (id) => ipcRenderer.invoke(QF2.oauthRevoke, id),
+  journal: () => ipcRenderer.invoke(QF2.journal),
+  clearJournal: () => ipcRenderer.invoke(QF2.clearJournal),
   onEvent: (cb) => {
     const handler = (_e: IpcRendererEvent, ev: QfEvent): void => cb(ev)
     ipcRenderer.on(QF2.event, handler)

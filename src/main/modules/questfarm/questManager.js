@@ -3,16 +3,14 @@
 import EventEmitter from 'node:events';
 import crypto from 'node:crypto';
 import { translate, formatDate } from './i18n.js';
+import { USER_AGENT } from './net.js';
+import { farmActivity, bypassAchievement } from './activity.js';
 
 const API_BASE = 'https://discord.com/api/v9';
 const CLIENT_VERSION = '1.0.9175';
 // Discord filtre /quests/@me selon le build : un build trop vieux renvoie 0 quête.
 // On récupère le build actuel depuis le client web, avec ce fallback si ça échoue.
 const FALLBACK_BUILD_NUMBER = 649389;
-const USER_AGENT =
-  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 ' +
-  '(KHTML, like Gecko) discord/1.0.9175 Chrome/128.0.6613.186 ' +
-  'Electron/32.2.7 Safari/537.36';
 
 const ENROLL_LOCATION = 11; // QUEST_HOME
 const VIDEO_BEAT_MIN = 7000;
@@ -24,10 +22,18 @@ const TASK_TIMEOUT = 30 * 60 * 1000;
 const VIDEO_TASKS = new Set(['WATCH_VIDEO', 'WATCH_VIDEO_ON_MOBILE']);
 const DESKTOP_TASKS = new Set([
   'PLAY_ON_DESKTOP',
-  'PLAY_ACTIVITY',
   'STREAM_ON_DESKTOP',
 ]);
-const SUPPORTED_TASKS = new Set([...VIDEO_TASKS, ...DESKTOP_TASKS]);
+// Heartbeat avec stream_key forgée (voir activity.js).
+const ACTIVITY_TASKS = new Set(['PLAY_ACTIVITY']);
+// OAuth2 + discordsays.com, derrière l'option achievementBypass (voir activity.js).
+const ACHIEVEMENT_TASKS = new Set(['ACHIEVEMENT_IN_ACTIVITY']);
+const SUPPORTED_TASKS = new Set([
+  ...VIDEO_TASKS,
+  ...DESKTOP_TASKS,
+  ...ACTIVITY_TASKS,
+  ...ACHIEVEMENT_TASKS,
+]);
 
 /* ------------------------------------------------------------------ utils */
 
@@ -220,18 +226,28 @@ class DiscordAPI {
 /* ---------------------------------------------------------------- manager */
 
 class QuestManager extends EventEmitter {
-  constructor(token, { dryRun = false, lang = 'fr' } = {}) {
+  constructor(token, { dryRun = false, lang = 'fr', achievementBypass = false } = {}) {
     super();
     this.lang = lang;
     this.api = new DiscordAPI(token);
     this.dryRun = dryRun;
+    this.achievementBypass = achievementBypass;
     this.stopped = false;
     this.skipped = new Set();
+    this.userId = null;
     this.stats = { found: 0, completed: 0, claimed: 0, credits: 0 };
   }
 
   log(level, key, vars) {
     this.emit('log', { level, msg: translate(this.lang, key, vars), at: Date.now() });
+  }
+
+  // Résout l'id du compte une seule fois (nécessaire pour forger les stream_key).
+  async ensureUserId() {
+    if (this.userId) return this.userId;
+    const me = await this.api.get('/users/@me');
+    if (me && me.__status__ === undefined && me.id) this.userId = me.id;
+    return this.userId;
   }
 
   stop() {
@@ -246,6 +262,30 @@ class QuestManager extends EventEmitter {
       await sleep(Math.min(step, ms - elapsed));
       elapsed += step;
     }
+  }
+
+  /* --------------------------------------------------------- oauth2 grants */
+
+  // Liste des applications autorisées (gestion des autorisations OAuth).
+  async listOAuth() {
+    const list = await this.api.get('/oauth2/tokens');
+    if (!Array.isArray(list)) return [];
+    return list.map((g) => {
+      const appId = pick(g.application || {}, 'id');
+      const icon = pick(g.application || {}, 'icon');
+      return {
+        id: g.id,
+        appId: appId || null,
+        name: pick(g.application || {}, 'name') || 'application',
+        icon: icon && appId ? `https://cdn.discordapp.com/app-icons/${appId}/${icon}.png?size=64` : null,
+        scopes: Array.isArray(g.scopes) ? g.scopes : [],
+      };
+    });
+  }
+
+  async revokeOAuth(id) {
+    const res = await this.api.request('DELETE', `/oauth2/tokens/${id}`);
+    return !res || res.__status__ === undefined;
   }
 
   /* ------------------------------------------------------------ fetching */
@@ -347,6 +387,14 @@ class QuestManager extends EventEmitter {
       this.stats.claimed += 1;
       this.stats.credits += orbs;
       this.emit('stats', this.stats);
+      // Journal persistant : tenu côté module (index.ts) à la réception de cet event.
+      this.emit('claim', {
+        id: quest.id,
+        name: quest.name,
+        reward: quest.reward || null,
+        orbs,
+        at: Date.now(),
+      });
       return;
     }
     if (String(res.__body__).includes('captcha')) {
@@ -450,25 +498,38 @@ class QuestManager extends EventEmitter {
     }
 
     const todo = quest.tasks.filter((t) => t.supported && t.target && t.progress < t.target);
-    if (!todo.length) {
+    // ACHIEVEMENT_IN_ACTIVITY n'est faisable que si le bypass est activé ;
+    // sinon on l'écarte de la sélection (sans quoi un "or" pourrait ne choisir que lui).
+    const hasLockedAch = todo.some((t) => ACHIEVEMENT_TASKS.has(t.type)) && !this.achievementBypass;
+    if (hasLockedAch) this.log('debug', 'achSkipped', { name: quest.name });
+    const doable = todo.filter((t) => (ACHIEVEMENT_TASKS.has(t.type) ? this.achievementBypass : true));
+
+    if (!doable.length) {
       this.log('debug', 'nothingDoable', { name: quest.name, types: quest.tasks.map((t) => t.type).join(', ') });
       this.skipped.add(quest.id);
       return;
     }
 
     if (this.dryRun) {
-      this.log('info', 'dryFarm', { name: quest.name, types: todo.map((t) => t.type).join(' / ') });
+      this.log('info', 'dryFarm', { name: quest.name, types: doable.map((t) => t.type).join(' / ') });
       return;
     }
 
-    // "or" : une seule tâche suffit, on prend la plus avancée (vidéo desktop en priorité)
-    const rank = (t) => t.progress / t.target + (t.type === 'WATCH_VIDEO' || t.type === 'PLAY_ON_DESKTOP' ? 0.001 : 0);
-    const tasks = quest.joinOp === 'or' ? [todo.sort((a, b) => rank(b) - rank(a))[0]] : todo;
+    // "or" : une seule tâche suffit. L'achievement bypass est instantané et fiable,
+    // on le préfère ; sinon la plus avancée (vidéo / desktop en priorité).
+    const rank = (t) =>
+      (ACHIEVEMENT_TASKS.has(t.type) ? 10 : 0) +
+      t.progress / t.target +
+      (t.type === 'WATCH_VIDEO' || t.type === 'PLAY_ON_DESKTOP' ? 0.001 : 0);
+    const tasks = quest.joinOp === 'or' ? [doable.sort((a, b) => rank(b) - rank(a))[0]] : doable;
 
-    const results = await Promise.allSettled(tasks.map((t) =>
-      VIDEO_TASKS.has(t.type)
-        ? this.farmVideo(quest, t.type, t.target, t.progress)
-        : this.farmDesktop(quest, t.type, t)));
+    const run = (t) => {
+      if (VIDEO_TASKS.has(t.type)) return this.farmVideo(quest, t.type, t.target, t.progress);
+      if (ACTIVITY_TASKS.has(t.type)) return farmActivity(this, quest, t.type, t, { progressOf, isCompleted });
+      if (ACHIEVEMENT_TASKS.has(t.type)) return bypassAchievement(this, quest, t.type, t);
+      return this.farmDesktop(quest, t.type, t);
+    };
+    const results = await Promise.allSettled(tasks.map(run));
 
     const done = results.map((r) => r.status === 'fulfilled' && r.value === true);
     const finished = quest.joinOp === 'or' ? done.some(Boolean) : done.every(Boolean);

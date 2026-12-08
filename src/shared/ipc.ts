@@ -8,6 +8,10 @@ export interface VaultEntryMeta {
   label: string
   username: string | null
   createdAt: number
+  /** Whether this account has a saved cf_clearance cookie bound to it. */
+  hasCookie: boolean
+  /** Whether this account has a saved activity fingerprint bound to it. */
+  hasFingerprint: boolean
 }
 
 export interface AppInfo {
@@ -40,7 +44,7 @@ export interface SuiteApi {
   setSettings(patch: Partial<Settings>): Promise<Settings>
   vault: {
     list(): Promise<VaultEntryMeta[]>
-    add(label: string, token: string, username?: string | null): Promise<VaultEntryMeta[]>
+    add(label: string, token: string, username?: string | null, cookie?: string | null): Promise<VaultEntryMeta[]>
     reveal(id: string): Promise<string | null>
     remove(id: string): Promise<VaultEntryMeta[]>
   }

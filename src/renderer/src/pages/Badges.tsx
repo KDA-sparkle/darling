@@ -1,10 +1,10 @@
-import { useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type CSSProperties, type DragEvent, type ReactNode } from 'react'
 import { Award, Cookie, Fingerprint, Gamepad2, Play, RefreshCw, Radio, Square, Trash2, Upload } from 'lucide-react'
 import { useApp } from '../lib/store'
 import { cx } from '../lib/format'
 import { Card, ConsoleBox, EmptyState, PageHeader, SectionTitle } from '../components/ui'
 import { TokenPicker, TokenWarning } from '../components/TokenPicker'
-import type { BgImport, BgOrb, BgProfile, BgState } from '@shared/badges'
+import type { BgImport, BgNameStyle, BgOrb, BgPresence, BgProfile, BgState } from '@shared/badges'
 
 // Discord's default avatar for accounts without one (keeps the mirror from
 // showing a broken image).
@@ -12,15 +12,28 @@ const DEFAULT_AVATAR = 'https://cdn.discordapp.com/embed/avatars/0.png'
 
 function Orb({ orb }: { orb: BgOrb }): ReactNode {
   const { t } = useApp()
-  const val = orb.value ?? 0
-  const pct =
-    orb.nextThreshold && orb.nextThreshold > 0 ? Math.min(100, Math.round((val / orb.nextThreshold) * 100)) : val > 0 ? 100 : 0
+  const v = orb.value
+  // Match the original spoofer: the bar is progress WITHIN the current tier band,
+  // i.e. (value - floor) / (nextThreshold - floor) — not value / nextThreshold.
+  let pct = 0
+  let remaining: number | null = null
+  if (v != null) {
+    if (orb.nextThreshold != null && orb.nextThreshold > 0) {
+      const floor = orb.thresholds.filter((x) => x <= v).pop() ?? 0
+      const span = orb.nextThreshold - floor
+      pct = span > 0 ? Math.max(0, Math.min(100, Math.round(((v - floor) / span) * 100))) : 0
+      remaining = Math.max(0, Math.round(orb.nextThreshold - v))
+    } else {
+      pct = 100 // top tier reached
+    }
+  }
+  const maxed = v != null && orb.nextThreshold == null
   return (
     <div className="panel p-3">
       <div className="flex items-baseline justify-between">
         <span className="text-[12px] font-semibold text-ink">{orb.label}</span>
         <span className="grad-text text-[15px] font-bold">
-          {orb.value != null ? Math.round(orb.value) : '—'}
+          {v != null ? Math.round(v).toLocaleString() : '—'}
           <span className="ml-0.5 text-[10px] font-normal text-faint">{orb.unit}</span>
         </span>
       </div>
@@ -30,58 +43,406 @@ function Orb({ orb }: { orb: BgOrb }): ReactNode {
           style={{ width: `${pct}%`, background: 'linear-gradient(90deg, rgb(var(--accent)), rgb(var(--accent-2)))' }}
         />
       </div>
-      <div className="mt-1.5 flex items-center justify-between text-[10.5px]">
+      <div className="mt-1.5 flex items-center justify-between gap-2 text-[10.5px]">
         <span className="text-accent">{orb.tierName ?? (orb.tier ? t('bg.tier', { n: orb.tier }) : '—')}</span>
-        {orb.nextName && orb.nextThreshold != null && (
-          <span className="text-faint">{t('bg.next', { name: orb.nextName, v: orb.nextThreshold, u: orb.unit })}</span>
-        )}
+        {remaining != null && orb.nextName ? (
+          <span className="text-faint">{t('bg.remaining', { v: remaining, u: orb.unit, name: orb.nextName })}</span>
+        ) : maxed ? (
+          <span className="text-ok">✓ {t('bg.maxed')}</span>
+        ) : null}
       </div>
     </div>
   )
 }
 
-function ProfileMirror({ profile }: { profile: BgProfile }): ReactNode {
-  const name = profile.globalName || profile.username || '—'
-  return (
-    <Card className="overflow-hidden !p-0">
-      <div
-        className="h-20 w-full bg-raised"
-        style={
-          profile.banner
-            ? { backgroundImage: `url(${profile.banner})`, backgroundSize: 'cover', backgroundPosition: 'center' }
-            : { background: 'linear-gradient(120deg, rgb(var(--accent) / 0.5), rgb(var(--accent-2) / 0.4))' }
+const CDN = 'https://cdn.discordapp.com'
+const openExternal = (url: string): void => {
+  window.open(url, '_blank', 'noopener,noreferrer')
+}
+const hex = (n: number): string => `#${(n >>> 0).toString(16).padStart(6, '0').slice(-6)}`
+// Scale each channel of a packed RGB int (f<1 darkens) → used so the themed card
+// body stays dark while the display name shows the full, brighter theme gradient.
+const shade = (n: number, f: number): string =>
+  `rgb(${Math.round(((n >> 16) & 255) * f)},${Math.round(((n >> 8) & 255) * f)},${Math.round((n & 255) * f)})`
+
+// Discord "Display Name Style" font ids → closest web font (loaded from Google
+// Fonts in index.html). Proprietary faces are approximated; id 11 = gg sans = default.
+const DNS_FONTS: Record<number, string> = {
+  3: "'Cherry Bomb One', cursive",
+  4: "'Chicle', cursive",
+  6: "'MuseoModerno', cursive",
+  7: "'MedievalSharp', cursive",
+  8: "'Pixelify Sans', sans-serif",
+  10: "'Pirata One', 'UnifrakturMaguntia', cursive",
+  12: "'Zilla Slab', serif",
+  13: "'Playpen Sans', cursive",
+  14: "'Orbitron', sans-serif",
+  15: "'New Rocker', cursive",
+  16: "'Kalam', cursive"
+}
+
+// Build the CSS for a display-name-style collectible (font + colour + effect).
+function nameStyleCss(ns: BgNameStyle): CSSProperties {
+  const cols = ns.colors.map(hex)
+  const c0 = cols[0] ?? '#ffffff'
+  const base: CSSProperties = { display: 'inline-block', maxWidth: '100%' }
+  if (DNS_FONTS[ns.fontId]) base.fontFamily = DNS_FONTS[ns.fontId]
+  const gradient = (): CSSProperties =>
+    cols.length >= 2
+      ? {
+          ...base,
+          backgroundImage: `linear-gradient(90deg, ${cols.join(', ')})`,
+          WebkitBackgroundClip: 'text',
+          backgroundClip: 'text',
+          color: 'transparent',
+          WebkitTextFillColor: 'transparent'
         }
-      />
-      <div className="px-4 pb-4">
-        <div className="-mt-7 flex items-end gap-3">
+      : { ...base, color: c0 }
+  switch (ns.effectId) {
+    case 2: // GRADIENT
+    case 7: // PRISM
+    case 8: // GUMMY
+      return gradient()
+    case 3: // NEON
+      return { ...base, color: c0, textShadow: `0 0 6px ${c0}, 0 0 12px ${c0}` }
+    case 6: // GLOW
+      return { ...base, color: c0, textShadow: `0 0 8px ${c0}, 0 0 2px ${c0}` }
+    case 4: // TOON — bright fill with a dark cartoon outline
+      return {
+        ...base,
+        color: c0,
+        WebkitTextStroke: '1px rgba(0,0,0,0.85)',
+        paintOrder: 'stroke fill',
+        textShadow: '0 1px 1px rgba(0,0,0,0.45)'
+      } as CSSProperties
+    case 5: // POP
+      return { ...base, color: c0, textShadow: '1.5px 1.5px 0 rgba(0,0,0,0.55)' }
+    case 1: // SOLID
+    default:
+      return { ...base, color: c0 }
+  }
+}
+
+// Inline rules, tried by earliest match. Each may recurse into its inner text so
+// e.g. a link or emote inside **bold** still renders.
+type Rule = { re: RegExp; node: (m: RegExpExecArray, inner: (s: string) => ReactNode[]) => ReactNode }
+const RULES: Rule[] = [
+  { re: /<(a)?:(\w+):(\d+)>/, node: (m) => (
+      <img key="e" src={`${CDN}/emojis/${m[3]}.${m[1] ? 'gif' : 'png'}?size=32`} alt={`:${m[2]}:`} title={`:${m[2]}:`}
+           className="inline-block size-[1.35em] align-[-0.25em]" />
+    ) },
+  { re: /<a?:?#(\d+)>|<#(\d+)>/, node: () => <span className="rounded bg-accent/15 px-1 text-accent-fg">#salon</span> },
+  { re: /<@[!&]?(\d+)>/, node: () => <span className="rounded bg-accent/15 px-1 text-accent-fg">@membre</span> },
+  { re: /\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/, node: (m, inner) => (
+      <a key="l" onClick={(e) => { e.preventDefault(); openExternal(m[2]) }} href={m[2]}
+         className="cursor-pointer text-accent-fg underline decoration-accent/40 underline-offset-2 hover:decoration-accent">{inner(m[1])}</a>
+    ) },
+  { re: /\|\|([\s\S]+?)\|\|/, node: (m, inner) => (
+      <span className="rounded bg-black/60 px-1 text-transparent transition-colors hover:text-ink">{inner(m[1])}</span>
+    ) },
+  { re: /`([^`\n]+?)`/, node: (m) => <code className="rounded bg-black/40 px-1 py-0.5 font-mono text-[0.9em] text-ink">{m[1]}</code> },
+  { re: /\*\*([\s\S]+?)\*\*/, node: (m, inner) => <strong className="font-semibold text-ink">{inner(m[1])}</strong> },
+  { re: /__([\s\S]+?)__/, node: (m, inner) => <span className="underline">{inner(m[1])}</span> },
+  { re: /~~([\s\S]+?)~~/, node: (m, inner) => <span className="line-through">{inner(m[1])}</span> },
+  { re: /(?:\*([^*\n]+?)\*|_([^_\n]+?)_)/, node: (m, inner) => <em className="italic">{inner(m[1] ?? m[2])}</em> },
+  { re: /(https?:\/\/[^\s<]+)/, node: (m) => (
+      <a key="u" onClick={(e) => { e.preventDefault(); openExternal(m[1]) }} href={m[1]}
+         className="cursor-pointer break-all text-accent-fg underline decoration-accent/40 underline-offset-2 hover:decoration-accent">{m[1]}</a>
+    ) }
+]
+
+const withBreaks = (s: string, k: string): ReactNode[] =>
+  s.split('\n').flatMap((line, i) => (i === 0 ? [line] : [<br key={`${k}-br${i}`} />, line]))
+
+function parseInline(text: string, depth = 0): ReactNode[] {
+  if (!text) return []
+  if (depth > 8) return [text]
+  let best: { rule: Rule; m: RegExpExecArray } | null = null
+  for (const rule of RULES) {
+    const m = new RegExp(rule.re.source, rule.re.flags).exec(text)
+    if (m && (!best || m.index < best.m.index)) best = { rule, m }
+  }
+  if (!best) return withBreaks(text, `t${depth}`)
+  const { rule, m } = best
+  const out: ReactNode[] = []
+  if (m.index > 0) out.push(...withBreaks(text.slice(0, m.index), `p${depth}`))
+  out.push(<span key={`n${depth}-${m.index}`}>{rule.node(m, (s) => parseInline(s, depth + 1))}</span>)
+  out.push(...parseInline(text.slice(m.index + m[0].length), depth))
+  return out
+}
+
+function BioText({ text }: { text: string }): ReactNode {
+  return <p className="mt-2 text-[12.5px] leading-relaxed text-muted [word-break:break-word]">{parseInline(text)}</p>
+}
+
+const STATUS_COLOR: Record<string, string> = {
+  online: '#23a55a',
+  idle: '#f0b232',
+  dnd: '#f23f43',
+  offline: '#80848e'
+}
+
+function ProfileMirror({ profile, presence }: { profile: BgProfile; presence: BgPresence | null }): ReactNode {
+  const { t } = useApp()
+  const wrapRef = useRef<HTMLDivElement | null>(null)
+  const [cardW, setCardW] = useState(0)
+  useEffect(() => {
+    const el = wrapRef.current
+    if (!el) return
+    const ro = new ResizeObserver((entries) => {
+      for (const e of entries) setCardW(e.contentRect.width)
+    })
+    ro.observe(el)
+    setCardW(el.getBoundingClientRect().width)
+    return () => ro.disconnect()
+  }, [])
+  // A frame layer is designed at innerWidth px and overflows the card by the
+  // overflow metrics (same units); scale it all to the live card width.
+  const frameLayerStyle = (anchor: 'top' | 'bottom'): CSSProperties => {
+    const f = profile.frame
+    if (!f || cardW <= 0) return { display: 'none' }
+    const ratio = cardW / f.innerWidth
+    const widthPx = (f.innerWidth + 2 * f.overflowHorizontal) * ratio
+    const s: CSSProperties = {
+      position: 'absolute',
+      width: widthPx,
+      height: 'auto',
+      left: (cardW - widthPx) / 2
+    }
+    if (anchor === 'top') s.top = -(f.overflowTop * ratio)
+    else s.bottom = -(f.overflowBottom * ratio)
+    return s
+  }
+  const name = profile.globalName || profile.username || '—'
+  const status = presence && presence.link === 'live' ? presence.status : null
+  const statusColor = STATUS_COLOR[status ?? 'offline']
+  const customEmojiUrl =
+    presence?.customEmoji?.id
+      ? `${CDN}/emojis/${presence.customEmoji.id}.${presence.customEmoji.animated ? 'gif' : 'png'}?size=24`
+      : null
+  const bannerStyle = profile.banner
+    ? { backgroundImage: `url(${profile.banner})`, backgroundSize: 'cover', backgroundPosition: 'center' }
+    : profile.themeColors
+      ? { background: `linear-gradient(120deg, ${hex(profile.themeColors[0])}, ${hex(profile.themeColors[1])})` }
+      : profile.accentColor != null
+        ? { background: `linear-gradient(120deg, ${hex(profile.accentColor)}, rgb(var(--accent-2) / 0.5))` }
+        : { background: 'linear-gradient(120deg, rgb(var(--accent) / 0.5), rgb(var(--accent-2) / 0.4))' }
+  // Theme colours tint the whole card body (not just the banner), like Discord —
+  // darkened so the effect overlay and the brighter display name stand out.
+  const cardBg = profile.themeColors
+    ? { background: `linear-gradient(180deg, ${shade(profile.themeColors[0], 0.4)}, ${shade(profile.themeColors[1], 0.32)})` }
+    : profile.accentColor != null
+      ? { background: `linear-gradient(180deg, ${shade(profile.accentColor, 0.4)}, rgb(var(--surface)))` }
+      : null
+  // The display name stays white/bright for legibility — on Discord the theme
+  // colours tint the card background (above), NOT the name. The darker theme
+  // colour is near-black, so clipping it into the text would make it vanish.
+  const frameBack = profile.frame?.layers.filter((L) => L.z === 'back') ?? []
+  const frameFront = profile.frame?.layers.filter((L) => L.z === 'front') ?? []
+  // Reserve room for the frame's top/bottom overflow so the wings don't cover the
+  // "Profil" title above or the Refresh button below.
+  const fRatio = profile.frame && cardW > 0 ? cardW / profile.frame.innerWidth : 0
+  const framePad: CSSProperties = profile.frame
+    ? {
+        marginTop: profile.frame.overflowTop * fRatio,
+        marginBottom: profile.frame.overflowBottom * fRatio
+      }
+    : {}
+  return (
+    <div className="relative" ref={wrapRef} style={framePad}>
+      {/* frame layers that sit BEHIND the card (visible only where they overflow) */}
+      {cardW > 0 &&
+        frameBack.map((L, i) => (
           <img
-            src={profile.avatar ?? DEFAULT_AVATAR}
+            key={`fb${i}`}
+            src={L.src}
             alt=""
-            onError={(e) => {
-              if (e.currentTarget.src !== DEFAULT_AVATAR) e.currentTarget.src = DEFAULT_AVATAR
-            }}
-            className="size-14 rounded-2xl border-2 border-surface bg-raised object-cover"
+            aria-hidden
+            className="pointer-events-none z-0 max-w-none"
+            style={frameLayerStyle(L.anchor)}
+            onError={(e) => (e.currentTarget.style.display = 'none')}
           />
-          <div className="min-w-0 flex-1 pb-1">
-            <div className="truncate text-[15px] font-bold text-ink">{name}</div>
+        ))}
+    <Card className="relative z-10 flex min-h-[540px] flex-col overflow-hidden !p-0">
+      {cardBg && <div className="pointer-events-none absolute inset-0" style={cardBg} aria-hidden />}
+      <div className="relative z-10 h-24 w-full bg-raised" style={bannerStyle} />
+      {/* animated profile effect (butterfly / sparkles), over the card, inert */}
+      {profile.effect && (
+        <img
+          src={profile.effect}
+          alt=""
+          aria-hidden
+          className="pointer-events-none absolute inset-x-0 top-0 z-20 h-full w-full object-cover object-top"
+          onError={(e) => {
+            if (profile.effectStatic && e.currentTarget.src !== profile.effectStatic)
+              e.currentTarget.src = profile.effectStatic
+            else e.currentTarget.style.display = 'none'
+          }}
+        />
+      )}
+      <div className="relative z-10 flex flex-1 flex-col px-4 pb-4">
+        {/* avatar (with decoration) overlapping the banner; badges to its right */}
+        <div className="flex items-end justify-between">
+          <div className="relative -mt-10 size-20 shrink-0">
+            <img
+              src={profile.avatar ?? DEFAULT_AVATAR}
+              alt=""
+              onError={(e) => {
+                if (e.currentTarget.src !== DEFAULT_AVATAR) e.currentTarget.src = DEFAULT_AVATAR
+              }}
+              className={cx(
+                'size-20 rounded-full bg-raised object-cover',
+                // the decoration provides its own frame, so drop the ring when present
+                !profile.decoration && 'border-[3px] border-surface'
+              )}
+            />
+            {profile.decoration && (
+              // Discord overlays the decoration at the SAME box as the avatar; the
+              // preset PNG already carries the transparent ring around the hole.
+              <img
+                src={profile.decoration}
+                alt=""
+                aria-hidden
+                className="pointer-events-none absolute inset-0 h-full w-full"
+              />
+            )}
+            {/* live presence dot, only when the gateway is connected */}
+            {status && (
+              <span
+                title={t(`bg.status.${status}`)}
+                className="absolute bottom-0.5 right-0.5 size-[18px] rounded-full border-[3px] border-surface"
+                style={{ backgroundColor: statusColor }}
+              />
+            )}
+          </div>
+          {profile.badges.length > 0 && (
+            <div className="mb-1 flex max-w-[210px] flex-wrap items-center justify-end gap-1 rounded-xl border border-white/10 bg-black/40 px-1.5 py-1 backdrop-blur-sm">
+              {profile.badges.map((b) => (
+                <img
+                  key={b.icon}
+                  src={b.icon}
+                  alt={b.label}
+                  title={b.label}
+                  className="size-3.5"
+                  onError={(e) => (e.currentTarget.style.display = 'none')}
+                />
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* identity — sits BELOW the banner, never overlapping it */}
+        <div className="mt-3">
+          {/* the nameplate is the BACKGROUND of the whole identity block, like
+              Discord: name/tag on top, @username + pronouns below, art on the right */}
+          <div
+            className={cx(
+              'relative flex flex-col justify-center gap-0',
+              profile.nameplate && 'w-full max-w-[310px] overflow-hidden rounded-lg px-3.5 py-1.5 ring-1 ring-white/10'
+            )}
+            title={profile.nameplate?.label ?? undefined}
+          >
+            {profile.nameplate && (
+              <>
+                <video
+                  src={profile.nameplate.url}
+                  poster={profile.nameplate.still}
+                  autoPlay
+                  loop
+                  muted
+                  playsInline
+                  className="pointer-events-none absolute inset-0 h-full w-full object-cover"
+                />
+                {/* readability scrim: dark under the text, clear over the art */}
+                <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-black/75 via-black/40 to-transparent" />
+              </>
+            )}
+            <div className="relative z-10 flex min-w-0 items-center gap-2">
+              <span
+                className="min-w-0 truncate py-0.5 text-[17px] font-bold leading-snug text-white"
+                style={profile.nameStyle ? nameStyleCss(profile.nameStyle) : undefined}
+              >
+                {name}
+              </span>
+              {profile.pronouns && (
+                <span className="shrink-0 text-[11px] text-white/70">{profile.pronouns}</span>
+              )}
+              {profile.guildTag && (
+                <span className="chip inline-flex shrink-0 items-center gap-1 border-white/10 bg-black/45 text-ink">
+                  {profile.guildTag.badge && (
+                    <img
+                      src={profile.guildTag.badge}
+                      alt=""
+                      className="size-3.5"
+                      onError={(e) => (e.currentTarget.style.display = 'none')}
+                    />
+                  )}
+                  {profile.guildTag.tag}
+                </span>
+              )}
+              {profile.nitro && (
+                <span className="chip shrink-0 bg-accent/15 text-accent">{profile.nitro}</span>
+              )}
+            </div>
             {profile.username && name !== profile.username && (
-              <div className="truncate text-[11px] text-faint">@{profile.username}</div>
+              <div className="relative z-10 truncate text-[12px] text-faint">@{profile.username}</div>
             )}
           </div>
         </div>
-        {profile.pronouns && <div className="mt-2 text-[11px] text-muted">{profile.pronouns}</div>}
-        {profile.bio && <p className="mt-1 whitespace-pre-wrap text-[12px] leading-relaxed text-muted">{profile.bio}</p>}
-        <div className="mt-2 flex flex-wrap items-center gap-1.5">
-          {profile.nitro && <span className="chip border-accent/30 bg-accent/10 text-accent">{profile.nitro}</span>}
-          {profile.flags.map((f) => (
-            <span key={f.label} className="chip border-line/15 text-muted" title={f.label}>
-              {f.glyph} {f.label}
-            </span>
-          ))}
-        </div>
-        {profile.createdAt && <div className="mt-2 text-[10.5px] text-faint">Discord · {profile.createdAt}</div>}
+
+        {/* live presence: custom status + current activity (gateway) */}
+        {presence && presence.link === 'live' && (presence.customStatus || presence.activity) && (
+          <div className="mt-2 space-y-1">
+            {presence.customStatus && (
+              <div className="flex items-center gap-1.5 text-[12px] text-muted">
+                {customEmojiUrl ? (
+                  <img src={customEmojiUrl} alt="" className="size-[15px] shrink-0" />
+                ) : presence.customEmoji?.name ? (
+                  <span className="shrink-0">{presence.customEmoji.name}</span>
+                ) : null}
+                <span className="truncate">{presence.customStatus}</span>
+              </div>
+            )}
+            {presence.activity && (
+              <div className="truncate text-[12px] text-accent">
+                {t('bg.playing', { name: presence.activity })}
+              </div>
+            )}
+          </div>
+        )}
+        {presence && presence.link === 'connecting' && (
+          <div className="mt-2 text-[11px] text-faint">{t('bg.status.connecting')}</div>
+        )}
+
+        {profile.bio && <BioText text={profile.bio} />}
+
+        {/* flag fallbacks only when the real badge icons weren't returned */}
+        {profile.badges.length === 0 && profile.flags.length > 0 && (
+          <div className="mt-2 flex flex-wrap items-center gap-1.5">
+            {profile.flags.map((f) => (
+              <span key={f.label} className="chip text-muted" title={f.label}>
+                {f.glyph} {f.label}
+              </span>
+            ))}
+          </div>
+        )}
+        {profile.createdAt && <div className="mt-auto pt-3 text-[10.5px] text-faint">Discord · {profile.createdAt}</div>}
       </div>
     </Card>
+      {/* frame layers that sit IN FRONT of the card (butterfly wings, etc.) */}
+      {cardW > 0 &&
+        frameFront.map((L, i) => (
+          <img
+            key={`ff${i}`}
+            src={L.src}
+            alt=""
+            aria-hidden
+            className="pointer-events-none z-30 max-w-none"
+            style={frameLayerStyle(L.anchor)}
+            onError={(e) => (e.currentTarget.style.display = 'none')}
+          />
+        ))}
+    </div>
   )
 }
 
@@ -272,11 +633,11 @@ export function Badges(): ReactNode {
         <div className="space-y-5">
           {s?.hasToken ? (
             <>
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-[340px_minmax(0,1fr)]">
                 <div className="space-y-3">
                   <SectionTitle title={t('bg.profile')} />
                   {profile ? (
-                    <ProfileMirror profile={profile} />
+                    <ProfileMirror profile={profile} presence={s?.presence ?? null} />
                   ) : (
                     <Card>
                       <EmptyState icon={<Award className="size-7" />} text={t('bg.noProfile')} />

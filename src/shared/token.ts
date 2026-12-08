@@ -22,6 +22,8 @@ export interface CapturedUser {
   source: 'login' | 'local'
   /** Human label for the origin client, e.g. "Discord", "Discord Canary". */
   origin?: string
+  /** cf_clearance cookie captured alongside the token (login flow only). */
+  cookie?: string | null
 }
 
 export const TOKEN = {

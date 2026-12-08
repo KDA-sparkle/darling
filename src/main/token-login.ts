@@ -61,7 +61,21 @@ async function identify(token: string): Promise<Omit<CapturedUser, 'source' | 'o
   }
 }
 
-async function captureViaLogin(parent: BrowserWindow | null): Promise<{ ok: boolean; token?: string; error?: string }> {
+// Read the cf_clearance cookie from the (still authenticated) temp session so a
+// captured account can be device-bound without the user pasting it by hand.
+async function readClearance(ses: Electron.Session): Promise<string | null> {
+  try {
+    const cookies = await ses.cookies.get({ name: 'cf_clearance' })
+    const c = cookies.find((x) => (x.domain ?? '').includes('discord'))
+    return c?.value ? `cf_clearance=${c.value}` : null
+  } catch {
+    return null
+  }
+}
+
+async function captureViaLogin(
+  parent: BrowserWindow | null
+): Promise<{ ok: boolean; token?: string; cookie?: string | null; error?: string }> {
   // No `persist:` prefix → an in-memory session that is discarded afterwards.
   const partition = `temp-login-${Date.now()}-${Math.random().toString(36).slice(2)}`
   const ses = session.fromPartition(partition, { cache: false })
@@ -113,7 +127,7 @@ async function captureViaLogin(parent: BrowserWindow | null): Promise<{ ok: bool
 
   return await new Promise((resolve) => {
     let settled = false
-    const finish = (res: { ok: boolean; token?: string; error?: string }): void => {
+    const finish = (res: { ok: boolean; token?: string; cookie?: string | null; error?: string }): void => {
       if (settled) return
       settled = true
       clearInterval(poll)
@@ -123,7 +137,11 @@ async function captureViaLogin(parent: BrowserWindow | null): Promise<{ ok: bool
       })
     }
     const poll = setInterval(() => {
-      if (captured) finish({ ok: true, token: captured })
+      if (captured) {
+        clearInterval(poll)
+        // grab the Cloudflare clearance cookie before the session is wiped
+        void readClearance(ses).then((cookie) => finish({ ok: true, token: captured!, cookie }))
+      }
     }, 250)
     win.on('closed', () => {
       if (!settled) {
@@ -143,7 +161,7 @@ export function setupTokenLogin(getWindow: () => BrowserWindow | null): () => vo
     if (!res.ok || !res.token) return { ok: false, error: res.error ?? 'cancelled' }
     const who = await identify(res.token)
     if (!who) return { ok: false, error: 'invalid-token' }
-    return { ok: true, user: { ...who, source: 'login' } }
+    return { ok: true, user: { ...who, source: 'login', cookie: res.cookie ?? null } }
   })
 
   ipcMain.handle(TOKEN.localAvailable, (): boolean => !!loadLocalImporter())

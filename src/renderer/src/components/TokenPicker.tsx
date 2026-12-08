@@ -1,8 +1,9 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { KeyRound, Loader2, LogIn, MonitorDown, Plug, PlugZap, ShieldCheck, UserRound } from 'lucide-react'
+import { KeyRound, Loader2, LogIn, MonitorDown, Plug, PlugZap, ShieldCheck, Trash2, UserRound } from 'lucide-react'
 import { useApp } from '../lib/store'
 import { cx } from '../lib/format'
 import type { CapturedUser } from '@shared/token'
+import type { VaultEntryMeta } from '@shared/ipc'
 
 /**
  * Lets a token module connect by (a) one of the automatic capture flows — an
@@ -57,14 +58,29 @@ export function TokenPicker({
   const finalize = async (u: CapturedUser): Promise<void> => {
     if (save) {
       try {
-        await window.api.vault.add(u.origin || u.username || 'Discord', u.token, u.username)
+        // Save the token AND the captured cf_clearance cookie, bound to this
+        // account, then connect by vaultId so the cookie/fingerprint load.
+        const list = await window.api.vault.add(u.origin || u.username || 'Discord', u.token, u.username, u.cookie ?? null)
         await refreshVault()
+        setCandidates(null)
+        const added = list[list.length - 1]
+        if (added) {
+          onConnect({ vaultId: added.id })
+          return
+        }
       } catch {
         /* saving is best-effort; connection still proceeds */
       }
     }
     setCandidates(null)
     onConnect({ token: u.token })
+  }
+
+  const removeAccount = async (v: VaultEntryMeta): Promise<void> => {
+    if (!confirm(t('tok.delConfirm', { name: v.username || v.label }))) return
+    const list = await window.api.vault.remove(v.id)
+    await refreshVault()
+    if (vaultId === v.id) setVaultId(list[0]?.id ?? '')
   }
 
   const doLogin = async (): Promise<void> => {
@@ -190,14 +206,47 @@ export function TokenPicker({
 
       {mode === 'vault' ? (
         vault.length ? (
-          <select className="input" value={vaultId} onChange={(e) => setVaultId(e.target.value)}>
+          <div className="space-y-1.5">
             {vault.map((v) => (
-              <option key={v.id} value={v.id}>
-                {v.label}
-                {v.username ? ` · ${v.username}` : ''}
-              </option>
+              <div
+                key={v.id}
+                className={cx(
+                  'flex items-center gap-2 rounded-lg border px-2.5 py-2 transition',
+                  vaultId === v.id ? 'border-accent/60 bg-accent/10' : 'border-line/10 hover:border-line/25'
+                )}
+              >
+                <button
+                  type="button"
+                  className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                  onClick={() => setVaultId(v.id)}
+                >
+                  <UserRound className={cx('size-4 shrink-0', vaultId === v.id ? 'text-accent' : 'text-faint')} />
+                  <span className="min-w-0 flex-1 truncate text-[12.5px] text-ink">
+                    {v.label}
+                    {v.username ? ` · ${v.username}` : ''}
+                  </span>
+                  {v.hasCookie && (
+                    <span title={t('tok.cookieLinked')} className="shrink-0">
+                      <ShieldCheck className="size-3.5 text-ok" />
+                    </span>
+                  )}
+                  {v.hasFingerprint && (
+                    <span title={t('tok.fpLinked')} className="shrink-0">
+                      <KeyRound className="size-3.5 text-accent" />
+                    </span>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  className="shrink-0 rounded-md p-1.5 text-faint transition hover:bg-danger/10 hover:text-danger"
+                  title={t('tok.delete')}
+                  onClick={() => removeAccount(v)}
+                >
+                  <Trash2 className="size-3.5" />
+                </button>
+              </div>
             ))}
-          </select>
+          </div>
         ) : (
           <p className="text-[12px] text-faint">{t('tok.none')}</p>
         )

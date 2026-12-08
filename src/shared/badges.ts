@@ -24,19 +24,99 @@ export interface BgFlag {
   glyph: string
 }
 
+export interface BgBadge {
+  icon: string
+  label: string
+}
+
+export interface BgNameplate {
+  /** Animated art of the nameplate collectible (webm). */
+  url: string
+  /** Static frame fallback (png). */
+  still: string
+  /** Accessibility description — tooltip only, never shown as text. */
+  label: string | null
+  palette: string | null
+}
+
+/** Discord "Display Name Style" collectible — tints/animates the display name. */
+export interface BgNameStyle {
+  /** Font family id (see Discord's font table; 10 = SINISTRE, 11 = default…). */
+  fontId: number
+  /** Effect id (1 SOLID, 2 GRADIENT, 3 NEON, 4 TOON, 5 POP, 6 GLOW, 7 PRISM…). */
+  effectId: number
+  /** Packed RGB ints, 1–5 depending on the effect. */
+  colors: number[]
+}
+
+/** One layer image of a profile-frame collectible. */
+export interface BgFrameLayer {
+  src: string
+  /** 'back' renders behind the card, 'front' over it. */
+  z: 'front' | 'back'
+  /** Which edge the layer hangs from. */
+  anchor: 'top' | 'bottom'
+}
+
+/**
+ * Profile frame (type-3 collectible) that wraps the whole profile card. The
+ * overflow/innerWidth metrics are in the frame's design units (innerWidth px
+ * wide) and scale to the rendered card width.
+ */
+export interface BgFrame {
+  layers: BgFrameLayer[]
+  innerWidth: number
+  overflowTop: number
+  overflowBottom: number
+  overflowHorizontal: number
+}
+
+/** Guild "tag" identity (the little COZY-style badge next to the name). */
+export interface BgGuildTag {
+  tag: string
+  badge: string | null
+}
+
 export interface BgProfile {
   id: string | null
   username: string | null
   globalName: string | null
   avatar: string | null
+  decoration: string | null
   banner: string | null
   accentColor: number | null
+  themeColors: [number, number] | null
+  /** Animated profile effect overlay (APNG), if the account has one. */
+  effect: string | null
+  /** Static fallback frame for the effect (reduced-motion / thumbnail). */
+  effectStatic: string | null
+  /** Collectible nameplate shown behind the name, if any. */
+  nameplate: BgNameplate | null
+  /** Display-name-style collectible (font + effect + colours), if any. */
+  nameStyle: BgNameStyle | null
+  /** Profile-frame collectible wrapping the card, if any. */
+  frame: BgFrame | null
+  /** Guild tag identity (COZY-style badge), if enabled. */
+  guildTag: BgGuildTag | null
   bio: string | null
   pronouns: string | null
   createdAt: string | null
   nitro: string | null
+  badges: BgBadge[]
   flags: BgFlag[]
   orbs: BgOrb[]
+}
+
+export type BgStatus = 'online' | 'idle' | 'dnd' | 'offline'
+
+/** Live presence, only obtainable over the gateway (not REST). */
+export interface BgPresence {
+  status: BgStatus
+  customStatus: string | null
+  customEmoji: { id: string | null; name: string | null; animated: boolean } | null
+  activity: string | null
+  /** gateway link state, so the UI can show "connecting"/"offline" honestly */
+  link: 'connecting' | 'live' | 'offline'
 }
 
 export type BgLogLevel = 'info' | 'ok' | 'warn' | 'error' | 'sent'
@@ -61,6 +141,7 @@ export interface BgState {
   streamLive: boolean
   totals: { games: number; hours: number; streamHours: number }
   profile: BgProfile | null
+  presence: BgPresence | null
   logs: BgLog[]
 }
 

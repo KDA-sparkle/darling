@@ -16,8 +16,8 @@ export function registerIpc(): void {
   ipcMain.handle(IPC.settingsSet, (_e, patch: Partial<Settings>): Settings => writeSettings(patch))
 
   ipcMain.handle(IPC.vaultList, () => listEntries())
-  ipcMain.handle(IPC.vaultAdd, (_e, label: string, token: string, username: string | null) =>
-    addEntry(label, token, username)
+  ipcMain.handle(IPC.vaultAdd, (_e, label: string, token: string, username: string | null, cookie: string | null) =>
+    addEntry(label, token, username, cookie)
   )
   ipcMain.handle(IPC.vaultReveal, (_e, id: string) => revealEntry(id))
   ipcMain.handle(IPC.vaultRemove, (_e, id: string) => removeEntry(id))

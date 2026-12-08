@@ -1,10 +1,11 @@
 import { app, BrowserWindow, dialog, ipcMain } from 'electron'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { BG, type BgImport, type BgLog, type BgLogLevel, type BgResult, type BgRunning, type BgState } from '@shared/badges'
-import { revealEntry } from '../../vault'
+import { BG, type BgImport, type BgLog, type BgLogLevel, type BgPresence, type BgResult, type BgRunning, type BgState } from '@shared/badges'
+import { revealEntry, revealEntrySecret, setEntrySecret } from '../../vault'
 import { loadGames, type BgGame } from './catalog'
 import { fetchProfile } from './profile'
+import { startPresenceGateway, type PresenceGateway } from './gateway'
 import { generateFingerprint } from './fingerprint'
 import {
   ScienceClient,
@@ -27,9 +28,11 @@ const STREAM_HEARTBEAT_MS = 60_000
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
 const rid = (): string => Math.random().toString(36).slice(2)
 
+// Global, account-agnostic state. The cf_clearance cookie + activity
+// fingerprint are NOT here any more: they are bound to each account (the vault
+// entry) and loaded on connect, so one account never reuses another's device
+// identity. Raw (un-saved) tokens keep them in memory for the session only.
 interface Persisted {
-  cookie: string
-  fingerprint: string
   usedGames: string[]
   totalGames: number
   totalHours: number
@@ -40,8 +43,6 @@ interface Persisted {
 
 function defaults(): Persisted {
   return {
-    cookie: '',
-    fingerprint: '',
     usedGames: [],
     totalGames: 0,
     totalHours: 0,
@@ -77,6 +78,13 @@ export function setupBadges(getWindow: () => BrowserWindow | null): () => void {
   // ---- in-memory (token never persisted here: it comes from the vault) ----
   let token = ''
   let user: string | null = null
+  // The account currently connected, when it is a saved vault entry — this is
+  // what binds the cookie/fingerprint to the right account.
+  let connectedVaultId: string | null = null
+  // Device secrets for the connected account (loaded from its vault entry, or
+  // held in memory for a raw pasted token).
+  let sessCookie = ''
+  let sessFingerprint = ''
   let analyticsToken = ''
   let fetchedAt = 0
   let games: BgGame[] = []
@@ -85,11 +93,13 @@ export function setupBadges(getWindow: () => BrowserWindow | null): () => void {
   let streamLive = false
   let streamAbort = false
   let profile: BgState['profile'] = null
+  let presence: BgPresence | null = null
+  let gateway: PresenceGateway | null = null
 
   const ctx: ScienceCtx = {
     token: '',
-    cookie: p.cookie,
-    fingerprint: p.fingerprint,
+    cookie: '',
+    fingerprint: '',
     analyticsToken: '',
     superProps: '',
     heartbeatSession: '',
@@ -97,17 +107,23 @@ export function setupBadges(getWindow: () => BrowserWindow | null): () => void {
   }
   let client: ScienceClient | null = null
 
+  // Persist a device secret onto the connected account's vault entry (auto-link).
+  const bindSecret = (kind: 'cookie' | 'fingerprint', value: string): void => {
+    if (connectedVaultId) setEntrySecret(connectedVaultId, kind, value)
+  }
+
   const state = (): BgState => ({
     hasToken: !!token,
     user,
-    hasCookie: !!p.cookie.trim(),
-    hasFingerprint: !!p.fingerprint,
+    hasCookie: !!sessCookie.trim(),
+    hasFingerprint: !!sessFingerprint,
     gamesLoaded: games.length,
     authReady: !!analyticsToken,
     running,
     streamLive,
     totals: { games: p.totalGames, hours: p.totalHours, streamHours: p.totalStreamHours },
     profile,
+    presence,
     logs: logs.slice(-300)
   })
 
@@ -137,8 +153,8 @@ export function setupBadges(getWindow: () => BrowserWindow | null): () => void {
     ctx.launchSignature = rid() + '-' + rid()
     ctx.superProps = buildSuperProps(props, ctx.launchSignature, ctx.heartbeatSession)
     ctx.token = token
-    ctx.cookie = p.cookie
-    ctx.fingerprint = p.fingerprint
+    ctx.cookie = sessCookie
+    ctx.fingerprint = sessFingerprint
     client = new ScienceClient(ctx)
   }
 
@@ -212,6 +228,21 @@ export function setupBadges(getWindow: () => BrowserWindow | null): () => void {
     return t || null
   }
 
+  // Load the connected account's device secrets: from its vault entry when it is
+  // a saved account, otherwise start clean (a raw token has no bound identity).
+  const loadSecretsFor = (vaultId: string | null): void => {
+    connectedVaultId = vaultId
+    if (vaultId) {
+      sessCookie = revealEntrySecret(vaultId, 'cookie') ?? ''
+      sessFingerprint = revealEntrySecret(vaultId, 'fingerprint') ?? ''
+    } else {
+      sessCookie = ''
+      sessFingerprint = ''
+    }
+    ctx.cookie = sessCookie
+    ctx.fingerprint = sessFingerprint
+  }
+
   const refreshProfileInner = async (): Promise<void> => {
     if (!token) return
     try {
@@ -222,6 +253,24 @@ export function setupBadges(getWindow: () => BrowserWindow | null): () => void {
     }
   }
 
+  const stopGateway = (): void => {
+    gateway?.stop()
+    gateway = null
+    presence = null
+  }
+
+  // Live presence (status / custom status / activity) only exists over the
+  // gateway; the REST profile can't carry it. Start a read-only link.
+  const startGateway = (): void => {
+    stopGateway()
+    if (!token || !ctx.superProps) return
+    presence = { status: 'offline', customStatus: null, customEmoji: null, activity: null, link: 'connecting' }
+    gateway = startPresenceGateway(token, ctx.superProps, (p) => {
+      presence = p
+      emit()
+    })
+  }
+
   // ------------------------------------------------------------- handlers
   ipcMain.handle(BG.getState, () => state())
 
@@ -230,6 +279,8 @@ export function setupBadges(getWindow: () => BrowserWindow | null): () => void {
     if (!t) return { ok: false, error: 'No token provided' }
     token = t
     ctx.token = t
+    // Bind this session to the account's own cookie + fingerprint.
+    loadSecretsFor(opts.vaultId ?? null)
     try {
       if (!games.length) {
         log('info', 'games', 'chargement du catalogue…')
@@ -240,6 +291,7 @@ export function setupBadges(getWindow: () => BrowserWindow | null): () => void {
       user = userIdFromToken(t) || null
       log('ok', 'auth', 'prêt')
       void refreshProfileInner()
+      startGateway()
       if (profile?.username) user = profile.username
       emit()
       return { ok: true, user: user ?? undefined }
@@ -252,9 +304,15 @@ export function setupBadges(getWindow: () => BrowserWindow | null): () => void {
 
   ipcMain.handle(BG.forget, () => {
     streamAbort = true
+    stopGateway()
     token = ''
     ctx.token = ''
     user = null
+    connectedVaultId = null
+    sessCookie = ''
+    sessFingerprint = ''
+    ctx.cookie = ''
+    ctx.fingerprint = ''
     analyticsToken = ''
     ctx.analyticsToken = ''
     fetchedAt = 0
@@ -265,10 +323,10 @@ export function setupBadges(getWindow: () => BrowserWindow | null): () => void {
   })
 
   ipcMain.handle(BG.setCookie, (_e, cookie: string) => {
-    p.cookie = (cookie ?? '').trim()
-    ctx.cookie = p.cookie
-    persist()
-    log('ok', 'cookie', p.cookie ? 'enregistré' : 'effacé')
+    sessCookie = (cookie ?? '').trim()
+    ctx.cookie = sessCookie
+    bindSecret('cookie', sessCookie)
+    log('ok', 'cookie', sessCookie ? 'enregistré' : 'effacé')
     return state()
   })
 
@@ -287,9 +345,9 @@ export function setupBadges(getWindow: () => BrowserWindow | null): () => void {
     try {
       const uid = userIdFromToken(token)
       const fp = await generateFingerprint(uid, opts)
-      p.fingerprint = fp
+      sessFingerprint = fp
       ctx.fingerprint = fp
-      persist()
+      bindSecret('fingerprint', fp)
       log('ok', 'fingerprint', 'généré')
       emit()
       return { ok: true }
@@ -306,7 +364,7 @@ export function setupBadges(getWindow: () => BrowserWindow | null): () => void {
 
   ipcMain.handle(BG.gameHours, async (_e, opts: { count: number; hours: number }): Promise<BgResult> => {
     if (!token) return { ok: false, error: 'No token' }
-    if (!p.cookie.trim()) return { ok: false, error: 'cookie-missing' }
+    if (!sessCookie.trim()) return { ok: false, error: 'cookie-missing' }
     if (running) return { ok: false, error: 'busy' }
     try {
       await ensureAuth()
@@ -342,7 +400,7 @@ export function setupBadges(getWindow: () => BrowserWindow | null): () => void {
 
   ipcMain.handle(BG.gamesPlayed, async (_e, opts: { count: number }): Promise<BgResult> => {
     if (!token) return { ok: false, error: 'No token' }
-    if (!p.cookie.trim()) return { ok: false, error: 'cookie-missing' }
+    if (!sessCookie.trim()) return { ok: false, error: 'cookie-missing' }
     if (running) return { ok: false, error: 'busy' }
     try {
       await ensureAuth()
@@ -350,7 +408,7 @@ export function setupBadges(getWindow: () => BrowserWindow | null): () => void {
       emit()
       const n = Math.min(Math.max(1, opts.count), games.length)
       const selected = selectGames(n)
-      if (!p.fingerprint) log('warn', 'fingerprint', 'non défini · crédit incertain')
+      if (!sessFingerprint) log('warn', 'fingerprint', 'non défini · crédit incertain')
       log('info', 'games_played', `${selected.length} jeux (1 min)`)
       const build = (g: BgGame): Record<string, unknown>[] => {
         const endTs = Date.now() - Math.floor(Math.random() * 30 * 86_400_000)
@@ -375,7 +433,7 @@ export function setupBadges(getWindow: () => BrowserWindow | null): () => void {
     BG.stream,
     async (_e, opts: { hours: number; live: boolean; guildId?: string; channelId?: string }): Promise<BgResult> => {
       if (!token) return { ok: false, error: 'No token' }
-      if (!p.cookie.trim()) return { ok: false, error: 'cookie-missing' }
+      if (!sessCookie.trim()) return { ok: false, error: 'cookie-missing' }
       if (running) return { ok: false, error: 'busy' }
       const totalH = Number(opts.hours)
       if (!(totalH > 0)) return { ok: false, error: 'hours must be > 0' }
@@ -477,13 +535,15 @@ export function setupBadges(getWindow: () => BrowserWindow | null): () => void {
     if (!data || typeof data !== 'object') return { ok: false, error: 'invalid-file' }
     let changed = 0
     if (typeof data.cookie === 'string' && data.cookie.trim()) {
-      p.cookie = data.cookie.trim()
-      ctx.cookie = p.cookie
+      sessCookie = data.cookie.trim()
+      ctx.cookie = sessCookie
+      bindSecret('cookie', sessCookie)
       changed++
     }
     if (typeof data.fingerprint === 'string' && data.fingerprint.length >= 40) {
-      p.fingerprint = data.fingerprint
-      ctx.fingerprint = data.fingerprint
+      sessFingerprint = data.fingerprint
+      ctx.fingerprint = sessFingerprint
+      bindSecret('fingerprint', sessFingerprint)
       changed++
     }
     if (Array.isArray(data.used_games)) {
@@ -502,8 +562,17 @@ export function setupBadges(getWindow: () => BrowserWindow | null): () => void {
 
   ipcMain.handle(BG.clear, () => {
     streamAbort = true
+    stopGateway()
+    // Clear this account's bound secrets too (not just the in-memory session).
+    if (connectedVaultId) {
+      setEntrySecret(connectedVaultId, 'cookie', '')
+      setEntrySecret(connectedVaultId, 'fingerprint', '')
+    }
     token = ''
     user = null
+    connectedVaultId = null
+    sessCookie = ''
+    sessFingerprint = ''
     analyticsToken = ''
     profile = null
     Object.assign(p, defaults())
@@ -516,6 +585,7 @@ export function setupBadges(getWindow: () => BrowserWindow | null): () => void {
 
   return () => {
     streamAbort = true
+    stopGateway()
     ipcMain.removeHandler(BG.getState)
     ipcMain.removeHandler(BG.useToken)
     ipcMain.removeHandler(BG.forget)

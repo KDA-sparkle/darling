@@ -33,6 +33,20 @@ const MESSAGES = {
     tokenInvalid: 'Token invalide',
     discordUnreachable: 'Discord injoignable, réessaie',
     noToken: 'Aucun token enregistré',
+    // PLAY_ACTIVITY (stream_key)
+    actNoApp: "{name} : pas d'application_id (activité), skip",
+    actNoUser: '{name} : identifiant de compte introuvable, skip',
+    actNoStreamKey: '{name} : aucune stream_key possible (ni MP ni salon vocal)',
+    actStart: '▶ activité {name} — {value}/{target}s',
+    actNoCredit: '{name} : Discord ne crédite rien (activité), abandon',
+    actDone: 'Activité terminée : {name}',
+    // ACHIEVEMENT_IN_ACTIVITY (bypass OAuth + discordsays)
+    achSkipped: '{name} : succès en activité sauté (bypass désactivé)',
+    achBadApp: '{name} : application_id invalide',
+    achAgeGated: '{name} : activité age-gated ou délistée (403), skip',
+    achForged: 'Succès forgé : {name}',
+    achError: '{name} : {error}',
+    achRevoked: 'Autorisation OAuth révoquée ({id})',
   },
   en: {
     stopRequested: 'Stop requested…',
@@ -65,6 +79,20 @@ const MESSAGES = {
     tokenInvalid: 'Invalid token',
     discordUnreachable: 'Discord unreachable, try again',
     noToken: 'No token saved',
+    // PLAY_ACTIVITY (stream_key)
+    actNoApp: '{name}: no application_id (activity), skip',
+    actNoUser: '{name}: account id not found, skip',
+    actNoStreamKey: '{name}: no stream_key available (no DM nor voice channel)',
+    actStart: '▶ activity {name} — {value}/{target}s',
+    actNoCredit: "{name}: Discord credits nothing (activity), giving up",
+    actDone: 'Activity done: {name}',
+    // ACHIEVEMENT_IN_ACTIVITY (OAuth + discordsays bypass)
+    achSkipped: '{name}: achievement-in-activity skipped (bypass off)',
+    achBadApp: '{name}: invalid application_id',
+    achAgeGated: '{name}: age-gated or delisted activity (403), skip',
+    achForged: 'Achievement forged: {name}',
+    achError: '{name}: {error}',
+    achRevoked: 'OAuth grant revoked ({id})',
   },
 };
 
