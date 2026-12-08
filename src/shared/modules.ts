@@ -7,6 +7,7 @@ export type ModuleId =
   | 'badges'
   | 'autobump'
   | 'twitch'
+  | 'dbsearch'
   | 'fakegames'
   | 'activity'
   | 'tracker'
@@ -108,6 +109,16 @@ export const MODULES: ModuleMeta[] = [
     group: 'automation',
     needsToken: false,
     origin: 'twitch notif',
+    status: 'ready'
+  },
+  {
+    id: 'dbsearch',
+    nameKey: 'mod.dbsearch.name',
+    descKey: 'mod.dbsearch.desc',
+    icon: 'Database',
+    group: 'organize',
+    needsToken: false,
+    origin: 'db search',
     status: 'ready'
   }
 ]

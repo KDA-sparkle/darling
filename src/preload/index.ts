@@ -6,6 +6,7 @@ import { QF2, type QuestFarmApi, type QfEvent } from '@shared/questfarm'
 import { AB, type AutoBumpApi, type AbLog, type AbTask } from '@shared/autobump'
 import { BG, type BadgesApi, type BgState } from '@shared/badges'
 import { TW, type TwApi, type TwState } from '@shared/twitch'
+import { DS, type DsApi, type DsProgress } from '@shared/dbsearch'
 import type { Api as TrackerApi, InvokeChannel, PushChannel } from '@tracker-shared/ipc'
 
 // ----------------------------------------------------------------- suite core
@@ -206,3 +207,16 @@ const twitch: TwApi = {
   }
 }
 contextBridge.exposeInMainWorld('twitch', twitch)
+
+// ------------------------------------------------ DB Search module bridge
+const dbsearch: DsApi = {
+  pickFolder: () => ipcRenderer.invoke(DS.pickFolder),
+  search: (opts) => ipcRenderer.invoke(DS.search, opts),
+  cancel: () => ipcRenderer.invoke(DS.cancel),
+  onProgress: (cb) => {
+    const handler = (_e: IpcRendererEvent, p: DsProgress): void => cb(p)
+    ipcRenderer.on(DS.progress, handler)
+    return () => ipcRenderer.removeListener(DS.progress, handler)
+  }
+}
+contextBridge.exposeInMainWorld('dbsearch', dbsearch)
