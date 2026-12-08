@@ -10,6 +10,27 @@ sidebar, a custom title bar, a sober default theme and a toggleable **yandere** 
 
 ---
 
+## 📸 Aperçu / Screenshots
+
+| Thème sobre · *sober theme* | Thème yandere ♡ |
+|:--:|:--:|
+| ![Dashboard — sober theme](docs/screenshots/dashboard-sober.png) | ![Dashboard — yandere theme](docs/screenshots/dashboard-yandere.png) |
+
+<details>
+<summary><b>Plus de captures · More screenshots</b></summary>
+
+<br>
+
+| | |
+|:--:|:--:|
+| **Badges** (profil live)<br>![Badges](docs/screenshots/badges-sober.png) | **Quest Farm**<br>![Quest Farm](docs/screenshots/questfarm-sober.png) |
+| **Suivi de quêtes · Tracker**<br>![Tracker](docs/screenshots/tracker-sober.png) | **Réglages · Settings**<br>![Settings](docs/screenshots/settings-sober.png) |
+| **Réglages — yandere**<br>![Settings — yandere](docs/screenshots/settings-yandere.png) | **Badges — yandere**<br>![Badges — yandere](docs/screenshots/badges-yandere.png) |
+
+</details>
+
+---
+
 ## English
 
 ### ⚠️ Read first
