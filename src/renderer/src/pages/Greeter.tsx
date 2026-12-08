@@ -16,20 +16,20 @@ import { useApp } from '../lib/store'
 import { cx } from '../lib/format'
 import { Card, ConsoleBox, Field, PageHeader, SectionTitle, Toggle } from '../components/ui'
 import {
-  AP_DEFAULT_MESSAGES,
-  type ApGuildChannels,
-  type ApState,
-  type ApWelcome
-} from '@shared/apollo'
+  GR_DEFAULT_MESSAGES,
+  type GrGuildChannels,
+  type GrState,
+  type GrWelcome
+} from '@shared/greeter'
 
-const LINK_COLOR: Record<ApState['bots'][number]['link'], string> = {
+const LINK_COLOR: Record<GrState['bots'][number]['link'], string> = {
   live: 'bg-ok',
   connecting: 'bg-warn animate-pulse',
   offline: 'bg-faint'
 }
 
 // ------------------------------------------------------------------ bots card
-function BotsCard({ s, refresh }: { s: ApState; refresh: () => void }): ReactNode {
+function BotsCard({ s, refresh }: { s: GrState; refresh: () => void }): ReactNode {
   const { t } = useApp()
   const [label, setLabel] = useState('')
   const [token, setToken] = useState('')
@@ -41,14 +41,14 @@ function BotsCard({ s, refresh }: { s: ApState; refresh: () => void }): ReactNod
     setBusy(true)
     setMsg(null)
     try {
-      const r = await window.apollo.addBot(label, token)
+      const r = await window.greeter.addBot(label, token)
       if (r.ok) {
         setLabel('')
         setToken('')
-        setMsg(t('ap.bots.added'))
+        setMsg(t('gr.bots.added'))
         refresh()
       } else {
-        setMsg(t('ap.bots.invalid'))
+        setMsg(t('gr.bots.invalid'))
       }
     } finally {
       setBusy(false)
@@ -57,9 +57,9 @@ function BotsCard({ s, refresh }: { s: ApState; refresh: () => void }): ReactNod
 
   return (
     <Card className="space-y-4">
-      <SectionTitle title={t('ap.bots.title')} hint={t('ap.bots.hint')} />
+      <SectionTitle title={t('gr.bots.title')} hint={t('gr.bots.hint')} />
       {s.bots.length === 0 ? (
-        <p className="text-[12.5px] text-faint">{t('ap.bots.none')}</p>
+        <p className="text-[12.5px] text-faint">{t('gr.bots.none')}</p>
       ) : (
         <div className="space-y-2">
           {s.bots.map((b) => (
@@ -81,8 +81,8 @@ function BotsCard({ s, refresh }: { s: ApState; refresh: () => void }): ReactNod
               />
               <button
                 className="btn-ghost !px-2 !py-1.5 hover:!text-danger"
-                title={t('ap.bots.remove')}
-                onClick={() => window.apollo.removeBot(b.id).then(refresh)}
+                title={t('gr.bots.remove')}
+                onClick={() => window.greeter.removeBot(b.id).then(refresh)}
               >
                 <Trash2 className="size-4" />
               </button>
@@ -92,10 +92,10 @@ function BotsCard({ s, refresh }: { s: ApState; refresh: () => void }): ReactNod
       )}
 
       <div className="space-y-2.5 border-t border-line/[0.06] pt-4">
-        <Field label={t('ap.bots.label')}>
-          <input className="input" value={label} onChange={(e) => setLabel(e.target.value)} placeholder="Apollo" />
+        <Field label={t('gr.bots.label')}>
+          <input className="input" value={label} onChange={(e) => setLabel(e.target.value)} placeholder="Greeter" />
         </Field>
-        <Field label={t('ap.bots.token')} hint={t('ap.bots.tokenHint')}>
+        <Field label={t('gr.bots.token')} hint={t('gr.bots.tokenHint')}>
           <input
             className="input"
             type="password"
@@ -107,7 +107,7 @@ function BotsCard({ s, refresh }: { s: ApState; refresh: () => void }): ReactNod
         <div className="flex items-center justify-between gap-3">
           {msg && <span className="text-[11.5px] text-muted">{msg}</span>}
           <button className="btn-primary ml-auto" disabled={busy || !token.trim()} onClick={add}>
-            <Plus className="size-4" /> {t('ap.bots.add')}
+            <Plus className="size-4" /> {t('gr.bots.add')}
           </button>
         </div>
       </div>
@@ -121,16 +121,16 @@ function WelcomeForm({
   edit,
   onDone
 }: {
-  s: ApState
-  edit: ApWelcome | null
+  s: GrState
+  edit: GrWelcome | null
   onDone: () => void
 }): ReactNode {
   const { t } = useApp()
   const [botId, setBotId] = useState(edit?.botId ?? s.bots[0]?.id ?? '')
-  const [guilds, setGuilds] = useState<ApGuildChannels[]>([])
+  const [guilds, setGuilds] = useState<GrGuildChannels[]>([])
   const [guildId, setGuildId] = useState(edit?.guildId ?? '')
   const [channelIds, setChannelIds] = useState<string[]>(edit?.channelIds ?? [])
-  const [messages, setMessages] = useState((edit?.messages ?? AP_DEFAULT_MESSAGES).join('\n'))
+  const [messages, setMessages] = useState((edit?.messages ?? GR_DEFAULT_MESSAGES).join('\n'))
   const [pingUser, setPingUser] = useState(edit?.pingUser ?? true)
   const [autoDelete, setAutoDelete] = useState(edit?.autoDeleteSec ?? 0)
   const [loading, setLoading] = useState(false)
@@ -138,7 +138,7 @@ function WelcomeForm({
   const loadGuilds = (id: string): void => {
     if (!id) return
     setLoading(true)
-    window.apollo
+    window.greeter
       .listGuilds(id)
       .then(setGuilds)
       .catch(() => setGuilds([]))
@@ -159,7 +159,7 @@ function WelcomeForm({
       .map((m) => m.trim())
       .filter(Boolean)
     if (!botId || !guildId || channelIds.length === 0 || msgs.length === 0) return
-    await window.apollo.saveWelcome({
+    await window.greeter.saveWelcome({
       id: edit?.id,
       botId,
       guildId,
@@ -174,9 +174,9 @@ function WelcomeForm({
 
   return (
     <Card className="space-y-4">
-      <SectionTitle title={edit ? t('ap.welcome.edit') : t('ap.welcome.add')} />
+      <SectionTitle title={edit ? t('gr.welcome.edit') : t('gr.welcome.add')} />
       <div className="grid gap-4 sm:grid-cols-2">
-        <Field label={t('ap.welcome.bot')}>
+        <Field label={t('gr.welcome.bot')}>
           <select
             className="input"
             value={botId}
@@ -194,7 +194,7 @@ function WelcomeForm({
             ))}
           </select>
         </Field>
-        <Field label={t('ap.welcome.guild')}>
+        <Field label={t('gr.welcome.guild')}>
           <div className="flex gap-2">
             <select
               className="input"
@@ -204,7 +204,7 @@ function WelcomeForm({
                 setChannelIds([])
               }}
             >
-              <option value="">{t('ap.welcome.pickGuild')}</option>
+              <option value="">{t('gr.welcome.pickGuild')}</option>
               {guilds.map((g) => (
                 <option key={g.guildId} value={g.guildId}>
                   {g.guildName}
@@ -215,7 +215,7 @@ function WelcomeForm({
               className="btn-quiet !px-2.5"
               onClick={() => loadGuilds(botId)}
               disabled={loading || !botId}
-              title={t('ap.welcome.reload')}
+              title={t('gr.welcome.reload')}
             >
               <RefreshCw className={cx('size-4', loading && 'animate-spin')} />
             </button>
@@ -225,9 +225,9 @@ function WelcomeForm({
 
       {guildId && (
         <div>
-          <div className="mb-2 text-[12.5px] font-medium text-ink">{t('ap.welcome.channels')}</div>
+          <div className="mb-2 text-[12.5px] font-medium text-ink">{t('gr.welcome.channels')}</div>
           {!activeGuild || activeGuild.channels.length === 0 ? (
-            <p className="text-[11.5px] text-faint">{t('ap.welcome.noChannels')}</p>
+            <p className="text-[11.5px] text-faint">{t('gr.welcome.noChannels')}</p>
           ) : (
             <div className="flex max-h-40 flex-wrap gap-1.5 overflow-y-auto rounded-lg border border-line/[0.06] bg-black/20 p-3">
               {activeGuild.channels.map((c) => (
@@ -249,17 +249,17 @@ function WelcomeForm({
         </div>
       )}
 
-      <Field label={t('ap.welcome.messages')} hint={t('ap.welcome.messagesHint')}>
+      <Field label={t('gr.welcome.messages')} hint={t('gr.welcome.messagesHint')}>
         <textarea
           className="input min-h-[96px] resize-y font-mono text-[12px] leading-relaxed"
           value={messages}
           onChange={(e) => setMessages(e.target.value)}
-          placeholder={AP_DEFAULT_MESSAGES.join('\n')}
+          placeholder={GR_DEFAULT_MESSAGES.join('\n')}
         />
       </Field>
 
       <div className="grid gap-4 sm:grid-cols-2">
-        <Field label={t('ap.welcome.autoDelete')} hint={t('ap.welcome.autoDeleteHint')}>
+        <Field label={t('gr.welcome.autoDelete')} hint={t('gr.welcome.autoDeleteHint')}>
           <input
             type="number"
             min={0}
@@ -269,21 +269,21 @@ function WelcomeForm({
           />
         </Field>
         <div className="flex items-end justify-between pb-1.5">
-          <span className="text-[12.5px] text-ink">{t('ap.welcome.ping')}</span>
+          <span className="text-[12.5px] text-ink">{t('gr.welcome.ping')}</span>
           <Toggle on={pingUser} onChange={setPingUser} />
         </div>
       </div>
 
       <div className="flex justify-end gap-2">
         <button className="btn-ghost" onClick={onDone}>
-          {t('ap.welcome.cancel')}
+          {t('gr.welcome.cancel')}
         </button>
         <button
           className="btn-primary"
           disabled={!botId || !guildId || channelIds.length === 0 || !messages.trim()}
           onClick={save}
         >
-          {t('ap.welcome.save')}
+          {t('gr.welcome.save')}
         </button>
       </div>
     </Card>
@@ -291,7 +291,7 @@ function WelcomeForm({
 }
 
 // ----------------------------------------------------------------- welcome row
-function WelcomeRow({ w, s, onEdit }: { w: ApWelcome; s: ApState; onEdit: () => void }): ReactNode {
+function WelcomeRow({ w, s, onEdit }: { w: GrWelcome; s: GrState; onEdit: () => void }): ReactNode {
   const { t } = useApp()
   const bot = s.bots.find((b) => b.id === w.botId)
   return (
@@ -308,32 +308,32 @@ function WelcomeRow({ w, s, onEdit }: { w: ApWelcome; s: ApState; onEdit: () => 
         </div>
         <div className="truncate text-[11px] text-faint">
           {bot?.label ?? '—'} · {w.channelIds.length} salon(s) · {w.messages.length} message(s)
-          {w.joinCount > 0 && ` · ${t('ap.welcome.joined', { n: w.joinCount })}`}
+          {w.joinCount > 0 && ` · ${t('gr.welcome.joined', { n: w.joinCount })}`}
         </div>
         {w.lastJoinName && (
           <div className="truncate text-[11px] text-muted">
-            {t('ap.welcome.last', { name: w.lastJoinName })}
+            {t('gr.welcome.last', { name: w.lastJoinName })}
           </div>
         )}
         {w.lastError && <div className="truncate text-[11px] text-danger">{w.lastError}</div>}
       </div>
       <button
         className="btn-ghost !px-2 !py-1.5"
-        title={t('ap.welcome.test')}
-        onClick={() => window.apollo.testWelcome(w.id)}
+        title={t('gr.welcome.test')}
+        onClick={() => window.greeter.testWelcome(w.id)}
       >
         <Send className="size-4 text-accent" />
       </button>
-      <span title={w.enabled ? t('ap.welcome.disable') : t('ap.welcome.enable')}>
-        <Toggle on={w.enabled} onChange={(v) => window.apollo.toggleWelcome(w.id, v)} />
+      <span title={w.enabled ? t('gr.welcome.disable') : t('gr.welcome.enable')}>
+        <Toggle on={w.enabled} onChange={(v) => window.greeter.toggleWelcome(w.id, v)} />
       </span>
-      <button className="btn-ghost !px-2 !py-1.5" onClick={onEdit} title={t('ap.welcome.edit')}>
+      <button className="btn-ghost !px-2 !py-1.5" onClick={onEdit} title={t('gr.welcome.edit')}>
         <Pencil className="size-4" />
       </button>
       <button
         className="btn-ghost !px-2 !py-1.5 hover:!text-danger"
-        title={t('ap.welcome.remove')}
-        onClick={() => window.apollo.removeWelcome(w.id)}
+        title={t('gr.welcome.remove')}
+        onClick={() => window.greeter.removeWelcome(w.id)}
       >
         <Trash2 className="size-4" />
       </button>
@@ -342,19 +342,19 @@ function WelcomeRow({ w, s, onEdit }: { w: ApWelcome; s: ApState; onEdit: () => 
 }
 
 // ------------------------------------------------------------------ page
-export function ApolloWelcome(): ReactNode {
+export function Greeter(): ReactNode {
   const { t } = useApp()
-  const [s, setS] = useState<ApState | null>(null)
+  const [s, setS] = useState<GrState | null>(null)
   const [adding, setAdding] = useState(false)
-  const [editing, setEditing] = useState<ApWelcome | null>(null)
+  const [editing, setEditing] = useState<GrWelcome | null>(null)
   const logRef = useRef<HTMLDivElement | null>(null)
 
   const refresh = (): void => {
-    window.apollo.getState().then(setS)
+    window.greeter.getState().then(setS)
   }
   useEffect(() => {
     refresh()
-    const off = window.apollo.onEvent(setS)
+    const off = window.greeter.onEvent(setS)
     return off
   }, [])
   useEffect(() => {
@@ -368,46 +368,46 @@ export function ApolloWelcome(): ReactNode {
     <div className="space-y-6">
       <PageHeader
         icon={<DoorOpen className="size-6" />}
-        title={t('mod.apollo.name')}
-        subtitle={t('mod.apollo.desc')}
+        title={t('mod.greeter.name')}
+        subtitle={t('mod.greeter.desc')}
       />
 
       <div className="panel flex items-start gap-3 p-4">
         <ShieldCheck className="mt-0.5 size-5 shrink-0 text-ok" />
-        <p className="text-[12.5px] leading-relaxed text-muted">{t('ap.clean')}</p>
+        <p className="text-[12.5px] leading-relaxed text-muted">{t('gr.clean')}</p>
       </div>
       {!s.encryptionOk && (
-        <div className="panel border border-danger/30 p-4 text-[12.5px] text-danger">{t('ap.encWarn')}</div>
+        <div className="panel border border-danger/30 p-4 text-[12.5px] text-danger">{t('gr.encWarn')}</div>
       )}
 
       <BotsCard s={s} refresh={refresh} />
 
       {!ready ? (
         <Card>
-          <p className="py-4 text-center text-[13px] text-faint">{t('ap.needSetup')}</p>
+          <p className="py-4 text-center text-[13px] text-faint">{t('gr.needSetup')}</p>
         </Card>
       ) : (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
           <div className="space-y-3">
             <div className="flex items-center justify-between">
-              <SectionTitle title={t('ap.welcome.title')} />
+              <SectionTitle title={t('gr.welcome.title')} />
               <div className="flex items-center gap-2">
                 {!adding && !editing && (
                   <button className="btn-quiet" onClick={() => setAdding(true)}>
-                    <Plus className="size-4" /> {t('ap.welcome.add')}
+                    <Plus className="size-4" /> {t('gr.welcome.add')}
                   </button>
                 )}
                 <button
                   className={s.running ? 'btn-ghost' : 'btn-primary'}
-                  onClick={() => (s.running ? window.apollo.stop() : window.apollo.start())}
+                  onClick={() => (s.running ? window.greeter.stop() : window.greeter.start())}
                 >
                   {s.running ? (
                     <>
-                      <Pause className="size-4" /> {t('ap.stop')}
+                      <Pause className="size-4" /> {t('gr.stop')}
                     </>
                   ) : (
                     <>
-                      <Play className="size-4" /> {t('ap.start')}
+                      <Play className="size-4" /> {t('gr.start')}
                     </>
                   )}
                 </button>
@@ -429,7 +429,7 @@ export function ApolloWelcome(): ReactNode {
               <Card>
                 <p className="flex flex-col items-center gap-2 py-6 text-center text-[13px] text-faint">
                   <Users className="size-6 opacity-40" />
-                  {t('ap.welcome.none')}
+                  {t('gr.welcome.none')}
                 </p>
               </Card>
             ) : (
@@ -441,7 +441,7 @@ export function ApolloWelcome(): ReactNode {
             )}
           </div>
 
-          <ConsoleBox title={t('ap.console')} heightClass="h-[60vh]" scrollRef={logRef}>
+          <ConsoleBox title={t('gr.console')} heightClass="h-[60vh]" scrollRef={logRef}>
             {s.logs.map((l, i) => (
               <div
                 key={i}

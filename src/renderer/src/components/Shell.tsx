@@ -16,7 +16,8 @@ import { AutoBump } from '../pages/AutoBump'
 import { Badges } from '../pages/Badges'
 import { TwitchNotif } from '../pages/TwitchNotif'
 import { DbSearch } from '../pages/DbSearch'
-import { ApolloWelcome } from '../pages/ApolloWelcome'
+import { Greeter } from '../pages/Greeter'
+import { Checker } from '../pages/Checker'
 
 export function Shell(): ReactNode {
   const { route, settings, updateSettings } = useApp()
@@ -37,7 +38,8 @@ export function Shell(): ReactNode {
   else if (route === 'badges') page = <Badges />
   else if (route === 'twitch') page = <TwitchNotif />
   else if (route === 'dbsearch') page = <DbSearch />
-  else if (route === 'apollo') page = <ApolloWelcome />
+  else if (route === 'greeter') page = <Greeter />
+  else if (route === 'checker') page = <Checker />
   else page = <ModulePlaceholder meta={MODULE_BY_ID[route]} />
 
   // These modules bring their own full-width layout, so they skip the centered wrapper.

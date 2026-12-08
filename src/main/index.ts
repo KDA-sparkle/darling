@@ -12,7 +12,8 @@ import { setupAutoBump } from './modules/autobump'
 import { setupBadges } from './modules/badges'
 import { setupTwitch } from './modules/twitch'
 import { setupDbSearch } from './modules/dbsearch'
-import { setupApollo } from './modules/apollo'
+import { setupGreeter } from './modules/greeter'
+import { setupChecker } from './modules/checker'
 import { setupTokenLogin } from './token-login'
 
 let stopTracker: (() => void) | null = null
@@ -23,7 +24,8 @@ let stopAutoBump: (() => void) | null = null
 let stopBadges: (() => void) | null = null
 let stopTwitch: (() => void) | null = null
 let stopDbSearch: (() => void) | null = null
-let stopApollo: (() => void) | null = null
+let stopGreeter: (() => void) | null = null
+let stopChecker: (() => void) | null = null
 let stopTokenLogin: (() => void) | null = null
 
 // Privileged custom schemes must be declared before the app is ready.
@@ -91,7 +93,8 @@ if (!gotLock) {
     stopBadges = setupBadges(() => mainWindow)
     stopTwitch = setupTwitch(() => mainWindow)
     stopDbSearch = setupDbSearch(() => mainWindow)
-    stopApollo = setupApollo(() => mainWindow)
+    stopGreeter = setupGreeter(() => mainWindow)
+    stopChecker = setupChecker(() => mainWindow)
     stopTokenLogin = setupTokenLogin(() => mainWindow)
     createWindow()
     app.on('activate', () => {
@@ -108,7 +111,8 @@ if (!gotLock) {
     stopBadges?.()
     stopTwitch?.()
     stopDbSearch?.()
-    stopApollo?.()
+    stopGreeter?.()
+    stopChecker?.()
     stopTokenLogin?.()
   })
 

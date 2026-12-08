@@ -3,15 +3,15 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import {
-  AP,
-  AP_DEFAULT_MESSAGES,
+  GR,
+  GR_DEFAULT_MESSAGES,
   renderWelcome,
-  type ApBot,
-  type ApGuildChannels,
-  type ApLog,
-  type ApState,
-  type ApWelcome
-} from '@shared/apollo'
+  type GrBot,
+  type GrGuildChannels,
+  type GrLog,
+  type GrState,
+  type GrWelcome
+} from '@shared/greeter'
 import { startBotGateway, type BotGateway, type GuildInfo, type MemberAdd } from './gateway'
 
 const DISCORD_API = 'https://discord.com/api/v10'
@@ -27,7 +27,7 @@ interface StoredBot {
 }
 interface Store {
   bots: StoredBot[]
-  welcomes: ApWelcome[]
+  welcomes: GrWelcome[]
   running: boolean
 }
 
@@ -54,8 +54,8 @@ const decStr = (b64: string): string | null => {
 const iconUrl = (guildId: string, icon: string | null): string | null =>
   icon ? `https://cdn.discordapp.com/icons/${guildId}/${icon}.png?size=32` : null
 
-export function setupApollo(getWindow: () => BrowserWindow | null): () => void {
-  const dir = join(app.getPath('userData'), 'apollo')
+export function setupGreeter(getWindow: () => BrowserWindow | null): () => void {
+  const dir = join(app.getPath('userData'), 'greeter')
   const storePath = join(dir, 'store.json')
 
   const load = (): Store => {
@@ -76,15 +76,15 @@ export function setupApollo(getWindow: () => BrowserWindow | null): () => void {
     }
   }
 
-  let logs: ApLog[] = []
+  let logs: GrLog[] = []
   // botId → live gateway connection (only while running).
   const gateways = new Map<string, BotGateway>()
   // botId → link state + guild list from its gateway.
-  const linkState = new Map<string, { link: ApBot['link']; detail: string | null }>()
+  const linkState = new Map<string, { link: GrBot['link']; detail: string | null }>()
   const botGuilds = new Map<string, GuildInfo[]>()
 
   // ----------------------------------------------------------------- state
-  const publicBot = (b: StoredBot): ApBot => {
+  const publicBot = (b: StoredBot): GrBot => {
     const ls = linkState.get(b.id)
     return {
       id: b.id,
@@ -97,7 +97,7 @@ export function setupApollo(getWindow: () => BrowserWindow | null): () => void {
     }
   }
 
-  const state = (): ApState => ({
+  const state = (): GrState => ({
     encryptionOk: encOk(),
     bots: store.bots.map(publicBot),
     welcomes: store.welcomes,
@@ -107,7 +107,7 @@ export function setupApollo(getWindow: () => BrowserWindow | null): () => void {
 
   const emit = (): void => {
     const win = getWindow()
-    if (win && !win.isDestroyed()) win.webContents.send(AP.event, state())
+    if (win && !win.isDestroyed()) win.webContents.send(GR.event, state())
   }
   const log = (level: string, text: string, guild: string | null = null): void => {
     logs.push({ level, text, guild, at: Date.now() })
@@ -133,7 +133,7 @@ export function setupApollo(getWindow: () => BrowserWindow | null): () => void {
   }
 
   // --------------------------------------------------------------- greeting
-  const greet = async (w: ApWelcome, m: MemberAdd): Promise<void> => {
+  const greet = async (w: GrWelcome, m: MemberAdd): Promise<void> => {
     if (!w.enabled) return
     const token = botTokenOf(w.botId)
     if (!token) {
@@ -141,7 +141,7 @@ export function setupApollo(getWindow: () => BrowserWindow | null): () => void {
       return
     }
     const pool = w.messages.filter((s) => s.trim())
-    const tpl = pool.length ? pool[Math.floor(Math.random() * pool.length)] : AP_DEFAULT_MESSAGES[0]
+    const tpl = pool.length ? pool[Math.floor(Math.random() * pool.length)] : GR_DEFAULT_MESSAGES[0]
     const content = renderWelcome(tpl, {
       user: m.globalName || m.username,
       mention: `<@${m.userId}>`,
@@ -232,9 +232,9 @@ export function setupApollo(getWindow: () => BrowserWindow | null): () => void {
   }
 
   // --------------------------------------------------------------- handlers
-  ipcMain.handle(AP.getState, () => state())
+  ipcMain.handle(GR.getState, () => state())
 
-  ipcMain.handle(AP.addBot, async (_e, label: string, token: string) => {
+  ipcMain.handle(GR.addBot, async (_e, label: string, token: string) => {
     if (!encOk()) return { ok: false, error: 'encryption-unavailable' }
     const clean = (token ?? '').trim()
     if (!clean) return { ok: false, error: 'empty-token' }
@@ -262,7 +262,7 @@ export function setupApollo(getWindow: () => BrowserWindow | null): () => void {
     }
   })
 
-  ipcMain.handle(AP.removeBot, (_e, id: string) => {
+  ipcMain.handle(GR.removeBot, (_e, id: string) => {
     store.bots = store.bots.filter((b) => b.id !== id)
     store.welcomes = store.welcomes.filter((w) => w.botId !== id)
     gateways.get(id)?.stop()
@@ -275,7 +275,7 @@ export function setupApollo(getWindow: () => BrowserWindow | null): () => void {
     return state()
   })
 
-  ipcMain.handle(AP.listGuilds, async (_e, botId: string): Promise<ApGuildChannels[]> => {
+  ipcMain.handle(GR.listGuilds, async (_e, botId: string): Promise<GrGuildChannels[]> => {
     const token = botTokenOf(botId)
     if (!token) return []
     try {
@@ -286,7 +286,7 @@ export function setupApollo(getWindow: () => BrowserWindow | null): () => void {
       const live = botGuilds.get(botId)
       const countOf = (id: string): number | null =>
         live?.find((g) => g.id === id)?.memberCount ?? null
-      const out: ApGuildChannels[] = []
+      const out: GrGuildChannels[] = []
       for (const g of guilds) {
         try {
           const cr = await discord(token, `/guilds/${g.id}/channels`)
@@ -311,7 +311,7 @@ export function setupApollo(getWindow: () => BrowserWindow | null): () => void {
     }
   })
 
-  ipcMain.handle(AP.saveWelcome, (_e, data: Partial<ApWelcome>): ApWelcome => {
+  ipcMain.handle(GR.saveWelcome, (_e, data: Partial<GrWelcome>): GrWelcome => {
     const existing = data.id ? store.welcomes.find((w) => w.id === data.id) : null
     if (existing) {
       Object.assign(existing, {
@@ -329,13 +329,13 @@ export function setupApollo(getWindow: () => BrowserWindow | null): () => void {
       emit()
       return existing
     }
-    const w: ApWelcome = {
+    const w: GrWelcome = {
       id: randomUUID(),
       botId: data.botId ?? '',
       guildId: data.guildId ?? '',
       guildName: data.guildName ?? '',
       channelIds: data.channelIds ?? [],
-      messages: data.messages?.length ? data.messages : [...AP_DEFAULT_MESSAGES],
+      messages: data.messages?.length ? data.messages : [...GR_DEFAULT_MESSAGES],
       pingUser: data.pingUser ?? true,
       autoDeleteSec: data.autoDeleteSec ?? 0,
       enabled: data.enabled ?? true,
@@ -351,7 +351,7 @@ export function setupApollo(getWindow: () => BrowserWindow | null): () => void {
     return w
   })
 
-  ipcMain.handle(AP.removeWelcome, (_e, id: string) => {
+  ipcMain.handle(GR.removeWelcome, (_e, id: string) => {
     store.welcomes = store.welcomes.filter((w) => w.id !== id)
     persist()
     if (store.running) startGateways()
@@ -359,7 +359,7 @@ export function setupApollo(getWindow: () => BrowserWindow | null): () => void {
     return state()
   })
 
-  ipcMain.handle(AP.toggleWelcome, (_e, id: string, enabled: boolean) => {
+  ipcMain.handle(GR.toggleWelcome, (_e, id: string, enabled: boolean) => {
     const w = store.welcomes.find((x) => x.id === id)
     if (w) {
       w.enabled = enabled
@@ -370,7 +370,7 @@ export function setupApollo(getWindow: () => BrowserWindow | null): () => void {
     return state()
   })
 
-  ipcMain.handle(AP.testWelcome, async (_e, id: string) => {
+  ipcMain.handle(GR.testWelcome, async (_e, id: string) => {
     const w = store.welcomes.find((x) => x.id === id)
     if (!w) return { ok: false, error: 'not-found' }
     const token = botTokenOf(w.botId)
@@ -397,7 +397,7 @@ export function setupApollo(getWindow: () => BrowserWindow | null): () => void {
     }
   })
 
-  ipcMain.handle(AP.start, () => {
+  ipcMain.handle(GR.start, () => {
     store.running = true
     persist()
     startGateways()
@@ -406,7 +406,7 @@ export function setupApollo(getWindow: () => BrowserWindow | null): () => void {
     return state()
   })
 
-  ipcMain.handle(AP.stop, () => {
+  ipcMain.handle(GR.stop, () => {
     store.running = false
     persist()
     stopGateways()
@@ -416,7 +416,7 @@ export function setupApollo(getWindow: () => BrowserWindow | null): () => void {
     return state()
   })
 
-  ipcMain.handle(AP.clearLogs, () => {
+  ipcMain.handle(GR.clearLogs, () => {
     logs = []
     emit()
     return state()
@@ -427,16 +427,16 @@ export function setupApollo(getWindow: () => BrowserWindow | null): () => void {
 
   return () => {
     stopGateways()
-    ipcMain.removeHandler(AP.getState)
-    ipcMain.removeHandler(AP.addBot)
-    ipcMain.removeHandler(AP.removeBot)
-    ipcMain.removeHandler(AP.listGuilds)
-    ipcMain.removeHandler(AP.saveWelcome)
-    ipcMain.removeHandler(AP.removeWelcome)
-    ipcMain.removeHandler(AP.toggleWelcome)
-    ipcMain.removeHandler(AP.testWelcome)
-    ipcMain.removeHandler(AP.start)
-    ipcMain.removeHandler(AP.stop)
-    ipcMain.removeHandler(AP.clearLogs)
+    ipcMain.removeHandler(GR.getState)
+    ipcMain.removeHandler(GR.addBot)
+    ipcMain.removeHandler(GR.removeBot)
+    ipcMain.removeHandler(GR.listGuilds)
+    ipcMain.removeHandler(GR.saveWelcome)
+    ipcMain.removeHandler(GR.removeWelcome)
+    ipcMain.removeHandler(GR.toggleWelcome)
+    ipcMain.removeHandler(GR.testWelcome)
+    ipcMain.removeHandler(GR.start)
+    ipcMain.removeHandler(GR.stop)
+    ipcMain.removeHandler(GR.clearLogs)
   }
 }

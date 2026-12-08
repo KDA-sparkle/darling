@@ -3,7 +3,8 @@ import type { AutoBumpApi } from '@shared/autobump'
 import type { BadgesApi } from '@shared/badges'
 import type { TwApi } from '@shared/twitch'
 import type { DsApi } from '@shared/dbsearch'
-import type { ApApi } from '@shared/apollo'
+import type { GrApi } from '@shared/greeter'
+import type { CkApi } from '@shared/checker'
 
 declare global {
   interface Window {
@@ -12,7 +13,8 @@ declare global {
     badges: BadgesApi
     twitch: TwApi
     dbsearch: DsApi
-    apollo: ApApi
+    greeter: GrApi
+    checker: CkApi
   }
 }
 

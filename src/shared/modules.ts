@@ -8,7 +8,8 @@ export type ModuleId =
   | 'autobump'
   | 'twitch'
   | 'dbsearch'
-  | 'apollo'
+  | 'greeter'
+  | 'checker'
   | 'fakegames'
   | 'activity'
   | 'tracker'
@@ -123,13 +124,23 @@ export const MODULES: ModuleMeta[] = [
     status: 'ready'
   },
   {
-    id: 'apollo',
-    nameKey: 'mod.apollo.name',
-    descKey: 'mod.apollo.desc',
+    id: 'greeter',
+    nameKey: 'mod.greeter.name',
+    descKey: 'mod.greeter.desc',
     icon: 'DoorOpen',
     group: 'automation',
     needsToken: false,
-    origin: 'apollo welcome bot',
+    origin: 'greeter welcome bot',
+    status: 'ready'
+  },
+  {
+    id: 'checker',
+    nameKey: 'mod.checker.name',
+    descKey: 'mod.checker.desc',
+    icon: 'AtSign',
+    group: 'organize',
+    needsToken: false,
+    origin: 'discord-checker',
     status: 'ready'
   }
 ]

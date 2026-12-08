@@ -7,7 +7,8 @@ import { AB, type AutoBumpApi, type AbLog, type AbTask } from '@shared/autobump'
 import { BG, type BadgesApi, type BgState } from '@shared/badges'
 import { TW, type TwApi, type TwState } from '@shared/twitch'
 import { DS, type DsApi, type DsProgress } from '@shared/dbsearch'
-import { AP, type ApApi, type ApState } from '@shared/apollo'
+import { GR, type GrApi, type GrState } from '@shared/greeter'
+import { CK, type CkApi, type CkState } from '@shared/checker'
 import type { Api as TrackerApi, InvokeChannel, PushChannel } from '@tracker-shared/ipc'
 
 // ----------------------------------------------------------------- suite core
@@ -222,23 +223,39 @@ const dbsearch: DsApi = {
 }
 contextBridge.exposeInMainWorld('dbsearch', dbsearch)
 
-// ------------------------------------------- Apollo welcome module bridge (bot)
-const apollo: ApApi = {
-  getState: () => ipcRenderer.invoke(AP.getState),
-  addBot: (label, token) => ipcRenderer.invoke(AP.addBot, label, token),
-  removeBot: (id) => ipcRenderer.invoke(AP.removeBot, id),
-  listGuilds: (botId) => ipcRenderer.invoke(AP.listGuilds, botId),
-  saveWelcome: (data) => ipcRenderer.invoke(AP.saveWelcome, data),
-  removeWelcome: (id) => ipcRenderer.invoke(AP.removeWelcome, id),
-  toggleWelcome: (id, enabled) => ipcRenderer.invoke(AP.toggleWelcome, id, enabled),
-  testWelcome: (id) => ipcRenderer.invoke(AP.testWelcome, id),
-  start: () => ipcRenderer.invoke(AP.start),
-  stop: () => ipcRenderer.invoke(AP.stop),
-  clearLogs: () => ipcRenderer.invoke(AP.clearLogs),
+// ------------------------------------------- Greeter welcome module bridge (bot)
+const greeter: GrApi = {
+  getState: () => ipcRenderer.invoke(GR.getState),
+  addBot: (label, token) => ipcRenderer.invoke(GR.addBot, label, token),
+  removeBot: (id) => ipcRenderer.invoke(GR.removeBot, id),
+  listGuilds: (botId) => ipcRenderer.invoke(GR.listGuilds, botId),
+  saveWelcome: (data) => ipcRenderer.invoke(GR.saveWelcome, data),
+  removeWelcome: (id) => ipcRenderer.invoke(GR.removeWelcome, id),
+  toggleWelcome: (id, enabled) => ipcRenderer.invoke(GR.toggleWelcome, id, enabled),
+  testWelcome: (id) => ipcRenderer.invoke(GR.testWelcome, id),
+  start: () => ipcRenderer.invoke(GR.start),
+  stop: () => ipcRenderer.invoke(GR.stop),
+  clearLogs: () => ipcRenderer.invoke(GR.clearLogs),
   onEvent: (cb) => {
-    const handler = (_e: IpcRendererEvent, s: ApState): void => cb(s)
-    ipcRenderer.on(AP.event, handler)
-    return () => ipcRenderer.removeListener(AP.event, handler)
+    const handler = (_e: IpcRendererEvent, s: GrState): void => cb(s)
+    ipcRenderer.on(GR.event, handler)
+    return () => ipcRenderer.removeListener(GR.event, handler)
   }
 }
-contextBridge.exposeInMainWorld('apollo', apollo)
+contextBridge.exposeInMainWorld('greeter', greeter)
+
+// ------------------------------------------- Discord Checker module bridge
+const checker: CkApi = {
+  getState: () => ipcRenderer.invoke(CK.getState),
+  start: (opts) => ipcRenderer.invoke(CK.start, opts),
+  stop: () => ipcRenderer.invoke(CK.stop),
+  clear: () => ipcRenderer.invoke(CK.clear),
+  setProxies: (text) => ipcRenderer.invoke(CK.setProxies, text),
+  exportAvailable: () => ipcRenderer.invoke(CK.exportAvailable),
+  onEvent: (cb) => {
+    const handler = (_e: IpcRendererEvent, s: CkState): void => cb(s)
+    ipcRenderer.on(CK.event, handler)
+    return () => ipcRenderer.removeListener(CK.event, handler)
+  }
+}
+contextBridge.exposeInMainWorld('checker', checker)
