@@ -1,0 +1,106 @@
+import { app, BrowserWindow, shell } from 'electron'
+import { join } from 'node:path'
+import appIcon from '../../resources/icon.png?asset'
+import { IPC } from '@shared/ipc'
+import { registerIpc } from './ipc'
+import { readSettings, writeSettings } from './store'
+import { setupTracker } from './modules/tracker'
+import { registerActivitySchemes, setupActivity } from './modules/activity'
+import { setupFakeGames } from './modules/fakegames'
+import { setupQuestFarm } from './modules/questfarm'
+import { setupAutoBump } from './modules/autobump'
+import { setupBadges } from './modules/badges'
+import { setupTokenLogin } from './token-login'
+
+let stopTracker: (() => void) | null = null
+let stopActivity: (() => void) | null = null
+let stopFakeGames: (() => void) | null = null
+let stopQuestFarm: (() => void) | null = null
+let stopAutoBump: (() => void) | null = null
+let stopBadges: (() => void) | null = null
+let stopTokenLogin: (() => void) | null = null
+
+// Privileged custom schemes must be declared before the app is ready.
+registerActivitySchemes()
+
+let mainWindow: BrowserWindow | null = null
+
+function createWindow(): void {
+  const settings = readSettings()
+  writeSettings({ launchCount: settings.launchCount + 1 })
+
+  mainWindow = new BrowserWindow({
+    width: 1200,
+    height: 800,
+    minWidth: 940,
+    minHeight: 620,
+    show: false,
+    frame: false,
+    icon: appIcon,
+    backgroundColor: '#0b0a0f',
+    autoHideMenuBar: true,
+    webPreferences: {
+      preload: join(__dirname, '../preload/index.js'),
+      sandbox: false,
+      contextIsolation: true,
+      nodeIntegration: false
+    }
+  })
+
+  mainWindow.on('ready-to-show', () => mainWindow?.show())
+
+  const notifyMax = (v: boolean): void => mainWindow?.webContents.send(IPC.winMaximizedChanged, v)
+  mainWindow.on('maximize', () => notifyMax(true))
+  mainWindow.on('unmaximize', () => notifyMax(false))
+
+  // External links open in the default browser, never inside the app shell.
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    if (url.startsWith('https://') || url.startsWith('http://')) shell.openExternal(url)
+    return { action: 'deny' }
+  })
+
+  const devUrl = process.env['ELECTRON_RENDERER_URL']
+  if (devUrl) mainWindow.loadURL(devUrl)
+  else mainWindow.loadFile(join(__dirname, '../renderer/index.html'))
+}
+
+const gotLock = app.requestSingleInstanceLock()
+if (!gotLock) {
+  app.quit()
+} else {
+  app.on('second-instance', () => {
+    if (mainWindow) {
+      if (mainWindow.isMinimized()) mainWindow.restore()
+      mainWindow.focus()
+    }
+  })
+
+  app.whenReady().then(() => {
+    registerIpc()
+    stopTracker = setupTracker(() => mainWindow, process.env['ELECTRON_RENDERER_URL'])
+    stopActivity = setupActivity(() => mainWindow, process.env['ELECTRON_RENDERER_URL'])
+    stopFakeGames = setupFakeGames(() => mainWindow)
+    stopQuestFarm = setupQuestFarm(() => mainWindow)
+    stopAutoBump = setupAutoBump(() => mainWindow)
+    stopBadges = setupBadges(() => mainWindow)
+    stopTokenLogin = setupTokenLogin(() => mainWindow)
+    createWindow()
+    app.on('activate', () => {
+      if (BrowserWindow.getAllWindows().length === 0) createWindow()
+    })
+  })
+
+  app.on('before-quit', () => {
+    stopTracker?.()
+    stopActivity?.()
+    stopFakeGames?.()
+    stopQuestFarm?.()
+    stopAutoBump?.()
+    stopBadges?.()
+    stopTokenLogin?.()
+  })
+
+  app.on('window-all-closed', () => {
+    if (process.platform !== 'darwin') app.quit()
+  })
+}

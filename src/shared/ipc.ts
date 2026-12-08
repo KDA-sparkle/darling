@@ -1,0 +1,55 @@
+import type { Settings } from './settings'
+import type { TokenApi } from './token'
+
+// Metadata about a stored credential. The token value itself is never part of
+// metadata — it is only ever returned by an explicit vault:reveal call.
+export interface VaultEntryMeta {
+  id: string
+  label: string
+  username: string | null
+  createdAt: number
+}
+
+export interface AppInfo {
+  version: string
+  platform: string
+  electron: string
+  /** Whether OS-backed encryption is available for the vault. */
+  encryptionAvailable: boolean
+}
+
+export const IPC = {
+  appInfo: 'app:info',
+  settingsGet: 'settings:get',
+  settingsSet: 'settings:set',
+  vaultList: 'vault:list',
+  vaultAdd: 'vault:add',
+  vaultReveal: 'vault:reveal',
+  vaultRemove: 'vault:remove',
+  winMinimize: 'win:minimize',
+  winMaximizeToggle: 'win:maximizeToggle',
+  winClose: 'win:close',
+  winIsMaximized: 'win:isMaximized',
+  winMaximizedChanged: 'win:maximizedChanged'
+} as const
+
+// Shape of the bridge exposed on window.api (see preload + api.d.ts).
+export interface SuiteApi {
+  getAppInfo(): Promise<AppInfo>
+  getSettings(): Promise<Settings>
+  setSettings(patch: Partial<Settings>): Promise<Settings>
+  vault: {
+    list(): Promise<VaultEntryMeta[]>
+    add(label: string, token: string, username?: string | null): Promise<VaultEntryMeta[]>
+    reveal(id: string): Promise<string | null>
+    remove(id: string): Promise<VaultEntryMeta[]>
+  }
+  token: TokenApi
+  window: {
+    minimize(): void
+    maximizeToggle(): void
+    close(): void
+    isMaximized(): Promise<boolean>
+    onMaximizedChanged(cb: (maximized: boolean) => void): () => void
+  }
+}

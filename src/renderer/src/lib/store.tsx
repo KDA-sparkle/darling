@@ -1,0 +1,107 @@
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode
+} from 'react'
+import { translate } from '@shared/i18n'
+import type { Settings } from '@shared/settings'
+import type { AppInfo, VaultEntryMeta } from '@shared/ipc'
+import type { ModuleId } from '@shared/modules'
+
+export type Route = 'dashboard' | 'settings' | ModuleId
+
+type T = (key: string, vars?: Record<string, string | number>) => string
+
+interface AppContextValue {
+  info: AppInfo
+  settings: Settings
+  updateSettings: (patch: Partial<Settings>) => Promise<void>
+  vault: VaultEntryMeta[]
+  refreshVault: () => Promise<void>
+  route: Route
+  navigate: (r: Route) => void
+  t: T
+  yandere: boolean
+}
+
+const AppContext = createContext<AppContextValue | null>(null)
+
+function applyChrome(s: Settings): void {
+  const el = document.documentElement
+  el.dataset['theme'] = s.theme
+  el.dataset['accent'] = s.accent
+  el.dataset['compact'] = String(s.compact)
+  el.dataset['reduce'] = String(s.reduceMotion)
+  el.lang = s.lang
+}
+
+export function AppProvider({
+  info,
+  initialSettings,
+  initialVault,
+  children
+}: {
+  info: AppInfo
+  initialSettings: Settings
+  initialVault: VaultEntryMeta[]
+  children: ReactNode
+}): ReactNode {
+  const [settings, setSettings] = useState(initialSettings)
+  const [vault, setVault] = useState(initialVault)
+  const [route, setRoute] = useState<Route>('dashboard')
+
+  useEffect(() => applyChrome(settings), [settings])
+
+  // Language is owned globally by the suite: cascade it into the embedded
+  // modules (activity = window.dam, tracker = window.dqm) so one toggle switches
+  // the whole app. Fire-and-forget; modules persist it and re-render.
+  useEffect(() => {
+    const bridges = window as unknown as {
+      dam?: { invoke(channel: string, input?: unknown): Promise<unknown> }
+      dqm?: { invoke(channel: string, input?: unknown): Promise<unknown> }
+    }
+    void bridges.dam?.invoke('settings:update', { language: settings.lang }).catch(() => {})
+    void bridges.dqm?.invoke('settings:update', { language: settings.lang }).catch(() => {})
+  }, [settings.lang])
+
+  const updateSettings = useCallback(async (patch: Partial<Settings>) => {
+    const next = await window.api.setSettings(patch)
+    setSettings(next)
+  }, [])
+
+  const refreshVault = useCallback(async () => {
+    setVault(await window.api.vault.list())
+  }, [])
+
+  const t = useCallback<T>(
+    (key, vars) => translate(settings.lang, key, vars, settings.theme === 'yandere'),
+    [settings.lang, settings.theme]
+  )
+
+  const value = useMemo<AppContextValue>(
+    () => ({
+      info,
+      settings,
+      updateSettings,
+      vault,
+      refreshVault,
+      route,
+      navigate: setRoute,
+      t,
+      yandere: settings.theme === 'yandere'
+    }),
+    [info, settings, updateSettings, vault, refreshVault, route, t]
+  )
+
+  return <AppContext.Provider value={value}>{children}</AppContext.Provider>
+}
+
+export function useApp(): AppContextValue {
+  const ctx = useContext(AppContext)
+  if (!ctx) throw new Error('useApp must be used within AppProvider')
+  return ctx
+}

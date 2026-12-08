@@ -1,0 +1,54 @@
+import type { ReactNode } from 'react'
+import { useCallback } from 'react'
+import { useApp } from '../lib/store'
+import { TitleBar } from './TitleBar'
+import { Sidebar } from './Sidebar'
+import { YandereFX } from './YandereFX'
+import { Dashboard } from '../pages/Dashboard'
+import { SettingsPage } from '../pages/Settings'
+import { ModulePlaceholder } from '../pages/ModulePlaceholder'
+import { MODULE_BY_ID } from '@shared/modules'
+import { TrackerApp } from '../../../modules/tracker/renderer/TrackerApp'
+import { ActivityApp } from '../../../modules/activity/renderer/ActivityApp'
+import { FakeGames } from '../pages/FakeGames'
+import { QuestFarm } from '../pages/QuestFarm'
+import { AutoBump } from '../pages/AutoBump'
+import { Badges } from '../pages/Badges'
+
+export function Shell(): ReactNode {
+  const { route, settings, updateSettings } = useApp()
+  const collapsed = settings.sidebarCollapsed
+  const toggle = useCallback(
+    () => updateSettings({ sidebarCollapsed: !collapsed }),
+    [collapsed, updateSettings]
+  )
+
+  let page: ReactNode
+  if (route === 'dashboard') page = <Dashboard />
+  else if (route === 'settings') page = <SettingsPage />
+  else if (route === 'tracker') page = <TrackerApp />
+  else if (route === 'activity') page = <ActivityApp />
+  else if (route === 'fakegames') page = <FakeGames />
+  else if (route === 'questfarm') page = <QuestFarm />
+  else if (route === 'autobump') page = <AutoBump />
+  else if (route === 'badges') page = <Badges />
+  else page = <ModulePlaceholder meta={MODULE_BY_ID[route]} />
+
+  // These modules bring their own full-width layout, so they skip the centered wrapper.
+  const bare = route === 'tracker' || route === 'activity'
+
+  return (
+    <div className="flex h-full flex-col">
+      <YandereFX />
+      <TitleBar collapsed={collapsed} onToggle={toggle} />
+      <div className="relative z-10 flex min-h-0 flex-1">
+        <Sidebar collapsed={collapsed} />
+        <main className="min-w-0 flex-1 overflow-y-auto overflow-x-hidden">
+          <div key={route} className={bare ? 'animate-rise px-9 py-8' : 'mx-auto max-w-[1240px] animate-rise px-9 py-8'}>
+            {page}
+          </div>
+        </main>
+      </div>
+    </div>
+  )
+}

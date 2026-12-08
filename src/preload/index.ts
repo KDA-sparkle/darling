@@ -1,0 +1,178 @@
+import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
+import { IPC, type SuiteApi } from '@shared/ipc'
+import { TOKEN } from '@shared/token'
+import { FG, type FakeGamesApi, type FakeGamesState } from '@shared/fakegames'
+import { QF2, type QuestFarmApi, type QfEvent } from '@shared/questfarm'
+import { AB, type AutoBumpApi, type AbLog, type AbTask } from '@shared/autobump'
+import { BG, type BadgesApi, type BgState } from '@shared/badges'
+import type { Api as TrackerApi, InvokeChannel, PushChannel } from '@tracker-shared/ipc'
+
+// ----------------------------------------------------------------- suite core
+const api: SuiteApi = {
+  getAppInfo: () => ipcRenderer.invoke(IPC.appInfo),
+  getSettings: () => ipcRenderer.invoke(IPC.settingsGet),
+  setSettings: (patch) => ipcRenderer.invoke(IPC.settingsSet, patch),
+  vault: {
+    list: () => ipcRenderer.invoke(IPC.vaultList),
+    add: (label, token, username = null) => ipcRenderer.invoke(IPC.vaultAdd, label, token, username),
+    reveal: (id) => ipcRenderer.invoke(IPC.vaultReveal, id),
+    remove: (id) => ipcRenderer.invoke(IPC.vaultRemove, id)
+  },
+  token: {
+    loginCapture: () => ipcRenderer.invoke(TOKEN.loginCapture),
+    localAvailable: () => ipcRenderer.invoke(TOKEN.localAvailable),
+    localScan: () => ipcRenderer.invoke(TOKEN.localScan)
+  },
+  window: {
+    minimize: () => ipcRenderer.send(IPC.winMinimize),
+    maximizeToggle: () => ipcRenderer.send(IPC.winMaximizeToggle),
+    close: () => ipcRenderer.send(IPC.winClose),
+    isMaximized: () => ipcRenderer.invoke(IPC.winIsMaximized),
+    onMaximizedChanged: (cb) => {
+      const handler = (_e: unknown, v: boolean): void => cb(v)
+      ipcRenderer.on(IPC.winMaximizedChanged, handler)
+      return () => ipcRenderer.removeListener(IPC.winMaximizedChanged, handler)
+    }
+  }
+}
+contextBridge.exposeInMainWorld('api', api)
+
+// ----------------------------------------------- Quest Tracker module bridge
+// Channel lists are duplicated here (not imported at runtime) so the bridge
+// stays a flat allowlist; the tracker's shared/ipc.ts owns the source of truth.
+const TRACKER_INVOKE: readonly InvokeChannel[] = [
+  'state:get', 'quest:save', 'quest:delete', 'quests:clear', 'session:save', 'session:delete',
+  'template:save', 'template:delete', 'settings:update', 'settings:reset', 'reminder:snooze',
+  'reminder:handle', 'reminder:preview', 'data:export', 'data:import', 'import:ocr', 'external:open',
+  'clipboard:write', 'shortcut:pick', 'shortcut:launch', 'image:pick', 'diagnostics:run',
+  'diagnostics:export', 'lab:get', 'lab:save-quest', 'lab:delete-quest', 'lab:set-clock',
+  'lab:advance', 'lab:progress-tick', 'lab:reset', 'lab:load-scenario', 'lab:test-notification',
+  'lab:export', 'lab:import'
+]
+const TRACKER_PUSH: readonly PushChannel[] = ['state:changed', 'lab:changed', 'nav:goto']
+
+const dqm: TrackerApi = {
+  async invoke(channel, ...payload) {
+    if (!TRACKER_INVOKE.includes(channel)) throw new Error(`Unknown channel: ${channel}`)
+    const res: unknown = await ipcRenderer.invoke(channel, payload[0])
+    if (res && typeof res === 'object' && (res as { __ipcError?: boolean }).__ipcError) {
+      throw new Error((res as { message: string }).message)
+    }
+    return res as never
+  },
+  on(channel, listener) {
+    if (!TRACKER_PUSH.includes(channel)) throw new Error(`Unknown event: ${channel}`)
+    const wrapped = (_e: IpcRendererEvent, payload: unknown): void => listener(payload as never)
+    ipcRenderer.on(channel, wrapped)
+    return () => {
+      ipcRenderer.removeListener(channel, wrapped)
+    }
+  }
+}
+contextBridge.exposeInMainWorld('dqm', Object.freeze(dqm))
+
+// ------------------------------------------ Activity Manager module bridge
+// Mirrors the origin app's `window.dam`: one invoke (result unwrapped from the
+// {ok,data} envelope) and one push event carrying the whole snapshot.
+const DAM_CHANNEL = /^[a-z]+:[a-zA-Z]+$/
+const DAM_STATE_CHANGED = 'activity:state'
+
+type DamResult = { ok: true; data: unknown } | { ok: false; error: string }
+
+const dam = {
+  async invoke(channel: string, ...input: unknown[]): Promise<unknown> {
+    if (!DAM_CHANNEL.test(channel)) throw new Error('Invalid channel')
+    const res = (await ipcRenderer.invoke(`dam:${channel}`, input[0])) as DamResult
+    if (!res.ok) throw new Error(res.error)
+    return res.data
+  },
+  onStateChanged(cb: (snapshot: unknown) => void): () => void {
+    const listener = (_e: IpcRendererEvent, snapshot: unknown): void => cb(snapshot)
+    ipcRenderer.on(DAM_STATE_CHANGED, listener)
+    return () => ipcRenderer.removeListener(DAM_STATE_CHANGED, listener)
+  }
+}
+contextBridge.exposeInMainWorld('dam', dam)
+
+// ------------------------------------------------ Fake Games module bridge
+const fakegames: FakeGamesApi = {
+  getState: () => ipcRenderer.invoke(FG.getState),
+  search: (query) => ipcRenderer.invoke(FG.search, query),
+  refresh: () => ipcRenderer.invoke(FG.refresh),
+  launch: (id) => ipcRenderer.invoke(FG.launch, id),
+  stop: (exePath) => ipcRenderer.invoke(FG.stop, exePath),
+  stopAll: () => ipcRenderer.invoke(FG.stopAll),
+  toggleFav: (id) => ipcRenderer.invoke(FG.toggleFav, id),
+  startQuest: (id, minutes) => ipcRenderer.invoke(FG.startQuest, { id, minutes }),
+  onChanged: (cb) => {
+    const handler = (_e: IpcRendererEvent, s: FakeGamesState): void => cb(s)
+    ipcRenderer.on(FG.changed, handler)
+    return () => ipcRenderer.removeListener(FG.changed, handler)
+  }
+}
+contextBridge.exposeInMainWorld('fakegames', fakegames)
+
+// --------------------------------------- Quest Farm module bridge (token)
+const questfarm: QuestFarmApi = {
+  getState: () => ipcRenderer.invoke(QF2.getState),
+  useToken: (opts) => ipcRenderer.invoke(QF2.useToken, opts),
+  forget: () => ipcRenderer.invoke(QF2.forget),
+  scan: () => ipcRenderer.invoke(QF2.scan),
+  start: (opts) => ipcRenderer.invoke(QF2.start, opts),
+  stop: () => ipcRenderer.invoke(QF2.stop),
+  onEvent: (cb) => {
+    const handler = (_e: IpcRendererEvent, ev: QfEvent): void => cb(ev)
+    ipcRenderer.on(QF2.event, handler)
+    return () => ipcRenderer.removeListener(QF2.event, handler)
+  }
+}
+contextBridge.exposeInMainWorld('questfarm', questfarm)
+
+// ---------------------------------------- Auto-Bump module bridge (token)
+const autobump: AutoBumpApi = {
+  getState: () => ipcRenderer.invoke(AB.getState),
+  login: (opts) => ipcRenderer.invoke(AB.login, opts),
+  logout: () => ipcRenderer.invoke(AB.logout),
+  guilds: () => ipcRenderer.invoke(AB.guilds),
+  channels: (guildId) => ipcRenderer.invoke(AB.channels, guildId),
+  commands: (channelId) => ipcRenderer.invoke(AB.commands, channelId),
+  saveTask: (data) => ipcRenderer.invoke(AB.saveTask, data),
+  removeTask: (id) => ipcRenderer.invoke(AB.removeTask, id),
+  startTask: (id) => ipcRenderer.invoke(AB.startTask, id),
+  stopTask: (id) => ipcRenderer.invoke(AB.stopTask, id),
+  bumpNow: (id) => ipcRenderer.invoke(AB.bumpNow, id),
+  onLog: (cb) => {
+    const handler = (_e: IpcRendererEvent, l: AbLog): void => cb(l)
+    ipcRenderer.on(AB.log, handler)
+    return () => ipcRenderer.removeListener(AB.log, handler)
+  },
+  onTasks: (cb) => {
+    const handler = (_e: IpcRendererEvent, tasks: AbTask[]): void => cb(tasks)
+    ipcRenderer.on(AB.tasks, handler)
+    return () => ipcRenderer.removeListener(AB.tasks, handler)
+  }
+}
+contextBridge.exposeInMainWorld('autobump', autobump)
+
+// ------------------------------------------ Badges module bridge (token)
+const badges: BadgesApi = {
+  getState: () => ipcRenderer.invoke(BG.getState),
+  useToken: (opts) => ipcRenderer.invoke(BG.useToken, opts),
+  forget: () => ipcRenderer.invoke(BG.forget),
+  setCookie: (cookie) => ipcRenderer.invoke(BG.setCookie, cookie),
+  pickExe: () => ipcRenderer.invoke(BG.pickExe),
+  setFingerprint: (opts) => ipcRenderer.invoke(BG.setFingerprint, opts),
+  refreshProfile: () => ipcRenderer.invoke(BG.refreshProfile),
+  gameHours: (opts) => ipcRenderer.invoke(BG.gameHours, opts),
+  gamesPlayed: (opts) => ipcRenderer.invoke(BG.gamesPlayed, opts),
+  stream: (opts) => ipcRenderer.invoke(BG.stream, opts),
+  stopStream: () => ipcRenderer.invoke(BG.stopStream),
+  importState: (data) => ipcRenderer.invoke(BG.importState, data),
+  clear: () => ipcRenderer.invoke(BG.clear),
+  onEvent: (cb) => {
+    const handler = (_e: IpcRendererEvent, s: BgState): void => cb(s)
+    ipcRenderer.on(BG.event, handler)
+    return () => ipcRenderer.removeListener(BG.event, handler)
+  }
+}
+contextBridge.exposeInMainWorld('badges', badges)

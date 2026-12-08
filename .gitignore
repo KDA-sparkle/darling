@@ -1,0 +1,14 @@
+node_modules/
+out/
+dist/
+*.log
+.DS_Store
+# Encrypted secrets vault lives in userData, never in the repo — but guard anyway.
+vault.json
+config.json
+
+# Optional local token importer: the "grab from installed Discord" extractor.
+# Deliberately NOT distributed — the app loads it only if present (see
+# src/main/token-login.ts). Keeping it out of the repo is the real safeguard
+# against handing token-grabber code to others; source obfuscation is not.
+token-local-import.cjs

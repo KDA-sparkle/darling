@@ -1,0 +1,48 @@
+// Automatic token acquisition for the selfbot modules.
+//
+// Two mechanisms, both strictly local to this machine and this user's own
+// account; the captured token only ever goes into the OS-encrypted vault:
+//   - login   : an EPHEMERAL Discord login window (in-memory session, wiped
+//               after use) whose own authenticated API request reveals the
+//               user token. Contains no credential-extraction code, so it is
+//               safe to ship in the open source.
+//   - local   : reading the token from a Discord desktop client already
+//               installed on this PC. This is the same technique token
+//               grabbers use, so it lives in an OPTIONAL file that is kept out
+//               of the repository (see token-local-import.cjs + .gitignore).
+//               The app loads it only if that file is present; otherwise the
+//               feature reports itself unavailable and the app still builds.
+
+export interface CapturedUser {
+  token: string
+  username: string | null
+  userId: string | null
+  avatar: string | null
+  /** Where the token came from. */
+  source: 'login' | 'local'
+  /** Human label for the origin client, e.g. "Discord", "Discord Canary". */
+  origin?: string
+}
+
+export const TOKEN = {
+  loginCapture: 'token:loginCapture',
+  localAvailable: 'token:localAvailable',
+  localScan: 'token:localScan'
+} as const
+
+export type TokenResult =
+  | { ok: true; user: CapturedUser }
+  | { ok: false; error: string }
+
+export type TokenScanResult =
+  | { ok: true; users: CapturedUser[] }
+  | { ok: false; error: string }
+
+export interface TokenApi {
+  /** Open an ephemeral Discord login window and capture the resulting token. */
+  loginCapture(): Promise<TokenResult>
+  /** Whether the optional local-import module is present in this build. */
+  localAvailable(): Promise<boolean>
+  /** Read + validate tokens from Discord clients installed on this machine. */
+  localScan(): Promise<TokenScanResult>
+}

@@ -1,0 +1,552 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* ============================================================ design tokens */
+/* Default: "sober" — a calm, neutral dark surface for a serious tool. */
+:root,
+[data-theme='sober'] {
+  --bg: 12 13 18;
+  --surface: 19 21 28;
+  --raised: 28 31 41;
+  --line: 255 255 255;
+  --ink: 232 234 242;
+  --muted: 155 160 176;
+  --faint: 104 110 128;
+  --ok: 74 222 158;
+  --warn: 251 191 84;
+  --danger: 248 113 113;
+  --info: 120 170 255;
+  --accent-soft: rgb(129 140 248 / 0.14);
+  --backdrop: radial-gradient(1100px 560px at 88% -12%, rgb(var(--accent) / 0.10), transparent 60%),
+    radial-gradient(760px 460px at -8% 108%, rgb(var(--accent-2) / 0.08), transparent 60%);
+  color-scheme: dark;
+}
+
+/* accent-soft follows the chosen accent (a translucent tint used for fills). */
+[data-accent='indigo'] { --accent-soft: rgb(129 140 248 / 0.15); }
+[data-accent='violet'] { --accent-soft: rgb(168 112 255 / 0.15); }
+[data-accent='rose'] { --accent-soft: rgb(244 114 182 / 0.15); }
+[data-accent='blood'] { --accent-soft: rgb(255 77 141 / 0.15); }
+[data-accent='cyan'] { --accent-soft: rgb(72 206 240 / 0.15); }
+[data-accent='emerald'] { --accent-soft: rgb(52 211 153 / 0.15); }
+
+/* Yandere: near-black violet, hot-pink → crimson neon, blood-red danger. */
+[data-theme='yandere'] {
+  --bg: 9 6 14;
+  --surface: 20 12 28;
+  --raised: 29 17 39;
+  --line: 255 255 255;
+  --ink: 245 238 249;
+  --muted: 170 155 184;
+  --faint: 118 104 134;
+  --ok: 120 230 180;
+  --warn: 251 191 84;
+  --danger: 255 55 95;
+  --info: 150 160 255;
+  --backdrop: radial-gradient(135% 125% at 50% 30%, rgb(var(--accent) / 0.14) 0%, transparent 46%),
+    radial-gradient(130% 120% at 50% 40%, transparent 55%, rgb(4 2 8 / 0.78) 100%);
+}
+
+/* Accent palettes (--accent primary, --accent-2 gradient partner). */
+[data-accent='indigo'] { --accent: 129 140 248; --accent-2: 99 102 241; }
+[data-accent='violet'] { --accent: 168 112 255; --accent-2: 120 80 230; }
+[data-accent='rose'] { --accent: 244 114 182; --accent-2: 219 39 119; }
+[data-accent='blood'] { --accent: 255 77 141; --accent-2: 196 22 64; }
+[data-accent='cyan'] { --accent: 72 206 240; --accent-2: 56 150 230; }
+[data-accent='emerald'] { --accent: 52 211 153; --accent-2: 16 185 129; }
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+html,
+#root {
+  overflow-x: hidden;
+  max-width: 100vw;
+}
+
+body {
+  @apply bg-bg font-sans text-[13.5px] text-ink antialiased;
+  margin: 0;
+  background-image: var(--backdrop);
+  background-attachment: fixed;
+  overflow: hidden;
+}
+
+/* Ambient animated grid — the "gaming" substrate behind everything. */
+#root::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background-image: linear-gradient(rgb(var(--line) / 0.04) 1px, transparent 1px),
+    linear-gradient(90deg, rgb(var(--line) / 0.04) 1px, transparent 1px);
+  background-size: 46px 46px;
+  mask-image: radial-gradient(120% 100% at 50% 0%, #000 0%, transparent 78%);
+  -webkit-mask-image: radial-gradient(120% 100% at 50% 0%, #000 0%, transparent 78%);
+}
+#root > * {
+  position: relative;
+  z-index: 1;
+}
+
+[data-compact='true'] body {
+  font-size: 12.5px;
+}
+
+::selection {
+  background: rgb(var(--accent) / 0.35);
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgb(var(--accent) / 0.4) transparent;
+}
+*::-webkit-scrollbar { width: 9px; height: 9px; }
+*::-webkit-scrollbar-thumb {
+  background: linear-gradient(rgb(var(--accent) / 0.55), rgb(var(--accent-2) / 0.55));
+  border-radius: 9px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+
+:focus-visible {
+  outline: 2px solid rgb(var(--accent) / 0.8);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+/* Frameless window drag regions. */
+.drag { -webkit-app-region: drag; }
+.no-drag { -webkit-app-region: no-drag; }
+
+/* ===================================================== yandere theme effects */
+/* Everything here only renders under [data-theme='yandere']; the sober theme
+   never pays for it. Toggled from Settings. */
+
+/* Glitch text: RGB-split copies via data-text, jittered on a loop. */
+.glitch-on {
+  position: relative;
+  display: inline-block;
+}
+.glitch-on::before,
+.glitch-on::after {
+  content: attr(data-text);
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  -webkit-text-fill-color: currentColor;
+  mix-blend-mode: screen;
+}
+.glitch-on {
+  animation: glitchSkew 3.3s infinite;
+}
+.glitch-on::before {
+  color: #ff1744;
+  animation: glitchShift 1.5s infinite steps(2, end);
+}
+.glitch-on::after {
+  color: #00e5ff;
+  animation: glitchShift 1.9s infinite reverse steps(2, end);
+}
+@keyframes glitchShift {
+  0%, 100% { transform: translate(0, 0); opacity: 0.25; }
+  10% { transform: translate(-4px, 2px); opacity: 0.95; }
+  22% { transform: translate(4px, -3px); opacity: 0.8; }
+  35% { transform: translate(-3px, -2px); opacity: 0.9; }
+  50% { transform: translate(3px, 2px); opacity: 0.6; }
+  63% { transform: translate(-4px, 1px); opacity: 0.95; }
+  78% { transform: translate(2px, -2px); opacity: 0.7; }
+  90% { transform: translate(-2px, 3px); opacity: 0.9; }
+}
+@keyframes glitchSkew {
+  0%, 88%, 100% { transform: skewX(0deg); }
+  90% { transform: skewX(6deg); }
+  92% { transform: skewX(-9deg); }
+  94% { transform: skewX(4deg); }
+  96% { transform: skewX(-3deg); }
+}
+
+/* The watching eyes layer (iris tracks the cursor via inline transform). */
+.yan-eyes {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+.yan-eye-svg {
+  position: absolute;
+  height: auto;
+  filter: drop-shadow(0 0 18px rgb(225 29 72 / 0.55));
+  transform-origin: center;
+  animation: eyeBlink 6s infinite;
+}
+.yan-iris {
+  transition: transform 0.1s ease-out;
+}
+/* vertical squash = blink */
+@keyframes eyeBlink {
+  0%, 42%, 48%, 100% { transform: scaleY(1); }
+  45% { transform: scaleY(0.05); }
+  /* occasional double blink */
+  70%, 74% { transform: scaleY(1); }
+  72% { transform: scaleY(0.05); }
+}
+/* the blood tear drips on a loop */
+.yan-tear {
+  transform-box: fill-box;
+  transform-origin: top center;
+  animation: tearDrip 5s infinite ease-in;
+  opacity: 0;
+}
+@keyframes tearDrip {
+  0%, 55% { transform: translateY(0) scaleY(0.2); opacity: 0; }
+  62% { opacity: 0.95; }
+  100% { transform: translateY(26px) scaleY(1.6); opacity: 0; }
+}
+
+/* Crimson pulsing wash + heavy vignette — the whole screen breathes red. */
+.yan-wash {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(130% 120% at 50% 42%, transparent 48%, rgb(60 0 10 / 0.72) 100%),
+    radial-gradient(90% 70% at 50% 30%, rgb(225 29 72 / 0.14), transparent 60%);
+  animation: washPulse 3.4s ease-in-out infinite;
+}
+@keyframes washPulse {
+  0%, 100% { opacity: 0.8; }
+  50% { opacity: 1; }
+}
+
+/* Blood dripping from the top edge. */
+.yan-drips { position: fixed; inset: 0 0 auto 0; height: 100%; z-index: 0; pointer-events: none; overflow: hidden; }
+.yan-drip {
+  position: absolute;
+  top: -4px;
+  width: 3px;
+  border-radius: 0 0 3px 3px;
+  background: linear-gradient(#7a0010, #c1121f);
+  box-shadow: 0 0 8px rgb(193 18 31 / 0.6);
+  transform-origin: top;
+  animation: dripDown ease-in infinite;
+}
+.yan-drip::after {
+  content: '';
+  position: absolute;
+  bottom: -4px;
+  left: -2px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #c1121f;
+  box-shadow: 0 0 8px rgb(193 18 31 / 0.7);
+}
+@keyframes dripDown {
+  0% { transform: scaleY(0); opacity: 0.9; }
+  70% { transform: scaleY(1); opacity: 0.9; }
+  100% { transform: scaleY(1); opacity: 0; }
+}
+
+/* Drifting hearts / knives. */
+.yan-hearts { position: fixed; inset: 0; z-index: 0; pointer-events: none; overflow: hidden; }
+.yan-heart {
+  position: absolute;
+  bottom: -28px;
+  color: rgb(225 29 72 / 0.65);
+  text-shadow: 0 0 10px rgb(225 29 72 / 0.7);
+  animation: heartRise linear infinite;
+}
+@keyframes heartRise {
+  0% { transform: translateY(0) scale(0.7) rotate(0deg); opacity: 0; }
+  10% { opacity: 0.85; }
+  90% { opacity: 0.55; }
+  100% { transform: translateY(-104vh) scale(1.15) rotate(28deg); opacity: 0; }
+}
+
+/* Heavier scanlines + a slow global flicker on the whole app. */
+[data-theme='yandere'] #root::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background: repeating-linear-gradient(0deg, rgb(225 29 72 / 0.06) 0 1px, transparent 1px 3px);
+  mix-blend-mode: screen;
+  opacity: 0.7;
+}
+[data-theme='yandere'] body { animation: yanFlicker 7s infinite steps(1, end); }
+@keyframes yanFlicker {
+  0%, 96%, 100% { filter: none; }
+  97% { filter: brightness(1.25) hue-rotate(-8deg); }
+  98% { filter: brightness(0.8) saturate(1.5); }
+  99% { filter: brightness(1.15); }
+}
+/* deeper, redder surfaces + glowing panels in yandere */
+[data-theme='yandere'] .panel,
+[data-theme='yandere'] .dam-card {
+  border-color: rgb(225 29 72 / 0.32);
+  box-shadow: 0 0 0 1px rgb(225 29 72 / 0.14), 0 16px 42px -22px rgb(0 0 0 / 0.92), 0 0 26px -12px rgb(225 29 72 / 0.5);
+}
+[data-theme='yandere'] .neon-text { filter: drop-shadow(0 0 16px rgb(225 29 72 / 0.75)); }
+/* Keep content readable over the busy yandere background: near-opaque cards. */
+[data-theme='yandere'] .panel,
+[data-theme='yandere'] .dam-card {
+  background-color: rgb(var(--surface) / 0.96);
+}
+
+/* Mouse trail + click bursts container. */
+.yan-fx { position: fixed; inset: 0; z-index: 0; pointer-events: none; overflow: hidden; }
+.yan-trail {
+  position: fixed;
+  width: 10px;
+  height: 10px;
+  margin: -5px 0 0 -5px;
+  border-radius: 50%;
+  background: radial-gradient(circle, #ff3d6e, #7a0320 70%, transparent);
+  box-shadow: 0 0 10px rgb(225 29 72 / 0.8);
+  animation: trailFade 0.75s ease-out forwards;
+}
+@keyframes trailFade {
+  0% { transform: scale(1); opacity: 0.9; }
+  100% { transform: scale(0.2) translateY(14px); opacity: 0; }
+}
+.yan-burst {
+  position: fixed;
+  font-size: 18px;
+  line-height: 1;
+  margin: -9px 0 0 -9px;
+  color: #ff3d6e;
+  text-shadow: 0 0 10px rgb(225 29 72 / 0.9);
+  animation: burstOut 0.85s ease-out forwards;
+}
+@keyframes burstOut {
+  0% { transform: translate(0, 0) scale(0.4) rotate(0deg); opacity: 1; }
+  100% { transform: translate(var(--dx), var(--dy)) scale(1.3) rotate(40deg); opacity: 0; }
+}
+
+/* Whispers fading in at random spots. */
+.yan-whisper {
+  position: absolute;
+  color: rgb(255 120 150 / 0.9);
+  text-shadow: 0 0 14px rgb(225 29 72 / 0.9);
+  font-size: 22px;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  transform: translate(-50%, -50%) rotate(-4deg);
+  animation: whisperIn 3.6s ease-in-out forwards;
+}
+@keyframes whisperIn {
+  0% { opacity: 0; filter: blur(6px); transform: translate(-50%, -46%) rotate(-4deg) scale(0.9); }
+  18% { opacity: 0.95; filter: blur(0); }
+  50% { opacity: 0.85; }
+  100% { opacity: 0; filter: blur(5px); transform: translate(-50%, -54%) rotate(-4deg) scale(1.05); }
+}
+
+/* Heartbeat glow — a double-thump red breathing over the edges. */
+.yan-pulse {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  box-shadow: inset 0 0 120px rgb(193 18 31 / 0.4);
+  animation: heartbeat2 1.6s ease-in-out infinite;
+}
+@keyframes heartbeat2 {
+  0%, 100% { box-shadow: inset 0 0 90px rgb(193 18 31 / 0.3); }
+  12% { box-shadow: inset 0 0 180px rgb(225 29 72 / 0.6); }
+  24% { box-shadow: inset 0 0 90px rgb(193 18 31 / 0.3); }
+  36% { box-shadow: inset 0 0 150px rgb(225 29 72 / 0.5); }
+  48% { box-shadow: inset 0 0 90px rgb(193 18 31 / 0.3); }
+}
+
+/* Occasional horizontal glitch slices. */
+.yan-slices { position: fixed; inset: 0; z-index: 0; pointer-events: none; overflow: hidden; }
+.yan-slice {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 26px;
+  background: rgb(225 29 72 / 0.14);
+  mix-blend-mode: screen;
+  opacity: 0;
+  animation: sliceGo 6.5s infinite ease-in-out;
+}
+@keyframes sliceGo {
+  0%, 90%, 100% { opacity: 0; transform: translateY(0); }
+  91% { opacity: 0.8; transform: translateY(12vh) translateX(-6px); }
+  93% { opacity: 0.5; transform: translateY(44vh) translateX(6px); }
+  95% { opacity: 0.8; transform: translateY(72vh) translateX(-4px); }
+  97% { opacity: 0; transform: translateY(96vh); }
+}
+
+/* "Possession" flash when the theme turns on (one-shot on mount). */
+.yan-flash {
+  position: fixed;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  background: radial-gradient(circle at 50% 45%, rgb(225 29 72 / 0.55), rgb(10 0 4 / 0.9));
+  animation: possess 0.9s ease-out forwards;
+}
+@keyframes possess {
+  0% { opacity: 1; filter: brightness(2); }
+  12% { opacity: 0.2; }
+  20% { opacity: 0.8; }
+  40% { opacity: 0.1; }
+  100% { opacity: 0; }
+}
+
+/* Bloody knife cursor everywhere (but keep a text caret inside inputs). */
+[data-theme='yandere'],
+[data-theme='yandere'] button,
+[data-theme='yandere'] a,
+[data-theme='yandere'] .no-drag {
+  cursor: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='34' height='34' viewBox='0 0 34 34'><path d='M3 3 L22 18 L18 22 Z' fill='%23eef1f7' stroke='%23aab2c0' stroke-width='1'/><path d='M3 3 L9 5 L5 9 Z' fill='%23c1121f'/><rect x='17' y='19' width='9' height='3.2' rx='1' transform='rotate(45 21 20)' fill='%23662222'/><rect x='22' y='21' width='11' height='3.2' rx='1.4' transform='rotate(45 27 22)' fill='%233a1414'/><circle cx='4' cy='14' r='1.4' fill='%23c1121f'/><circle cx='6' cy='20' r='1' fill='%23c1121f'/></svg>") 3 3, auto;
+}
+[data-theme='yandere'] input,
+[data-theme='yandere'] textarea {
+  cursor: text;
+}
+
+/* Cracked-glass overlay drawn in YandereFX. */
+.yan-cracks {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  opacity: 0.28;
+  filter: drop-shadow(0 0 2px rgb(225 29 72 / 0.8));
+  animation: crackFlicker 6s infinite steps(1, end);
+}
+@keyframes crackFlicker {
+  0%, 93%, 100% { opacity: 0.22; }
+  94% { opacity: 0.55; }
+  96% { opacity: 0.3; }
+  98% { opacity: 0.6; }
+}
+
+/* A thin blood line dripping under the title bar. */
+[data-theme='yandere'] .yan-titledrip {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, rgb(193 18 31 / 0.9), transparent);
+  box-shadow: 0 0 10px rgb(193 18 31 / 0.7);
+}
+
+[data-reduce='true'] *,
+[data-reduce='true'] *::before,
+[data-reduce='true'] *::after {
+  animation-duration: 0.001ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.001ms !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.001ms !important;
+    transition-duration: 0.001ms !important;
+  }
+}
+
+/* ============================================================== components */
+@layer components {
+  .panel {
+    @apply relative rounded-2xl border bg-surface/90 backdrop-blur-md;
+    border-color: rgb(var(--accent) / 0.2);
+    box-shadow: 0 0 0 1px rgb(255 255 255 / 0.05), 0 1px 0 0 rgb(255 255 255 / 0.05) inset, 0 18px 44px -24px rgb(0 0 0 / 0.9);
+  }
+  /* Neon corner brackets — a lightweight HUD frame drawn with layered gradients. */
+  .hud {
+    @apply relative;
+  }
+  .hud::before,
+  .hud::after {
+    content: '';
+    position: absolute;
+    width: 14px;
+    height: 14px;
+    border: 1.5px solid rgb(var(--accent) / 0.55);
+    opacity: 0.7;
+    transition: opacity 0.2s, border-color 0.2s;
+  }
+  .hud::before { top: 9px; left: 9px; border-right: 0; border-bottom: 0; border-top-left-radius: 6px; }
+  .hud::after { bottom: 9px; right: 9px; border-left: 0; border-top: 0; border-bottom-right-radius: 6px; }
+  .hud:hover::before,
+  .hud:hover::after { opacity: 1; border-color: rgb(var(--accent)); }
+  .grad-text {
+    background: linear-gradient(100deg, rgb(var(--accent)), rgb(var(--accent-2)));
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+  /* Neon headline — gradient fill plus a soft accent halo. */
+  .neon-text {
+    background: linear-gradient(100deg, rgb(var(--accent)), rgb(var(--accent-2)));
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    filter: drop-shadow(0 0 14px rgb(var(--accent) / 0.45));
+  }
+  /* Gradient-ring tile used for module/logo glyphs. */
+  .glyph-tile {
+    @apply relative grid place-items-center rounded-xl text-white;
+    background: linear-gradient(135deg, rgb(var(--accent)), rgb(var(--accent-2)));
+    box-shadow: 0 0 0 1px rgb(var(--accent) / 0.4), 0 8px 22px -8px rgb(var(--accent) / 0.65);
+  }
+  .btn {
+    @apply inline-flex items-center justify-center gap-2 rounded-lg px-3.5 py-2 text-[13px] font-semibold transition disabled:cursor-not-allowed disabled:opacity-50;
+  }
+  .btn-primary {
+    @apply btn relative overflow-hidden text-white;
+    background: linear-gradient(100deg, rgb(var(--accent)), rgb(var(--accent-2)));
+    box-shadow: 0 8px 22px -10px rgb(var(--accent) / 0.8);
+  }
+  .btn-primary:hover:not(:disabled) { filter: brightness(1.08); }
+  /* Light sweep across the primary button on hover. */
+  .btn-primary::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(110deg, transparent 35%, rgb(255 255 255 / 0.22) 50%, transparent 65%);
+    transform: translateX(-120%);
+  }
+  .btn-primary:hover:not(:disabled)::after {
+    animation: sheen 0.9s ease-in-out;
+  }
+  .btn-quiet {
+    @apply btn border border-line/10 bg-white/[0.03] text-ink hover:bg-white/[0.06];
+  }
+  .btn-ghost {
+    @apply btn text-muted hover:bg-white/[0.05] hover:text-ink;
+  }
+  .input {
+    @apply w-full rounded-lg border border-line/10 bg-raised/60 px-3 py-2 text-[13px] text-ink placeholder:text-faint outline-none transition focus:border-accent/60 focus:ring-2 focus:ring-accent/25;
+  }
+  .chip {
+    @apply inline-flex items-center gap-1.5 rounded-full bg-white/[0.05] px-2.5 py-0.5 text-[11px] font-medium;
+  }
+  /* A discreet status indicator: a soft colored dot + natural-case label. */
+  .status {
+    @apply inline-flex items-center gap-1.5 text-[12px] font-medium whitespace-nowrap;
+  }
+  .status::before {
+    content: '';
+    width: 6px;
+    height: 6px;
+    border-radius: 9999px;
+    background: currentColor;
+    box-shadow: 0 0 8px currentColor;
+    flex: none;
+  }
+}

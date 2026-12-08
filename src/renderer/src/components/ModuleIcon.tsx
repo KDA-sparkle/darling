@@ -1,0 +1,42 @@
+import type { ReactNode } from 'react'
+import {
+  Award,
+  Gamepad2,
+  Heart,
+  HeartCrack,
+  Home,
+  ListChecks,
+  Megaphone,
+  Radio,
+  Settings as SettingsIcon,
+  ShieldAlert,
+  Swords,
+  type LucideIcon
+} from 'lucide-react'
+
+const MAP: Record<string, LucideIcon> = {
+  Award,
+  Gamepad2,
+  Heart,
+  HeartCrack,
+  Home,
+  ListChecks,
+  Megaphone,
+  Radio,
+  Settings: SettingsIcon,
+  ShieldAlert,
+  Swords
+}
+
+export function ModuleIcon({
+  name,
+  className,
+  strokeWidth = 2
+}: {
+  name: string
+  className?: string
+  strokeWidth?: number
+}): ReactNode {
+  const Icon = MAP[name] ?? ListChecks
+  return <Icon className={className} strokeWidth={strokeWidth} />
+}

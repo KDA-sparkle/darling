@@ -1,0 +1,106 @@
+// Central registry of every tool bundled in the suite.
+// The shell (sidebar, routing, dashboard) is generated from this list, so adding
+// a module later is a matter of adding one entry here plus its page component.
+
+export type ModuleId =
+  | 'questfarm'
+  | 'badges'
+  | 'autobump'
+  | 'fakegames'
+  | 'activity'
+  | 'tracker'
+
+export type ModuleGroup = 'automation' | 'presence' | 'organize'
+
+export type ModuleStatus = 'planned' | 'wip' | 'ready'
+
+export interface ModuleMeta {
+  id: ModuleId
+  /** i18n key for the display name. */
+  nameKey: string
+  /** i18n key for the one-line description. */
+  descKey: string
+  /** lucide-react icon name, resolved in the renderer. */
+  icon: string
+  group: ModuleGroup
+  /** Uses the Discord user token → selfbot, against Discord ToS. */
+  needsToken: boolean
+  /** Origin project this module is ported from. */
+  origin: string
+  status: ModuleStatus
+}
+
+export const GROUP_ORDER: ModuleGroup[] = ['presence', 'organize', 'automation']
+
+export const GROUP_LABEL: Record<ModuleGroup, string> = {
+  presence: 'group.presence',
+  organize: 'group.organize',
+  automation: 'group.automation'
+}
+
+export const MODULES: ModuleMeta[] = [
+  {
+    id: 'tracker',
+    nameKey: 'mod.tracker.name',
+    descKey: 'mod.tracker.desc',
+    icon: 'ListChecks',
+    group: 'organize',
+    needsToken: false,
+    origin: 'discord quest dashboard',
+    status: 'ready'
+  },
+  {
+    id: 'activity',
+    nameKey: 'mod.activity.name',
+    descKey: 'mod.activity.desc',
+    icon: 'Radio',
+    group: 'presence',
+    needsToken: false,
+    origin: 'activity manager discord',
+    status: 'ready'
+  },
+  {
+    id: 'fakegames',
+    nameKey: 'mod.fakegames.name',
+    descKey: 'mod.fakegames.desc',
+    icon: 'Gamepad2',
+    group: 'presence',
+    needsToken: false,
+    origin: 'DiscordQuestSpoofer',
+    status: 'ready'
+  },
+  {
+    id: 'questfarm',
+    nameKey: 'mod.questfarm.name',
+    descKey: 'mod.questfarm.desc',
+    icon: 'Swords',
+    group: 'automation',
+    needsToken: true,
+    origin: 'discordquest farm token',
+    status: 'ready'
+  },
+  {
+    id: 'badges',
+    nameKey: 'mod.badges.name',
+    descKey: 'mod.badges.desc',
+    icon: 'Award',
+    group: 'automation',
+    needsToken: true,
+    origin: 'spoof-discord-badges',
+    status: 'ready'
+  },
+  {
+    id: 'autobump',
+    nameKey: 'mod.autobump.name',
+    descKey: 'mod.autobump.desc',
+    icon: 'Megaphone',
+    group: 'automation',
+    needsToken: true,
+    origin: 'nouveau/Autobumpr',
+    status: 'ready'
+  }
+]
+
+export const MODULE_BY_ID: Record<ModuleId, ModuleMeta> = Object.fromEntries(
+  MODULES.map((m) => [m.id, m])
+) as Record<ModuleId, ModuleMeta>

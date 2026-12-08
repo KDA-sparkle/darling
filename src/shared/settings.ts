@@ -1,0 +1,27 @@
+import { z } from 'zod'
+
+export const LANGS = ['fr', 'en'] as const
+export type Lang = (typeof LANGS)[number]
+
+// "sober" is the neutral, serious default. "yandere" re-skins everything in the
+// violet / rose / blood-red identity shared by the original apps.
+export const THEMES = ['sober', 'yandere'] as const
+export type Theme = (typeof THEMES)[number]
+
+export const ACCENTS = ['indigo', 'violet', 'rose', 'blood', 'cyan', 'emerald'] as const
+export type Accent = (typeof ACCENTS)[number]
+
+export const SettingsSchema = z.object({
+  lang: z.enum(LANGS).default('fr'),
+  theme: z.enum(THEMES).default('sober'),
+  accent: z.enum(ACCENTS).default('indigo'),
+  compact: z.boolean().default(false),
+  reduceMotion: z.boolean().default(false),
+  sidebarCollapsed: z.boolean().default(false),
+  minimizeToTray: z.boolean().default(true),
+  launchCount: z.number().int().nonnegative().default(0)
+})
+
+export type Settings = z.infer<typeof SettingsSchema>
+
+export const DEFAULT_SETTINGS: Settings = SettingsSchema.parse({})

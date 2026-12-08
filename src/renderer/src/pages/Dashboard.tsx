@@ -1,0 +1,132 @@
+import type { ReactNode } from 'react'
+import { ArrowRight, HeartCrack, ShieldCheck, Sparkles, WifiOff, Zap } from 'lucide-react'
+import { useApp } from '../lib/store'
+import { cx } from '../lib/format'
+import { GROUP_LABEL, GROUP_ORDER, MODULES, type ModuleMeta } from '@shared/modules'
+import { ModuleIcon } from '../components/ModuleIcon'
+import { GlitchText } from '../components/YandereFX'
+
+function HeroStat({ icon, value, label }: { icon: ReactNode; value: string; label: string }): ReactNode {
+  return (
+    <div className="flex items-center gap-2.5">
+      <span className="grid size-9 place-items-center rounded-lg bg-white/[0.06] text-accent">{icon}</span>
+      <div className="leading-tight">
+        <div className="text-[18px] font-bold text-ink">{value}</div>
+        <div className="text-[10.5px] uppercase tracking-[0.12em] text-faint">{label}</div>
+      </div>
+    </div>
+  )
+}
+
+function Hero(): ReactNode {
+  const { t, yandere, settings } = useApp()
+  const ready = MODULES.filter((m) => m.status === 'ready').length
+  const token = MODULES.filter((m) => m.needsToken).length
+  return (
+    <div className="panel hud relative overflow-hidden p-7 sm:p-9">
+      {/* animated glow + grid + scanline behind the hero content */}
+      <div
+        aria-hidden
+        className="pointer-events-none absolute -right-20 -top-24 size-72 animate-glowPulse rounded-full"
+        style={{ background: 'radial-gradient(circle, rgb(var(--accent) / 0.5), transparent 68%)' }}
+      />
+      <div aria-hidden className="pointer-events-none absolute inset-0 bg-grid [background-size:38px_38px] opacity-[0.5] [mask-image:radial-gradient(90%_120%_at_85%_0%,#000,transparent_72%)]" />
+      <div aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden">
+        <div className="h-16 w-full animate-scan bg-gradient-to-b from-transparent via-accent/[0.07] to-transparent" />
+      </div>
+
+      <div className="relative flex flex-col gap-6">
+        <div className="flex items-start gap-4">
+          <span className="glyph-tile size-14 shrink-0 animate-float">
+            {yandere ? <HeartCrack className="size-6" fill="currentColor" /> : <Sparkles className="size-6" />}
+          </span>
+          <div className="min-w-0 flex-1">
+            <div className="mb-1 inline-flex items-center gap-1.5 rounded-full border border-accent/25 bg-accent/10 px-2.5 py-0.5 text-[10.5px] font-semibold uppercase tracking-[0.14em] text-accent">
+              <Zap className="size-3" /> {t('dash.tagline')}
+            </div>
+            <h1 className="neon-text text-[30px] font-black leading-tight">
+              <GlitchText>{yandere ? t('dash.hello.yandere') : t('dash.hello')}</GlitchText>
+            </h1>
+            <p className="mt-1.5 max-w-xl text-[13.5px] leading-relaxed text-muted">{t('dash.intro')}</p>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-x-10 gap-y-4 border-t border-line/10 pt-5">
+          <HeroStat icon={<Sparkles className="size-4" />} value={String(MODULES.length)} label={t('dash.stat.total')} />
+          <HeroStat icon={<ShieldCheck className="size-4" />} value={String(ready)} label={t('dash.stat.ready')} />
+          <HeroStat icon={<Zap className="size-4" />} value={String(token)} label={t('dash.stat.token')} />
+          <HeroStat icon={<WifiOff className="size-4" />} value={t('dash.stat.local.v')} label={t('dash.stat.local')} />
+          {yandere && settings.launchCount > 0 && (
+            <span className="ml-auto text-[12px] italic text-accent/80">{t('dash.visit', { n: settings.launchCount })} ♡</span>
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function ModuleCard({ m }: { m: ModuleMeta }): ReactNode {
+  const { t, navigate } = useApp()
+  const statusColor =
+    m.status === 'ready' ? 'text-ok' : m.status === 'wip' ? 'text-warn' : 'text-faint'
+  return (
+    <button
+      onClick={() => navigate(m.id)}
+      className="panel hud group relative flex flex-col gap-3.5 overflow-hidden p-5 text-left transition duration-200 hover:-translate-y-1 hover:border-accent/40 hover:shadow-neon"
+    >
+      {/* accent wash that blooms on hover */}
+      <span
+        aria-hidden
+        className="pointer-events-none absolute -right-10 -top-10 size-28 opacity-0 transition-opacity duration-300 group-hover:opacity-100"
+        style={{ background: 'radial-gradient(circle, rgb(var(--accent) / 0.28), transparent 70%)' }}
+      />
+      <div className="relative flex items-start gap-3">
+        <span className="glyph-tile size-10 shrink-0 transition-transform duration-200 group-hover:scale-105">
+          <ModuleIcon name={m.icon} className="size-5" />
+        </span>
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-2">
+            <h3 className="truncate text-[14px] font-semibold text-ink">{t(m.nameKey)}</h3>
+            {m.needsToken && (
+              <span className="chip text-danger/90" title={t('badge.token.title')}>
+                {t('badge.token')}
+              </span>
+            )}
+          </div>
+          <span className={cx('status mt-1.5', statusColor)}>{t(`status.${m.status}`)}</span>
+        </div>
+      </div>
+      <p className="relative text-[12.5px] leading-relaxed text-muted">{t(m.descKey)}</p>
+      <span className="relative mt-auto inline-flex items-center gap-1 text-[12px] font-medium text-accent opacity-60 transition group-hover:gap-2 group-hover:opacity-100">
+        {t('dash.open')} <ArrowRight className="size-3.5" />
+      </span>
+    </button>
+  )
+}
+
+export function Dashboard(): ReactNode {
+  const { t } = useApp()
+  const groups = GROUP_ORDER.map((g) => ({ group: g, items: MODULES.filter((m) => m.group === g) })).filter(
+    (g) => g.items.length > 0
+  )
+
+  return (
+    <div className="space-y-8">
+      <Hero />
+
+      {groups.map(({ group, items }) => (
+        <section key={group}>
+          <h2 className="mb-4 flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.14em] text-faint">
+            <span className="h-px w-5 bg-gradient-to-r from-accent/70 to-transparent" />
+            {t(GROUP_LABEL[group])}
+          </h2>
+          <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
+            {items.map((m) => (
+              <ModuleCard key={m.id} m={m} />
+            ))}
+          </div>
+        </section>
+      ))}
+    </div>
+  )
+}

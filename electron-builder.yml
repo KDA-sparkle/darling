@@ -1,0 +1,38 @@
+appId: dev.discordsuite.desktop
+productName: Discord Suite
+copyright: Copyright © 2026 Discord Suite
+directories:
+  output: dist
+  buildResources: build
+files:
+  - out/**
+  - package.json
+  - "!**/*.map"
+asar: true
+extraResources:
+  # The fake-game stub is a real .exe that must live on disk (outside the asar)
+  # so it can be copied under each game's executable name and launched.
+  - from: resources/fakegames/stub.exe
+    to: fakegames/stub.exe
+electronFuses:
+  runAsNode: false
+  enableCookieEncryption: true
+  enableNodeOptionsEnvironmentVariable: false
+  enableNodeCliInspectArguments: false
+  enableEmbeddedAsarIntegrityValidation: true
+  onlyLoadAppFromAsar: true
+win:
+  target:
+    - target: nsis
+      arch: [x64]
+  icon: build/icon.ico
+  artifactName: Discord-Suite-Setup-${version}-x64.${ext}
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: Discord Suite
+  uninstallDisplayName: Discord Suite
+  deleteAppDataOnUninstall: false
