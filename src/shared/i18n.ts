@@ -7,7 +7,7 @@ type Dict = Record<string, string>
 export const N_ = (s: string): string => s
 
 const fr: Dict = {
-  'app.name': 'Discord Suite',
+  'app.name': 'Darling',
   'app.tagline': 'tout tes outils, une seule fenêtre',
   'app.tagline.yandere': 'tes outils ne te quittent plus ♡',
 
@@ -77,7 +77,7 @@ const fr: Dict = {
   'set.vault.hide': 'Masquer',
   'set.vault.noenc': "Le chiffrement du système n'est pas disponible : les tokens seraient stockés en clair. Ajout désactivé.",
   'set.about': 'À propos',
-  'set.about.body': "Discord Suite regroupe six outils en une seule app. Projet indépendant, sans lien avec Discord Inc.",
+  'set.about.body': "Darling regroupe six outils en une seule app. Projet indépendant, sans lien avec Discord Inc.",
 
   'fg.search': 'Rechercher un jeu…',
   'fg.count': '{n} jeux détectables',
@@ -207,7 +207,7 @@ const fr: Dict = {
 }
 
 const en: Dict = {
-  'app.name': 'Discord Suite',
+  'app.name': 'Darling',
   'app.tagline': 'all your tools, one window',
   'app.tagline.yandere': 'your tools will never leave you ♡',
 
@@ -277,7 +277,7 @@ const en: Dict = {
   'set.vault.hide': 'Hide',
   'set.vault.noenc': 'OS encryption is unavailable: tokens would be stored in clear text. Adding is disabled.',
   'set.about': 'About',
-  'set.about.body': 'Discord Suite bundles six tools into one app. Independent project, not affiliated with Discord Inc.',
+  'set.about.body': 'Darling bundles six tools into one app. Independent project, not affiliated with Discord Inc.',
 
   'fg.search': 'Search a game…',
   'fg.count': '{n} detectable games',

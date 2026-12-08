@@ -1,5 +1,5 @@
 @echo off
-title Discord Suite
+title Darling
 cd /d "%~dp0"
 if not exist "node_modules" (
   echo Installation des dependances...
@@ -7,6 +7,6 @@ if not exist "node_modules" (
   call node node_modules\electron\install.js
   call node node_modules\esbuild\install.js
 )
-echo Demarrage de Discord Suite...
+echo Demarrage de Darling...
 call npm run dev
 pause

@@ -122,7 +122,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   )
 
   // Appearance (theme / accent / compact / lang) is owned globally by the
-  // Discord Suite shell, so this module no longer writes to <html>.
+  // Darling shell, so this module no longer writes to <html>.
 
   const value = useMemo<Ctx | null>(() => {
     if (!state || !meta) return null

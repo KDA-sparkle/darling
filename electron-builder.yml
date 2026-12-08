@@ -1,6 +1,6 @@
-appId: dev.discordsuite.desktop
-productName: Discord Suite
-copyright: Copyright © 2026 Discord Suite
+appId: dev.darling.desktop
+productName: Darling
+copyright: Copyright © 2026 Darling
 directories:
   output: dist
   buildResources: build
@@ -27,13 +27,13 @@ win:
     - target: nsis
       arch: [x64]
   icon: build/icon.ico
-  artifactName: Discord-Suite-Setup-${version}-x64.${ext}
+  artifactName: Darling-Setup-${version}-x64.${ext}
 nsis:
   oneClick: false
   perMachine: false
   allowToChangeInstallationDirectory: true
   createDesktopShortcut: true
   createStartMenuShortcut: true
-  shortcutName: Discord Suite
-  uninstallDisplayName: Discord Suite
+  shortcutName: Darling
+  uninstallDisplayName: Darling
   deleteAppDataOnUninstall: false

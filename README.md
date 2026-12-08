@@ -1,4 +1,4 @@
-# Discord Suite ♡
+# Darling ♡
 
 An all-in-one desktop app (Electron + React + TypeScript + Tailwind) that bundles six
 Discord tools behind **one unified, themeable shell** — a frameless window with a

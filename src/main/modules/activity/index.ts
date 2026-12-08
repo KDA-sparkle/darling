@@ -38,7 +38,7 @@ export function setupActivity(getWindow: () => BrowserWindow | null, devUrl: str
   const discord = new DiscordService(state, { notify })
 
   const info = (): AppInfo => ({
-    name: 'Discord Suite',
+    name: 'Darling',
     version: app.getVersion(),
     electron: process.versions.electron,
     chrome: process.versions.chrome,

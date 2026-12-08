@@ -64,7 +64,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return window.dam.onStateChanged(setSnapshot);
   }, [fetchSnapshot]);
 
-  // Appearance (theme / accent / lang on <html>) is owned by the Discord Suite
+  // Appearance (theme / accent / lang on <html>) is owned by the Darling
   // shell, so this module no longer writes to the document element.
 
   const dismissToast = useCallback((id: number) => setToasts(t => t.filter(x => x.id !== id)), []);
