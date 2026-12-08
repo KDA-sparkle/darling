@@ -1,6 +1,6 @@
 # Darling ♡
 
-An all-in-one desktop app (Electron + React + TypeScript + Tailwind) that bundles six
+An all-in-one desktop app (Electron + React + TypeScript + Tailwind) that bundles seven
 Discord tools behind **one unified, themeable shell** — a frameless window with a
 sidebar, a custom title bar, a sober default theme and a toggleable **yandere** skin.
 
@@ -26,7 +26,7 @@ sidebar, a custom title bar, a sober default theme and a toggleable **yandere** 
 | **Badges** (profil live)<br>![Badges](docs/screenshots/badges-sober.png) | **Quest Farm**<br>![Quest Farm](docs/screenshots/questfarm-sober.png) |
 | **Auto-Bump**<br>![Auto-Bump](docs/screenshots/autobump-sober.png) | **Suivi de quêtes · Tracker**<br>![Tracker](docs/screenshots/tracker-sober.png) |
 | **Réglages · Settings**<br>![Settings](docs/screenshots/settings-sober.png) | **Réglages — yandere**<br>![Settings — yandere](docs/screenshots/settings-yandere.png) |
-| **Badges — yandere**<br>![Badges — yandere](docs/screenshots/badges-yandere.png) | |
+| **Badges — yandere**<br>![Badges — yandere](docs/screenshots/badges-yandere.png) | **Twitch Notif**<br>![Twitch Notif](docs/screenshots/twitch-sober.png) |
 
 </details>
 
@@ -57,13 +57,14 @@ Everything runs locally on your machine — no data is sent anywhere.
   window (nothing is kept) **or** import from the installed Discord client. See
   [Token safety](#token-safety).
 
-### 🧩 Modules (6 / 6)
+### 🧩 Modules (7 / 7)
 
 | Module | What it does | Token? | Status |
 |---|---|---|---|
 | Quest Tracker | Track and plan Discord quests | no | ✅ ready |
 | Activity (RPC) | Manage/simulate Rich Presence via your own app over local RPC | no | ✅ ready |
 | Fake Games | Make Discord show you "playing" a game (launches a tiny stub exe) | no | ✅ ready |
+| Twitch Notif | Announce in your servers when a Twitch channel goes live (**real bot** + Twitch API, no ban risk) | no | ✅ ready |
 | Quest Farm | Farm quest progress on your account | **yes** | ✅ ready |
 | Badges | Spoof activity/"badge" progress (ported from Python) | **yes** | ✅ ready |
 | Auto-Bump | Auto-run bump slash-commands on a schedule | **yes** | ✅ ready |
@@ -145,13 +146,14 @@ aucune donnée n'est envoyée nulle part.
   connexion Discord éphémère (rien n'est conservé) **ou** l'import depuis le client Discord
   installé. Voir [Sécurité du token](#sécurité-du-token).
 
-### 🧩 Modules (6 / 6)
+### 🧩 Modules (7 / 7)
 
 | Module | Rôle | Token ? | État |
 |---|---|---|---|
 | Quest Tracker | Suivre et planifier les quêtes Discord | non | ✅ prêt |
 | Activity (RPC) | Gérer/simuler la Rich Presence via ta propre app en RPC local | non | ✅ prêt |
 | Fake Games | Afficher que tu « joues » à un jeu (lance un petit exe stub) | non | ✅ prêt |
+| Twitch Notif | Prévient tes serveurs quand une chaîne Twitch passe en live (**vrai bot** + API Twitch, aucun risque de ban) | non | ✅ prêt |
 | Quest Farm | Farmer la progression des quêtes sur ton compte | **oui** | ✅ prêt |
 | Badges | Simuler la progression d'activité/« badges » (porté depuis Python) | **oui** | ✅ prêt |
 | Auto-Bump | Lancer automatiquement les commandes bump selon un planning | **oui** | ✅ prêt |

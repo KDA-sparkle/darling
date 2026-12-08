@@ -10,6 +10,7 @@ import { setupFakeGames } from './modules/fakegames'
 import { setupQuestFarm } from './modules/questfarm'
 import { setupAutoBump } from './modules/autobump'
 import { setupBadges } from './modules/badges'
+import { setupTwitch } from './modules/twitch'
 import { setupTokenLogin } from './token-login'
 
 let stopTracker: (() => void) | null = null
@@ -18,6 +19,7 @@ let stopFakeGames: (() => void) | null = null
 let stopQuestFarm: (() => void) | null = null
 let stopAutoBump: (() => void) | null = null
 let stopBadges: (() => void) | null = null
+let stopTwitch: (() => void) | null = null
 let stopTokenLogin: (() => void) | null = null
 
 // Privileged custom schemes must be declared before the app is ready.
@@ -83,6 +85,7 @@ if (!gotLock) {
     stopQuestFarm = setupQuestFarm(() => mainWindow)
     stopAutoBump = setupAutoBump(() => mainWindow)
     stopBadges = setupBadges(() => mainWindow)
+    stopTwitch = setupTwitch(() => mainWindow)
     stopTokenLogin = setupTokenLogin(() => mainWindow)
     createWindow()
     app.on('activate', () => {
@@ -97,6 +100,7 @@ if (!gotLock) {
     stopQuestFarm?.()
     stopAutoBump?.()
     stopBadges?.()
+    stopTwitch?.()
     stopTokenLogin?.()
   })
 

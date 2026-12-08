@@ -11,6 +11,7 @@ import {
   Settings as SettingsIcon,
   ShieldAlert,
   Swords,
+  Twitch,
   type LucideIcon
 } from 'lucide-react'
 
@@ -25,7 +26,8 @@ const MAP: Record<string, LucideIcon> = {
   Radio,
   Settings: SettingsIcon,
   ShieldAlert,
-  Swords
+  Swords,
+  Twitch
 }
 
 export function ModuleIcon({

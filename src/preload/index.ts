@@ -5,6 +5,7 @@ import { FG, type FakeGamesApi, type FakeGamesState } from '@shared/fakegames'
 import { QF2, type QuestFarmApi, type QfEvent } from '@shared/questfarm'
 import { AB, type AutoBumpApi, type AbLog, type AbTask } from '@shared/autobump'
 import { BG, type BadgesApi, type BgState } from '@shared/badges'
+import { TW, type TwApi, type TwState } from '@shared/twitch'
 import type { Api as TrackerApi, InvokeChannel, PushChannel } from '@tracker-shared/ipc'
 
 // ----------------------------------------------------------------- suite core
@@ -181,3 +182,25 @@ const badges: BadgesApi = {
   }
 }
 contextBridge.exposeInMainWorld('badges', badges)
+
+// ----------------------------------------- Twitch Notif module bridge (bot)
+const twitch: TwApi = {
+  getState: () => ipcRenderer.invoke(TW.getState),
+  addBot: (label, token) => ipcRenderer.invoke(TW.addBot, label, token),
+  removeBot: (id) => ipcRenderer.invoke(TW.removeBot, id),
+  setTwitchApp: (clientId, clientSecret) => ipcRenderer.invoke(TW.setTwitchApp, clientId, clientSecret),
+  listChannels: (botId) => ipcRenderer.invoke(TW.listChannels, botId),
+  saveWatch: (data) => ipcRenderer.invoke(TW.saveWatch, data),
+  removeWatch: (id) => ipcRenderer.invoke(TW.removeWatch, id),
+  toggleWatch: (id, enabled) => ipcRenderer.invoke(TW.toggleWatch, id, enabled),
+  testWatch: (id) => ipcRenderer.invoke(TW.testWatch, id),
+  checkNow: () => ipcRenderer.invoke(TW.checkNow),
+  setPollInterval: (sec) => ipcRenderer.invoke(TW.setInterval, sec),
+  clearLogs: () => ipcRenderer.invoke(TW.clearLogs),
+  onEvent: (cb) => {
+    const handler = (_e: IpcRendererEvent, s: TwState): void => cb(s)
+    ipcRenderer.on(TW.event, handler)
+    return () => ipcRenderer.removeListener(TW.event, handler)
+  }
+}
+contextBridge.exposeInMainWorld('twitch', twitch)

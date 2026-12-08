@@ -6,6 +6,7 @@ export type ModuleId =
   | 'questfarm'
   | 'badges'
   | 'autobump'
+  | 'twitch'
   | 'fakegames'
   | 'activity'
   | 'tracker'
@@ -97,6 +98,16 @@ export const MODULES: ModuleMeta[] = [
     group: 'automation',
     needsToken: true,
     origin: 'nouveau/Autobumpr',
+    status: 'ready'
+  },
+  {
+    id: 'twitch',
+    nameKey: 'mod.twitch.name',
+    descKey: 'mod.twitch.desc',
+    icon: 'Twitch',
+    group: 'automation',
+    needsToken: false,
+    origin: 'twitch notif',
     status: 'ready'
   }
 ]

@@ -14,6 +14,7 @@ import { FakeGames } from '../pages/FakeGames'
 import { QuestFarm } from '../pages/QuestFarm'
 import { AutoBump } from '../pages/AutoBump'
 import { Badges } from '../pages/Badges'
+import { TwitchNotif } from '../pages/TwitchNotif'
 
 export function Shell(): ReactNode {
   const { route, settings, updateSettings } = useApp()
@@ -32,6 +33,7 @@ export function Shell(): ReactNode {
   else if (route === 'questfarm') page = <QuestFarm />
   else if (route === 'autobump') page = <AutoBump />
   else if (route === 'badges') page = <Badges />
+  else if (route === 'twitch') page = <TwitchNotif />
   else page = <ModulePlaceholder meta={MODULE_BY_ID[route]} />
 
   // These modules bring their own full-width layout, so they skip the centered wrapper.

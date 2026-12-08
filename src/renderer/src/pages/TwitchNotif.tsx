@@ -1,0 +1,482 @@
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import {
+  Bell,
+  Pencil,
+  Plus,
+  RefreshCw,
+  Send,
+  ShieldCheck,
+  Trash2,
+  Tv,
+  Twitch as TwitchIcon
+} from 'lucide-react'
+import { useApp } from '../lib/store'
+import { cx } from '../lib/format'
+import { Card, ConsoleBox, Field, PageHeader, SectionTitle, Toggle } from '../components/ui'
+import {
+  TW_DEFAULT_TEMPLATE,
+  type TwGuildChannels,
+  type TwMentionKind,
+  type TwState,
+  type TwWatch
+} from '@shared/twitch'
+
+// ------------------------------------------------------------------ bots card
+function BotsCard({ s, refresh }: { s: TwState; refresh: () => void }): ReactNode {
+  const { t } = useApp()
+  const [label, setLabel] = useState('')
+  const [token, setToken] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [msg, setMsg] = useState<string | null>(null)
+
+  const add = async (): Promise<void> => {
+    if (!token.trim()) return
+    setBusy(true)
+    setMsg(null)
+    try {
+      const r = await window.twitch.addBot(label, token)
+      if (r.ok) {
+        setLabel('')
+        setToken('')
+        setMsg(t('tw.bots.added'))
+        refresh()
+      } else {
+        setMsg(t('tw.bots.invalid'))
+      }
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Card className="space-y-4">
+      <SectionTitle title={t('tw.bots.title')} />
+      {s.bots.length === 0 ? (
+        <p className="text-[12.5px] text-faint">{t('tw.bots.none')}</p>
+      ) : (
+        <div className="space-y-2">
+          {s.bots.map((b) => (
+            <div key={b.id} className="panel flex items-center gap-3 p-2.5">
+              {b.botAvatar ? (
+                <img src={b.botAvatar} alt="" className="size-7 rounded-full" />
+              ) : (
+                <span className="grid size-7 place-items-center rounded-full bg-accent/15 text-accent">
+                  <Tv className="size-4" />
+                </span>
+              )}
+              <div className="min-w-0 flex-1">
+                <div className="truncate text-[13px] font-medium text-ink">{b.label}</div>
+                {b.botName && <div className="truncate text-[11px] text-faint">@{b.botName}</div>}
+              </div>
+              <button
+                className="btn-ghost !px-2 !py-1.5 hover:!text-danger"
+                title={t('tw.bots.remove')}
+                onClick={() => window.twitch.removeBot(b.id).then(refresh)}
+              >
+                <Trash2 className="size-4" />
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+
+      <div className="space-y-2.5 border-t border-line/[0.06] pt-4">
+        <Field label={t('tw.bots.label')}>
+          <input className="input" value={label} onChange={(e) => setLabel(e.target.value)} placeholder="Mon bot" />
+        </Field>
+        <Field label={t('tw.bots.token')} hint={t('tw.bots.tokenHint')}>
+          <input
+            className="input"
+            type="password"
+            value={token}
+            onChange={(e) => setToken(e.target.value)}
+            placeholder="MTA…"
+          />
+        </Field>
+        <div className="flex items-center justify-between gap-3">
+          {msg && <span className="text-[11.5px] text-muted">{msg}</span>}
+          <button className="btn-primary ml-auto" disabled={busy || !token.trim()} onClick={add}>
+            <Plus className="size-4" /> {t('tw.bots.add')}
+          </button>
+        </div>
+      </div>
+    </Card>
+  )
+}
+
+// --------------------------------------------------------------- twitch app card
+function TwitchAppCard({ s, refresh }: { s: TwState; refresh: () => void }): ReactNode {
+  const { t } = useApp()
+  const [clientId, setClientId] = useState(s.twitch.clientId)
+  const [secret, setSecret] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [msg, setMsg] = useState<string | null>(null)
+
+  useEffect(() => setClientId(s.twitch.clientId), [s.twitch.clientId])
+
+  const save = async (): Promise<void> => {
+    setBusy(true)
+    setMsg(null)
+    try {
+      // Pass null for secret when left blank + one already stored (keep it).
+      const secretArg = secret.trim() ? secret : s.twitch.hasSecret ? null : ''
+      const r = await window.twitch.setTwitchApp(clientId, secretArg)
+      setMsg(r.ok ? t('tw.app.ok') : r.error ?? 'error')
+      setSecret('')
+      refresh()
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Card className="space-y-4">
+      <SectionTitle title={t('tw.app.title')} hint={t('tw.app.hint')} />
+      <Field label={t('tw.app.clientId')}>
+        <input className="input" value={clientId} onChange={(e) => setClientId(e.target.value)} />
+      </Field>
+      <Field label={t('tw.app.secret')}>
+        <input
+          className="input"
+          type="password"
+          value={secret}
+          onChange={(e) => setSecret(e.target.value)}
+          placeholder={s.twitch.hasSecret ? t('tw.app.secretSet') : ''}
+        />
+      </Field>
+      <div className="flex items-center justify-between gap-3">
+        {msg && <span className="text-[11.5px] text-muted">{msg}</span>}
+        <button className="btn-primary ml-auto" disabled={busy || !clientId.trim()} onClick={save}>
+          <ShieldCheck className="size-4" /> {t('tw.app.save')}
+        </button>
+      </div>
+    </Card>
+  )
+}
+
+// ------------------------------------------------------------------ watch form
+const MENTIONS: TwMentionKind[] = ['none', 'everyone', 'here', 'role', 'user']
+
+function WatchForm({
+  s,
+  edit,
+  onDone
+}: {
+  s: TwState
+  edit: TwWatch | null
+  onDone: () => void
+}): ReactNode {
+  const { t } = useApp()
+  const [login, setLogin] = useState(edit?.twitchLogin ?? '')
+  const [botId, setBotId] = useState(edit?.botId ?? s.bots[0]?.id ?? '')
+  const [guilds, setGuilds] = useState<TwGuildChannels[]>([])
+  const [channelIds, setChannelIds] = useState<string[]>(edit?.channelIds ?? [])
+  const [mentionKind, setMentionKind] = useState<TwMentionKind>(edit?.mentionKind ?? 'none')
+  const [mentionId, setMentionId] = useState(edit?.mentionId ?? '')
+  const [template, setTemplate] = useState(edit?.template ?? TW_DEFAULT_TEMPLATE)
+  const [offline, setOffline] = useState(edit?.notifyOffline ?? false)
+  const [loading, setLoading] = useState(false)
+
+  const loadChannels = (id: string): void => {
+    if (!id) return
+    setLoading(true)
+    window.twitch
+      .listChannels(id)
+      .then(setGuilds)
+      .catch(() => setGuilds([]))
+      .finally(() => setLoading(false))
+  }
+  useEffect(() => {
+    if (botId) loadChannels(botId)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  const toggleChannel = (id: string): void =>
+    setChannelIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]))
+
+  const save = async (): Promise<void> => {
+    if (!login.trim() || !botId || channelIds.length === 0) return
+    await window.twitch.saveWatch({
+      id: edit?.id,
+      twitchLogin: login,
+      botId,
+      channelIds,
+      mentionKind,
+      mentionId,
+      template,
+      notifyOffline: offline
+    })
+    onDone()
+  }
+
+  return (
+    <Card className="space-y-4">
+      <SectionTitle title={edit ? t('tw.watch.title') : t('tw.watch.add')} />
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label={t('tw.watch.login')} hint={t('tw.watch.loginHint')}>
+          <input className="input" value={login} onChange={(e) => setLogin(e.target.value)} placeholder="1mlovrr" />
+        </Field>
+        <Field label={t('tw.watch.bot')}>
+          <select
+            className="input"
+            value={botId}
+            onChange={(e) => {
+              setBotId(e.target.value)
+              setChannelIds([])
+              loadChannels(e.target.value)
+            }}
+          >
+            {s.bots.map((b) => (
+              <option key={b.id} value={b.id}>
+                {b.label}
+              </option>
+            ))}
+          </select>
+        </Field>
+      </div>
+
+      <div>
+        <div className="mb-2 flex items-center justify-between">
+          <span className="text-[12.5px] font-medium text-ink">{t('tw.watch.channels')}</span>
+          <button className="btn-quiet !py-1" onClick={() => loadChannels(botId)} disabled={loading || !botId}>
+            <RefreshCw className={cx('size-3.5', loading && 'animate-spin')} /> {t('tw.watch.loadChannels')}
+          </button>
+        </div>
+        {guilds.length === 0 ? (
+          <p className="text-[11.5px] text-faint">{t('tw.watch.noChannels')}</p>
+        ) : (
+          <div className="max-h-52 space-y-3 overflow-y-auto rounded-lg border border-line/[0.06] bg-black/20 p-3">
+            {guilds.map((g) => (
+              <div key={g.guildId}>
+                <div className="mb-1 flex items-center gap-2 text-[11.5px] font-semibold text-muted">
+                  {g.guildIcon && <img src={g.guildIcon} alt="" className="size-4 rounded" />}
+                  {g.guildName}
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {g.channels.map((c) => (
+                    <button
+                      key={c.id}
+                      onClick={() => toggleChannel(c.id)}
+                      className={cx(
+                        'rounded-md px-2 py-1 text-[11.5px] transition',
+                        channelIds.includes(c.id)
+                          ? 'bg-accent/85 text-white'
+                          : 'bg-raised/60 text-muted hover:text-ink'
+                      )}
+                    >
+                      #{c.name}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label={t('tw.watch.mention')}>
+          <select className="input" value={mentionKind} onChange={(e) => setMentionKind(e.target.value as TwMentionKind)}>
+            {MENTIONS.map((m) => (
+              <option key={m} value={m}>
+                {t(`tw.mention.${m}`)}
+              </option>
+            ))}
+          </select>
+        </Field>
+        {(mentionKind === 'role' || mentionKind === 'user') && (
+          <Field label={t('tw.watch.mentionId')}>
+            <input className="input" value={mentionId} onChange={(e) => setMentionId(e.target.value)} placeholder="123456789012345678" />
+          </Field>
+        )}
+      </div>
+
+      <Field label={t('tw.watch.template')} hint={t('tw.watch.templateHint')}>
+        <input className="input" value={template} onChange={(e) => setTemplate(e.target.value)} />
+      </Field>
+
+      <div className="flex items-center justify-between">
+        <span className="text-[12.5px] text-ink">{t('tw.watch.offline')}</span>
+        <Toggle on={offline} onChange={setOffline} />
+      </div>
+
+      <div className="flex justify-end gap-2">
+        <button className="btn-ghost" onClick={onDone}>
+          {t('tw.watch.cancel')}
+        </button>
+        <button className="btn-primary" disabled={!login.trim() || !botId || channelIds.length === 0} onClick={save}>
+          {t('tw.watch.save')}
+        </button>
+      </div>
+    </Card>
+  )
+}
+
+// ------------------------------------------------------------------ watch row
+function WatchRow({ w, s, onEdit }: { w: TwWatch; s: TwState; onEdit: () => void }): ReactNode {
+  const { t } = useApp()
+  const bot = s.bots.find((b) => b.id === w.botId)
+  return (
+    <div className="panel flex items-center gap-3 p-3">
+      <span
+        className={cx(
+          'size-2.5 shrink-0 rounded-full',
+          w.live ? 'animate-pulseDot bg-danger' : w.enabled ? 'bg-ok' : 'bg-faint'
+        )}
+      />
+      <div className="min-w-0 flex-1">
+        <div className="flex items-center gap-2 truncate text-[13px] font-medium text-ink">
+          <TwitchIcon className="size-3.5 text-accent" /> {w.twitchLogin}
+          {w.live && (
+            <span className="rounded bg-danger/20 px-1.5 text-[10px] font-bold text-danger">{t('tw.watch.live')}</span>
+          )}
+        </div>
+        <div className="truncate text-[11px] text-faint">
+          {bot?.label ?? '—'} · {w.channelIds.length} salon(s)
+          {w.live && w.lastViewers !== null && ` · ${t('tw.watch.viewers', { n: w.lastViewers })}`}
+        </div>
+        {w.live && w.lastTitle && <div className="truncate text-[11px] text-muted">{w.lastTitle}</div>}
+        {w.lastError && <div className="truncate text-[11px] text-danger">{w.lastError}</div>}
+      </div>
+      <button className="btn-ghost !px-2 !py-1.5" title={t('tw.watch.test')} onClick={() => window.twitch.testWatch(w.id)}>
+        <Send className="size-4 text-accent" />
+      </button>
+      <span title={w.enabled ? t('tw.watch.disable') : t('tw.watch.enable')}>
+        <Toggle on={w.enabled} onChange={(v) => window.twitch.toggleWatch(w.id, v)} />
+      </span>
+      <button className="btn-ghost !px-2 !py-1.5" onClick={onEdit} title={t('tw.watch.title')}>
+        <Pencil className="size-4" />
+      </button>
+      <button
+        className="btn-ghost !px-2 !py-1.5 hover:!text-danger"
+        title={t('tw.watch.remove')}
+        onClick={() => window.twitch.removeWatch(w.id)}
+      >
+        <Trash2 className="size-4" />
+      </button>
+    </div>
+  )
+}
+
+// ------------------------------------------------------------------ page
+export function TwitchNotif(): ReactNode {
+  const { t } = useApp()
+  const [s, setS] = useState<TwState | null>(null)
+  const [adding, setAdding] = useState(false)
+  const [editing, setEditing] = useState<TwWatch | null>(null)
+  const logRef = useRef<HTMLDivElement | null>(null)
+
+  const refresh = (): void => {
+    window.twitch.getState().then(setS)
+  }
+  useEffect(() => {
+    refresh()
+    const off = window.twitch.onEvent(setS)
+    return off
+  }, [])
+  useEffect(() => {
+    if (logRef.current) logRef.current.scrollTop = logRef.current.scrollHeight
+  }, [s?.logs.length])
+
+  if (!s) return null
+  const ready = s.twitch.clientId && s.twitch.hasSecret && s.bots.length > 0
+
+  return (
+    <div className="space-y-6">
+      <PageHeader icon={<TwitchIcon className="size-6" />} title={t('mod.twitch.name')} subtitle={t('mod.twitch.desc')} />
+
+      <div className="panel flex items-start gap-3 p-4">
+        <ShieldCheck className="mt-0.5 size-5 shrink-0 text-ok" />
+        <p className="text-[12.5px] leading-relaxed text-muted">{t('tw.clean')}</p>
+      </div>
+      {!s.encryptionOk && (
+        <div className="panel border border-danger/30 p-4 text-[12.5px] text-danger">{t('tw.encWarn')}</div>
+      )}
+
+      <div className="grid gap-6 lg:grid-cols-2">
+        <BotsCard s={s} refresh={refresh} />
+        <TwitchAppCard s={s} refresh={refresh} />
+      </div>
+
+      {!ready ? (
+        <Card>
+          <p className="py-4 text-center text-[13px] text-faint">{t('tw.needSetup')}</p>
+        </Card>
+      ) : (
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
+          <div className="space-y-3">
+            <div className="flex items-center justify-between">
+              <SectionTitle title={t('tw.watch.title')} />
+              {!adding && !editing && (
+                <button className="btn-quiet" onClick={() => setAdding(true)}>
+                  <Plus className="size-4" /> {t('tw.watch.add')}
+                </button>
+              )}
+            </div>
+
+            {(adding || editing) && (
+              <WatchForm
+                s={s}
+                edit={editing}
+                onDone={() => {
+                  setAdding(false)
+                  setEditing(null)
+                }}
+              />
+            )}
+
+            {s.watches.length === 0 && !adding ? (
+              <Card>
+                <p className="py-6 text-center text-[13px] text-faint">{t('tw.watch.none')}</p>
+              </Card>
+            ) : (
+              <div className="space-y-2">
+                {s.watches.map((w) => (
+                  <WatchRow key={w.id} w={w} s={s} onEdit={() => setEditing(w)} />
+                ))}
+              </div>
+            )}
+
+            <div className="flex items-center gap-3 pt-1">
+              <label className="flex items-center gap-2 text-[12px] text-muted">
+                {t('tw.interval')}
+                <input
+                  type="number"
+                  min={30}
+                  className="input !w-24"
+                  defaultValue={s.checkIntervalSec}
+                  onBlur={(e) => window.twitch.setPollInterval(Number(e.target.value))}
+                />
+              </label>
+              <button className="btn-quiet" onClick={() => window.twitch.checkNow()}>
+                <Bell className="size-4" /> {t('tw.checkNow')}
+              </button>
+            </div>
+          </div>
+
+          <ConsoleBox title={t('tw.console')} heightClass="h-[60vh]" scrollRef={logRef}>
+            {s.logs.map((l, i) => (
+              <div
+                key={i}
+                className={cx(
+                  l.level === 'error'
+                    ? 'text-danger'
+                    : l.level === 'warn'
+                      ? 'text-warn'
+                      : l.level === 'love'
+                        ? 'text-accent'
+                        : l.level === 'ok'
+                          ? 'text-ok'
+                          : 'text-muted'
+                )}
+              >
+                {l.watch ? `[${l.watch}] ` : ''}
+                {l.text}
+              </div>
+            ))}
+          </ConsoleBox>
+        </div>
+      )}
+    </div>
+  )
+}
