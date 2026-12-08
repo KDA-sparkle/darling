@@ -7,6 +7,7 @@ import { AB, type AutoBumpApi, type AbLog, type AbTask } from '@shared/autobump'
 import { BG, type BadgesApi, type BgState } from '@shared/badges'
 import { TW, type TwApi, type TwState } from '@shared/twitch'
 import { DS, type DsApi, type DsProgress } from '@shared/dbsearch'
+import { AP, type ApApi, type ApState } from '@shared/apollo'
 import type { Api as TrackerApi, InvokeChannel, PushChannel } from '@tracker-shared/ipc'
 
 // ----------------------------------------------------------------- suite core
@@ -220,3 +221,24 @@ const dbsearch: DsApi = {
   }
 }
 contextBridge.exposeInMainWorld('dbsearch', dbsearch)
+
+// ------------------------------------------- Apollo welcome module bridge (bot)
+const apollo: ApApi = {
+  getState: () => ipcRenderer.invoke(AP.getState),
+  addBot: (label, token) => ipcRenderer.invoke(AP.addBot, label, token),
+  removeBot: (id) => ipcRenderer.invoke(AP.removeBot, id),
+  listGuilds: (botId) => ipcRenderer.invoke(AP.listGuilds, botId),
+  saveWelcome: (data) => ipcRenderer.invoke(AP.saveWelcome, data),
+  removeWelcome: (id) => ipcRenderer.invoke(AP.removeWelcome, id),
+  toggleWelcome: (id, enabled) => ipcRenderer.invoke(AP.toggleWelcome, id, enabled),
+  testWelcome: (id) => ipcRenderer.invoke(AP.testWelcome, id),
+  start: () => ipcRenderer.invoke(AP.start),
+  stop: () => ipcRenderer.invoke(AP.stop),
+  clearLogs: () => ipcRenderer.invoke(AP.clearLogs),
+  onEvent: (cb) => {
+    const handler = (_e: IpcRendererEvent, s: ApState): void => cb(s)
+    ipcRenderer.on(AP.event, handler)
+    return () => ipcRenderer.removeListener(AP.event, handler)
+  }
+}
+contextBridge.exposeInMainWorld('apollo', apollo)

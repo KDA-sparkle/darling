@@ -8,6 +8,7 @@ export type ModuleId =
   | 'autobump'
   | 'twitch'
   | 'dbsearch'
+  | 'apollo'
   | 'fakegames'
   | 'activity'
   | 'tracker'
@@ -119,6 +120,16 @@ export const MODULES: ModuleMeta[] = [
     group: 'organize',
     needsToken: false,
     origin: 'db search',
+    status: 'ready'
+  },
+  {
+    id: 'apollo',
+    nameKey: 'mod.apollo.name',
+    descKey: 'mod.apollo.desc',
+    icon: 'DoorOpen',
+    group: 'automation',
+    needsToken: false,
+    origin: 'apollo welcome bot',
     status: 'ready'
   }
 ]

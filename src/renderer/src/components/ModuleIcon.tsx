@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import {
   Award,
   Database,
+  DoorOpen,
   Gamepad2,
   Heart,
   HeartCrack,
@@ -19,6 +20,7 @@ import {
 const MAP: Record<string, LucideIcon> = {
   Award,
   Database,
+  DoorOpen,
   Gamepad2,
   Heart,
   HeartCrack,
