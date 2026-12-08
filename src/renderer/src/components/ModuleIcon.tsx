@@ -15,6 +15,7 @@ import {
   ShieldAlert,
   Swords,
   Twitch,
+  Users,
   type LucideIcon
 } from 'lucide-react'
 
@@ -33,7 +34,8 @@ const MAP: Record<string, LucideIcon> = {
   Settings: SettingsIcon,
   ShieldAlert,
   Swords,
-  Twitch
+  Twitch,
+  Users
 }
 
 export function ModuleIcon({

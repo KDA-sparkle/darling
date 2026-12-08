@@ -10,6 +10,7 @@ export type ModuleId =
   | 'dbsearch'
   | 'greeter'
   | 'checker'
+  | 'onliner'
   | 'fakegames'
   | 'activity'
   | 'tracker'
@@ -141,6 +142,16 @@ export const MODULES: ModuleMeta[] = [
     group: 'organize',
     needsToken: false,
     origin: 'discord-checker',
+    status: 'ready'
+  },
+  {
+    id: 'onliner',
+    nameKey: 'mod.onliner.name',
+    descKey: 'mod.onliner.desc',
+    icon: 'Users',
+    group: 'automation',
+    needsToken: true,
+    origin: 'token onliner',
     status: 'ready'
   }
 ]

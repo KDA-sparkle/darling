@@ -9,6 +9,7 @@ import { TW, type TwApi, type TwState } from '@shared/twitch'
 import { DS, type DsApi, type DsProgress } from '@shared/dbsearch'
 import { GR, type GrApi, type GrState } from '@shared/greeter'
 import { CK, type CkApi, type CkState } from '@shared/checker'
+import { ON, type OnApi, type OnState } from '@shared/onliner'
 import type { Api as TrackerApi, InvokeChannel, PushChannel } from '@tracker-shared/ipc'
 
 // ----------------------------------------------------------------- suite core
@@ -259,3 +260,22 @@ const checker: CkApi = {
   }
 }
 contextBridge.exposeInMainWorld('checker', checker)
+
+// ---------------------------------------- Token Onliner module bridge (token)
+const onliner: OnApi = {
+  getState: () => ipcRenderer.invoke(ON.getState),
+  addTokens: (text) => ipcRenderer.invoke(ON.addTokens, text),
+  removeAccount: (id) => ipcRenderer.invoke(ON.removeAccount, id),
+  setProfile: (profile) => ipcRenderer.invoke(ON.setProfile, profile),
+  pickAvatars: () => ipcRenderer.invoke(ON.pickAvatars),
+  start: () => ipcRenderer.invoke(ON.start),
+  stop: () => ipcRenderer.invoke(ON.stop),
+  applyAll: () => ipcRenderer.invoke(ON.applyAll),
+  clearLogs: () => ipcRenderer.invoke(ON.clearLogs),
+  onEvent: (cb) => {
+    const handler = (_e: IpcRendererEvent, s: OnState): void => cb(s)
+    ipcRenderer.on(ON.event, handler)
+    return () => ipcRenderer.removeListener(ON.event, handler)
+  }
+}
+contextBridge.exposeInMainWorld('onliner', onliner)

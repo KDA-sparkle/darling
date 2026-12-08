@@ -5,6 +5,7 @@ import type { TwApi } from '@shared/twitch'
 import type { DsApi } from '@shared/dbsearch'
 import type { GrApi } from '@shared/greeter'
 import type { CkApi } from '@shared/checker'
+import type { OnApi } from '@shared/onliner'
 
 declare global {
   interface Window {
@@ -15,6 +16,7 @@ declare global {
     dbsearch: DsApi
     greeter: GrApi
     checker: CkApi
+    onliner: OnApi
   }
 }
 
