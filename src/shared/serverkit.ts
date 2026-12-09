@@ -113,6 +113,16 @@ export interface SkEmoji {
   url: string
 }
 
+export interface SkMember {
+  id: string
+  username: string
+  nick: string | null
+  avatar: string | null
+  roles: string[]
+  joinedAt: string | null
+  bot: boolean
+}
+
 export interface SkState {
   mode: SkAuthMode
   connected: boolean
@@ -144,6 +154,10 @@ export const SK = {
   listEmojis: 'sk:listEmojis',
   createEmoji: 'sk:createEmoji',
   deleteEmoji: 'sk:deleteEmoji',
+  listMembers: 'sk:listMembers',
+  kickMember: 'sk:kickMember',
+  banMember: 'sk:banMember',
+  timeoutMember: 'sk:timeoutMember',
   event: 'sk:event'
 } as const
 
@@ -167,6 +181,10 @@ export interface SkApi {
   listEmojis(): Promise<SkEmoji[]>
   createEmoji(name: string, imageDataUri: string): Promise<{ ok: boolean; error?: string }>
   deleteEmoji(emojiId: string): Promise<{ ok: boolean; error?: string }>
+  listMembers(query: string): Promise<SkMember[]>
+  kickMember(userId: string, reason?: string): Promise<{ ok: boolean; error?: string }>
+  banMember(userId: string, deleteDays: number, reason?: string): Promise<{ ok: boolean; error?: string }>
+  timeoutMember(userId: string, minutes: number, reason?: string): Promise<{ ok: boolean; error?: string }>
   onEvent(cb: (s: SkState) => void): () => void
 }
 

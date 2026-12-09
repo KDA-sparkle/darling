@@ -15,6 +15,7 @@ import {
   type SkStructure,
   type SkWebhook,
   type SkEmoji,
+  type SkMember,
   SK_CH
 } from '@shared/serverkit'
 
@@ -61,7 +62,7 @@ export function setupServerStudio(getWindow: () => BrowserWindow | null): () => 
   }
   const req = async (
     path: string,
-    init?: { method?: string; body?: unknown }
+    init?: { method?: string; body?: unknown; reason?: string }
   ): Promise<Resp> => {
     const doFetch = async (): Promise<Response> =>
       fetch(`${API}${path}`, {
@@ -69,8 +70,8 @@ export function setupServerStudio(getWindow: () => BrowserWindow | null): () => 
         headers: {
           Authorization: authHeader(),
           'Content-Type': 'application/json',
-          // a plausible browser UA helps selfbot requests look less automated
-          'X-Discord-Locale': 'fr'
+          'X-Discord-Locale': 'fr',
+          ...(init?.reason ? { 'X-Audit-Log-Reason': encodeURIComponent(init.reason) } : {})
         },
         body: init?.body !== undefined ? JSON.stringify(init.body) : undefined
       })
@@ -515,6 +516,90 @@ export function setupServerStudio(getWindow: () => BrowserWindow | null): () => 
     return { ok: false, error: e }
   }
 
+  // ---------------------------------------------------------------- members
+  const mapMember = (m: Record<string, unknown>): SkMember => {
+    const u = (m.user ?? {}) as Record<string, unknown>
+    return {
+      id: String(u.id ?? ''),
+      username: String((u.global_name as string) || u.username || '?'),
+      nick: (m.nick as string) ?? null,
+      avatar: u.avatar
+        ? `https://cdn.discordapp.com/avatars/${u.id}/${u.avatar}.png?size=32`
+        : null,
+      roles: Array.isArray(m.roles) ? (m.roles as string[]) : [],
+      joinedAt: (m.joined_at as string) ?? null,
+      bot: !!u.bot
+    }
+  }
+  const listMembers = async (query: string): Promise<SkMember[]> => {
+    if (!guildId) return []
+    const q = query.trim()
+    const path = q
+      ? `/guilds/${guildId}/members/search?query=${encodeURIComponent(q)}&limit=50`
+      : `/guilds/${guildId}/members?limit=100`
+    const r = await req(path)
+    if (r.status !== 200) {
+      pushLog(`membres : ${errMsg(r)} (le bot a-t-il l'intent GUILD_MEMBERS ?)`)
+      emit()
+      return []
+    }
+    return (r.json as Array<Record<string, unknown>>).map(mapMember)
+  }
+  const kickMember = async (userId: string, reason?: string): Promise<{ ok: boolean; error?: string }> => {
+    if (!guildId) return { ok: false, error: 'Aucun serveur' }
+    const r = await req(`/guilds/${guildId}/members/${userId}`, { method: 'DELETE', reason })
+    if (r.status >= 200 && r.status < 300) {
+      pushLog(`membre expulsé : ${userId}`)
+      emit()
+      return { ok: true }
+    }
+    const e = errMsg(r)
+    emit()
+    return { ok: false, error: e }
+  }
+  const banMember = async (
+    userId: string,
+    deleteDays: number,
+    reason?: string
+  ): Promise<{ ok: boolean; error?: string }> => {
+    if (!guildId) return { ok: false, error: 'Aucun serveur' }
+    const r = await req(`/guilds/${guildId}/bans/${userId}`, {
+      method: 'PUT',
+      body: { delete_message_seconds: Math.max(0, Math.min(7, deleteDays)) * 86400 },
+      reason
+    })
+    if (r.status >= 200 && r.status < 300) {
+      pushLog(`membre banni : ${userId}`)
+      emit()
+      return { ok: true }
+    }
+    const e = errMsg(r)
+    emit()
+    return { ok: false, error: e }
+  }
+  const timeoutMember = async (
+    userId: string,
+    minutes: number,
+    reason?: string
+  ): Promise<{ ok: boolean; error?: string }> => {
+    if (!guildId) return { ok: false, error: 'Aucun serveur' }
+    const until =
+      minutes > 0 ? new Date(Date.now() + minutes * 60_000).toISOString() : null
+    const r = await req(`/guilds/${guildId}/members/${userId}`, {
+      method: 'PATCH',
+      body: { communication_disabled_until: until },
+      reason
+    })
+    if (r.status >= 200 && r.status < 300) {
+      pushLog(minutes > 0 ? `timeout ${minutes}min : ${userId}` : `timeout retiré : ${userId}`)
+      emit()
+      return { ok: true }
+    }
+    const e = errMsg(r)
+    emit()
+    return { ok: false, error: e }
+  }
+
   // ------------------------------------------------------------------- IPC
   ipcMain.handle(SK.getState, () => state())
 
@@ -555,6 +640,14 @@ export function setupServerStudio(getWindow: () => BrowserWindow | null): () => 
   ipcMain.handle(SK.listEmojis, () => listEmojis())
   ipcMain.handle(SK.createEmoji, (_e, name: string, image: string) => createEmoji(name, image))
   ipcMain.handle(SK.deleteEmoji, (_e, emojiId: string) => deleteEmoji(emojiId))
+  ipcMain.handle(SK.listMembers, (_e, query: string) => listMembers(query))
+  ipcMain.handle(SK.kickMember, (_e, userId: string, reason?: string) => kickMember(userId, reason))
+  ipcMain.handle(SK.banMember, (_e, userId: string, days: number, reason?: string) =>
+    banMember(userId, days, reason)
+  )
+  ipcMain.handle(SK.timeoutMember, (_e, userId: string, minutes: number, reason?: string) =>
+    timeoutMember(userId, minutes, reason)
+  )
 
   return () => {
     for (const ch of Object.values(SK)) {

@@ -376,6 +376,10 @@ const serverstudio: SkApi = {
   listEmojis: () => ipcRenderer.invoke(SK.listEmojis),
   createEmoji: (name, imageDataUri) => ipcRenderer.invoke(SK.createEmoji, name, imageDataUri),
   deleteEmoji: (emojiId) => ipcRenderer.invoke(SK.deleteEmoji, emojiId),
+  listMembers: (query) => ipcRenderer.invoke(SK.listMembers, query),
+  kickMember: (userId, reason) => ipcRenderer.invoke(SK.kickMember, userId, reason),
+  banMember: (userId, deleteDays, reason) => ipcRenderer.invoke(SK.banMember, userId, deleteDays, reason),
+  timeoutMember: (userId, minutes, reason) => ipcRenderer.invoke(SK.timeoutMember, userId, minutes, reason),
   onEvent: (cb) => {
     const handler = (_e: IpcRendererEvent, s: SkState): void => cb(s)
     ipcRenderer.on(SK.event, handler)

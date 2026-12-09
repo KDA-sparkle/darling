@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import {
   AlertTriangle,
+  Ban,
+  Clock,
   Copy,
   FolderPlus,
   Hash,
@@ -10,11 +12,13 @@ import {
   Plug,
   Plus,
   RefreshCw,
+  Search,
   Send,
   Shield,
   Smile,
   Trash2,
   Upload,
+  UserX,
   Volume2,
   Webhook
 } from 'lucide-react'
@@ -31,12 +35,13 @@ import {
   type SkBlueprint,
   type SkChannel,
   type SkEmoji,
+  type SkMember,
   type SkState,
   type SkWebhook
 } from '@shared/serverkit'
 
 const hex = (n: number): string => `#${(n & 0xffffff).toString(16).padStart(6, '0')}`
-type Tab = 'tree' | 'roles' | 'perms' | 'channels' | 'webhooks' | 'emojis' | 'blueprint'
+type Tab = 'tree' | 'roles' | 'perms' | 'channels' | 'members' | 'webhooks' | 'emojis' | 'blueprint'
 
 function useSk(): [SkState | null, (s: SkState) => void] {
   const [s, setS] = useState<SkState | null>(null)
@@ -439,6 +444,137 @@ function ChannelsTab({ s }: { s: SkState }): ReactNode {
         </button>
       </div>
     </Card>
+  )
+}
+
+// ------------------------------------------------------------------- members
+const TIMEOUTS = [
+  { v: 60, label: '1 h' },
+  { v: 10, label: '10 min' },
+  { v: 1440, label: '1 jour' },
+  { v: 10080, label: '1 semaine' },
+  { v: 0, label: 'retirer' }
+]
+function MembersTab({ s }: { s: SkState }): ReactNode {
+  const [members, setMembers] = useState<SkMember[]>([])
+  const [query, setQuery] = useState('')
+  const [loading, setLoading] = useState(false)
+  const [reason, setReason] = useState('')
+  const [to, setTo] = useState(60)
+  const [msg, setMsg] = useState<string | null>(null)
+
+  const load = async (): Promise<void> => {
+    setLoading(true)
+    setMembers(await window.serverstudio.listMembers(query))
+    setLoading(false)
+  }
+  useEffect(() => {
+    void load()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [s.guildId])
+
+  const nameOf = (m: SkMember): string => m.nick || m.username
+  const doTimeout = async (m: SkMember): Promise<void> => {
+    const r = await window.serverstudio.timeoutMember(m.id, to, reason || undefined)
+    setMsg(r.ok ? `Timeout appliqué à ${nameOf(m)}` : r.error ?? 'Échec')
+  }
+  const doKick = async (m: SkMember): Promise<void> => {
+    if (!confirm(`Expulser ${nameOf(m)} ?`)) return
+    const r = await window.serverstudio.kickMember(m.id, reason || undefined)
+    setMsg(r.ok ? `${nameOf(m)} expulsé` : r.error ?? 'Échec')
+    if (r.ok) void load()
+  }
+  const doBan = async (m: SkMember): Promise<void> => {
+    if (!confirm(`Bannir ${nameOf(m)} ? (supprime ses messages des 24 dernières h)`)) return
+    const r = await window.serverstudio.banMember(m.id, 1, reason || undefined)
+    setMsg(r.ok ? `${nameOf(m)} banni` : r.error ?? 'Échec')
+    if (r.ok) void load()
+  }
+
+  return (
+    <div className="space-y-4">
+      <Card className="flex flex-wrap items-end gap-3">
+        <div className="min-w-[180px] flex-1">
+          <Field label="Rechercher un membre">
+            <div className="flex gap-2">
+              <input
+                className="input"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="pseudo… (vide = 100 premiers)"
+                onKeyDown={(e) => e.key === 'Enter' && load()}
+              />
+              <button className="btn-quiet shrink-0" onClick={() => void load()}>
+                {loading ? <Loader2 className="size-4 animate-spin" /> : <Search className="size-4" />}
+              </button>
+            </div>
+          </Field>
+        </div>
+        <Field label="Durée timeout">
+          <select className="input" value={to} onChange={(e) => setTo(Number(e.target.value))}>
+            {TIMEOUTS.map((o) => (
+              <option key={o.v} value={o.v}>
+                {o.label}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <div className="min-w-[160px] flex-1">
+          <Field label="Raison (audit-log)">
+            <input className="input" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="optionnel" />
+          </Field>
+        </div>
+      </Card>
+
+      {msg && <p className="text-[12px] text-muted">{msg}</p>}
+
+      <Card>
+        <div className="mb-3 text-[11px] font-semibold uppercase tracking-[0.1em] text-faint">
+          Membres ({members.length})
+        </div>
+        {members.length === 0 ? (
+          <p className="py-6 text-center text-[12px] text-faint">
+            Aucun membre chargé. (Le bot a besoin de l'intent <b>GUILD_MEMBERS</b> pour lister.)
+          </p>
+        ) : (
+          <div className="max-h-[460px] space-y-1 overflow-y-auto">
+            {members.map((m) => (
+              <div key={m.id} className="flex items-center gap-2 rounded-lg border border-line/10 p-2">
+                {m.avatar ? (
+                  <img src={m.avatar} alt="" className="size-7 rounded-full" />
+                ) : (
+                  <span className="grid size-7 place-items-center rounded-full bg-raised text-[11px] text-faint">
+                    {m.username.slice(0, 1).toUpperCase()}
+                  </span>
+                )}
+                <div className="min-w-0 flex-1">
+                  <div className="truncate text-[13px] text-ink">{nameOf(m)}</div>
+                  {m.nick && <div className="truncate text-[11px] text-faint">{m.username}</div>}
+                </div>
+                {m.bot && <span className="chip text-faint">bot</span>}
+                <button className="btn-ghost !px-2 !py-1" title="Timeout" onClick={() => void doTimeout(m)}>
+                  <Clock className="size-3.5" />
+                </button>
+                <button
+                  className="btn-ghost !px-2 !py-1 hover:!text-warn"
+                  title="Expulser"
+                  onClick={() => void doKick(m)}
+                >
+                  <UserX className="size-3.5" />
+                </button>
+                <button
+                  className="btn-ghost !px-2 !py-1 hover:!text-danger"
+                  title="Bannir"
+                  onClick={() => void doBan(m)}
+                >
+                  <Ban className="size-3.5" />
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </Card>
+    </div>
   )
 }
 
@@ -847,6 +983,7 @@ export function ServerStudio(): ReactNode {
               { value: 'roles', label: 'Rôles' },
               { value: 'perms', label: 'Permissions' },
               { value: 'channels', label: 'Channels' },
+              { value: 'members', label: 'Membres' },
               { value: 'webhooks', label: 'Webhooks' },
               { value: 'emojis', label: 'Emojis' },
               { value: 'blueprint', label: 'Blueprint' }
@@ -856,6 +993,7 @@ export function ServerStudio(): ReactNode {
           {tab === 'roles' && <RolesTab s={s} />}
           {tab === 'perms' && <PermsTab s={s} />}
           {tab === 'channels' && <ChannelsTab s={s} />}
+          {tab === 'members' && <MembersTab s={s} />}
           {tab === 'webhooks' && <WebhooksTab s={s} />}
           {tab === 'emojis' && <EmojisTab s={s} />}
           {tab === 'blueprint' && <BlueprintTab />}
