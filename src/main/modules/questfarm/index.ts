@@ -164,12 +164,25 @@ export function setupQuestFarm(getWindow: () => BrowserWindow | null): () => voi
     // Bind this session to the account's own cookie (saved vault accounts only).
     connectedVaultId = opts.vaultId ?? null
     sessCookie = opts.vaultId ? revealEntrySecret(opts.vaultId, 'cookie') ?? '' : ''
+    // Masked diagnostic so you can SEE whether the token value actually changes
+    // between connects or is merely rejected — never logs the secret itself.
+    pushLog(
+      'info',
+      `connexion token …${t.slice(-4)} (len ${t.length})${opts.vaultId ? ' [compte sauvegardé]' : ' [collé]'}`
+    )
     try {
       const api = new DiscordAPI(t, { cookie: sessCookie })
       const me = (await api.get('/users/@me')) as { username?: string; __status__?: number } | null
-      if (!me || me.__status__) return { ok: false, error: 'Invalid token' }
+      if (!me || me.__status__) {
+        pushLog(
+          'warn',
+          `token …${t.slice(-4)} refusé par Discord (HTTP ${me?.__status__ ?? '?'}) — invalidé côté Discord, l'app ne le modifie pas`
+        )
+        return { ok: false, error: 'Invalid token' }
+      }
       token = t
       user = me.username ?? null
+      pushLog('ok', `connecté : ${user ?? '?'} (token …${t.slice(-4)} accepté)`)
       // We deliberately do NOT auto-open a background discord.com window here.
       // cf_clearance is a Cloudflare cookie bound to browser+IP, not to the
       // account, so it cannot stop Discord from invalidating a token. Fetching
