@@ -1,7 +1,7 @@
 {
   "name": "darling",
   "productName": "Darling",
-  "version": "0.31.0",
+  "version": "0.32.0",
   "description": "All-in-one desktop suite bundling the Discord quest, badge, activity and bump tools behind one unified, themeable shell.",
   "author": "kaddourdylan",
   "license": "MIT",
@@ -12,7 +12,8 @@
     "build": "npm run typecheck && electron-vite build",
     "preview": "electron-vite preview",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
-    "dist": "npm run build && electron-builder --win --x64"
+    "dist": "npm run build && electron-builder --win --x64",
+    "release": "node scripts/release.mjs"
   },
   "engines": {
     "node": ">=20"
