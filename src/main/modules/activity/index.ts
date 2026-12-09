@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { app, BrowserWindow, Notification, protocol, type WebFrameMain } from 'electron'
 import type { AppSnapshot } from '@activity-shared/ipc'
-import type { AppInfo } from '@activity-shared/status'
+import type { AppInfo, RotationStatus } from '@activity-shared/status'
 import { DiscordService } from './integration/discordService'
 import { registerIpcHandlers } from './ipcHandlers'
 import { AppState } from './services/appState'
@@ -50,6 +50,74 @@ export function setupActivity(getWindow: () => BrowserWindow | null, devUrl: str
     loginItemSupported: app.isPackaged && process.platform === 'win32'
   })
 
+  // ---- automatic presence rotation (cycle `discord.publish` across presets) ----
+  let rotation: RotationStatus = {
+    active: false,
+    presetIds: [],
+    intervalSeconds: 300,
+    currentIndex: 0,
+    nextAt: null
+  }
+  let rotationTimer: NodeJS.Timeout | null = null
+  const rotationStatus = (): RotationStatus => ({ ...rotation })
+
+  const publishCurrent = (): void => {
+    const id = rotation.presetIds[rotation.currentIndex]
+    if (id) void discord.publish(id).catch(() => {})
+  }
+  const clearRotationTimer = (): void => {
+    if (rotationTimer) clearInterval(rotationTimer)
+    rotationTimer = null
+  }
+  const rotationController = {
+    start(opts: { presetIds: string[]; intervalSeconds: number }): RotationStatus {
+      // keep only presets that still exist, in the order given
+      const known = new Set(state.presets.presets.map((p) => p.id))
+      const ids = opts.presetIds.filter((id) => known.has(id))
+      clearRotationTimer()
+      if (ids.length === 0) {
+        rotation = { active: false, presetIds: [], intervalSeconds: opts.intervalSeconds, currentIndex: 0, nextAt: null }
+        push()
+        return rotationStatus()
+      }
+      rotation = {
+        active: true,
+        presetIds: ids,
+        intervalSeconds: opts.intervalSeconds,
+        currentIndex: 0,
+        nextAt: Date.now() + opts.intervalSeconds * 1000
+      }
+      publishCurrent()
+      rotationTimer = setInterval(() => {
+        rotation.currentIndex = (rotation.currentIndex + 1) % rotation.presetIds.length
+        rotation.nextAt = Date.now() + rotation.intervalSeconds * 1000
+        publishCurrent()
+        push()
+      }, opts.intervalSeconds * 1000)
+      push()
+      return rotationStatus()
+    },
+    stop(): RotationStatus {
+      clearRotationTimer()
+      rotation = { ...rotation, active: false, nextAt: null }
+      push()
+      return rotationStatus()
+    }
+  }
+  // If a preset being rotated is deleted, drop it; stop if none remain.
+  state.on('changed', () => {
+    if (!rotation.active) return
+    const known = new Set(state.presets.presets.map((p) => p.id))
+    const ids = rotation.presetIds.filter((id) => known.has(id))
+    if (ids.length === rotation.presetIds.length) return
+    if (ids.length === 0) {
+      rotationController.stop()
+    } else {
+      rotation.presetIds = ids
+      if (rotation.currentIndex >= ids.length) rotation.currentIndex = 0
+    }
+  })
+
   const snapshot = (): AppSnapshot => {
     const win = getWindow()
     return {
@@ -59,6 +127,7 @@ export function setupActivity(getWindow: () => BrowserWindow | null, devUrl: str
       presets: state.presets,
       discord: discord.status,
       simulation: state.simulation,
+      rotation: rotationStatus(),
       storage: [...state.storage.values()],
       events: state.events.slice(0, 100),
       info: info(),
@@ -120,6 +189,7 @@ export function setupActivity(getWindow: () => BrowserWindow | null, devUrl: str
     snapshot,
     isTrustedFrame,
     getWindow,
+    rotation: rotationController,
     deleteAllData: async () => {
       discord.disconnect()
       await state.resetAll()
@@ -130,5 +200,8 @@ export function setupActivity(getWindow: () => BrowserWindow | null, devUrl: str
   void discord.refresh()
   if (state.settings.discordAutoConnect && state.settings.discordClientId) void discord.connect()
 
-  return () => discord.dispose()
+  return () => {
+    clearRotationTimer()
+    discord.dispose()
+  }
 }

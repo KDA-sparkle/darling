@@ -44,6 +44,16 @@ export interface SimulationStatus {
   startedAt: number | null;
 }
 
+/** Automatic rotation of the published presence across several presets. */
+export interface RotationStatus {
+  active: boolean;
+  presetIds: string[];
+  intervalSeconds: number;
+  currentIndex: number;
+  /** epoch ms of the next switch, or null when idle. */
+  nextAt: number | null;
+}
+
 export type CheckStatus = "passed" | "warning" | "failed" | "not-tested" | "unsupported" | "unknown";
 
 export interface DiagnosticResult {

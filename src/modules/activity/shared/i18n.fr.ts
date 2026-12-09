@@ -802,6 +802,18 @@ export const fr: Record<string, string> = {
   Simulating: "Simulation en cours",
   "Simulating locally": "Simulation locale en cours",
   "Simulating “{name}”": "Simulation de « {name} »",
+  "Automatic rotation": "Rotation automatique",
+  "Cycle your published Rich Presence across several presets on a timer.":
+    "Fait tourner ta Rich Presence publiée entre plusieurs presets, à intervalle régulier.",
+  Rotating: "En rotation",
+  "Create presets in Activity Studio first, then pick them here to rotate.":
+    "Crée d'abord des presets dans Activity Studio, puis choisis-les ici pour la rotation.",
+  "Now showing": "Affiché maintenant",
+  "next in {n}s": "suivant dans {n}s",
+  "Interval (minutes)": "Intervalle (minutes)",
+  "Stop rotation": "Arrêter la rotation",
+  "Start rotation": "Démarrer la rotation",
+  "Pick at least two presets to rotate between.": "Choisis au moins deux presets à alterner.",
   Simulation: "Simulation",
   "Simulation started": "Simulation démarrée",
   "Simulation stopped": "Simulation arrêtée",

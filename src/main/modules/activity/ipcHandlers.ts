@@ -15,6 +15,7 @@ import {
 import type { DiscordService } from "./integration/discordService";
 import { en, LocalizedError, type T } from "@activity-shared/i18n";
 
+import type { RotationStatus } from "@activity-shared/status";
 import { type AssetStore } from "./services/assets";
 import { UserError, type AppState } from "./services/appState";
 import { buildReport, reportToText, runDiagnostics } from "./services/diagnostics";
@@ -32,6 +33,11 @@ export interface HandlerContext {
   /** the main window, for the custom title bar buttons */
   getWindow: () => BrowserWindow | null;
   deleteAllData: () => Promise<void>;
+  /** automatic presence rotation across several presets */
+  rotation: {
+    start(opts: { presetIds: string[]; intervalSeconds: number }): RotationStatus;
+    stop(): RotationStatus;
+  };
 }
 
 type Handler<C extends IpcChannel> = (
@@ -201,6 +207,9 @@ export function registerIpcHandlers(ctx: HandlerContext) {
 
     "simulation:start": input => state.startSimulation(IPC["simulation:start"].parse(input).presetId),
     "simulation:stop": () => state.stopSimulation(),
+
+    "rotation:start": input => ctx.rotation.start(IPC["rotation:start"].parse(input)),
+    "rotation:stop": () => ctx.rotation.stop(),
 
     "discord:refresh": () => discord.refresh(),
     "discord:probe": () => discord.probe(),

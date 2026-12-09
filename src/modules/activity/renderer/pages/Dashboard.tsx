@@ -5,12 +5,13 @@ import {
   MonitorCheck,
   Radio,
   RefreshCw,
+  Repeat,
   Sparkles,
   Star,
   Stethoscope,
   Unplug
 } from "lucide-react";
-import type { ComponentType, ReactNode } from "react";
+import { useState, type ComponentType, type ReactNode } from "react";
 
 import type { PageId } from "../components/layout/Shell";
 import {
@@ -81,6 +82,97 @@ const HISTORY_TONES: Record<keyof typeof HISTORY_LABELS, BadgeTone> = {
 };
 
 export const LEVEL_LABELS = { info: N_("info"), warning: N_("warning"), error: N_("error") } as const;
+
+function RotationCard() {
+  const s = useSnapshot();
+  const t = useT();
+  const now = useNow(1000);
+  const r = s.rotation;
+  const presets = s.presets.presets;
+  const [sel, setSel] = useState<string[]>(() => r.presetIds);
+  const [mins, setMins] = useState(() => Math.max(1, Math.round(r.intervalSeconds / 60)) || 5);
+
+  const toggle = (id: string) =>
+    setSel(prev => (prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]));
+  const start = () =>
+    void call("rotation:start", { presetIds: sel, intervalSeconds: Math.max(15, Math.round(mins * 60)) });
+  const stop = () => void call("rotation:stop");
+
+  const currentId = r.active ? r.presetIds[r.currentIndex] : null;
+  const currentName = presets.find(p => p.id === currentId)?.name ?? "—";
+  const secsLeft = r.active && r.nextAt ? Math.max(0, Math.round((r.nextAt - now) / 1000)) : null;
+
+  return (
+    <Card className={r.active ? "border-accent/30" : undefined}>
+      <CardHeader
+        icon={Repeat}
+        title={t("Automatic rotation")}
+        description={t("Cycle your published Rich Presence across several presets on a timer.")}
+        actions={r.active ? <Badge tone="ok">{t("Rotating")}</Badge> : undefined}
+      />
+      <div className="space-y-4 px-6 py-5">
+        {presets.length === 0 ? (
+          <p className="text-[13px] text-faint">
+            {t("Create presets in Activity Studio first, then pick them here to rotate.")}
+          </p>
+        ) : (
+          <>
+            {r.active && (
+              <div className="rounded-lg border border-accent/30 bg-accent/5 px-3 py-2 text-[13px]">
+                {t("Now showing")}: <span className="font-medium">{currentName}</span>
+                {secsLeft != null && <span className="text-faint"> · {t("next in {n}s", { n: secsLeft })}</span>}
+              </div>
+            )}
+            <div className="max-h-56 space-y-1 overflow-y-auto">
+              {presets.map(p => (
+                <label
+                  key={p.id}
+                  className="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-[13px] hover:bg-white/[0.04]"
+                >
+                  <input
+                    type="checkbox"
+                    checked={sel.includes(p.id)}
+                    onChange={() => toggle(p.id)}
+                    disabled={r.active}
+                  />
+                  <span className="truncate">{p.name}</span>
+                </label>
+              ))}
+            </div>
+            <div className="flex items-end gap-3">
+              <label className="text-[13px]">
+                <span className="mb-1 block text-faint">{t("Interval (minutes)")}</span>
+                <input
+                  type="number"
+                  min={1}
+                  max={1440}
+                  value={mins}
+                  disabled={r.active}
+                  onChange={e => setMins(Math.max(1, Number(e.target.value) || 1))}
+                  className="w-28 rounded-lg border border-white/10 bg-black/20 px-3 py-2 text-ink outline-none focus:border-accent/50 disabled:opacity-50"
+                />
+              </label>
+              <div className="ml-auto">
+                {r.active ? (
+                  <Button variant="ghost" onClick={stop}>
+                    {t("Stop rotation")}
+                  </Button>
+                ) : (
+                  <Button variant="primary" onClick={start} disabled={sel.length < 2}>
+                    {t("Start rotation")}
+                  </Button>
+                )}
+              </div>
+            </div>
+            {!r.active && sel.length < 2 && (
+              <p className="text-[12px] text-faint">{t("Pick at least two presets to rotate between.")}</p>
+            )}
+          </>
+        )}
+      </div>
+    </Card>
+  );
+}
 
 export function DashboardPage({ navigate }: { navigate(p: PageId): void }) {
   const s = useSnapshot();
@@ -226,6 +318,8 @@ export function DashboardPage({ navigate }: { navigate(p: PageId): void }) {
               </p>
             </div>
           </Card>
+
+          <RotationCard />
 
           {simPreset && (
             <Card className="border-accent/30">

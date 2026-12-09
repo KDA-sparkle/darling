@@ -24,6 +24,7 @@ import type {
   DiagnosticEvent,
   DiagnosticResult,
   DiscordStatus,
+  RotationStatus,
   SimulationStatus,
   StorageHealth
 } from "./status";
@@ -46,6 +47,7 @@ export interface AppSnapshot {
   presets: PresetsFile;
   discord: DiscordStatus;
   simulation: SimulationStatus;
+  rotation: RotationStatus;
   storage: StorageHealth[];
   events: DiagnosticEvent[];
   info: AppInfo;
@@ -117,6 +119,14 @@ export const IPC = {
   "simulation:start": z.object({ presetId: idSchema }).strict(),
   "simulation:stop": empty,
 
+  "rotation:start": z
+    .object({
+      presetIds: z.array(idSchema).min(1).max(50),
+      intervalSeconds: z.number().int().min(15).max(86_400)
+    })
+    .strict(),
+  "rotation:stop": empty,
+
   "discord:refresh": empty,
   "discord:probe": empty,
   "discord:connect": empty,
@@ -171,6 +181,8 @@ export interface IpcOutputs {
   "assets:import": { assetId: string } | null;
   "simulation:start": SimulationStatus;
   "simulation:stop": SimulationStatus;
+  "rotation:start": RotationStatus;
+  "rotation:stop": RotationStatus;
   "discord:refresh": DiscordStatus;
   "discord:probe": DiscordStatus;
   "discord:connect": DiscordStatus;
