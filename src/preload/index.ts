@@ -18,6 +18,7 @@ import { MA, type MaApi } from '@shared/archive'
 import { SK, type SkApi, type SkState } from '@shared/serverkit'
 import { TK, type TkApi, type TkState } from '@shared/tickets'
 import { STATS, type StatsApi, type StatAccount } from '@shared/stats'
+import { SM, type SmApi, type SmState } from '@shared/servermgr'
 import { UP, type UpApi, type UpState } from '@shared/updater'
 import type { Api as TrackerApi, InvokeChannel, PushChannel } from '@tracker-shared/ipc'
 
@@ -311,6 +312,20 @@ const stats: StatsApi = {
   }
 }
 contextBridge.exposeInMainWorld('stats', stats)
+
+// ----------------------------------------- Server Manager module bridge (token)
+const servermgr: SmApi = {
+  connect: (accountId) => ipcRenderer.invoke(SM.connect, accountId),
+  refresh: (accountId) => ipcRenderer.invoke(SM.refresh, accountId),
+  leave: (accountId, guildIds) => ipcRenderer.invoke(SM.leave, accountId, guildIds),
+  disconnect: (accountId) => ipcRenderer.invoke(SM.disconnect, accountId),
+  onEvent: (cb) => {
+    const handler = (_e: IpcRendererEvent, s: SmState): void => cb(s)
+    ipcRenderer.on(SM.event, handler)
+    return () => ipcRenderer.removeListener(SM.event, handler)
+  }
+}
+contextBridge.exposeInMainWorld('servermgr', servermgr)
 
 // ------------------------------------------- Discord Checker module bridge
 const checker: CkApi = {

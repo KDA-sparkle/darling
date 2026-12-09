@@ -25,6 +25,7 @@ export type ModuleId =
   | 'jsonstudio'
   | 'modmanager'
   | 'stats'
+  | 'servermgr'
 
 export type ModuleGroup =
   | 'presence'
@@ -252,6 +253,16 @@ export const MODULES: ModuleMeta[] = [
     group: 'server',
     needsToken: false,
     origin: 'server structure pack',
+    status: 'ready'
+  },
+  {
+    id: 'servermgr',
+    nameKey: 'mod.servermgr.name',
+    descKey: 'mod.servermgr.desc',
+    icon: 'Server',
+    group: 'server',
+    needsToken: true,
+    origin: 'server manager',
     status: 'ready'
   },
   {

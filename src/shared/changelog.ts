@@ -16,6 +16,13 @@ export interface ChangeEntry {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '0.44.0',
+    date: '2026-12-09',
+    items: [
+      { kind: 'feat', fr: 'Nouveau module Gestionnaire de serveurs : liste tous les serveurs d’un compte (date d’arrivée, nombre de membres), tri et recherche, et quitte-les en masse.', en: 'New Server Manager module: lists all of an account’s servers (join date, member count), sort and search, and bulk-leave them.' }
+    ]
+  },
+  {
     version: '0.43.0',
     date: '2026-12-09',
     items: [
