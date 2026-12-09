@@ -163,12 +163,17 @@ class Bumper extends EventEmitter {
             ...pickEditable(data),
             id: existing?.id ?? crypto.randomUUID(),
         };
-        // Changing the target or the timing restarts the countdown from now.
-        if (existing?.enabled && existing.nextAt && timingChanged(existing, task)) {
+        if (!existing) {
+            // A freshly created bump starts on its own — no need to press play.
+            task.enabled = true;
+            task.nextAt = fitWindow(Date.now(), task.activeFrom, task.activeTo, task.activeDays);
+        } else if (existing.enabled && existing.nextAt && timingChanged(existing, task)) {
+            // Changing the target or the timing restarts the countdown from now.
             task.nextAt = this.nextTime(task, task.lastAt ?? Date.now());
         }
         this.tasks.set(task.id, task);
         this.changed();
+        if (task.enabled) this.tick();
         return { ...task };
     }
 
