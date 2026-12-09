@@ -8,6 +8,7 @@ import {
   useState,
   type ReactNode
 } from 'react'
+import { MODULE_BY_ID } from '@shared/modules'
 import { useApp } from './store'
 
 // ---------------------------------------------------------------------------
@@ -170,8 +171,26 @@ export function YanLifeProvider({ children }: { children: ReactNode }): ReactNod
       firstRoute.current = false
       return
     }
-    setLife((p) => applyBump(p, 'navigate', Date.now()))
+    // opening a selfbot (token) module feeds the darker side → corruption.
+    const needsToken = (MODULE_BY_ID as Record<string, { needsToken?: boolean }>)[route]?.needsToken
+    setLife((p) => applyBump(p, needsToken ? 'token' : 'navigate', Date.now()))
   }, [route])
+
+  // frantic clicking (6+ clicks within 1.5s) spikes corruption.
+  useEffect(() => {
+    const times: number[] = []
+    const onClick = (): void => {
+      const now = Date.now()
+      times.push(now)
+      while (times.length && now - times[0] > 1500) times.shift()
+      if (times.length >= 6) {
+        times.length = 0
+        setLife((p) => applyBump(p, 'rage', Date.now()))
+      }
+    }
+    window.addEventListener('click', onClick)
+    return () => window.removeEventListener('click', onClick)
+  }, [])
 
   // slow passive growth while the window is focused + a clock for mood
   useEffect(() => {

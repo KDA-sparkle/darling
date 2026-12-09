@@ -235,6 +235,10 @@ export function YandereFX(): ReactNode {
       <div className="yan-wash" aria-hidden />
       <YanCracks />
 
+      {/* corruption overlay — intensity scales with the emprise meter */}
+      <div className="yan-corrupt" aria-hidden />
+      {!settings.reduceMotion && <div className="yan-corrupt-tear" aria-hidden />}
+
       {/* glitch slices */}
       {!settings.reduceMotion && (
         <div className="yan-slices" aria-hidden>
