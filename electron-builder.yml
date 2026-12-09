@@ -15,13 +15,6 @@ extraResources:
   # so it can be copied under each game's executable name and launched.
   - from: resources/fakegames/stub.exe
     to: fakegames/stub.exe
-electronFuses:
-  runAsNode: false
-  enableCookieEncryption: true
-  enableNodeOptionsEnvironmentVariable: false
-  enableNodeCliInspectArguments: false
-  enableEmbeddedAsarIntegrityValidation: true
-  onlyLoadAppFromAsar: true
 win:
   target:
     - target: nsis
