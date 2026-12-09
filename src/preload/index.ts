@@ -20,6 +20,7 @@ import { TK, type TkApi, type TkState } from '@shared/tickets'
 import { STATS, type StatsApi, type StatAccount } from '@shared/stats'
 import { SM, type SmApi, type SmState } from '@shared/servermgr'
 import { WH, type WhApi, type WhState } from '@shared/webhookstudio'
+import { SCH, type SchApi, type SchedState } from '@shared/scheduler'
 import { UP, type UpApi, type UpState } from '@shared/updater'
 import type { Api as TrackerApi, InvokeChannel, PushChannel } from '@tracker-shared/ipc'
 
@@ -343,6 +344,21 @@ const webhookstudio: WhApi = {
   }
 }
 contextBridge.exposeInMainWorld('webhookstudio', webhookstudio)
+
+// -------------------------------------------- Message Scheduler module bridge
+const scheduler: SchApi = {
+  getState: () => ipcRenderer.invoke(SCH.getState),
+  save: (job) => ipcRenderer.invoke(SCH.save, job),
+  remove: (id) => ipcRenderer.invoke(SCH.remove, id),
+  toggle: (id) => ipcRenderer.invoke(SCH.toggle, id),
+  runNow: (id) => ipcRenderer.invoke(SCH.runNow, id),
+  onEvent: (cb) => {
+    const handler = (_e: IpcRendererEvent, s: SchedState): void => cb(s)
+    ipcRenderer.on(SCH.event, handler)
+    return () => ipcRenderer.removeListener(SCH.event, handler)
+  }
+}
+contextBridge.exposeInMainWorld('scheduler', scheduler)
 
 // ------------------------------------------- Discord Checker module bridge
 const checker: CkApi = {

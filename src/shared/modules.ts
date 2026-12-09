@@ -27,6 +27,7 @@ export type ModuleId =
   | 'stats'
   | 'servermgr'
   | 'webhookstudio'
+  | 'scheduler'
 
 export type ModuleGroup =
   | 'presence'
@@ -134,6 +135,16 @@ export const MODULES: ModuleMeta[] = [
     group: 'automation',
     needsToken: true,
     origin: 'nouveau/Autobumpr',
+    status: 'ready'
+  },
+  {
+    id: 'scheduler',
+    nameKey: 'mod.scheduler.name',
+    descKey: 'mod.scheduler.desc',
+    icon: 'CalendarClock',
+    group: 'automation',
+    needsToken: true,
+    origin: 'scheduler',
     status: 'ready'
   },
   {

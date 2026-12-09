@@ -38,6 +38,7 @@ import { Documentation } from '../pages/Documentation'
 import { StatsPage } from '../pages/StatsPage'
 import { ServerManager } from '../pages/ServerManager'
 import { WebhookStudio } from '../pages/WebhookStudio'
+import { Scheduler } from '../pages/Scheduler'
 
 export function Shell(): ReactNode {
   const { route, settings, updateSettings } = useApp()
@@ -56,6 +57,7 @@ export function Shell(): ReactNode {
   else if (route === 'fakegames') page = <FakeGames />
   else if (route === 'questfarm') page = <QuestFarm />
   else if (route === 'autobump') page = <AutoBump />
+  else if (route === 'scheduler') page = <Scheduler />
   else if (route === 'badges') page = <Badges />
   else if (route === 'twitch') page = <TwitchNotif />
   else if (route === 'dbsearch') page = <DbSearch />

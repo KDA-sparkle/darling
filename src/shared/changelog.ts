@@ -16,6 +16,13 @@ export interface ChangeEntry {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '0.47.0',
+    date: '2026-12-09',
+    items: [
+      { kind: 'feat', fr: 'Nouveau module Planificateur : programme des messages à envoyer plus tard (une fois, chaque jour, ou toutes les N minutes), par compte et par salon.', en: 'New Scheduler module: schedule messages to send later (once, daily, or every N minutes), per account and channel.' }
+    ]
+  },
+  {
     version: '0.46.0',
     date: '2026-12-09',
     items: [
