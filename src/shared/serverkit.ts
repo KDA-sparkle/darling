@@ -1,0 +1,188 @@
+// Contract for Server Studio — design a guild's structure (channels, roles,
+// permissions) and apply it with EITHER a real bot token OR your own user token
+// (selfbot). The two modes hit the exact same Discord REST endpoints; only the
+// Authorization header differs (`Bot <token>` vs the raw user token). Selfbot
+// use is against Discord's ToS, so the UI shows a warning in that mode.
+
+export type SkAuthMode = 'bot' | 'selfbot'
+
+export interface SkIdentity {
+  id: string
+  name: string
+  avatar: string | null
+  bot: boolean
+}
+
+export interface SkGuild {
+  id: string
+  name: string
+  icon: string | null
+  owner: boolean
+  canManage: boolean
+}
+
+export interface SkRole {
+  id: string
+  name: string
+  color: number
+  position: number
+  permissions: string
+  hoist: boolean
+  mentionable: boolean
+  managed: boolean
+}
+
+/** Discord channel types we surface. */
+export const SK_CH = { category: 4, text: 0, voice: 2, news: 5, stage: 13, forum: 15 } as const
+
+export interface SkChannel {
+  id: string
+  type: number
+  name: string
+  parentId: string | null
+  position: number
+  topic: string | null
+}
+
+export interface SkStructure {
+  roles: SkRole[]
+  channels: SkChannel[]
+}
+
+// --------------------------------------------------- portable blueprint (JSON)
+// Ids are intentionally dropped; apply matches by name so a blueprint is
+// server-agnostic.
+export interface SkBlueprintRole {
+  name: string
+  color: number
+  hoist: boolean
+  mentionable: boolean
+  permissions: string
+}
+export interface SkBlueprintChannel {
+  type: number
+  name: string
+  parent: string | null // parent category NAME, or null
+  topic?: string
+}
+export interface SkBlueprint {
+  version: 1
+  name: string
+  roles: SkBlueprintRole[]
+  channels: SkBlueprintChannel[]
+}
+
+export interface SkNewRole {
+  name: string
+  color: number
+  hoist: boolean
+  mentionable: boolean
+  permissions: string
+}
+export interface SkNewChannel {
+  type: number
+  name: string
+  parentId: string | null
+  topic?: string
+}
+export interface SkOverwrite {
+  channelId: string
+  targetId: string
+  allow: string
+  deny: string
+}
+
+export interface SkApplyResult {
+  ok: boolean
+  created: { roles: number; categories: number; channels: number }
+  errors: string[]
+}
+
+export interface SkState {
+  mode: SkAuthMode
+  connected: boolean
+  identity: SkIdentity | null
+  guilds: SkGuild[]
+  guildId: string | null
+  structure: SkStructure | null
+  busy: boolean
+  log: string[]
+}
+
+export const SK = {
+  getState: 'sk:getState',
+  connect: 'sk:connect',
+  disconnect: 'sk:disconnect',
+  selectGuild: 'sk:selectGuild',
+  refresh: 'sk:refresh',
+  createRole: 'sk:createRole',
+  deleteRole: 'sk:deleteRole',
+  createChannel: 'sk:createChannel',
+  deleteChannel: 'sk:deleteChannel',
+  setOverwrite: 'sk:setOverwrite',
+  exportBlueprint: 'sk:exportBlueprint',
+  applyBlueprint: 'sk:applyBlueprint',
+  event: 'sk:event'
+} as const
+
+export interface SkApi {
+  getState(): Promise<SkState>
+  connect(mode: SkAuthMode, token: string): Promise<{ ok: boolean; error?: string }>
+  disconnect(): Promise<SkState>
+  selectGuild(guildId: string): Promise<{ ok: boolean; error?: string }>
+  refresh(): Promise<{ ok: boolean; error?: string }>
+  createRole(role: SkNewRole): Promise<{ ok: boolean; error?: string }>
+  deleteRole(roleId: string): Promise<{ ok: boolean; error?: string }>
+  createChannel(channel: SkNewChannel): Promise<{ ok: boolean; error?: string }>
+  deleteChannel(channelId: string): Promise<{ ok: boolean; error?: string }>
+  setOverwrite(ow: SkOverwrite): Promise<{ ok: boolean; error?: string }>
+  exportBlueprint(): Promise<SkBlueprint | null>
+  applyBlueprint(blueprint: SkBlueprint): Promise<SkApplyResult>
+  onEvent(cb: (s: SkState) => void): () => void
+}
+
+// --------------------------------------------------------- permission helpers
+// Discord permissions are a 64-bit bitfield → handled as BigInt, stored/sent as
+// decimal strings.
+export interface SkPermDef {
+  key: string
+  bit: bigint
+  label: string
+  channel: boolean // meaningful as a per-channel overwrite
+}
+export const SK_PERMS: SkPermDef[] = [
+  { key: 'ADMINISTRATOR', bit: 1n << 3n, label: 'Administrateur', channel: false },
+  { key: 'VIEW_CHANNEL', bit: 1n << 10n, label: 'Voir le salon', channel: true },
+  { key: 'SEND_MESSAGES', bit: 1n << 11n, label: 'Envoyer des messages', channel: true },
+  { key: 'MANAGE_MESSAGES', bit: 1n << 13n, label: 'Gérer les messages', channel: true },
+  { key: 'MANAGE_CHANNELS', bit: 1n << 4n, label: 'Gérer les salons', channel: false },
+  { key: 'MANAGE_ROLES', bit: 1n << 28n, label: 'Gérer les rôles', channel: false },
+  { key: 'MANAGE_GUILD', bit: 1n << 5n, label: 'Gérer le serveur', channel: false },
+  { key: 'KICK_MEMBERS', bit: 1n << 1n, label: 'Expulser des membres', channel: false },
+  { key: 'BAN_MEMBERS', bit: 1n << 2n, label: 'Bannir des membres', channel: false },
+  { key: 'MENTION_EVERYONE', bit: 1n << 17n, label: 'Mentionner @everyone', channel: true },
+  { key: 'CONNECT', bit: 1n << 20n, label: 'Se connecter (vocal)', channel: true },
+  { key: 'SPEAK', bit: 1n << 21n, label: 'Parler (vocal)', channel: true }
+]
+
+export function permHas(bitfield: string, bit: bigint): boolean {
+  try {
+    return (BigInt(bitfield || '0') & bit) === bit
+  } catch {
+    return false
+  }
+}
+export function permToggle(bitfield: string, bit: bigint, on: boolean): string {
+  let v: bigint
+  try {
+    v = BigInt(bitfield || '0')
+  } catch {
+    v = 0n
+  }
+  v = on ? v | bit : v & ~bit
+  return v.toString()
+}
+
+export const SK_COLORS = [
+  0x5865f2, 0xeb459e, 0xed4245, 0xfaa61a, 0x57f287, 0x3498db, 0x9b59b6, 0xe67e22, 0x1abc9c, 0x95a5a6
+]

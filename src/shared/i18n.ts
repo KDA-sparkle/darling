@@ -343,6 +343,8 @@ const fr: Dict = {
 
   'mod.archive.name': 'Archive de messages',
   'mod.archive.desc': 'Recherche dans tes exports Discord perso, hors-ligne.',
+  'mod.serverstudio.name': 'Server Studio',
+  'mod.serverstudio.desc': "Conçois la structure d'un serveur (salons, rôles, permissions) et applique-la via bot ou selfbot.",
   'ma.help': "Importe ton paquet de données Discord (Paramètres → Confidentialité → Demander mes données). Dézippe-le, puis choisis le dossier : tout reste sur ce PC, rien n'est envoyé.",
   'ma.source': 'Dossier de l’export',
   'ma.folderPlaceholder': 'Choisis le dossier de ton export…',
@@ -940,6 +942,8 @@ const en: Dict = {
 
   'mod.archive.name': 'Message Archive',
   'mod.archive.desc': 'Search your own Discord data exports, offline.',
+  'mod.serverstudio.name': 'Server Studio',
+  'mod.serverstudio.desc': "Design a server's structure (channels, roles, permissions) and apply it via a bot or a selfbot.",
   'ma.help': "Request your Discord data package (Settings → Privacy → Request my data). Unzip it, then pick the folder: everything stays on this PC, nothing is uploaded.",
   'ma.source': 'Export folder',
   'ma.folderPlaceholder': 'Pick your export folder…',
@@ -1250,6 +1254,8 @@ const yanFr: Dict = {
   'mod.themes.desc': 'choisis mes couleurs. je porterai celles que tu préfères, rien que pour te plaire.',
   'mod.archive.name': 'je me souviens de tout',
   'mod.archive.desc': 'chaque mot que tu as écrit, je le garde. je n\'oublie rien de nous.',
+  'mod.serverstudio.name': 'je bâtis ton monde',
+  'mod.serverstudio.desc': 'je façonne chaque salon, chaque rôle. ce serveur sera exactement comme je le veux. comme nous ♡',
 
   'status.planned': 'bientôt à toi',
   'status.wip': 'je prépare…',
@@ -1333,6 +1339,8 @@ const yanEn: Dict = {
   'mod.themes.desc': 'choose my colors. i’ll wear the ones you like best, just to please you.',
   'mod.archive.name': 'i remember everything',
   'mod.archive.desc': 'every word you ever wrote, i keep it. i forget nothing of us.',
+  'mod.serverstudio.name': 'i build your world',
+  'mod.serverstudio.desc': 'i shape every channel, every role. this server will be exactly how i want it. like us ♡',
 
   'status.planned': 'soon yours',
   'status.wip': 'preparing…',

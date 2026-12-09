@@ -1,0 +1,597 @@
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import {
+  AlertTriangle,
+  FolderPlus,
+  Hash,
+  Link2,
+  Loader2,
+  Network,
+  Plug,
+  Plus,
+  RefreshCw,
+  Shield,
+  Trash2,
+  Volume2
+} from 'lucide-react'
+import { useApp } from '../lib/store'
+import { cx } from '../lib/format'
+import { Card, EmptyState, Field, PageHeader, Segmented, Toggle } from '../components/ui'
+import {
+  SK_CH,
+  SK_COLORS,
+  SK_PERMS,
+  permHas,
+  permToggle,
+  type SkAuthMode,
+  type SkBlueprint,
+  type SkChannel,
+  type SkState
+} from '@shared/serverkit'
+
+const hex = (n: number): string => `#${(n & 0xffffff).toString(16).padStart(6, '0')}`
+type Tab = 'tree' | 'roles' | 'perms' | 'channels' | 'blueprint'
+
+function useSk(): [SkState | null, (s: SkState) => void] {
+  const [s, setS] = useState<SkState | null>(null)
+  useEffect(() => {
+    void window.serverstudio.getState().then(setS)
+    return window.serverstudio.onEvent(setS)
+  }, [])
+  return [s, setS]
+}
+
+// ---------------------------------------------------------------- connection
+function ConnectCard({ mode: initMode }: { mode: SkAuthMode }): ReactNode {
+  const [mode, setMode] = useState<SkAuthMode>(initMode)
+  const [token, setToken] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState<string | null>(null)
+
+  const connect = async (): Promise<void> => {
+    setBusy(true)
+    setErr(null)
+    const r = await window.serverstudio.connect(mode, token)
+    setBusy(false)
+    if (!r.ok) setErr(r.error ?? 'Échec')
+  }
+
+  return (
+    <Card className="mx-auto max-w-lg">
+      <div className="mb-4 flex items-center gap-2 text-[13px] font-semibold text-ink">
+        <Plug className="size-4 text-accent" /> Connexion
+      </div>
+      <div className="space-y-4">
+        <Field label="Mode" hint="Bot = aucun risque. Selfbot = ton compte, contraire aux CGU Discord.">
+          <Segmented
+            value={mode}
+            onChange={setMode}
+            options={[
+              { value: 'bot', label: 'Bot' },
+              { value: 'selfbot', label: 'Selfbot' }
+            ]}
+          />
+        </Field>
+
+        {mode === 'selfbot' && (
+          <div className="flex items-start gap-2 rounded-lg border border-danger/30 bg-danger/10 p-3 text-[12px] text-danger">
+            <AlertTriangle className="mt-0.5 size-4 shrink-0" />
+            <span>
+              Le mode selfbot utilise ton <b>token utilisateur</b> pour créer rôles/salons. C'est un
+              selfbot, contraire aux CGU de Discord — risque de bannissement. Utilise un compte
+              secondaire.
+            </span>
+          </div>
+        )}
+
+        <Field
+          label={mode === 'bot' ? 'Token du bot' : 'Token utilisateur'}
+          hint={mode === 'bot' ? 'Le bot doit être dans le serveur, avec les permissions.' : undefined}
+        >
+          <input
+            className="input"
+            type="password"
+            value={token}
+            placeholder={mode === 'bot' ? 'Bot token…' : 'User token…'}
+            onChange={(e) => setToken(e.target.value)}
+            onKeyDown={(e) => e.key === 'Enter' && token.trim() && connect()}
+          />
+        </Field>
+
+        {err && <p className="text-[12px] text-danger">{err}</p>}
+
+        <button className="btn-primary w-full" disabled={busy || !token.trim()} onClick={connect}>
+          {busy ? <Loader2 className="size-4 animate-spin" /> : <Plug className="size-4" />}
+          Se connecter
+        </button>
+      </div>
+    </Card>
+  )
+}
+
+// -------------------------------------------------------------- architecture
+function TreeTab({ s }: { s: SkState }): ReactNode {
+  const st = s.structure
+  if (!st) return null
+  const cats = st.channels.filter((c) => c.type === SK_CH.category)
+  const under = (parentId: string | null): SkChannel[] =>
+    st.channels.filter((c) => c.type !== SK_CH.category && c.parentId === parentId)
+  const chIcon = (t: number): ReactNode =>
+    t === SK_CH.voice || t === SK_CH.stage ? <Volume2 className="size-3.5" /> : <Hash className="size-3.5" />
+  const del = (id: string): void => {
+    if (confirm('Supprimer ce salon ?')) void window.serverstudio.deleteChannel(id)
+  }
+
+  return (
+    <div className="grid gap-5 lg:grid-cols-[1.4fr_1fr]">
+      <Card>
+        <div className="mb-3 text-[11px] font-semibold uppercase tracking-[0.1em] text-faint">
+          Salons ({st.channels.length})
+        </div>
+        <div className="space-y-3">
+          {under(null).map((c) => (
+            <ChannelRow key={c.id} c={c} icon={chIcon(c.type)} onDel={() => del(c.id)} />
+          ))}
+          {cats.map((cat) => (
+            <div key={cat.id}>
+              <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wide text-muted">
+                <span className="truncate">{cat.name}</span>
+                <button className="btn-ghost !px-1.5 !py-0.5 hover:!text-danger" onClick={() => del(cat.id)}>
+                  <Trash2 className="size-3" />
+                </button>
+              </div>
+              <div className="mt-1 space-y-1 border-l border-line/10 pl-3">
+                {under(cat.id).map((c) => (
+                  <ChannelRow key={c.id} c={c} icon={chIcon(c.type)} onDel={() => del(c.id)} />
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+      </Card>
+
+      <Card>
+        <div className="mb-3 text-[11px] font-semibold uppercase tracking-[0.1em] text-faint">
+          Rôles ({st.roles.length})
+        </div>
+        <div className="space-y-1">
+          {st.roles.map((r) => (
+            <div key={r.id} className="flex items-center gap-2 py-1 text-[13px]">
+              <span className="size-3 shrink-0 rounded-full" style={{ background: r.color ? hex(r.color) : '#99aab5' }} />
+              <span className={cx('truncate', r.name === '@everyone' && 'text-faint')}>{r.name}</span>
+              {r.managed && <span className="chip ml-auto text-faint">auto</span>}
+            </div>
+          ))}
+        </div>
+      </Card>
+    </div>
+  )
+}
+
+function ChannelRow({ c, icon, onDel }: { c: SkChannel; icon: ReactNode; onDel: () => void }): ReactNode {
+  return (
+    <div className="group flex items-center gap-2 text-[13px] text-ink">
+      <span className="text-faint">{icon}</span>
+      <span className="truncate">{c.name}</span>
+      <button
+        className="btn-ghost ml-auto !px-1.5 !py-0.5 opacity-0 transition hover:!text-danger group-hover:opacity-100"
+        onClick={onDel}
+      >
+        <Trash2 className="size-3" />
+      </button>
+    </div>
+  )
+}
+
+// --------------------------------------------------------------------- roles
+function RolesTab({ s }: { s: SkState }): ReactNode {
+  const [name, setName] = useState('')
+  const [color, setColor] = useState(SK_COLORS[0])
+  const [hoist, setHoist] = useState(false)
+  const [mentionable, setMentionable] = useState(false)
+  const [perms, setPerms] = useState('0')
+  const [busy, setBusy] = useState(false)
+
+  const create = async (): Promise<void> => {
+    if (!name.trim()) return
+    setBusy(true)
+    await window.serverstudio.createRole({ name: name.trim(), color, hoist, mentionable, permissions: perms })
+    setBusy(false)
+    setName('')
+    setPerms('0')
+  }
+  const del = (id: string, rname: string): void => {
+    if (confirm(`Supprimer le rôle "${rname}" ?`)) void window.serverstudio.deleteRole(id)
+  }
+
+  return (
+    <div className="grid gap-5 lg:grid-cols-2">
+      <Card>
+        <div className="mb-4 text-[13px] font-semibold text-ink">Créer un rôle</div>
+        <div className="space-y-4">
+          <Field label="Nom">
+            <input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="Modérateur" />
+          </Field>
+          <Field label="Couleur">
+            <div className="flex flex-wrap gap-2">
+              {SK_COLORS.map((c) => (
+                <button
+                  key={c}
+                  onClick={() => setColor(c)}
+                  className={cx('size-7 rounded-full ring-2 transition', color === c ? 'ring-ink' : 'ring-transparent')}
+                  style={{ background: hex(c) }}
+                />
+              ))}
+            </div>
+          </Field>
+          <div className="flex gap-6">
+            <label className="flex items-center gap-2 text-[12.5px] text-ink">
+              <Toggle on={hoist} onChange={setHoist} /> Afficher séparément
+            </label>
+            <label className="flex items-center gap-2 text-[12.5px] text-ink">
+              <Toggle on={mentionable} onChange={setMentionable} /> Mentionnable
+            </label>
+          </div>
+          <Field label="Permissions">
+            <div className="grid grid-cols-2 gap-1.5">
+              {SK_PERMS.map((p) => {
+                const on = permHas(perms, p.bit)
+                return (
+                  <button
+                    key={p.key}
+                    onClick={() => setPerms(permToggle(perms, p.bit, !on))}
+                    className={cx(
+                      'rounded-md border px-2 py-1 text-left text-[11.5px] transition',
+                      on ? 'border-accent/50 bg-accent/15 text-ink' : 'border-line/10 text-muted hover:text-ink'
+                    )}
+                  >
+                    {p.label}
+                  </button>
+                )
+              })}
+            </div>
+          </Field>
+          <button className="btn-primary w-full" disabled={busy || !name.trim()} onClick={create}>
+            {busy ? <Loader2 className="size-4 animate-spin" /> : <Plus className="size-4" />} Créer le rôle
+          </button>
+        </div>
+      </Card>
+
+      <Card>
+        <div className="mb-3 text-[11px] font-semibold uppercase tracking-[0.1em] text-faint">
+          Rôles existants
+        </div>
+        <div className="space-y-1">
+          {s.structure?.roles.map((r) => (
+            <div key={r.id} className="group flex items-center gap-2 py-1 text-[13px]">
+              <span className="size-3 shrink-0 rounded-full" style={{ background: r.color ? hex(r.color) : '#99aab5' }} />
+              <span className={cx('truncate', r.name === '@everyone' && 'text-faint')}>{r.name}</span>
+              {!r.managed && r.name !== '@everyone' && (
+                <button
+                  className="btn-ghost ml-auto !px-1.5 !py-0.5 opacity-0 transition hover:!text-danger group-hover:opacity-100"
+                  onClick={() => del(r.id, r.name)}
+                >
+                  <Trash2 className="size-3" />
+                </button>
+              )}
+            </div>
+          ))}
+        </div>
+      </Card>
+    </div>
+  )
+}
+
+// --------------------------------------------------------------- permissions
+type TriState = 'inherit' | 'allow' | 'deny'
+function PermsTab({ s }: { s: SkState }): ReactNode {
+  const channels = (s.structure?.channels ?? []).filter((c) => c.type !== SK_CH.category)
+  const roles = s.structure?.roles ?? []
+  const [channelId, setChannelId] = useState('')
+  const [roleId, setRoleId] = useState('')
+  const [tri, setTri] = useState<Record<string, TriState>>({})
+  const [busy, setBusy] = useState(false)
+  const [done, setDone] = useState(false)
+
+  const chPerms = useMemo(() => SK_PERMS.filter((p) => p.channel), [])
+
+  const apply = async (): Promise<void> => {
+    if (!channelId || !roleId) return
+    let allow = '0'
+    let deny = '0'
+    for (const p of chPerms) {
+      const v = tri[p.key] ?? 'inherit'
+      if (v === 'allow') allow = permToggle(allow, p.bit, true)
+      else if (v === 'deny') deny = permToggle(deny, p.bit, true)
+    }
+    setBusy(true)
+    await window.serverstudio.setOverwrite({ channelId, targetId: roleId, allow, deny })
+    setBusy(false)
+    setDone(true)
+    window.setTimeout(() => setDone(false), 1800)
+  }
+
+  return (
+    <Card className="mx-auto max-w-2xl">
+      <div className="mb-4 flex items-center gap-2 text-[13px] font-semibold text-ink">
+        <Shield className="size-4 text-accent" /> Permissions par salon
+      </div>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label="Salon">
+          <select className="input" value={channelId} onChange={(e) => setChannelId(e.target.value)}>
+            <option value="">— choisir —</option>
+            {channels.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Field label="Rôle">
+          <select className="input" value={roleId} onChange={(e) => setRoleId(e.target.value)}>
+            <option value="">— choisir —</option>
+            {roles.map((r) => (
+              <option key={r.id} value={r.id}>
+                {r.name}
+              </option>
+            ))}
+          </select>
+        </Field>
+      </div>
+
+      {channelId && roleId && (
+        <div className="mt-5 space-y-2">
+          {chPerms.map((p) => {
+            const v = tri[p.key] ?? 'inherit'
+            return (
+              <div key={p.key} className="flex items-center justify-between gap-3">
+                <span className="text-[12.5px] text-ink">{p.label}</span>
+                <Segmented
+                  value={v}
+                  onChange={(nv) => setTri((x) => ({ ...x, [p.key]: nv }))}
+                  options={[
+                    { value: 'inherit', label: '—' },
+                    { value: 'allow', label: '✓' },
+                    { value: 'deny', label: '✕' }
+                  ]}
+                />
+              </div>
+            )
+          })}
+          <button className="btn-primary mt-3 w-full" disabled={busy} onClick={apply}>
+            {busy ? <Loader2 className="size-4 animate-spin" /> : <Shield className="size-4" />}
+            {done ? 'Appliqué ✓' : 'Appliquer la surcharge'}
+          </button>
+        </div>
+      )}
+    </Card>
+  )
+}
+
+// ------------------------------------------------------------------ channels
+function ChannelsTab({ s }: { s: SkState }): ReactNode {
+  const cats = (s.structure?.channels ?? []).filter((c) => c.type === SK_CH.category)
+  const [type, setType] = useState<number>(SK_CH.text)
+  const [name, setName] = useState('')
+  const [parentId, setParentId] = useState('')
+  const [topic, setTopic] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  const create = async (): Promise<void> => {
+    if (!name.trim()) return
+    setBusy(true)
+    await window.serverstudio.createChannel({
+      type,
+      name: name.trim(),
+      parentId: type === SK_CH.category ? null : parentId || null,
+      topic: topic.trim() || undefined
+    })
+    setBusy(false)
+    setName('')
+    setTopic('')
+  }
+
+  return (
+    <Card className="mx-auto max-w-lg">
+      <div className="mb-4 flex items-center gap-2 text-[13px] font-semibold text-ink">
+        <FolderPlus className="size-4 text-accent" /> Créer un salon
+      </div>
+      <div className="space-y-4">
+        <Field label="Type">
+          <Segmented
+            value={String(type)}
+            onChange={(v) => setType(Number(v))}
+            options={[
+              { value: String(SK_CH.category), label: 'Catégorie' },
+              { value: String(SK_CH.text), label: 'Textuel' },
+              { value: String(SK_CH.voice), label: 'Vocal' }
+            ]}
+          />
+        </Field>
+        <Field label="Nom">
+          <input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="général" />
+        </Field>
+        {type !== SK_CH.category && (
+          <Field label="Catégorie parente">
+            <select className="input" value={parentId} onChange={(e) => setParentId(e.target.value)}>
+              <option value="">— aucune —</option>
+              {cats.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+          </Field>
+        )}
+        {type === SK_CH.text && (
+          <Field label="Sujet (optionnel)">
+            <input className="input" value={topic} onChange={(e) => setTopic(e.target.value)} />
+          </Field>
+        )}
+        <button className="btn-primary w-full" disabled={busy || !name.trim()} onClick={create}>
+          {busy ? <Loader2 className="size-4 animate-spin" /> : <Plus className="size-4" />} Créer
+        </button>
+      </div>
+    </Card>
+  )
+}
+
+// ----------------------------------------------------------------- blueprint
+function BlueprintTab(): ReactNode {
+  const [text, setText] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [msg, setMsg] = useState<string | null>(null)
+
+  const doExport = async (): Promise<void> => {
+    const bp = await window.serverstudio.exportBlueprint()
+    if (!bp) {
+      setMsg('Rien à exporter — sélectionne un serveur.')
+      return
+    }
+    const json = JSON.stringify(bp, null, 2)
+    setText(json)
+    const blob = new Blob([json], { type: 'application/json' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `blueprint-${bp.name}.json`.replace(/[^\w.-]+/g, '_')
+    a.click()
+    URL.revokeObjectURL(url)
+    setMsg('Blueprint exporté.')
+  }
+
+  const doApply = async (): Promise<void> => {
+    let bp: SkBlueprint
+    try {
+      bp = JSON.parse(text) as SkBlueprint
+      if (bp.version !== 1 || !Array.isArray(bp.channels)) throw new Error('format')
+    } catch {
+      setMsg('JSON invalide.')
+      return
+    }
+    if (!confirm('Appliquer ce blueprint ? Les rôles/salons manquants seront créés.')) return
+    setBusy(true)
+    setMsg('Application en cours…')
+    const r = await window.serverstudio.applyBlueprint(bp)
+    setBusy(false)
+    setMsg(
+      `Créé : ${r.created.roles} rôles, ${r.created.categories} catégories, ${r.created.channels} salons.` +
+        (r.errors.length ? ` ${r.errors.length} erreur(s).` : ' ✓')
+    )
+  }
+
+  return (
+    <Card className="mx-auto max-w-2xl">
+      <div className="mb-4 flex items-center gap-2 text-[13px] font-semibold text-ink">
+        <Link2 className="size-4 text-accent" /> Blueprint (export / import / appliquer)
+      </div>
+      <div className="mb-3 flex gap-2">
+        <button className="btn-quiet" onClick={doExport}>
+          Exporter la structure actuelle
+        </button>
+        <button className="btn-primary ml-auto" disabled={busy || !text.trim()} onClick={doApply}>
+          {busy ? <Loader2 className="size-4 animate-spin" /> : <Plus className="size-4" />} Appliquer
+        </button>
+      </div>
+      <textarea
+        className="input min-h-[280px] w-full resize-y font-mono text-[11.5px] leading-relaxed"
+        placeholder="Colle un blueprint JSON ici, ou clique « Exporter »…"
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+      />
+      {msg && <p className="mt-2 text-[12px] text-muted">{msg}</p>}
+    </Card>
+  )
+}
+
+// ------------------------------------------------------------------- page
+export function ServerStudio(): ReactNode {
+  const { t } = useApp()
+  const [s] = useSk()
+  const [tab, setTab] = useState<Tab>('tree')
+
+  if (!s) return <EmptyState text="…" />
+
+  if (!s.connected) {
+    return (
+      <div className="space-y-6">
+        <PageHeader
+          icon={<Network className="size-6" />}
+          title={t('mod.serverstudio.name')}
+          subtitle={t('mod.serverstudio.desc')}
+        />
+        <ConnectCard mode={s.mode} />
+      </div>
+    )
+  }
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        icon={<Network className="size-6" />}
+        title={t('mod.serverstudio.name')}
+        subtitle={t('mod.serverstudio.desc')}
+        actions={
+          <div className="flex items-center gap-2">
+            <span className="chip border-ok/30 bg-ok/10 text-ok">
+              {s.identity?.name} · {s.mode === 'bot' ? 'bot' : 'selfbot'}
+            </span>
+            <button className="btn-quiet" onClick={() => void window.serverstudio.disconnect()}>
+              Déconnecter
+            </button>
+          </div>
+        }
+      />
+
+      {/* guild picker + refresh */}
+      <Card className="flex flex-wrap items-center gap-3">
+        <span className="text-[12.5px] font-medium text-ink">Serveur</span>
+        <select
+          className="input max-w-xs"
+          value={s.guildId ?? ''}
+          onChange={(e) => void window.serverstudio.selectGuild(e.target.value)}
+        >
+          <option value="">— choisir un serveur —</option>
+          {s.guilds.map((g) => (
+            <option key={g.id} value={g.id} disabled={!g.canManage}>
+              {g.name}
+              {g.canManage ? '' : ' (pas de permission)'}
+            </option>
+          ))}
+        </select>
+        {s.guildId && (
+          <button className="btn-ghost" onClick={() => void window.serverstudio.refresh()} disabled={s.busy}>
+            {s.busy ? <Loader2 className="size-4 animate-spin" /> : <RefreshCw className="size-4" />}
+          </button>
+        )}
+        {s.mode === 'selfbot' && (
+          <span className="chip ml-auto border-danger/30 bg-danger/10 text-danger">selfbot · CGU</span>
+        )}
+      </Card>
+
+      {!s.guildId ? (
+        <EmptyState icon={<Network className="size-6" />} text="Choisis un serveur ci-dessus pour commencer." />
+      ) : !s.structure ? (
+        <EmptyState icon={<Loader2 className="size-6 animate-spin" />} text="Chargement de la structure…" />
+      ) : (
+        <>
+          <Segmented
+            value={tab}
+            onChange={setTab}
+            options={[
+              { value: 'tree', label: 'Architecture' },
+              { value: 'roles', label: 'Rôles' },
+              { value: 'perms', label: 'Permissions' },
+              { value: 'channels', label: 'Channels' },
+              { value: 'blueprint', label: 'Blueprint' }
+            ]}
+          />
+          {tab === 'tree' && <TreeTab s={s} />}
+          {tab === 'roles' && <RolesTab s={s} />}
+          {tab === 'perms' && <PermsTab s={s} />}
+          {tab === 'channels' && <ChannelsTab s={s} />}
+          {tab === 'blueprint' && <BlueprintTab />}
+        </>
+      )}
+    </div>
+  )
+}

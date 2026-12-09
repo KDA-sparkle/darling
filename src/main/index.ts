@@ -20,6 +20,7 @@ import { setupEmbed } from './modules/embed'
 import { setupProfiles } from './modules/profiles'
 import { setupThemes } from './modules/themes'
 import { setupArchive } from './modules/archive'
+import { setupServerStudio } from './modules/serverstudio'
 import { setupTokenLogin } from './token-login'
 
 let stopTracker: (() => void) | null = null
@@ -38,6 +39,7 @@ let stopEmbed: (() => void) | null = null
 let stopProfiles: (() => void) | null = null
 let stopThemes: (() => void) | null = null
 let stopArchive: (() => void) | null = null
+let stopServerStudio: (() => void) | null = null
 let stopTokenLogin: (() => void) | null = null
 
 // Privileged custom schemes must be declared before the app is ready.
@@ -113,6 +115,7 @@ if (!gotLock) {
     stopProfiles = setupProfiles(() => mainWindow)
     stopThemes = setupThemes(() => mainWindow)
     stopArchive = setupArchive(() => mainWindow)
+    stopServerStudio = setupServerStudio(() => mainWindow)
     stopTokenLogin = setupTokenLogin(() => mainWindow)
     createWindow()
     app.on('activate', () => {
@@ -137,6 +140,7 @@ if (!gotLock) {
     stopProfiles?.()
     stopThemes?.()
     stopArchive?.()
+    stopServerStudio?.()
     stopTokenLogin?.()
   })
 

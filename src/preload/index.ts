@@ -15,6 +15,7 @@ import { ES, type EsApi, type EmbedTemplate } from '@shared/embed'
 import { WS, type WsApi, type WsProfile } from '@shared/profiles'
 import { TH, type ThApi, type ThState } from '@shared/themes'
 import { MA, type MaApi } from '@shared/archive'
+import { SK, type SkApi, type SkState } from '@shared/serverkit'
 import type { Api as TrackerApi, InvokeChannel, PushChannel } from '@tracker-shared/ipc'
 
 // ----------------------------------------------------------------- suite core
@@ -353,3 +354,25 @@ const archive: MaApi = {
   clear: () => ipcRenderer.invoke(MA.clear)
 }
 contextBridge.exposeInMainWorld('archive', archive)
+
+// ---------------------------------------------- Server Studio module bridge
+const serverstudio: SkApi = {
+  getState: () => ipcRenderer.invoke(SK.getState),
+  connect: (mode, token) => ipcRenderer.invoke(SK.connect, mode, token),
+  disconnect: () => ipcRenderer.invoke(SK.disconnect),
+  selectGuild: (guildId) => ipcRenderer.invoke(SK.selectGuild, guildId),
+  refresh: () => ipcRenderer.invoke(SK.refresh),
+  createRole: (role) => ipcRenderer.invoke(SK.createRole, role),
+  deleteRole: (roleId) => ipcRenderer.invoke(SK.deleteRole, roleId),
+  createChannel: (channel) => ipcRenderer.invoke(SK.createChannel, channel),
+  deleteChannel: (channelId) => ipcRenderer.invoke(SK.deleteChannel, channelId),
+  setOverwrite: (ow) => ipcRenderer.invoke(SK.setOverwrite, ow),
+  exportBlueprint: () => ipcRenderer.invoke(SK.exportBlueprint),
+  applyBlueprint: (bp) => ipcRenderer.invoke(SK.applyBlueprint, bp),
+  onEvent: (cb) => {
+    const handler = (_e: IpcRendererEvent, s: SkState): void => cb(s)
+    ipcRenderer.on(SK.event, handler)
+    return () => ipcRenderer.removeListener(SK.event, handler)
+  }
+}
+contextBridge.exposeInMainWorld('serverstudio', serverstudio)

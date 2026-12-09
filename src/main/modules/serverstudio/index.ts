@@ -1,0 +1,447 @@
+import { BrowserWindow, ipcMain } from 'electron'
+import {
+  SK,
+  type SkApplyResult,
+  type SkAuthMode,
+  type SkBlueprint,
+  type SkChannel,
+  type SkGuild,
+  type SkIdentity,
+  type SkNewChannel,
+  type SkNewRole,
+  type SkOverwrite,
+  type SkRole,
+  type SkState,
+  type SkStructure,
+  SK_CH
+} from '@shared/serverkit'
+
+const API = 'https://discord.com/api/v10'
+const ADMIN = 1n << 3n
+const MANAGE_GUILD = 1n << 5n
+
+export function setupServerStudio(getWindow: () => BrowserWindow | null): () => void {
+  let mode: SkAuthMode = 'bot'
+  let token = '' // in-memory only, never persisted to disk
+  let identity: SkIdentity | null = null
+  let guilds: SkGuild[] = []
+  let guildId: string | null = null
+  let structure: SkStructure | null = null
+  let busy = false
+  let log: string[] = []
+
+  const pushLog = (s: string): void => {
+    log.push(`${new Date().toLocaleTimeString()} · ${s}`)
+    if (log.length > 200) log = log.slice(-150)
+  }
+
+  const state = (): SkState => ({
+    mode,
+    connected: !!identity,
+    identity,
+    guilds,
+    guildId,
+    structure,
+    busy,
+    log: log.slice(-120)
+  })
+
+  const emit = (): void => {
+    getWindow()?.webContents.send(SK.event, state())
+  }
+
+  // ----------------------------------------------------------- Discord REST
+  const authHeader = (): string => (mode === 'bot' ? `Bot ${token}` : token)
+
+  interface Resp {
+    status: number
+    json: unknown
+  }
+  const req = async (
+    path: string,
+    init?: { method?: string; body?: unknown }
+  ): Promise<Resp> => {
+    const doFetch = async (): Promise<Response> =>
+      fetch(`${API}${path}`, {
+        method: init?.method ?? 'GET',
+        headers: {
+          Authorization: authHeader(),
+          'Content-Type': 'application/json',
+          // a plausible browser UA helps selfbot requests look less automated
+          'X-Discord-Locale': 'fr'
+        },
+        body: init?.body !== undefined ? JSON.stringify(init.body) : undefined
+      })
+    let res = await doFetch()
+    // basic rate-limit courtesy: wait out one 429 then retry
+    if (res.status === 429) {
+      let retry = 1
+      try {
+        const body = (await res.clone().json()) as { retry_after?: number } | null
+        retry = Number(body?.retry_after) || 1
+      } catch {
+        /* default */
+      }
+      pushLog(`rate-limit, pause ${retry}s…`)
+      emit()
+      await new Promise((r) => setTimeout(r, Math.min(retry, 10) * 1000 + 250))
+      res = await doFetch()
+    }
+    let json: unknown = null
+    try {
+      json = await res.json()
+    } catch {
+      json = null
+    }
+    return { status: res.status, json }
+  }
+
+  const errMsg = (r: Resp): string => {
+    const j = r.json as { message?: string; code?: number } | null
+    return j?.message ? `${j.message}${j.code ? ` (${j.code})` : ''}` : `HTTP ${r.status}`
+  }
+
+  // --------------------------------------------------------------- connect
+  const connect = async (m: SkAuthMode, t: string): Promise<{ ok: boolean; error?: string }> => {
+    mode = m
+    token = t.trim()
+    identity = null
+    guilds = []
+    guildId = null
+    structure = null
+    if (!token) return { ok: false, error: 'Token vide' }
+    const me = await req('/users/@me')
+    if (me.status !== 200) {
+      const e = errMsg(me)
+      pushLog(`connexion échouée : ${e}`)
+      emit()
+      return { ok: false, error: e }
+    }
+    const u = me.json as {
+      id: string
+      username: string
+      global_name?: string | null
+      avatar: string | null
+      bot?: boolean
+    }
+    identity = {
+      id: u.id,
+      name: u.global_name || u.username,
+      avatar: u.avatar,
+      bot: !!u.bot
+    }
+    pushLog(`connecté : ${identity.name} (${mode === 'bot' ? 'bot' : 'selfbot'})`)
+    await loadGuilds()
+    emit()
+    return { ok: true }
+  }
+
+  const loadGuilds = async (): Promise<void> => {
+    const r = await req('/users/@me/guilds')
+    if (r.status !== 200) {
+      pushLog(`serveurs : ${errMsg(r)}`)
+      guilds = []
+      return
+    }
+    const arr = (r.json as Array<{
+      id: string
+      name: string
+      icon: string | null
+      owner?: boolean
+      permissions?: string
+    }>) ?? []
+    guilds = arr.map((g) => {
+      let perms = 0n
+      try {
+        perms = BigInt(g.permissions || '0')
+      } catch {
+        perms = 0n
+      }
+      const canManage =
+        !!g.owner || (perms & ADMIN) === ADMIN || (perms & MANAGE_GUILD) === MANAGE_GUILD
+      return { id: g.id, name: g.name, icon: g.icon, owner: !!g.owner, canManage }
+    })
+    pushLog(`${guilds.length} serveur(s) chargé(s)`)
+  }
+
+  // -------------------------------------------------------------- structure
+  const loadStructure = async (): Promise<{ ok: boolean; error?: string }> => {
+    if (!guildId) return { ok: false, error: 'Aucun serveur sélectionné' }
+    busy = true
+    emit()
+    try {
+      const [rolesR, chR] = await Promise.all([
+        req(`/guilds/${guildId}/roles`),
+        req(`/guilds/${guildId}/channels`)
+      ])
+      if (rolesR.status !== 200) return { ok: false, error: errMsg(rolesR) }
+      if (chR.status !== 200) return { ok: false, error: errMsg(chR) }
+      const roles = (rolesR.json as Array<Record<string, unknown>>).map(
+        (r): SkRole => ({
+          id: String(r.id),
+          name: String(r.name),
+          color: Number(r.color ?? 0),
+          position: Number(r.position ?? 0),
+          permissions: String(r.permissions ?? '0'),
+          hoist: !!r.hoist,
+          mentionable: !!r.mentionable,
+          managed: !!r.managed
+        })
+      )
+      const channels = (chR.json as Array<Record<string, unknown>>).map(
+        (c): SkChannel => ({
+          id: String(c.id),
+          type: Number(c.type ?? 0),
+          name: String(c.name ?? ''),
+          parentId: c.parent_id ? String(c.parent_id) : null,
+          position: Number(c.position ?? 0),
+          topic: (c.topic as string) ?? null
+        })
+      )
+      roles.sort((a, b) => b.position - a.position)
+      channels.sort((a, b) => a.position - b.position)
+      structure = { roles, channels }
+      pushLog(`structure : ${roles.length} rôles, ${channels.length} salons`)
+      return { ok: true }
+    } finally {
+      busy = false
+      emit()
+    }
+  }
+
+  // --------------------------------------------------------------- mutations
+  const createRole = async (role: SkNewRole): Promise<{ ok: boolean; error?: string }> => {
+    if (!guildId) return { ok: false, error: 'Aucun serveur' }
+    const r = await req(`/guilds/${guildId}/roles`, {
+      method: 'POST',
+      body: {
+        name: role.name,
+        color: role.color,
+        hoist: role.hoist,
+        mentionable: role.mentionable,
+        permissions: role.permissions
+      }
+    })
+    if (r.status >= 200 && r.status < 300) {
+      pushLog(`rôle créé : ${role.name}`)
+      await loadStructure()
+      return { ok: true }
+    }
+    const e = errMsg(r)
+    pushLog(`rôle échoué : ${e}`)
+    emit()
+    return { ok: false, error: e }
+  }
+
+  const deleteRole = async (roleId: string): Promise<{ ok: boolean; error?: string }> => {
+    if (!guildId) return { ok: false, error: 'Aucun serveur' }
+    const r = await req(`/guilds/${guildId}/roles/${roleId}`, { method: 'DELETE' })
+    if (r.status >= 200 && r.status < 300) {
+      pushLog('rôle supprimé')
+      await loadStructure()
+      return { ok: true }
+    }
+    const e = errMsg(r)
+    pushLog(`suppression rôle échouée : ${e}`)
+    emit()
+    return { ok: false, error: e }
+  }
+
+  const createChannel = async (ch: SkNewChannel): Promise<{ ok: boolean; error?: string }> => {
+    if (!guildId) return { ok: false, error: 'Aucun serveur' }
+    const r = await req(`/guilds/${guildId}/channels`, {
+      method: 'POST',
+      body: {
+        name: ch.name,
+        type: ch.type,
+        parent_id: ch.parentId ?? undefined,
+        topic: ch.topic || undefined
+      }
+    })
+    if (r.status >= 200 && r.status < 300) {
+      pushLog(`salon créé : ${ch.name}`)
+      await loadStructure()
+      return { ok: true }
+    }
+    const e = errMsg(r)
+    pushLog(`salon échoué : ${e}`)
+    emit()
+    return { ok: false, error: e }
+  }
+
+  const deleteChannel = async (channelId: string): Promise<{ ok: boolean; error?: string }> => {
+    const r = await req(`/channels/${channelId}`, { method: 'DELETE' })
+    if (r.status >= 200 && r.status < 300) {
+      pushLog('salon supprimé')
+      await loadStructure()
+      return { ok: true }
+    }
+    const e = errMsg(r)
+    pushLog(`suppression salon échouée : ${e}`)
+    emit()
+    return { ok: false, error: e }
+  }
+
+  const setOverwrite = async (ow: SkOverwrite): Promise<{ ok: boolean; error?: string }> => {
+    const r = await req(`/channels/${ow.channelId}/permissions/${ow.targetId}`, {
+      method: 'PUT',
+      body: { type: 0, allow: ow.allow, deny: ow.deny }
+    })
+    if (r.status >= 200 && r.status < 300) {
+      pushLog('permissions mises à jour')
+      emit()
+      return { ok: true }
+    }
+    const e = errMsg(r)
+    pushLog(`permissions échouées : ${e}`)
+    emit()
+    return { ok: false, error: e }
+  }
+
+  // --------------------------------------------------------------- blueprint
+  const exportBlueprint = (): SkBlueprint | null => {
+    if (!structure) return null
+    const catName = new Map(
+      structure.channels.filter((c) => c.type === SK_CH.category).map((c) => [c.id, c.name])
+    )
+    const g = guilds.find((x) => x.id === guildId)
+    return {
+      version: 1,
+      name: g?.name || 'serveur',
+      roles: structure.roles
+        .filter((r) => !r.managed && r.name !== '@everyone')
+        .map((r) => ({
+          name: r.name,
+          color: r.color,
+          hoist: r.hoist,
+          mentionable: r.mentionable,
+          permissions: r.permissions
+        })),
+      channels: structure.channels.map((c) => ({
+        type: c.type,
+        name: c.name,
+        parent: c.parentId ? catName.get(c.parentId) ?? null : null,
+        topic: c.topic || undefined
+      }))
+    }
+  }
+
+  const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
+
+  const applyBlueprint = async (bp: SkBlueprint): Promise<SkApplyResult> => {
+    const result: SkApplyResult = { ok: false, created: { roles: 0, categories: 0, channels: 0 }, errors: [] }
+    if (!guildId) {
+      result.errors.push('Aucun serveur sélectionné')
+      return result
+    }
+    busy = true
+    emit()
+    try {
+      await loadStructure()
+      const lower = (s: string): string => s.trim().toLowerCase()
+      const roleNames = new Set((structure?.roles ?? []).map((r) => lower(r.name)))
+      // roles
+      for (const r of bp.roles ?? []) {
+        if (roleNames.has(lower(r.name))) continue
+        const res = await req(`/guilds/${guildId}/roles`, {
+          method: 'POST',
+          body: { name: r.name, color: r.color, hoist: r.hoist, mentionable: r.mentionable, permissions: r.permissions }
+        })
+        if (res.status >= 200 && res.status < 300) {
+          result.created.roles++
+          pushLog(`rôle créé : ${r.name}`)
+        } else result.errors.push(`rôle ${r.name}: ${errMsg(res)}`)
+        emit()
+        await sleep(400)
+      }
+      // categories first, so channels can be parented
+      const catId = new Map<string, string>() // lower(name) -> id
+      for (const c of structure?.channels ?? []) {
+        if (c.type === SK_CH.category) catId.set(lower(c.name), c.id)
+      }
+      const existingCh = new Set(
+        (structure?.channels ?? []).map((c) => `${c.type}:${lower(c.name)}:${c.parentId ?? ''}`)
+      )
+      for (const c of (bp.channels ?? []).filter((c) => c.type === SK_CH.category)) {
+        if (catId.has(lower(c.name))) continue
+        const res = await req(`/guilds/${guildId}/channels`, {
+          method: 'POST',
+          body: { name: c.name, type: SK_CH.category }
+        })
+        if (res.status >= 200 && res.status < 300) {
+          result.created.categories++
+          const j = res.json as { id?: string }
+          if (j?.id) catId.set(lower(c.name), j.id)
+          pushLog(`catégorie créée : ${c.name}`)
+        } else result.errors.push(`catégorie ${c.name}: ${errMsg(res)}`)
+        emit()
+        await sleep(400)
+      }
+      // then the rest of the channels
+      for (const c of (bp.channels ?? []).filter((c) => c.type !== SK_CH.category)) {
+        const parentId = c.parent ? catId.get(lower(c.parent)) ?? null : null
+        const key = `${c.type}:${lower(c.name)}:${parentId ?? ''}`
+        if (existingCh.has(key)) continue
+        const res = await req(`/guilds/${guildId}/channels`, {
+          method: 'POST',
+          body: { name: c.name, type: c.type, parent_id: parentId ?? undefined, topic: c.topic || undefined }
+        })
+        if (res.status >= 200 && res.status < 300) {
+          result.created.channels++
+          pushLog(`salon créé : ${c.name}`)
+        } else result.errors.push(`salon ${c.name}: ${errMsg(res)}`)
+        emit()
+        await sleep(400)
+      }
+      result.ok = result.errors.length === 0
+      pushLog(
+        `blueprint appliqué : ${result.created.roles} rôles, ${result.created.categories} catégories, ${result.created.channels} salons` +
+          (result.errors.length ? ` — ${result.errors.length} erreur(s)` : '')
+      )
+      await loadStructure()
+      return result
+    } finally {
+      busy = false
+      emit()
+    }
+  }
+
+  // ------------------------------------------------------------------- IPC
+  ipcMain.handle(SK.getState, () => state())
+
+  ipcMain.handle(SK.connect, (_e, m: SkAuthMode, t: string) => connect(m, t))
+
+  ipcMain.handle(SK.disconnect, () => {
+    token = ''
+    identity = null
+    guilds = []
+    guildId = null
+    structure = null
+    pushLog('déconnecté')
+    emit()
+    return state()
+  })
+
+  ipcMain.handle(SK.selectGuild, async (_e, id: string) => {
+    guildId = id
+    structure = null
+    emit()
+    return loadStructure()
+  })
+
+  ipcMain.handle(SK.refresh, () => loadStructure())
+  ipcMain.handle(SK.createRole, (_e, role: SkNewRole) => createRole(role))
+  ipcMain.handle(SK.deleteRole, (_e, roleId: string) => deleteRole(roleId))
+  ipcMain.handle(SK.createChannel, (_e, ch: SkNewChannel) => createChannel(ch))
+  ipcMain.handle(SK.deleteChannel, (_e, channelId: string) => deleteChannel(channelId))
+  ipcMain.handle(SK.setOverwrite, (_e, ow: SkOverwrite) => setOverwrite(ow))
+  ipcMain.handle(SK.exportBlueprint, () => exportBlueprint())
+  ipcMain.handle(SK.applyBlueprint, (_e, bp: SkBlueprint) => applyBlueprint(bp))
+
+  return () => {
+    for (const ch of Object.values(SK)) {
+      if (ch !== SK.event) ipcMain.removeHandler(ch)
+    }
+    token = ''
+  }
+}

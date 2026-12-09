@@ -16,6 +16,7 @@ export type ModuleId =
   | 'workspaces'
   | 'themes'
   | 'archive'
+  | 'serverstudio'
   | 'fakegames'
   | 'activity'
   | 'tracker'
@@ -207,6 +208,16 @@ export const MODULES: ModuleMeta[] = [
     group: 'organize',
     needsToken: false,
     origin: 'local message archive',
+    status: 'ready'
+  },
+  {
+    id: 'serverstudio',
+    nameKey: 'mod.serverstudio.name',
+    descKey: 'mod.serverstudio.desc',
+    icon: 'Network',
+    group: 'organize',
+    needsToken: false,
+    origin: 'server structure pack',
     status: 'ready'
   }
 ]
