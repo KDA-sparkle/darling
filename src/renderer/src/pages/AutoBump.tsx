@@ -16,7 +16,13 @@ function TaskForm({ onDone }: { onDone: () => void }): ReactNode {
   const [cmdKey, setCmdKey] = useState('')
   const [interval, setInterval] = useState(120)
   const [jitter, setJitter] = useState(10)
+  const [activeFrom, setActiveFrom] = useState('')
+  const [activeTo, setActiveTo] = useState('')
+  const [activeDays, setActiveDays] = useState<number[]>([])
   const [busy, setBusy] = useState(false)
+
+  const toggleDay = (d: number): void =>
+    setActiveDays((prev) => (prev.includes(d) ? prev.filter((x) => x !== d) : [...prev, d]))
 
   useEffect(() => {
     window.autobump.guilds().then(setGuilds).catch(() => setGuilds([]))
@@ -53,7 +59,10 @@ function TaskForm({ onDone }: { onDone: () => void }): ReactNode {
       botName: cmd.botName,
       command: cmd.command,
       intervalMinutes: interval,
-      jitterMinutes: jitter
+      jitterMinutes: jitter,
+      activeFrom,
+      activeTo,
+      activeDays
     })
     onDone()
   }
@@ -114,6 +123,51 @@ function TaskForm({ onDone }: { onDone: () => void }): ReactNode {
           {t('ab.jitter')}
           <input type="number" min={0} className="input mt-1" value={jitter} onChange={(e) => setJitter(Number(e.target.value))} />
         </label>
+      </div>
+
+      <div className="rounded-lg border border-line/[0.06] p-3 space-y-2.5">
+        <div className="text-[12px] font-medium text-ink">{t('ab.schedule')}</div>
+        <div className="flex gap-2">
+          <label className="flex-1 text-[12px] text-muted">
+            {t('ab.activeFrom')}
+            <input type="time" className="input mt-1" value={activeFrom} onChange={(e) => setActiveFrom(e.target.value)} />
+          </label>
+          <label className="flex-1 text-[12px] text-muted">
+            {t('ab.activeTo')}
+            <input type="time" className="input mt-1" value={activeTo} onChange={(e) => setActiveTo(e.target.value)} />
+          </label>
+        </div>
+        <div>
+          <div className="mb-1 text-[12px] text-muted">{t('ab.days')}</div>
+          <div className="flex flex-wrap gap-1.5">
+            {[
+              { d: 1, k: 'ab.day.mon' },
+              { d: 2, k: 'ab.day.tue' },
+              { d: 3, k: 'ab.day.wed' },
+              { d: 4, k: 'ab.day.thu' },
+              { d: 5, k: 'ab.day.fri' },
+              { d: 6, k: 'ab.day.sat' },
+              { d: 0, k: 'ab.day.sun' }
+            ].map(({ d, k }) => {
+              const on = activeDays.includes(d)
+              return (
+                <button
+                  key={d}
+                  type="button"
+                  aria-pressed={on}
+                  onClick={() => toggleDay(d)}
+                  className={cx(
+                    'rounded-md px-2 py-1 text-[11.5px] transition',
+                    on ? 'bg-accent/85 text-white' : 'bg-raised/60 text-muted hover:text-ink'
+                  )}
+                >
+                  {t(k)}
+                </button>
+              )
+            })}
+          </div>
+          <div className="mt-1 text-[11px] text-faint">{t('ab.daysHint')}</div>
+        </div>
       </div>
 
       <div className="flex justify-end gap-2">

@@ -23,6 +23,7 @@ const TASK_DEFAULTS = {
     jitterMinutes: 10,
     activeFrom: '',
     activeTo: '',
+    activeDays: [],
     enabled: false,
     nextAt: null,
     lastAt: null,
@@ -179,7 +180,7 @@ class Bumper extends EventEmitter {
     startTask(id) {
         const task = this.getTask(id);
         task.enabled = true;
-        task.nextAt = fitWindow(Date.now(), task.activeFrom, task.activeTo);
+        task.nextAt = fitWindow(Date.now(), task.activeFrom, task.activeTo, task.activeDays);
         this.log('love', 'Activée... je ne te lâcherai plus ♥', task);
         this.changed();
         this.tick();
@@ -228,7 +229,7 @@ class Bumper extends EventEmitter {
     nextTime(task, from) {
         const jitter = Math.random() * Math.max(0, task.jitterMinutes) * 60000;
         const next = from + Math.max(1, task.intervalMinutes) * 60000 + jitter;
-        return fitWindow(Math.round(next), task.activeFrom, task.activeTo);
+        return fitWindow(Math.round(next), task.activeFrom, task.activeTo, task.activeDays);
     }
 
     async tick() {
@@ -331,7 +332,7 @@ class Bumper extends EventEmitter {
         const minutes = text.match(MINUTES_PATTERN);
         if (minutes && WAIT_PATTERN.test(text)) {
             task.lastResult = `Attente demandée : ${minutes[1]} min`;
-            task.nextAt = fitWindow(Date.now() + (Number(minutes[1]) + 1) * 60000, task.activeFrom, task.activeTo);
+            task.nextAt = fitWindow(Date.now() + (Number(minutes[1]) + 1) * 60000, task.activeFrom, task.activeTo, task.activeDays);
             this.log('warn', `Le bot veut que j'attende ${minutes[1]} min... d'accord, j'attendrai ♥`, task);
             return;
         }
@@ -354,13 +355,18 @@ function pickEditable(data) {
     }
     if (data.intervalMinutes !== undefined) out.intervalMinutes = Math.max(1, Number(data.intervalMinutes) || 120);
     if (data.jitterMinutes !== undefined) out.jitterMinutes = Math.max(0, Number(data.jitterMinutes) || 0);
+    if (data.activeDays !== undefined) {
+        const days = Array.isArray(data.activeDays) ? data.activeDays : [];
+        out.activeDays = [...new Set(days.map(Number).filter(d => Number.isInteger(d) && d >= 0 && d <= 6))].sort();
+    }
     if (out.command) out.command = out.command.replace(/^\//, '');
     return out;
 }
 
 function timingChanged(a, b) {
-    return ['channelId', 'botId', 'command', 'intervalMinutes', 'jitterMinutes', 'activeFrom', 'activeTo']
-        .some(key => a[key] !== b[key]);
+    if (['channelId', 'botId', 'command', 'intervalMinutes', 'jitterMinutes', 'activeFrom', 'activeTo']
+        .some(key => a[key] !== b[key])) return true;
+    return (a.activeDays ?? []).join(',') !== (b.activeDays ?? []).join(',');
 }
 
 function toMinutes(hhmm) {
@@ -368,19 +374,27 @@ function toMinutes(hhmm) {
     return h * 60 + (m || 0);
 }
 
-// Moves a timestamp to the next moment inside the allowed daily window (if one is set).
-function fitWindow(ts, from, to) {
-    if (!from || !to || from === to) return ts;
-    const start = toMinutes(from);
-    const end = toMinutes(to);
+// Moves a timestamp to the next moment inside the allowed daily window (if one is
+// set) AND on an allowed weekday (activeDays: 0=Sun..6=Sat; empty = every day).
+function fitWindow(ts, from, to, days) {
+    const allowed = Array.isArray(days) && days.length ? days : null;
+    const hasWindow = from && to && from !== to;
+    if (!hasWindow && !allowed) return ts;
+
+    const start = hasWindow ? toMinutes(from) : 0;
+    const end = hasWindow ? toMinutes(to) : 24 * 60;
+    const dayOk = (d) => !allowed || allowed.includes(d);
+
     const date = new Date(ts);
     const now = date.getHours() * 60 + date.getMinutes();
-    const inside = start < end ? now >= start && now < end : now >= start || now < end;
-    if (inside) return ts;
+    const insideWindow = !hasWindow || (start < end ? now >= start && now < end : now >= start || now < end);
+    if (insideWindow && dayOk(date.getDay())) return ts;
 
+    // Walk forward to the next allowed window start on an allowed day (max ~8 days).
     const next = new Date(date);
     next.setHours(Math.floor(start / 60), start % 60, 0, 0);
     if (next.getTime() <= ts) next.setDate(next.getDate() + 1);
+    for (let i = 0; i < 8 && !dayOk(next.getDay()); i++) next.setDate(next.getDate() + 1);
     return next.getTime() + Math.round(Math.random() * 3 * 60000);
 }
 

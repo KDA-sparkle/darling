@@ -15,6 +15,8 @@ export interface AbTask {
   jitterMinutes: number
   activeFrom: string
   activeTo: string
+  /** Days of the week the task may run (0=Sunday..6=Saturday). Empty = every day. */
+  activeDays: number[]
   enabled: boolean
   nextAt: number | null
   lastAt: number | null
