@@ -18,6 +18,8 @@ import {
   type SkMember,
   type SkEvent,
   type SkNewEvent,
+  type SkWelcome,
+  type SkOnboarding,
   SK_CH
 } from '@shared/serverkit'
 
@@ -665,6 +667,116 @@ export function setupServerStudio(getWindow: () => BrowserWindow | null): () => 
     return { ok: false, error: e }
   }
 
+  const getWelcome = async (): Promise<SkWelcome | null> => {
+    if (!guildId) return null
+    const r = await req(`/guilds/${guildId}/welcome-screen`)
+    if (r.status < 200 || r.status >= 300) {
+      pushLog(`écran d'accueil indisponible (${r.status})`)
+      return null
+    }
+    const d = r.json as Record<string, unknown>
+    const chans = Array.isArray(d.welcome_channels) ? (d.welcome_channels as Record<string, unknown>[]) : []
+    return {
+      // welcome-screen GET does not return `enabled`; treat presence of data as on
+      enabled: true,
+      description: (d.description as string) ?? null,
+      channels: chans.map((c) => ({
+        channelId: String(c.channel_id),
+        description: String(c.description ?? ''),
+        emojiName: (c.emoji_name as string) ?? null,
+        emojiId: (c.emoji_id as string) ?? null
+      }))
+    }
+  }
+  const setWelcome = async (w: SkWelcome): Promise<{ ok: boolean; error?: string }> => {
+    if (!guildId) return { ok: false, error: 'Aucun serveur' }
+    const r = await req(`/guilds/${guildId}/welcome-screen`, {
+      method: 'PATCH',
+      body: {
+        enabled: w.enabled,
+        description: w.description || null,
+        welcome_channels: w.channels.slice(0, 5).map((c) => ({
+          channel_id: c.channelId,
+          description: c.description,
+          emoji_name: c.emojiName || null,
+          emoji_id: c.emojiId || null
+        }))
+      }
+    })
+    if (r.status >= 200 && r.status < 300) {
+      pushLog("écran d'accueil mis à jour")
+      emit()
+      return { ok: true }
+    }
+    const e = errMsg(r)
+    emit()
+    return { ok: false, error: e }
+  }
+
+  const getOnboarding = async (): Promise<SkOnboarding | null> => {
+    if (!guildId) return null
+    const r = await req(`/guilds/${guildId}/onboarding`)
+    if (r.status < 200 || r.status >= 300) {
+      pushLog(`onboarding indisponible (${r.status})`)
+      return null
+    }
+    const d = r.json as Record<string, unknown>
+    const prompts = Array.isArray(d.prompts) ? (d.prompts as Record<string, unknown>[]) : []
+    return {
+      enabled: d.enabled === true,
+      mode: Number(d.mode ?? 0),
+      defaultChannelIds: Array.isArray(d.default_channel_ids)
+        ? (d.default_channel_ids as string[])
+        : [],
+      prompts: prompts.map((p) => ({
+        id: String(p.id),
+        title: String(p.title ?? ''),
+        type: Number(p.type ?? 0),
+        singleSelect: p.single_select === true,
+        required: p.required === true,
+        inOnboarding: p.in_onboarding === true,
+        options: Array.isArray(p.options)
+          ? (p.options as Record<string, unknown>[]).map((o) => ({
+              id: String(o.id),
+              title: String(o.title ?? ''),
+              description: (o.description as string) ?? null,
+              channelIds: Array.isArray(o.channel_ids) ? (o.channel_ids as string[]) : [],
+              roleIds: Array.isArray(o.role_ids) ? (o.role_ids as string[]) : []
+            }))
+          : []
+      }))
+    }
+  }
+  const setOnboarding = async (
+    o: Pick<SkOnboarding, 'enabled' | 'mode' | 'defaultChannelIds'>
+  ): Promise<{ ok: boolean; error?: string }> => {
+    if (!guildId) return { ok: false, error: 'Aucun serveur' }
+    // PUT replaces the whole resource: re-send the existing prompts unchanged so
+    // we only toggle the top-level fields the UI exposes.
+    const cur = await req(`/guilds/${guildId}/onboarding`)
+    const prompts =
+      cur.status >= 200 && cur.status < 300
+        ? ((cur.json as Record<string, unknown>).prompts as unknown[]) ?? []
+        : []
+    const r = await req(`/guilds/${guildId}/onboarding`, {
+      method: 'PUT',
+      body: {
+        prompts,
+        default_channel_ids: o.defaultChannelIds,
+        enabled: o.enabled,
+        mode: o.mode
+      }
+    })
+    if (r.status >= 200 && r.status < 300) {
+      pushLog('onboarding mis à jour')
+      emit()
+      return { ok: true }
+    }
+    const e = errMsg(r)
+    emit()
+    return { ok: false, error: e }
+  }
+
   // ------------------------------------------------------------------- IPC
   ipcMain.handle(SK.getState, () => state())
 
@@ -716,6 +828,13 @@ export function setupServerStudio(getWindow: () => BrowserWindow | null): () => 
   ipcMain.handle(SK.listEvents, () => listEvents())
   ipcMain.handle(SK.createEvent, (_e, ev: SkNewEvent) => createEvent(ev))
   ipcMain.handle(SK.deleteEvent, (_e, eventId: string) => deleteEvent(eventId))
+  ipcMain.handle(SK.getWelcome, () => getWelcome())
+  ipcMain.handle(SK.setWelcome, (_e, w: SkWelcome) => setWelcome(w))
+  ipcMain.handle(SK.getOnboarding, () => getOnboarding())
+  ipcMain.handle(
+    SK.setOnboarding,
+    (_e, o: Pick<SkOnboarding, 'enabled' | 'mode' | 'defaultChannelIds'>) => setOnboarding(o)
+  )
 
   return () => {
     for (const ch of Object.values(SK)) {

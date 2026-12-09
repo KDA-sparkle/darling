@@ -145,6 +145,41 @@ export interface SkNewEvent {
   location?: string // external
 }
 
+export interface SkWelcomeChannel {
+  channelId: string
+  description: string
+  emojiName: string | null
+  emojiId: string | null
+}
+export interface SkWelcome {
+  enabled: boolean
+  description: string | null
+  channels: SkWelcomeChannel[]
+}
+
+export interface SkOnboardingOption {
+  id: string
+  title: string
+  description: string | null
+  channelIds: string[]
+  roleIds: string[]
+}
+export interface SkOnboardingPrompt {
+  id: string
+  title: string
+  type: number // 0 multiple choice, 1 dropdown
+  singleSelect: boolean
+  required: boolean
+  inOnboarding: boolean
+  options: SkOnboardingOption[]
+}
+export interface SkOnboarding {
+  enabled: boolean
+  mode: number // 0 default, 1 advanced
+  defaultChannelIds: string[]
+  prompts: SkOnboardingPrompt[]
+}
+
 export interface SkState {
   mode: SkAuthMode
   connected: boolean
@@ -183,6 +218,10 @@ export const SK = {
   listEvents: 'sk:listEvents',
   createEvent: 'sk:createEvent',
   deleteEvent: 'sk:deleteEvent',
+  getWelcome: 'sk:getWelcome',
+  setWelcome: 'sk:setWelcome',
+  getOnboarding: 'sk:getOnboarding',
+  setOnboarding: 'sk:setOnboarding',
   event: 'sk:event'
 } as const
 
@@ -213,6 +252,10 @@ export interface SkApi {
   listEvents(): Promise<SkEvent[]>
   createEvent(ev: SkNewEvent): Promise<{ ok: boolean; error?: string }>
   deleteEvent(eventId: string): Promise<{ ok: boolean; error?: string }>
+  getWelcome(): Promise<SkWelcome | null>
+  setWelcome(w: SkWelcome): Promise<{ ok: boolean; error?: string }>
+  getOnboarding(): Promise<SkOnboarding | null>
+  setOnboarding(o: Pick<SkOnboarding, 'enabled' | 'mode' | 'defaultChannelIds'>): Promise<{ ok: boolean; error?: string }>
   onEvent(cb: (s: SkState) => void): () => void
 }
 

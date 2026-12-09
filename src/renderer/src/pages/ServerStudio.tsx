@@ -4,6 +4,7 @@ import {
   Ban,
   CalendarClock,
   Clock,
+  Compass,
   Copy,
   FolderPlus,
   Hash,
@@ -14,12 +15,14 @@ import {
   Plug,
   Plus,
   RefreshCw,
+  Save,
   Search,
   Send,
   Shield,
   ShieldAlert,
   ShieldCheck,
   Smile,
+  Sparkles,
   Trash2,
   Upload,
   UserX,
@@ -41,8 +44,11 @@ import {
   type SkEmoji,
   type SkEvent,
   type SkMember,
+  type SkOnboarding,
   type SkState,
-  type SkWebhook
+  type SkWebhook,
+  type SkWelcome,
+  type SkWelcomeChannel
 } from '@shared/serverkit'
 
 const hex = (n: number): string => `#${(n & 0xffffff).toString(16).padStart(6, '0')}`
@@ -55,6 +61,8 @@ type Tab =
   | 'events'
   | 'webhooks'
   | 'emojis'
+  | 'welcome'
+  | 'onboarding'
   | 'audit'
   | 'blueprint'
 
@@ -1019,6 +1027,243 @@ function EmojisTab({ s }: { s: SkState }): ReactNode {
   )
 }
 
+// ------------------------------------------------------------------- welcome
+function WelcomeTab({ s }: { s: SkState }): ReactNode {
+  const [w, setW] = useState<SkWelcome | null>(null)
+  const [loading, setLoading] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [msg, setMsg] = useState<string | null>(null)
+  const textChannels = (s.structure?.channels ?? []).filter(
+    (c) => c.type === SK_CH.text || c.type === SK_CH.news
+  )
+  const chanName = (id: string): string => textChannels.find((c) => c.id === id)?.name ?? id
+
+  const load = async (): Promise<void> => {
+    setLoading(true)
+    const data = await window.serverstudio.getWelcome()
+    setW(data ?? { enabled: false, description: '', channels: [] })
+    setLoading(false)
+  }
+  useEffect(() => {
+    void load()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [s.guildId])
+
+  if (loading || !w) return <EmptyState icon={<Loader2 className="size-6 animate-spin" />} text="Chargement…" />
+
+  const patch = (p: Partial<SkWelcome>): void => setW({ ...w, ...p })
+  const setChan = (i: number, p: Partial<SkWelcomeChannel>): void =>
+    patch({ channels: w.channels.map((c, j) => (j === i ? { ...c, ...p } : c)) })
+  const addChan = (): void => {
+    if (w.channels.length >= 5) return
+    const first = textChannels[0]?.id ?? ''
+    patch({ channels: [...w.channels, { channelId: first, description: '', emojiName: '', emojiId: null }] })
+  }
+  const save = async (): Promise<void> => {
+    setBusy(true)
+    const r = await window.serverstudio.setWelcome(w)
+    setBusy(false)
+    setMsg(r.ok ? 'Écran d’accueil enregistré ♡' : r.error ?? 'Échec')
+  }
+
+  return (
+    <div className="space-y-4">
+      <Card className="space-y-3">
+        <div className="flex items-center gap-2">
+          <Sparkles className="size-4 text-faint" />
+          <span className="text-[11px] font-semibold uppercase tracking-[0.1em] text-faint">
+            Écran d&apos;accueil
+          </span>
+          <div className="ml-auto">
+            <Toggle on={w.enabled} onChange={(v) => patch({ enabled: v })} label="Activé" />
+          </div>
+        </div>
+        <Field label="Message d'accueil (140 car. max)">
+          <textarea
+            className="input min-h-[60px] resize-y"
+            maxLength={140}
+            value={w.description ?? ''}
+            onChange={(e) => patch({ description: e.target.value })}
+            placeholder="Bienvenue sur le serveur ♡"
+          />
+        </Field>
+      </Card>
+
+      <Card className="space-y-2">
+        <div className="mb-1 flex items-center gap-2">
+          <span className="text-[11px] font-semibold uppercase tracking-[0.1em] text-faint">
+            Salons mis en avant ({w.channels.length}/5)
+          </span>
+          <button className="btn-quiet ml-auto" disabled={w.channels.length >= 5} onClick={addChan}>
+            <Plus className="size-3.5" /> Ajouter
+          </button>
+        </div>
+        {w.channels.length === 0 && (
+          <p className="py-3 text-center text-[12px] text-faint">Aucun salon mis en avant.</p>
+        )}
+        {w.channels.map((c, i) => (
+          <div key={i} className="grid gap-2 rounded-lg border border-line/10 p-2 sm:grid-cols-[150px_60px_1fr_auto]">
+            <select className="input" value={c.channelId} onChange={(e) => setChan(i, { channelId: e.target.value })}>
+              {textChannels.map((t) => (
+                <option key={t.id} value={t.id}>
+                  #{t.name}
+                </option>
+              ))}
+              {!textChannels.some((t) => t.id === c.channelId) && (
+                <option value={c.channelId}>#{chanName(c.channelId)}</option>
+              )}
+            </select>
+            <input
+              className="input text-center"
+              value={c.emojiName ?? ''}
+              onChange={(e) => setChan(i, { emojiName: e.target.value })}
+              placeholder="😀"
+            />
+            <input
+              className="input"
+              value={c.description}
+              onChange={(e) => setChan(i, { description: e.target.value })}
+              placeholder="Description du salon"
+            />
+            <button
+              className="btn-ghost !px-2 hover:!text-danger"
+              onClick={() => patch({ channels: w.channels.filter((_, j) => j !== i) })}
+            >
+              <Trash2 className="size-3.5" />
+            </button>
+          </div>
+        ))}
+      </Card>
+
+      {msg && <p className="text-[12px] text-muted">{msg}</p>}
+      <button className="btn-primary" disabled={busy} onClick={() => void save()}>
+        {busy ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" />} Enregistrer
+      </button>
+    </div>
+  )
+}
+
+// --------------------------------------------------------------- onboarding
+function OnboardingTab({ s }: { s: SkState }): ReactNode {
+  const [o, setO] = useState<SkOnboarding | null>(null)
+  const [loading, setLoading] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [msg, setMsg] = useState<string | null>(null)
+  const textChannels = (s.structure?.channels ?? []).filter(
+    (c) => c.type === SK_CH.text || c.type === SK_CH.news
+  )
+
+  const load = async (): Promise<void> => {
+    setLoading(true)
+    setO(await window.serverstudio.getOnboarding())
+    setLoading(false)
+  }
+  useEffect(() => {
+    void load()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [s.guildId])
+
+  if (loading) return <EmptyState icon={<Loader2 className="size-6 animate-spin" />} text="Chargement…" />
+  if (!o)
+    return (
+      <EmptyState
+        icon={<Compass className="size-6" />}
+        text="Onboarding indisponible (nécessite un niveau de serveur suffisant / permission Gérer le serveur)."
+      />
+    )
+
+  const toggleDefault = (id: string): void =>
+    setO({
+      ...o,
+      defaultChannelIds: o.defaultChannelIds.includes(id)
+        ? o.defaultChannelIds.filter((x) => x !== id)
+        : [...o.defaultChannelIds, id]
+    })
+  const save = async (): Promise<void> => {
+    setBusy(true)
+    const r = await window.serverstudio.setOnboarding({
+      enabled: o.enabled,
+      mode: o.mode,
+      defaultChannelIds: o.defaultChannelIds
+    })
+    setBusy(false)
+    setMsg(r.ok ? 'Onboarding enregistré ♡' : r.error ?? 'Échec')
+  }
+
+  return (
+    <div className="space-y-4">
+      <Card className="space-y-3">
+        <div className="flex items-center gap-2">
+          <Compass className="size-4 text-faint" />
+          <span className="text-[11px] font-semibold uppercase tracking-[0.1em] text-faint">Onboarding</span>
+          <div className="ml-auto">
+            <Toggle on={o.enabled} onChange={(v) => setO({ ...o, enabled: v })} label="Activé" />
+          </div>
+        </div>
+        <Field label="Mode">
+          <Segmented
+            value={String(o.mode)}
+            onChange={(v) => setO({ ...o, mode: Number(v) })}
+            options={[
+              { value: '0', label: 'Par défaut' },
+              { value: '1', label: 'Avancé' }
+            ]}
+          />
+        </Field>
+      </Card>
+
+      <Card>
+        <div className="mb-2 text-[11px] font-semibold uppercase tracking-[0.1em] text-faint">
+          Salons par défaut (visibles avant les choix)
+        </div>
+        <div className="grid max-h-[220px] grid-cols-2 gap-1 overflow-y-auto sm:grid-cols-3">
+          {textChannels.map((c) => (
+            <label
+              key={c.id}
+              className="flex cursor-pointer items-center gap-2 rounded px-2 py-1 text-[12px] hover:bg-raised"
+            >
+              <input
+                type="checkbox"
+                checked={o.defaultChannelIds.includes(c.id)}
+                onChange={() => toggleDefault(c.id)}
+              />
+              <span className="truncate">#{c.name}</span>
+            </label>
+          ))}
+        </div>
+      </Card>
+
+      {o.prompts.length > 0 && (
+        <Card>
+          <div className="mb-2 text-[11px] font-semibold uppercase tracking-[0.1em] text-faint">
+            Questions existantes ({o.prompts.length}) — lecture seule
+          </div>
+          <div className="space-y-2">
+            {o.prompts.map((p) => (
+              <div key={p.id} className="rounded-lg border border-line/10 p-2">
+                <div className="text-[13px] text-ink">{p.title}</div>
+                <div className="mt-0.5 text-[11px] text-faint">
+                  {p.options.length} option(s) · {p.type === 1 ? 'menu déroulant' : 'choix multiple'}
+                  {p.required ? ' · requis' : ''}
+                </div>
+              </div>
+            ))}
+          </div>
+          <p className="mt-2 text-[11px] text-faint">
+            L&apos;édition fine des questions se fait dans Discord ; ici tu gères l&apos;activation, le mode et les
+            salons par défaut.
+          </p>
+        </Card>
+      )}
+
+      {msg && <p className="text-[12px] text-muted">{msg}</p>}
+      <button className="btn-primary" disabled={busy} onClick={() => void save()}>
+        {busy ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" />} Enregistrer
+      </button>
+    </div>
+  )
+}
+
 // --------------------------------------------------------------------- audit
 const DANGER_KEYS = [
   'ADMINISTRATOR',
@@ -1300,6 +1545,8 @@ export function ServerStudio(): ReactNode {
               { value: 'events', label: 'Événements' },
               { value: 'webhooks', label: 'Webhooks' },
               { value: 'emojis', label: 'Emojis' },
+              { value: 'welcome', label: 'Accueil' },
+              { value: 'onboarding', label: 'Onboarding' },
               { value: 'audit', label: 'Audit' },
               { value: 'blueprint', label: 'Blueprint' }
             ]}
@@ -1312,6 +1559,8 @@ export function ServerStudio(): ReactNode {
           {tab === 'events' && <EventsTab s={s} />}
           {tab === 'webhooks' && <WebhooksTab s={s} />}
           {tab === 'emojis' && <EmojisTab s={s} />}
+          {tab === 'welcome' && <WelcomeTab s={s} />}
+          {tab === 'onboarding' && <OnboardingTab s={s} />}
           {tab === 'audit' && <AuditTab s={s} />}
           {tab === 'blueprint' && <BlueprintTab />}
         </>

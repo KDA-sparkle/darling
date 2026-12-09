@@ -383,6 +383,10 @@ const serverstudio: SkApi = {
   listEvents: () => ipcRenderer.invoke(SK.listEvents),
   createEvent: (ev) => ipcRenderer.invoke(SK.createEvent, ev),
   deleteEvent: (eventId) => ipcRenderer.invoke(SK.deleteEvent, eventId),
+  getWelcome: () => ipcRenderer.invoke(SK.getWelcome),
+  setWelcome: (w) => ipcRenderer.invoke(SK.setWelcome, w),
+  getOnboarding: () => ipcRenderer.invoke(SK.getOnboarding),
+  setOnboarding: (o) => ipcRenderer.invoke(SK.setOnboarding, o),
   onEvent: (cb) => {
     const handler = (_e: IpcRendererEvent, s: SkState): void => cb(s)
     ipcRenderer.on(SK.event, handler)
