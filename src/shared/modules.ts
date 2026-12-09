@@ -21,6 +21,7 @@ export type ModuleId =
   | 'activity'
   | 'tracker'
   | 'tickets'
+  | 'notifications'
 
 export type ModuleGroup = 'automation' | 'presence' | 'organize'
 
@@ -229,6 +230,16 @@ export const MODULES: ModuleMeta[] = [
     group: 'automation',
     needsToken: false,
     origin: 'ticket manager bot',
+    status: 'ready'
+  },
+  {
+    id: 'notifications',
+    nameKey: 'mod.notifications.name',
+    descKey: 'mod.notifications.desc',
+    icon: 'Bell',
+    group: 'organize',
+    needsToken: false,
+    origin: 'cross-module notification hub',
     status: 'ready'
   }
 ]

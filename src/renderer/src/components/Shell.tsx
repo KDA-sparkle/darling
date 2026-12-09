@@ -27,6 +27,7 @@ import { ThemeWorkshop } from '../pages/ThemeWorkshop'
 import { Archive } from '../pages/Archive'
 import { ServerStudio } from '../pages/ServerStudio'
 import { Tickets } from '../pages/Tickets'
+import { Notifications } from '../pages/Notifications'
 
 export function Shell(): ReactNode {
   const { route, settings, updateSettings } = useApp()
@@ -57,6 +58,7 @@ export function Shell(): ReactNode {
   else if (route === 'archive') page = <Archive />
   else if (route === 'serverstudio') page = <ServerStudio />
   else if (route === 'tickets') page = <Tickets />
+  else if (route === 'notifications') page = <Notifications />
   else page = <ModulePlaceholder meta={MODULE_BY_ID[route]} />
 
   // These modules bring their own full-width layout, so they skip the centered wrapper.
