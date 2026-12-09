@@ -7,6 +7,7 @@ import { YanLifeProvider } from './lib/yanlife'
 import { Shell } from './components/Shell'
 import type { AppInfo, VaultEntryMeta } from '@shared/ipc'
 import type { Settings } from '@shared/settings'
+import { appNotify } from './lib/appNotify'
 
 // ---- global renderer error capture -----------------------------------------
 // console.error is mirrored into the main log file via electron-log's
@@ -14,10 +15,12 @@ import type { Settings } from '@shared/settings'
 // in %APPDATA%/Darling/logs/main.log instead of leaving it empty.
 window.addEventListener('error', (e) => {
   console.error('[renderer:error]', e.message, e.error?.stack ?? '', `${e.filename}:${e.lineno}:${e.colno}`)
+  appNotify({ level: 'error', title: 'Erreur', message: e.message, ttl: 10000 })
 })
 window.addEventListener('unhandledrejection', (e) => {
   const r = e.reason
   console.error('[renderer:unhandledrejection]', r?.stack ?? r?.message ?? String(r))
+  appNotify({ level: 'error', title: 'Erreur (promesse)', message: r?.message ?? String(r), ttl: 10000 })
 })
 
 // ---- React error boundary ---------------------------------------------------

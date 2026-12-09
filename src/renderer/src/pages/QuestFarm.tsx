@@ -4,6 +4,7 @@ import { useApp } from '../lib/store'
 import { cx } from '../lib/format'
 import { Card, ConsoleBox, EmptyState, PageHeader, Segmented, SectionTitle } from '../components/ui'
 import { TokenPicker, TokenWarning } from '../components/TokenPicker'
+import { appNotify } from '../lib/appNotify'
 import type { QfJournalEntry, QfOAuthApp, QfQuest, QfState } from '@shared/questfarm'
 
 type Tab = 'quests' | 'oauth' | 'journal'
@@ -98,6 +99,11 @@ export function QuestFarm(): ReactNode {
     return window.questfarm.onEvent((ev) => {
       refresh()
       if (ev.kind === 'claim') loadJournal()
+      // Surface quest-farm errors (401 minor account, token issues…) as a toast
+      // so they're seen even when this page isn't open.
+      if (ev.kind === 'log' && ev.log?.level === 'error') {
+        appNotify({ level: 'error', title: 'Quest Farm', message: ev.log.msg, moduleId: 'questfarm' })
+      }
     })
   }, [refresh, loadJournal])
 
