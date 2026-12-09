@@ -34,6 +34,7 @@ import { Tickets } from '../pages/Tickets'
 import { Notifications } from '../pages/Notifications'
 import { JsonStudio } from '../pages/JsonStudio'
 import { ModManager } from '../pages/ModManager'
+import { Documentation } from '../pages/Documentation'
 
 export function Shell(): ReactNode {
   const { route, settings, updateSettings } = useApp()
@@ -46,6 +47,7 @@ export function Shell(): ReactNode {
   let page: ReactNode
   if (route === 'dashboard') page = <Dashboard />
   else if (route === 'settings') page = <SettingsPage />
+  else if (route === 'docs') page = <Documentation />
   else if (route === 'tracker') page = <TrackerApp />
   else if (route === 'activity') page = <ActivityApp />
   else if (route === 'fakegames') page = <FakeGames />

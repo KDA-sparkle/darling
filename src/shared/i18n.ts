@@ -22,6 +22,11 @@ const fr: Dict = {
 
   'nav.dashboard': 'Accueil',
   'nav.settings': 'Réglages',
+  'nav.docs': 'Documentation',
+  'docs.title': 'Documentation',
+  'docs.subtitle': 'Tout ce que tu peux faire avec Darling — et comment créer ton propre module.',
+  'docs.search': 'Rechercher…',
+  'docs.empty': 'Aucun résultat pour cette recherche.',
   'group.favorites': 'Favoris',
   'nav.pin': 'Épingler',
   'nav.unpin': 'Détacher',
@@ -729,6 +734,11 @@ const en: Dict = {
 
   'nav.dashboard': 'Home',
   'nav.settings': 'Settings',
+  'nav.docs': 'Documentation',
+  'docs.title': 'Documentation',
+  'docs.subtitle': 'Everything you can do with Darling — and how to build your own module.',
+  'docs.search': 'Search…',
+  'docs.empty': 'No results for this search.',
   'group.favorites': 'Favourites',
   'nav.pin': 'Pin',
   'nav.unpin': 'Unpin',

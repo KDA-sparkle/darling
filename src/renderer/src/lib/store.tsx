@@ -13,7 +13,7 @@ import type { Settings } from '@shared/settings'
 import type { AppInfo, VaultEntryMeta } from '@shared/ipc'
 import type { ModuleId } from '@shared/modules'
 
-export type Route = 'dashboard' | 'settings' | ModuleId
+export type Route = 'dashboard' | 'settings' | 'docs' | ModuleId
 
 type T = (key: string, vars?: Record<string, string | number>) => string
 

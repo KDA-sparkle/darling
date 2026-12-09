@@ -16,6 +16,14 @@ export interface ChangeEntry {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '0.42.0',
+    date: '2026-12-09',
+    items: [
+      { kind: 'feat', fr: 'Nouvelle page Documentation : ce que tu peux faire + comment créer ton propre module (avec sa carte).', en: 'New Documentation page: what you can do + how to build your own module (with its card).' },
+      { kind: 'fix', fr: 'Logo de l’app qui ne s’affichait pas dans la version installée.', en: 'App logo that did not show in the installed build.' }
+    ]
+  },
+  {
     version: '0.41.0',
     date: '2026-12-09',
     items: [
