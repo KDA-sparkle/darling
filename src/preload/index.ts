@@ -14,6 +14,7 @@ import { QM, type QmApi, type QmState } from '@shared/quickmsg'
 import { ES, type EsApi, type EmbedTemplate } from '@shared/embed'
 import { WS, type WsApi, type WsProfile } from '@shared/profiles'
 import { TH, type ThApi, type ThState } from '@shared/themes'
+import { MA, type MaApi } from '@shared/archive'
 import type { Api as TrackerApi, InvokeChannel, PushChannel } from '@tracker-shared/ipc'
 
 // ----------------------------------------------------------------- suite core
@@ -343,3 +344,12 @@ const themes: ThApi = {
   }
 }
 contextBridge.exposeInMainWorld('themes', themes)
+
+// ----------------------------------------- Local Message Archive bridge
+const archive: MaApi = {
+  pickFolder: () => ipcRenderer.invoke(MA.pickFolder),
+  index: (folder) => ipcRenderer.invoke(MA.index, folder),
+  search: (opts) => ipcRenderer.invoke(MA.search, opts),
+  clear: () => ipcRenderer.invoke(MA.clear)
+}
+contextBridge.exposeInMainWorld('archive', archive)

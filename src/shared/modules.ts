@@ -15,6 +15,7 @@ export type ModuleId =
   | 'embed'
   | 'workspaces'
   | 'themes'
+  | 'archive'
   | 'fakegames'
   | 'activity'
   | 'tracker'
@@ -196,6 +197,16 @@ export const MODULES: ModuleMeta[] = [
     group: 'organize',
     needsToken: false,
     origin: 'theme workshop',
+    status: 'ready'
+  },
+  {
+    id: 'archive',
+    nameKey: 'mod.archive.name',
+    descKey: 'mod.archive.desc',
+    icon: 'Archive',
+    group: 'organize',
+    needsToken: false,
+    origin: 'local message archive',
     status: 'ready'
   }
 ]

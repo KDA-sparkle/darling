@@ -19,6 +19,7 @@ import { setupQuickMsg } from './modules/quickmsg'
 import { setupEmbed } from './modules/embed'
 import { setupProfiles } from './modules/profiles'
 import { setupThemes } from './modules/themes'
+import { setupArchive } from './modules/archive'
 import { setupTokenLogin } from './token-login'
 
 let stopTracker: (() => void) | null = null
@@ -36,6 +37,7 @@ let stopQuickMsg: (() => void) | null = null
 let stopEmbed: (() => void) | null = null
 let stopProfiles: (() => void) | null = null
 let stopThemes: (() => void) | null = null
+let stopArchive: (() => void) | null = null
 let stopTokenLogin: (() => void) | null = null
 
 // Privileged custom schemes must be declared before the app is ready.
@@ -110,6 +112,7 @@ if (!gotLock) {
     stopEmbed = setupEmbed(() => mainWindow)
     stopProfiles = setupProfiles(() => mainWindow)
     stopThemes = setupThemes(() => mainWindow)
+    stopArchive = setupArchive(() => mainWindow)
     stopTokenLogin = setupTokenLogin(() => mainWindow)
     createWindow()
     app.on('activate', () => {
@@ -133,6 +136,7 @@ if (!gotLock) {
     stopEmbed?.()
     stopProfiles?.()
     stopThemes?.()
+    stopArchive?.()
     stopTokenLogin?.()
   })
 
