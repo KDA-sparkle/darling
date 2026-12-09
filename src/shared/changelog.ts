@@ -1,0 +1,99 @@
+// User-facing changelog, shown by the "What's new" modal when the app version
+// changes (and from Settings → Diagnostics). Newest first. Keep entries short
+// and user-facing — not every commit, just what people will notice.
+
+export interface ChangeItem {
+  kind: 'feat' | 'fix'
+  fr: string
+  en: string
+}
+
+export interface ChangeEntry {
+  version: string
+  date: string // YYYY-MM-DD
+  items: ChangeItem[]
+}
+
+export const CHANGELOG: ChangeEntry[] = [
+  {
+    version: '0.41.0',
+    date: '2026-12-09',
+    items: [
+      { kind: 'feat', fr: 'Fenêtre « Nouveautés » : à chaque mise à jour, tu vois ce que la version apporte.', en: 'A "What\'s new" window: every update shows what it brings.' },
+      { kind: 'feat', fr: 'Diagnostic : statut de mise à jour en direct (vérification, version trouvée, erreur).', en: 'Diagnostics: live update status (checking, version found, error).' }
+    ]
+  },
+  {
+    version: '0.40.1',
+    date: '2026-12-09',
+    items: [
+      { kind: 'fix', fr: 'Mises à jour vérifiées bien plus souvent (toutes les 10 min + au retour sur l’app).', en: 'Updates checked far more often (every 10 min + when the app regains focus).' }
+    ]
+  },
+  {
+    version: '0.40.0',
+    date: '2026-12-09',
+    items: [
+      { kind: 'feat', fr: 'Nouveau module JSON Studio : formate, valide et explore du JSON (arbre repliable).', en: 'New JSON Studio module: format, validate and explore JSON (collapsible tree).' }
+    ]
+  },
+  {
+    version: '0.39.0',
+    date: '2026-12-09',
+    items: [
+      { kind: 'feat', fr: 'Navigation réorganisée en 7 sections plus claires.', en: 'Navigation reorganised into 7 clearer sections.' }
+    ]
+  },
+  {
+    version: '0.38.0',
+    date: '2026-12-09',
+    items: [
+      { kind: 'feat', fr: 'Ctrl+K devient une vraie palette de commandes (changer de thème, langue, ouvrir les journaux…).', en: 'Ctrl+K becomes a real command palette (switch theme, language, open logs…).' }
+    ]
+  },
+  {
+    version: '0.37.0',
+    date: '2026-12-09',
+    items: [
+      { kind: 'feat', fr: 'Notifications en toast (haut-droite) pour les alertes des modules et les erreurs.', en: 'Toast notifications (top-right) for module alerts and errors.' }
+    ]
+  },
+  {
+    version: '0.36.0',
+    date: '2026-12-09',
+    items: [
+      { kind: 'feat', fr: '4 nouveaux thèmes : Obsidian, Midnight, Cyber, Crimson.', en: '4 new themes: Obsidian, Midnight, Cyber, Crimson.' }
+    ]
+  },
+  {
+    version: '0.35.0',
+    date: '2026-12-09',
+    items: [
+      { kind: 'feat', fr: 'Coffre : cookie + pseudo par compte, avec un tuto pour récupérer ses cookies.', en: 'Vault: cookie + username per account, with a guide to grab your cookies.' },
+      { kind: 'feat', fr: 'Journaux ultra-détaillés par module (ex. questfarm.log).', en: 'Ultra-detailed per-module logs (e.g. questfarm.log).' }
+    ]
+  },
+  {
+    version: '0.31.0',
+    date: '2026-12-09',
+    items: [
+      { kind: 'feat', fr: 'Mises à jour automatiques (différentielles) + journaux de diagnostic.', en: 'Automatic (differential) updates + diagnostic logs.' }
+    ]
+  }
+]
+
+/** Compare two dotted versions. >0 if a>b, <0 if a<b, 0 if equal. */
+export function cmpVersion(a: string, b: string): number {
+  const pa = a.split('.').map((n) => parseInt(n, 10) || 0)
+  const pb = b.split('.').map((n) => parseInt(n, 10) || 0)
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    const d = (pa[i] ?? 0) - (pb[i] ?? 0)
+    if (d !== 0) return d
+  }
+  return 0
+}
+
+/** Entries strictly newer than `since` (exclusive), newest first. */
+export function changesSince(since: string): ChangeEntry[] {
+  return CHANGELOG.filter((e) => cmpVersion(e.version, since) > 0)
+}

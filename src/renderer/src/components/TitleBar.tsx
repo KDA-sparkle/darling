@@ -4,6 +4,7 @@ import { Minus, Square, Copy, X, PanelLeftClose, PanelLeftOpen } from 'lucide-re
 import { cx } from '../lib/format'
 import { useApp } from '../lib/store'
 import { GlitchText } from './YandereFX'
+import appIcon from '../assets/app-icon.png'
 
 function WindowButtons(): ReactNode {
   const { t } = useApp()
@@ -44,7 +45,7 @@ export function TitleBar({ collapsed, onToggle }: { collapsed: boolean; onToggle
         {collapsed ? <PanelLeftOpen className="size-4" /> : <PanelLeftClose className="size-4" />}
       </button>
       <img
-        src="/app-icon.png"
+        src={appIcon}
         alt=""
         className={cx(
           'size-6 rounded-md object-cover ring-1 ring-accent/40',

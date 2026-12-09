@@ -8,6 +8,7 @@ import { SecretEvents } from './SecretEvents'
 import { CommandPalette } from './CommandPalette'
 import { UpdateBanner } from './UpdateBanner'
 import { ToastHub } from './ToastHub'
+import { WhatsNew } from './WhatsNew'
 import { Dashboard } from '../pages/Dashboard'
 import { SettingsPage } from '../pages/Settings'
 import { ModulePlaceholder } from '../pages/ModulePlaceholder'
@@ -78,6 +79,7 @@ export function Shell(): ReactNode {
       <CommandPalette />
       <UpdateBanner />
       <ToastHub />
+      <WhatsNew />
       <TitleBar collapsed={collapsed} onToggle={toggle} />
       <div className="relative z-10 flex min-h-0 flex-1">
         <Sidebar collapsed={collapsed} />

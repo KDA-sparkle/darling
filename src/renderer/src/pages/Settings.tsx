@@ -1,11 +1,12 @@
 import type { ReactNode } from 'react'
 import { useEffect, useState } from 'react'
-import { Eye, EyeOff, KeyRound, Plus, Trash2, ShieldAlert, FolderOpen, Copy, RefreshCw, FileText, Cookie, HelpCircle, Check } from 'lucide-react'
+import { Eye, EyeOff, KeyRound, Plus, Trash2, ShieldAlert, FolderOpen, Copy, RefreshCw, FileText, Cookie, HelpCircle, Check, Sparkles, Download, CheckCircle2, AlertTriangle } from 'lucide-react'
 import { useApp } from '../lib/store'
 import { cx } from '../lib/format'
 import { Card, Row, SectionTitle, Segmented, Toggle } from '../components/ui'
 import { ACCENTS, LANGS, THEMES, type Accent } from '@shared/settings'
-import type { UpState } from '@shared/updater'
+import type { UpState, UpStatus } from '@shared/updater'
+import { openWhatsNew } from '../components/WhatsNew'
 
 function AccentPicker(): ReactNode {
   const { settings, updateSettings } = useApp()
@@ -325,18 +326,52 @@ function Diagnostics(): ReactNode {
           </div>
         </div>
 
+        <Row label={t('set.diag.status')}>
+          <UpdateStatus state={state} />
+        </Row>
+
         <div className="flex flex-wrap items-center gap-2">
           <button className="btn-quiet" disabled={checking || isDev} onClick={check}>
             <RefreshCw className={cx('size-4', checking && 'animate-spin')} />
             {checking ? t('set.diag.checking') : t('set.diag.check')}
           </button>
+          <button className="btn-quiet" onClick={openWhatsNew}>
+            <Sparkles className="size-4" /> {t('set.diag.whatsnew')}
+          </button>
           {isDev && <span className="text-[12px] text-faint">{t('set.diag.dev')}</span>}
-          {state?.status === 'uptodate' && (
-            <span className="text-[12px] text-ok">{t('set.diag.uptodate')}</span>
-          )}
         </div>
       </div>
     </Card>
+  )
+}
+
+/** Live one-line update status, driven by autoUpdater events. */
+function UpdateStatus({ state }: { state: UpState | null }): ReactNode {
+  const { t } = useApp()
+  const status: UpStatus = state?.status ?? 'idle'
+  const nv = state?.newVersion
+
+  const map: Record<UpStatus, { icon: ReactNode; tone: string; text: string }> = {
+    idle: { icon: <RefreshCw className="size-3.5" />, tone: 'text-faint', text: t('set.diag.st.idle') },
+    dev: { icon: <FileText className="size-3.5" />, tone: 'text-faint', text: t('set.diag.st.dev') },
+    checking: { icon: <RefreshCw className="size-3.5 animate-spin" />, tone: 'text-info', text: t('set.diag.st.checking') },
+    uptodate: { icon: <CheckCircle2 className="size-3.5" />, tone: 'text-ok', text: t('set.diag.st.uptodate') },
+    available: { icon: <Download className="size-3.5" />, tone: 'text-info', text: t('set.diag.st.available', { v: nv ?? '?' }) },
+    downloading: {
+      icon: <Download className="size-3.5 animate-pulse" />,
+      tone: 'text-info',
+      text: t('set.diag.st.downloading', { v: nv ?? '?', p: Math.round(state?.progress ?? 0) })
+    },
+    downloaded: { icon: <CheckCircle2 className="size-3.5" />, tone: 'text-ok', text: t('set.diag.st.downloaded', { v: nv ?? '?' }) },
+    error: { icon: <AlertTriangle className="size-3.5" />, tone: 'text-danger', text: state?.error || t('set.diag.st.error') }
+  }
+  const s = map[status]
+
+  return (
+    <span className={cx('inline-flex items-center gap-1.5 text-[12.5px]', s.tone)}>
+      {s.icon}
+      {s.text}
+    </span>
   )
 }
 
