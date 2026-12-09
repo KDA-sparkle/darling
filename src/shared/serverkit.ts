@@ -123,6 +123,28 @@ export interface SkMember {
   bot: boolean
 }
 
+export interface SkEvent {
+  id: string
+  name: string
+  description: string | null
+  startTime: string
+  endTime: string | null
+  status: number // 1 scheduled, 2 active, 3 completed, 4 canceled
+  entityType: number // 2 voice, 3 external
+  location: string | null
+  channelId: string | null
+  userCount: number
+}
+export interface SkNewEvent {
+  name: string
+  description?: string
+  startTime: string // ISO
+  endTime?: string // ISO, required for external
+  entityType: number // 2 voice, 3 external
+  channelId?: string // voice
+  location?: string // external
+}
+
 export interface SkState {
   mode: SkAuthMode
   connected: boolean
@@ -158,6 +180,9 @@ export const SK = {
   kickMember: 'sk:kickMember',
   banMember: 'sk:banMember',
   timeoutMember: 'sk:timeoutMember',
+  listEvents: 'sk:listEvents',
+  createEvent: 'sk:createEvent',
+  deleteEvent: 'sk:deleteEvent',
   event: 'sk:event'
 } as const
 
@@ -185,6 +210,9 @@ export interface SkApi {
   kickMember(userId: string, reason?: string): Promise<{ ok: boolean; error?: string }>
   banMember(userId: string, deleteDays: number, reason?: string): Promise<{ ok: boolean; error?: string }>
   timeoutMember(userId: string, minutes: number, reason?: string): Promise<{ ok: boolean; error?: string }>
+  listEvents(): Promise<SkEvent[]>
+  createEvent(ev: SkNewEvent): Promise<{ ok: boolean; error?: string }>
+  deleteEvent(eventId: string): Promise<{ ok: boolean; error?: string }>
   onEvent(cb: (s: SkState) => void): () => void
 }
 

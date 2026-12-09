@@ -380,6 +380,9 @@ const serverstudio: SkApi = {
   kickMember: (userId, reason) => ipcRenderer.invoke(SK.kickMember, userId, reason),
   banMember: (userId, deleteDays, reason) => ipcRenderer.invoke(SK.banMember, userId, deleteDays, reason),
   timeoutMember: (userId, minutes, reason) => ipcRenderer.invoke(SK.timeoutMember, userId, minutes, reason),
+  listEvents: () => ipcRenderer.invoke(SK.listEvents),
+  createEvent: (ev) => ipcRenderer.invoke(SK.createEvent, ev),
+  deleteEvent: (eventId) => ipcRenderer.invoke(SK.deleteEvent, eventId),
   onEvent: (cb) => {
     const handler = (_e: IpcRendererEvent, s: SkState): void => cb(s)
     ipcRenderer.on(SK.event, handler)

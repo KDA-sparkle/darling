@@ -16,6 +16,8 @@ import {
   type SkWebhook,
   type SkEmoji,
   type SkMember,
+  type SkEvent,
+  type SkNewEvent,
   SK_CH
 } from '@shared/serverkit'
 
@@ -600,6 +602,69 @@ export function setupServerStudio(getWindow: () => BrowserWindow | null): () => 
     return { ok: false, error: e }
   }
 
+  const mapEvent = (e: Record<string, unknown>): SkEvent => ({
+    id: String(e.id),
+    name: String(e.name ?? ''),
+    description: (e.description as string) ?? null,
+    startTime: String(e.scheduled_start_time ?? ''),
+    endTime: (e.scheduled_end_time as string) ?? null,
+    status: Number(e.status ?? 1),
+    entityType: Number(e.entity_type ?? 3),
+    location:
+      ((e.entity_metadata as { location?: string } | null)?.location as string) ?? null,
+    channelId: (e.channel_id as string) ?? null,
+    userCount: Number(e.user_count ?? 0)
+  })
+  const listEvents = async (): Promise<SkEvent[]> => {
+    if (!guildId) return []
+    const r = await req(`/guilds/${guildId}/scheduled-events?with_user_count=true`)
+    if (r.status < 200 || r.status >= 300) {
+      pushLog(`événements indisponibles (${r.status})`)
+      return []
+    }
+    const arr = r.json as Record<string, unknown>[]
+    return Array.isArray(arr) ? arr.map(mapEvent) : []
+  }
+  const createEvent = async (ev: SkNewEvent): Promise<{ ok: boolean; error?: string }> => {
+    if (!guildId) return { ok: false, error: 'Aucun serveur' }
+    const body: Record<string, unknown> = {
+      name: ev.name,
+      description: ev.description || undefined,
+      scheduled_start_time: ev.startTime,
+      privacy_level: 2,
+      entity_type: ev.entityType
+    }
+    if (ev.entityType === 2) {
+      body.channel_id = ev.channelId
+    } else {
+      body.channel_id = null
+      body.entity_metadata = { location: ev.location || 'En ligne' }
+      body.scheduled_end_time =
+        ev.endTime || new Date(new Date(ev.startTime).getTime() + 3600_000).toISOString()
+    }
+    const r = await req(`/guilds/${guildId}/scheduled-events`, { method: 'POST', body })
+    if (r.status >= 200 && r.status < 300) {
+      pushLog(`événement créé : ${ev.name}`)
+      emit()
+      return { ok: true }
+    }
+    const e = errMsg(r)
+    emit()
+    return { ok: false, error: e }
+  }
+  const deleteEvent = async (eventId: string): Promise<{ ok: boolean; error?: string }> => {
+    if (!guildId) return { ok: false, error: 'Aucun serveur' }
+    const r = await req(`/guilds/${guildId}/scheduled-events/${eventId}`, { method: 'DELETE' })
+    if (r.status >= 200 && r.status < 300) {
+      pushLog(`événement supprimé : ${eventId}`)
+      emit()
+      return { ok: true }
+    }
+    const e = errMsg(r)
+    emit()
+    return { ok: false, error: e }
+  }
+
   // ------------------------------------------------------------------- IPC
   ipcMain.handle(SK.getState, () => state())
 
@@ -648,6 +713,9 @@ export function setupServerStudio(getWindow: () => BrowserWindow | null): () => 
   ipcMain.handle(SK.timeoutMember, (_e, userId: string, minutes: number, reason?: string) =>
     timeoutMember(userId, minutes, reason)
   )
+  ipcMain.handle(SK.listEvents, () => listEvents())
+  ipcMain.handle(SK.createEvent, (_e, ev: SkNewEvent) => createEvent(ev))
+  ipcMain.handle(SK.deleteEvent, (_e, eventId: string) => deleteEvent(eventId))
 
   return () => {
     for (const ch of Object.values(SK)) {

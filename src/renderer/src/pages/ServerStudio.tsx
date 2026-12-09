@@ -2,12 +2,14 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import {
   AlertTriangle,
   Ban,
+  CalendarClock,
   Clock,
   Copy,
   FolderPlus,
   Hash,
   Link2,
   Loader2,
+  MapPin,
   Network,
   Plug,
   Plus,
@@ -35,13 +37,23 @@ import {
   type SkBlueprint,
   type SkChannel,
   type SkEmoji,
+  type SkEvent,
   type SkMember,
   type SkState,
   type SkWebhook
 } from '@shared/serverkit'
 
 const hex = (n: number): string => `#${(n & 0xffffff).toString(16).padStart(6, '0')}`
-type Tab = 'tree' | 'roles' | 'perms' | 'channels' | 'members' | 'webhooks' | 'emojis' | 'blueprint'
+type Tab =
+  | 'tree'
+  | 'roles'
+  | 'perms'
+  | 'channels'
+  | 'members'
+  | 'events'
+  | 'webhooks'
+  | 'emojis'
+  | 'blueprint'
 
 function useSk(): [SkState | null, (s: SkState) => void] {
   const [s, setS] = useState<SkState | null>(null)
@@ -578,6 +590,174 @@ function MembersTab({ s }: { s: SkState }): ReactNode {
   )
 }
 
+// -------------------------------------------------------------------- events
+const EV_STATUS: Record<number, string> = { 1: 'planifié', 2: 'en cours', 3: 'terminé', 4: 'annulé' }
+function EventsTab({ s }: { s: SkState }): ReactNode {
+  const [events, setEvents] = useState<SkEvent[]>([])
+  const [loading, setLoading] = useState(false)
+  const [kind, setKind] = useState<'external' | 'voice'>('external')
+  const [name, setName] = useState('')
+  const [desc, setDesc] = useState('')
+  const [start, setStart] = useState('')
+  const [end, setEnd] = useState('')
+  const [location, setLocation] = useState('')
+  const [channelId, setChannelId] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState<string | null>(null)
+
+  const voiceChannels = (s.structure?.channels ?? []).filter((c) => c.type === SK_CH.voice)
+
+  const load = async (): Promise<void> => {
+    setLoading(true)
+    setEvents(await window.serverstudio.listEvents())
+    setLoading(false)
+  }
+  useEffect(() => {
+    void load()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [s.guildId])
+
+  const create = async (): Promise<void> => {
+    setErr(null)
+    if (!name.trim() || !start) {
+      setErr('Nom et date de début requis')
+      return
+    }
+    setBusy(true)
+    const r = await window.serverstudio.createEvent({
+      name: name.trim(),
+      description: desc.trim() || undefined,
+      startTime: new Date(start).toISOString(),
+      endTime: end ? new Date(end).toISOString() : undefined,
+      entityType: kind === 'voice' ? SK_CH.voice : 3,
+      channelId: kind === 'voice' ? channelId : undefined,
+      location: kind === 'external' ? location.trim() : undefined
+    })
+    setBusy(false)
+    if (r.ok) {
+      setName('')
+      setDesc('')
+      setLocation('')
+      void load()
+    } else {
+      setErr(r.error ?? 'Échec')
+    }
+  }
+  const remove = async (ev: SkEvent): Promise<void> => {
+    if (!confirm(`Supprimer l'événement « ${ev.name} » ?`)) return
+    const r = await window.serverstudio.deleteEvent(ev.id)
+    if (r.ok) void load()
+  }
+
+  return (
+    <div className="grid gap-4 lg:grid-cols-[1fr_1.1fr]">
+      <Card className="space-y-3">
+        <div className="text-[11px] font-semibold uppercase tracking-[0.1em] text-faint">
+          Nouvel événement
+        </div>
+        <Segmented
+          value={kind}
+          onChange={setKind}
+          options={[
+            { value: 'external', label: 'Externe / en ligne' },
+            { value: 'voice', label: 'Salon vocal' }
+          ]}
+        />
+        <Field label="Nom">
+          <input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="Soirée jeux ♡" />
+        </Field>
+        <Field label="Description">
+          <textarea
+            className="input min-h-[60px] resize-y"
+            value={desc}
+            onChange={(e) => setDesc(e.target.value)}
+            placeholder="optionnel"
+          />
+        </Field>
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="Début">
+            <input type="datetime-local" className="input" value={start} onChange={(e) => setStart(e.target.value)} />
+          </Field>
+          {kind === 'external' && (
+            <Field label="Fin">
+              <input type="datetime-local" className="input" value={end} onChange={(e) => setEnd(e.target.value)} />
+            </Field>
+          )}
+        </div>
+        {kind === 'external' ? (
+          <Field label="Lieu">
+            <input
+              className="input"
+              value={location}
+              onChange={(e) => setLocation(e.target.value)}
+              placeholder="Discord, Twitch, adresse…"
+            />
+          </Field>
+        ) : (
+          <Field label="Salon vocal">
+            <select className="input" value={channelId} onChange={(e) => setChannelId(e.target.value)}>
+              <option value="">— choisir —</option>
+              {voiceChannels.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+          </Field>
+        )}
+        {err && <p className="text-[12px] text-danger">{err}</p>}
+        <button className="btn-primary w-full" disabled={busy} onClick={() => void create()}>
+          {busy ? <Loader2 className="size-4 animate-spin" /> : <Plus className="size-4" />} Créer l'événement
+        </button>
+      </Card>
+
+      <Card>
+        <div className="mb-3 flex items-center gap-2">
+          <span className="text-[11px] font-semibold uppercase tracking-[0.1em] text-faint">
+            Événements ({events.length})
+          </span>
+          <button className="btn-quiet ml-auto" onClick={() => void load()}>
+            {loading ? <Loader2 className="size-3.5 animate-spin" /> : <RefreshCw className="size-3.5" />}
+          </button>
+        </div>
+        {events.length === 0 ? (
+          <EmptyState icon={<CalendarClock className="size-6" />} text="Aucun événement planifié." />
+        ) : (
+          <div className="space-y-2">
+            {events.map((ev) => (
+              <div key={ev.id} className="rounded-lg border border-line/10 p-3">
+                <div className="flex items-start gap-2">
+                  <CalendarClock className="mt-0.5 size-4 shrink-0 text-faint" />
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate text-[13px] font-medium text-ink">{ev.name}</div>
+                    <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-faint">
+                      <span>{new Date(ev.startTime).toLocaleString('fr-FR')}</span>
+                      <span className="chip">{EV_STATUS[ev.status] ?? ev.status}</span>
+                      {ev.location && (
+                        <span className="inline-flex items-center gap-1">
+                          <MapPin className="size-3" />
+                          {ev.location}
+                        </span>
+                      )}
+                      {ev.userCount > 0 && <span>· {ev.userCount} intéressé·e·s</span>}
+                    </div>
+                    {ev.description && (
+                      <p className="mt-1 line-clamp-2 text-[12px] text-muted">{ev.description}</p>
+                    )}
+                  </div>
+                  <button className="btn-ghost !px-2 !py-1 hover:!text-danger" onClick={() => void remove(ev)}>
+                    <Trash2 className="size-3.5" />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </Card>
+    </div>
+  )
+}
+
 // ------------------------------------------------------------------ webhooks
 function WebhooksTab({ s }: { s: SkState }): ReactNode {
   const channels = (s.structure?.channels ?? []).filter(
@@ -984,6 +1164,7 @@ export function ServerStudio(): ReactNode {
               { value: 'perms', label: 'Permissions' },
               { value: 'channels', label: 'Channels' },
               { value: 'members', label: 'Membres' },
+              { value: 'events', label: 'Événements' },
               { value: 'webhooks', label: 'Webhooks' },
               { value: 'emojis', label: 'Emojis' },
               { value: 'blueprint', label: 'Blueprint' }
@@ -994,6 +1175,7 @@ export function ServerStudio(): ReactNode {
           {tab === 'perms' && <PermsTab s={s} />}
           {tab === 'channels' && <ChannelsTab s={s} />}
           {tab === 'members' && <MembersTab s={s} />}
+          {tab === 'events' && <EventsTab s={s} />}
           {tab === 'webhooks' && <WebhooksTab s={s} />}
           {tab === 'emojis' && <EmojisTab s={s} />}
           {tab === 'blueprint' && <BlueprintTab />}
