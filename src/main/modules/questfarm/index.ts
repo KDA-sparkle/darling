@@ -170,9 +170,13 @@ export function setupQuestFarm(getWindow: () => BrowserWindow | null): () => voi
       if (!me || me.__status__) return { ok: false, error: 'Invalid token' }
       token = t
       user = me.username ?? null
-      // No cookie yet (pasted token, or account never device-bound)? Fetch the
-      // Cloudflare clearance automatically in the background — zero manual step.
-      if (!sessCookie.trim()) void autoFetchCookie()
+      // We deliberately do NOT auto-open a background discord.com window here.
+      // cf_clearance is a Cloudflare cookie bound to browser+IP, not to the
+      // account, so it cannot stop Discord from invalidating a token. Fetching
+      // it on every connect also created an infinite logout/token-change loop:
+      // for a pasted token the cookie was never persisted, so it re-fired on
+      // each reconnect. Cookies are now strictly opt-in (manual "auto cookie"
+      // button), never triggered automatically.
       return { ok: true, user: user ?? undefined }
     } catch (err) {
       return { ok: false, error: (err as Error).message }
