@@ -19,7 +19,10 @@ export const SettingsSchema = z.object({
   reduceMotion: z.boolean().default(false),
   sidebarCollapsed: z.boolean().default(false),
   minimizeToTray: z.boolean().default(true),
-  launchCount: z.number().int().nonnegative().default(0)
+  launchCount: z.number().int().nonnegative().default(0),
+  // Module Manager: ids hidden from the sidebar/dashboard, and a custom order.
+  hiddenModules: z.array(z.string()).default([]),
+  moduleOrder: z.array(z.string()).default([])
 })
 
 export type Settings = z.infer<typeof SettingsSchema>

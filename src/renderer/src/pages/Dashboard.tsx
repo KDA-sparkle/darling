@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 import { ArrowRight, HeartCrack, ShieldCheck, Sparkles, WifiOff, Zap } from 'lucide-react'
 import { useApp } from '../lib/store'
 import { cx } from '../lib/format'
-import { GROUP_LABEL, GROUP_ORDER, MODULES, type ModuleMeta } from '@shared/modules'
+import { GROUP_LABEL, GROUP_ORDER, MODULES, visibleModules, type ModuleMeta } from '@shared/modules'
 import { ModuleIcon } from '../components/ModuleIcon'
 import { GlitchText } from '../components/YandereFX'
 
@@ -105,8 +105,9 @@ function ModuleCard({ m }: { m: ModuleMeta }): ReactNode {
 }
 
 export function Dashboard(): ReactNode {
-  const { t } = useApp()
-  const groups = GROUP_ORDER.map((g) => ({ group: g, items: MODULES.filter((m) => m.group === g) })).filter(
+  const { t, settings } = useApp()
+  const shown = visibleModules(settings.hiddenModules, settings.moduleOrder)
+  const groups = GROUP_ORDER.map((g) => ({ group: g, items: shown.filter((m) => m.group === g) })).filter(
     (g) => g.items.length > 0
   )
 

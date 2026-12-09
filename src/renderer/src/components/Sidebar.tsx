@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 import { Home, Settings as SettingsIcon } from 'lucide-react'
 import { cx } from '../lib/format'
 import { useApp } from '../lib/store'
-import { GROUP_LABEL, GROUP_ORDER, MODULES, type ModuleMeta } from '@shared/modules'
+import { GROUP_LABEL, GROUP_ORDER, visibleModules, type ModuleMeta } from '@shared/modules'
 import { ModuleIcon } from './ModuleIcon'
 import { AffectionGauge } from './AffectionGauge'
 
@@ -52,9 +52,10 @@ function Item({
 export function Sidebar({ collapsed }: { collapsed: boolean }): ReactNode {
   const { t, route, navigate, yandere, settings } = useApp()
 
+  const shown = visibleModules(settings.hiddenModules, settings.moduleOrder)
   const groups = GROUP_ORDER.map((g) => ({
     group: g,
-    items: MODULES.filter((m) => m.group === g)
+    items: shown.filter((m) => m.group === g)
   })).filter((g) => g.items.length > 0)
 
   return (

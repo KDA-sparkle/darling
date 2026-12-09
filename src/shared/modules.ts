@@ -22,6 +22,7 @@ export type ModuleId =
   | 'tracker'
   | 'tickets'
   | 'notifications'
+  | 'modmanager'
 
 export type ModuleGroup = 'automation' | 'presence' | 'organize'
 
@@ -241,9 +242,39 @@ export const MODULES: ModuleMeta[] = [
     needsToken: false,
     origin: 'cross-module notification hub',
     status: 'ready'
+  },
+  {
+    id: 'modmanager',
+    nameKey: 'mod.modmanager.name',
+    descKey: 'mod.modmanager.desc',
+    icon: 'SlidersHorizontal',
+    group: 'organize',
+    needsToken: false,
+    origin: 'module manager',
+    status: 'ready'
   }
 ]
 
 export const MODULE_BY_ID: Record<ModuleId, ModuleMeta> = Object.fromEntries(
   MODULES.map((m) => [m.id, m])
 ) as Record<ModuleId, ModuleMeta>
+
+// The Module Manager can never hide itself (otherwise it becomes unreachable).
+export const ALWAYS_VISIBLE: ModuleId[] = ['modmanager']
+
+/** Sort a module list by a user-defined id order; unlisted ids keep their
+ *  original relative order, after the listed ones. */
+export function sortByOrder(mods: ModuleMeta[], order: string[]): ModuleMeta[] {
+  if (!order.length) return mods
+  const rank = (id: string): number => {
+    const i = order.indexOf(id)
+    return i === -1 ? Number.MAX_SAFE_INTEGER : i
+  }
+  return [...mods].sort((a, b) => rank(a.id) - rank(b.id))
+}
+
+/** Modules visible in the shell, honouring hidden ids + custom order. */
+export function visibleModules(hidden: string[], order: string[]): ModuleMeta[] {
+  const shown = MODULES.filter((m) => ALWAYS_VISIBLE.includes(m.id) || !hidden.includes(m.id))
+  return sortByOrder(shown, order)
+}
