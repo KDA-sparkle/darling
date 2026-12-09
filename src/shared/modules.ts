@@ -22,6 +22,7 @@ export type ModuleId =
   | 'tracker'
   | 'tickets'
   | 'notifications'
+  | 'jsonstudio'
   | 'modmanager'
 
 export type ModuleGroup =
@@ -260,6 +261,16 @@ export const MODULES: ModuleMeta[] = [
     group: 'alerts',
     needsToken: false,
     origin: 'cross-module notification hub',
+    status: 'ready'
+  },
+  {
+    id: 'jsonstudio',
+    nameKey: 'mod.jsonstudio.name',
+    descKey: 'mod.jsonstudio.desc',
+    icon: 'Braces',
+    group: 'tools',
+    needsToken: false,
+    origin: 'json studio',
     status: 'ready'
   },
   {
