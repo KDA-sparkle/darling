@@ -13,6 +13,7 @@ import {
   type SkRole,
   type SkState,
   type SkStructure,
+  type SkWebhook,
   SK_CH
 } from '@shared/serverkit'
 
@@ -406,6 +407,71 @@ export function setupServerStudio(getWindow: () => BrowserWindow | null): () => 
     }
   }
 
+  // --------------------------------------------------------------- webhooks
+  const listWebhooks = async (): Promise<SkWebhook[]> => {
+    if (!guildId) return []
+    const r = await req(`/guilds/${guildId}/webhooks`)
+    if (r.status !== 200) {
+      pushLog(`webhooks : ${errMsg(r)}`)
+      emit()
+      return []
+    }
+    return (r.json as Array<Record<string, unknown>>).map((w) => ({
+      id: String(w.id),
+      name: String(w.name ?? 'webhook'),
+      channelId: String(w.channel_id ?? ''),
+      avatar: (w.avatar as string) ?? null,
+      url: w.token ? `https://discord.com/api/webhooks/${w.id}/${w.token}` : null
+    }))
+  }
+  const createWebhook = async (channelId: string, name: string): Promise<{ ok: boolean; error?: string }> => {
+    const r = await req(`/channels/${channelId}/webhooks`, { method: 'POST', body: { name } })
+    if (r.status >= 200 && r.status < 300) {
+      pushLog(`webhook créé : ${name}`)
+      emit()
+      return { ok: true }
+    }
+    const e = errMsg(r)
+    pushLog(`webhook échoué : ${e}`)
+    emit()
+    return { ok: false, error: e }
+  }
+  const deleteWebhook = async (webhookId: string): Promise<{ ok: boolean; error?: string }> => {
+    const r = await req(`/webhooks/${webhookId}`, { method: 'DELETE' })
+    if (r.status >= 200 && r.status < 300) {
+      pushLog('webhook supprimé')
+      emit()
+      return { ok: true }
+    }
+    const e = errMsg(r)
+    emit()
+    return { ok: false, error: e }
+  }
+  const sendWebhook = async (
+    url: string,
+    content: string,
+    username?: string
+  ): Promise<{ ok: boolean; error?: string }> => {
+    if (!/^https:\/\/(discord|discordapp)\.com\/api\/webhooks\//.test(url)) {
+      return { ok: false, error: 'URL de webhook invalide' }
+    }
+    try {
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ content, username: username || undefined })
+      })
+      if (res.status >= 200 && res.status < 300) {
+        pushLog('message webhook envoyé')
+        emit()
+        return { ok: true }
+      }
+      return { ok: false, error: `HTTP ${res.status}` }
+    } catch (err) {
+      return { ok: false, error: (err as Error).message }
+    }
+  }
+
   // ------------------------------------------------------------------- IPC
   ipcMain.handle(SK.getState, () => state())
 
@@ -437,6 +503,12 @@ export function setupServerStudio(getWindow: () => BrowserWindow | null): () => 
   ipcMain.handle(SK.setOverwrite, (_e, ow: SkOverwrite) => setOverwrite(ow))
   ipcMain.handle(SK.exportBlueprint, () => exportBlueprint())
   ipcMain.handle(SK.applyBlueprint, (_e, bp: SkBlueprint) => applyBlueprint(bp))
+  ipcMain.handle(SK.listWebhooks, () => listWebhooks())
+  ipcMain.handle(SK.createWebhook, (_e, channelId: string, name: string) => createWebhook(channelId, name))
+  ipcMain.handle(SK.deleteWebhook, (_e, webhookId: string) => deleteWebhook(webhookId))
+  ipcMain.handle(SK.sendWebhook, (_e, url: string, content: string, username?: string) =>
+    sendWebhook(url, content, username)
+  )
 
   return () => {
     for (const ch of Object.values(SK)) {

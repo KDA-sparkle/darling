@@ -369,6 +369,10 @@ const serverstudio: SkApi = {
   setOverwrite: (ow) => ipcRenderer.invoke(SK.setOverwrite, ow),
   exportBlueprint: () => ipcRenderer.invoke(SK.exportBlueprint),
   applyBlueprint: (bp) => ipcRenderer.invoke(SK.applyBlueprint, bp),
+  listWebhooks: () => ipcRenderer.invoke(SK.listWebhooks),
+  createWebhook: (channelId, name) => ipcRenderer.invoke(SK.createWebhook, channelId, name),
+  deleteWebhook: (webhookId) => ipcRenderer.invoke(SK.deleteWebhook, webhookId),
+  sendWebhook: (url, content, username) => ipcRenderer.invoke(SK.sendWebhook, url, content, username),
   onEvent: (cb) => {
     const handler = (_e: IpcRendererEvent, s: SkState): void => cb(s)
     ipcRenderer.on(SK.event, handler)

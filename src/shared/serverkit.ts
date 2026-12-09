@@ -98,6 +98,14 @@ export interface SkApplyResult {
   errors: string[]
 }
 
+export interface SkWebhook {
+  id: string
+  name: string
+  channelId: string
+  avatar: string | null
+  url: string | null
+}
+
 export interface SkState {
   mode: SkAuthMode
   connected: boolean
@@ -122,6 +130,10 @@ export const SK = {
   setOverwrite: 'sk:setOverwrite',
   exportBlueprint: 'sk:exportBlueprint',
   applyBlueprint: 'sk:applyBlueprint',
+  listWebhooks: 'sk:listWebhooks',
+  createWebhook: 'sk:createWebhook',
+  deleteWebhook: 'sk:deleteWebhook',
+  sendWebhook: 'sk:sendWebhook',
   event: 'sk:event'
 } as const
 
@@ -138,6 +150,10 @@ export interface SkApi {
   setOverwrite(ow: SkOverwrite): Promise<{ ok: boolean; error?: string }>
   exportBlueprint(): Promise<SkBlueprint | null>
   applyBlueprint(blueprint: SkBlueprint): Promise<SkApplyResult>
+  listWebhooks(): Promise<SkWebhook[]>
+  createWebhook(channelId: string, name: string): Promise<{ ok: boolean; error?: string }>
+  deleteWebhook(webhookId: string): Promise<{ ok: boolean; error?: string }>
+  sendWebhook(url: string, content: string, username?: string): Promise<{ ok: boolean; error?: string }>
   onEvent(cb: (s: SkState) => void): () => void
 }
 

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import {
   AlertTriangle,
+  Copy,
   FolderPlus,
   Hash,
   Link2,
@@ -9,9 +10,11 @@ import {
   Plug,
   Plus,
   RefreshCw,
+  Send,
   Shield,
   Trash2,
-  Volume2
+  Volume2,
+  Webhook
 } from 'lucide-react'
 import { useApp } from '../lib/store'
 import { cx } from '../lib/format'
@@ -25,11 +28,12 @@ import {
   type SkAuthMode,
   type SkBlueprint,
   type SkChannel,
-  type SkState
+  type SkState,
+  type SkWebhook
 } from '@shared/serverkit'
 
 const hex = (n: number): string => `#${(n & 0xffffff).toString(16).padStart(6, '0')}`
-type Tab = 'tree' | 'roles' | 'perms' | 'channels' | 'blueprint'
+type Tab = 'tree' | 'roles' | 'perms' | 'channels' | 'webhooks' | 'blueprint'
 
 function useSk(): [SkState | null, (s: SkState) => void] {
   const [s, setS] = useState<SkState | null>(null)
@@ -435,6 +439,150 @@ function ChannelsTab({ s }: { s: SkState }): ReactNode {
   )
 }
 
+// ------------------------------------------------------------------ webhooks
+function WebhooksTab({ s }: { s: SkState }): ReactNode {
+  const channels = (s.structure?.channels ?? []).filter(
+    (c) => c.type === SK_CH.text || c.type === SK_CH.news
+  )
+  const [hooks, setHooks] = useState<SkWebhook[]>([])
+  const [loading, setLoading] = useState(false)
+  const [channelId, setChannelId] = useState('')
+  const [name, setName] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [sel, setSel] = useState<SkWebhook | null>(null)
+  const [content, setContent] = useState('')
+  const [username, setUsername] = useState('')
+  const [msg, setMsg] = useState<string | null>(null)
+
+  const load = async (): Promise<void> => {
+    setLoading(true)
+    setHooks(await window.serverstudio.listWebhooks())
+    setLoading(false)
+  }
+  useEffect(() => {
+    void load()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [s.guildId])
+
+  const create = async (): Promise<void> => {
+    if (!channelId || !name.trim()) return
+    setBusy(true)
+    const r = await window.serverstudio.createWebhook(channelId, name.trim())
+    setBusy(false)
+    if (r.ok) {
+      setName('')
+      void load()
+    } else setMsg(r.error ?? 'Échec')
+  }
+  const del = async (h: SkWebhook): Promise<void> => {
+    if (!confirm(`Supprimer le webhook "${h.name}" ?`)) return
+    await window.serverstudio.deleteWebhook(h.id)
+    if (sel?.id === h.id) setSel(null)
+    void load()
+  }
+  const send = async (): Promise<void> => {
+    if (!sel?.url || !content.trim()) return
+    setBusy(true)
+    const r = await window.serverstudio.sendWebhook(sel.url, content.trim(), username.trim() || undefined)
+    setBusy(false)
+    setMsg(r.ok ? 'Message envoyé ✓' : r.error ?? 'Échec')
+    if (r.ok) setContent('')
+  }
+  const chName = (id: string): string => s.structure?.channels.find((c) => c.id === id)?.name ?? id
+
+  return (
+    <div className="grid gap-5 lg:grid-cols-2">
+      <div className="space-y-5">
+        <Card>
+          <div className="mb-4 flex items-center gap-2 text-[13px] font-semibold text-ink">
+            <Webhook className="size-4 text-accent" /> Créer un webhook
+          </div>
+          <div className="space-y-4">
+            <Field label="Salon">
+              <select className="input" value={channelId} onChange={(e) => setChannelId(e.target.value)}>
+                <option value="">— choisir —</option>
+                {channels.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Nom">
+              <input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="Annonces" />
+            </Field>
+            <button className="btn-primary w-full" disabled={busy || !channelId || !name.trim()} onClick={create}>
+              {busy ? <Loader2 className="size-4 animate-spin" /> : <Plus className="size-4" />} Créer
+            </button>
+          </div>
+        </Card>
+
+        {sel?.url && (
+          <Card>
+            <div className="mb-3 text-[13px] font-semibold text-ink">Envoyer via « {sel.name} »</div>
+            <div className="space-y-3">
+              <input
+                className="input"
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
+                placeholder="Nom affiché (optionnel)"
+              />
+              <textarea
+                className="input min-h-[90px] resize-y"
+                value={content}
+                onChange={(e) => setContent(e.target.value)}
+                placeholder="Ton message…"
+              />
+              <button className="btn-primary w-full" disabled={busy || !content.trim()} onClick={send}>
+                {busy ? <Loader2 className="size-4 animate-spin" /> : <Send className="size-4" />} Envoyer
+              </button>
+            </div>
+          </Card>
+        )}
+        {msg && <p className="text-[12px] text-muted">{msg}</p>}
+      </div>
+
+      <Card>
+        <div className="mb-3 flex items-center justify-between">
+          <span className="text-[11px] font-semibold uppercase tracking-[0.1em] text-faint">Webhooks</span>
+          <button className="btn-ghost !px-2 !py-1" onClick={() => void load()}>
+            {loading ? <Loader2 className="size-3.5 animate-spin" /> : <RefreshCw className="size-3.5" />}
+          </button>
+        </div>
+        <div className="space-y-1.5">
+          {hooks.length === 0 && <p className="py-6 text-center text-[12px] text-faint">Aucun webhook.</p>}
+          {hooks.map((h) => (
+            <div
+              key={h.id}
+              className={cx(
+                'group flex items-center gap-2 rounded-lg border p-2 text-[13px] transition',
+                sel?.id === h.id ? 'border-accent/40 bg-accent/10' : 'border-line/10'
+              )}
+            >
+              <button className="min-w-0 flex-1 text-left" onClick={() => setSel(h)}>
+                <div className="truncate font-medium text-ink">{h.name}</div>
+                <div className="truncate text-[11px] text-faint">#{chName(h.channelId)}</div>
+              </button>
+              {h.url && (
+                <button
+                  className="btn-ghost !px-1.5 !py-1"
+                  title="Copier l'URL"
+                  onClick={() => void navigator.clipboard.writeText(h.url ?? '')}
+                >
+                  <Copy className="size-3.5" />
+                </button>
+              )}
+              <button className="btn-ghost !px-1.5 !py-1 hover:!text-danger" onClick={() => void del(h)}>
+                <Trash2 className="size-3.5" />
+              </button>
+            </div>
+          ))}
+        </div>
+      </Card>
+    </div>
+  )
+}
+
 // ----------------------------------------------------------------- blueprint
 function BlueprintTab(): ReactNode {
   const [text, setText] = useState('')
@@ -582,6 +730,7 @@ export function ServerStudio(): ReactNode {
               { value: 'roles', label: 'Rôles' },
               { value: 'perms', label: 'Permissions' },
               { value: 'channels', label: 'Channels' },
+              { value: 'webhooks', label: 'Webhooks' },
               { value: 'blueprint', label: 'Blueprint' }
             ]}
           />
@@ -589,6 +738,7 @@ export function ServerStudio(): ReactNode {
           {tab === 'roles' && <RolesTab s={s} />}
           {tab === 'perms' && <PermsTab s={s} />}
           {tab === 'channels' && <ChannelsTab s={s} />}
+          {tab === 'webhooks' && <WebhooksTab s={s} />}
           {tab === 'blueprint' && <BlueprintTab />}
         </>
       )}
