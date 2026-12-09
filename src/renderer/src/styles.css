@@ -48,6 +48,78 @@
     radial-gradient(130% 120% at 50% 40%, transparent 55%, rgb(4 2 8 / 0.78) 100%);
 }
 
+/* Obsidian Studio: graphite black, cool and professional, accent kept subtle. */
+[data-theme='obsidian'] {
+  --bg: 10 11 13;
+  --surface: 16 18 21;
+  --raised: 24 27 32;
+  --line: 255 255 255;
+  --ink: 228 231 236;
+  --muted: 150 157 168;
+  --faint: 98 105 116;
+  --ok: 74 222 158;
+  --warn: 251 191 84;
+  --danger: 248 113 113;
+  --info: 120 170 255;
+  --backdrop: radial-gradient(1000px 520px at 90% -14%, rgb(var(--accent) / 0.07), transparent 60%),
+    radial-gradient(720px 440px at -10% 112%, rgb(255 255 255 / 0.03), transparent 60%);
+  color-scheme: dark;
+}
+
+/* Midnight Paper: deep navy "paper at night", soft bluish ink. */
+[data-theme='midnight'] {
+  --bg: 13 16 26;
+  --surface: 19 24 38;
+  --raised: 29 35 53;
+  --line: 214 224 255;
+  --ink: 226 231 243;
+  --muted: 152 162 188;
+  --faint: 104 114 142;
+  --ok: 94 222 170;
+  --warn: 245 196 110;
+  --danger: 246 116 128;
+  --info: 130 170 255;
+  --backdrop: radial-gradient(1100px 560px at 80% -12%, rgb(96 130 255 / 0.12), transparent 60%),
+    radial-gradient(760px 460px at -8% 110%, rgb(60 90 200 / 0.10), transparent 60%);
+  color-scheme: dark;
+}
+
+/* Cyber Atelier: near-black with neon cyan + magenta ambiance. */
+[data-theme='cyber'] {
+  --bg: 8 10 16;
+  --surface: 14 17 27;
+  --raised: 20 26 40;
+  --line: 170 240 255;
+  --ink: 224 240 246;
+  --muted: 146 170 190;
+  --faint: 96 120 142;
+  --ok: 60 240 190;
+  --warn: 250 200 90;
+  --danger: 255 80 160;
+  --info: 90 220 255;
+  --backdrop: radial-gradient(900px 500px at 85% -12%, rgb(60 220 255 / 0.13), transparent 58%),
+    radial-gradient(820px 480px at -6% 112%, rgb(255 70 180 / 0.11), transparent 60%);
+  color-scheme: dark;
+}
+
+/* Crimson Noir: black + crimson red, film-noir contrast. */
+[data-theme='crimson'] {
+  --bg: 12 8 9;
+  --surface: 20 12 13;
+  --raised: 31 17 19;
+  --line: 255 220 222;
+  --ink: 240 230 231;
+  --muted: 176 150 153;
+  --faint: 120 98 101;
+  --ok: 110 224 168;
+  --warn: 250 190 96;
+  --danger: 248 70 86;
+  --info: 150 160 255;
+  --backdrop: radial-gradient(1000px 540px at 82% -12%, rgb(220 40 60 / 0.14), transparent 56%),
+    radial-gradient(760px 460px at -8% 112%, rgb(120 10 20 / 0.12), transparent 62%);
+  color-scheme: dark;
+}
+
 /* Accent palettes (--accent primary, --accent-2 gradient partner). */
 [data-accent='indigo'] { --accent: 129 140 248; --accent-2: 99 102 241; }
 [data-accent='violet'] { --accent: 168 112 255; --accent-2: 120 80 230; }

@@ -4,8 +4,9 @@ export const LANGS = ['fr', 'en'] as const
 export type Lang = (typeof LANGS)[number]
 
 // "sober" is the neutral, serious default. "yandere" re-skins everything in the
-// violet / rose / blood-red identity shared by the original apps.
-export const THEMES = ['sober', 'yandere'] as const
+// violet / rose / blood-red identity shared by the original apps. The others are
+// alternative dark palettes (purely additive — none touch the yandere effects).
+export const THEMES = ['sober', 'obsidian', 'midnight', 'cyber', 'crimson', 'yandere'] as const
 export type Theme = (typeof THEMES)[number]
 
 export const ACCENTS = ['indigo', 'violet', 'rose', 'blood', 'cyan', 'emerald'] as const
