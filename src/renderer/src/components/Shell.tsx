@@ -5,6 +5,7 @@ import { TitleBar } from './TitleBar'
 import { Sidebar } from './Sidebar'
 import { YandereFX } from './YandereFX'
 import { SecretEvents } from './SecretEvents'
+import { CommandPalette } from './CommandPalette'
 import { Dashboard } from '../pages/Dashboard'
 import { SettingsPage } from '../pages/Settings'
 import { ModulePlaceholder } from '../pages/ModulePlaceholder'
@@ -70,6 +71,7 @@ export function Shell(): ReactNode {
     <div className="flex h-full flex-col">
       <YandereFX />
       <SecretEvents />
+      <CommandPalette />
       <TitleBar collapsed={collapsed} onToggle={toggle} />
       <div className="relative z-10 flex min-h-0 flex-1">
         <Sidebar collapsed={collapsed} />

@@ -20,6 +20,11 @@ const fr: Dict = {
   'group.favorites': 'Favoris',
   'nav.pin': 'Épingler',
   'nav.unpin': 'Détacher',
+  'cmd.placeholder': 'Rechercher un module, une page…',
+  'cmd.placeholder.yandere': 'dis-moi où tu veux aller… je t’y emmène ♡',
+  'cmd.empty': 'Aucun résultat.',
+  'cmd.nav': 'naviguer',
+  'cmd.open': 'ouvrir',
 
   'mod.tracker.name': 'Suivi de quêtes',
   'mod.tracker.desc': 'Tracker manuel : deadlines, rappels, import OCR, mode labo.',
@@ -640,6 +645,11 @@ const en: Dict = {
   'group.favorites': 'Favourites',
   'nav.pin': 'Pin',
   'nav.unpin': 'Unpin',
+  'cmd.placeholder': 'Search a module, a page…',
+  'cmd.placeholder.yandere': 'tell me where you want to go… i’ll take you there ♡',
+  'cmd.empty': 'No results.',
+  'cmd.nav': 'navigate',
+  'cmd.open': 'open',
 
   'mod.tracker.name': 'Quest Tracker',
   'mod.tracker.desc': 'Manual tracker: deadlines, reminders, OCR import, lab mode.',

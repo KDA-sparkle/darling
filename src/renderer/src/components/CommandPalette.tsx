@@ -1,0 +1,166 @@
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Home, Search, Settings as SettingsIcon } from 'lucide-react'
+import { useApp } from '../lib/store'
+import { cx } from '../lib/format'
+import { visibleModules } from '@shared/modules'
+import { ModuleIcon } from './ModuleIcon'
+import type { Route } from '../lib/store'
+
+interface Command {
+  route: Route
+  label: string
+  hint: string
+  icon: ReactNode
+}
+
+export function CommandPalette(): ReactNode {
+  const { t, navigate, settings, yandere } = useApp()
+  const [open, setOpen] = useState(false)
+  const [query, setQuery] = useState('')
+  const [index, setIndex] = useState(0)
+  const inputRef = useRef<HTMLInputElement | null>(null)
+  const listRef = useRef<HTMLDivElement | null>(null)
+
+  // global Ctrl/Cmd+K toggle
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent): void => {
+      if ((e.ctrlKey || e.metaKey) && (e.key === 'k' || e.key === 'K')) {
+        e.preventDefault()
+        setOpen((o) => !o)
+      } else if (e.key === 'Escape') {
+        setOpen(false)
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+
+  useEffect(() => {
+    if (open) {
+      setQuery('')
+      setIndex(0)
+      // focus after paint
+      requestAnimationFrame(() => inputRef.current?.focus())
+    }
+  }, [open])
+
+  const commands = useMemo<Command[]>(() => {
+    const base: Command[] = [
+      { route: 'dashboard', label: t('nav.dashboard'), hint: '', icon: <Home className="size-4" /> },
+      { route: 'settings', label: t('nav.settings'), hint: '', icon: <SettingsIcon className="size-4" /> }
+    ]
+    const mods = visibleModules(settings.hiddenModules, settings.moduleOrder).map((m) => ({
+      route: m.id as Route,
+      label: t(m.nameKey),
+      hint: t(m.descKey),
+      icon: <ModuleIcon name={m.icon} className="size-4" />
+    }))
+    return [...base, ...mods]
+  }, [t, settings.hiddenModules, settings.moduleOrder])
+
+  const results = useMemo(() => {
+    const q = query.trim().toLowerCase()
+    if (!q) return commands
+    return commands.filter((c) => c.label.toLowerCase().includes(q) || c.hint.toLowerCase().includes(q))
+  }, [commands, query])
+
+  useEffect(() => {
+    if (index >= results.length) setIndex(0)
+  }, [results.length, index])
+
+  const run = (c: Command | undefined): void => {
+    if (!c) return
+    navigate(c.route)
+    setOpen(false)
+  }
+
+  const onKeyDown = (e: React.KeyboardEvent): void => {
+    if (e.key === 'ArrowDown') {
+      e.preventDefault()
+      setIndex((i) => Math.min(i + 1, results.length - 1))
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault()
+      setIndex((i) => Math.max(i - 1, 0))
+    } else if (e.key === 'Enter') {
+      e.preventDefault()
+      run(results[index])
+    }
+  }
+
+  // keep the highlighted row in view
+  useEffect(() => {
+    const el = listRef.current?.querySelector<HTMLElement>(`[data-i="${index}"]`)
+    el?.scrollIntoView({ block: 'nearest' })
+  }, [index])
+
+  if (!open) return null
+
+  return (
+    <div
+      className="fixed inset-0 z-[100] flex items-start justify-center bg-black/50 px-4 pt-[14vh] backdrop-blur-sm"
+      onMouseDown={() => setOpen(false)}
+    >
+      <div
+        className="w-full max-w-[560px] overflow-hidden rounded-xl border border-line/20 bg-surface shadow-2xl"
+        onMouseDown={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center gap-2.5 border-b border-line/10 px-3.5">
+          <Search className="size-4 shrink-0 text-faint" />
+          <input
+            ref={inputRef}
+            value={query}
+            onChange={(e) => {
+              setQuery(e.target.value)
+              setIndex(0)
+            }}
+            onKeyDown={onKeyDown}
+            placeholder={yandere ? t('cmd.placeholder.yandere') : t('cmd.placeholder')}
+            className="h-12 flex-1 bg-transparent text-[14px] text-ink outline-none placeholder:text-faint"
+          />
+          <kbd className="rounded border border-line/20 px-1.5 py-0.5 text-[10px] text-faint">Esc</kbd>
+        </div>
+
+        <div ref={listRef} className="max-h-[52vh] overflow-y-auto p-1.5">
+          {results.length === 0 ? (
+            <p className="px-3 py-6 text-center text-[13px] text-faint">{t('cmd.empty')}</p>
+          ) : (
+            results.map((c, i) => (
+              <button
+                key={c.route}
+                data-i={i}
+                onMouseEnter={() => setIndex(i)}
+                onClick={() => run(c)}
+                className={cx(
+                  'flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left transition-colors',
+                  i === index ? 'bg-accent/[0.14]' : 'hover:bg-white/[0.04]'
+                )}
+              >
+                <span className={cx('grid size-7 shrink-0 place-items-center rounded-md', i === index ? 'text-accent' : 'text-faint')}>
+                  {c.icon}
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-[13px] font-medium text-ink">{c.label}</span>
+                  {c.hint && <span className="block truncate text-[11px] text-faint">{c.hint}</span>}
+                </span>
+              </button>
+            ))
+          )}
+        </div>
+
+        <div className="flex items-center gap-3 border-t border-line/10 px-3.5 py-2 text-[10.5px] text-faint">
+          <span>
+            <kbd className="rounded border border-line/20 px-1 py-0.5">↑</kbd>{' '}
+            <kbd className="rounded border border-line/20 px-1 py-0.5">↓</kbd> {t('cmd.nav')}
+          </span>
+          <span>
+            <kbd className="rounded border border-line/20 px-1 py-0.5">↵</kbd> {t('cmd.open')}
+          </span>
+          <span className="ml-auto">
+            <kbd className="rounded border border-line/20 px-1 py-0.5">Ctrl</kbd>+
+            <kbd className="rounded border border-line/20 px-1 py-0.5">K</kbd>
+          </span>
+        </div>
+      </div>
+    </div>
+  )
+}
