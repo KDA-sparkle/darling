@@ -226,6 +226,33 @@ body {
   50% { opacity: 1; }
 }
 
+/* ------------------------------------------------------------------ mood system
+   The derived mood (time-of-day + affection, set as data-yan-mood on <html>)
+   subtly re-grades the whole app and tints the crimson wash. No extra elements —
+   the room just *feels* different depending on when, and how loved, you are. */
+#root { transition: filter 1.2s ease; }
+[data-theme='yandere'][data-yan-mood='nocturnal'] #root { filter: brightness(0.82) saturate(0.9) hue-rotate(-8deg) contrast(1.04); }
+[data-theme='yandere'][data-yan-mood='tender'] #root { filter: brightness(1.05) saturate(0.92); }
+[data-theme='yandere'][data-yan-mood='calm'] #root { filter: none; }
+[data-theme='yandere'][data-yan-mood='possessive'] #root { filter: saturate(1.18) contrast(1.06); }
+/* mood re-tints the wash */
+[data-theme='yandere'][data-yan-mood='nocturnal'] .yan-wash {
+  background:
+    radial-gradient(130% 120% at 50% 42%, transparent 42%, rgb(14 2 26 / 0.84) 100%),
+    radial-gradient(90% 70% at 50% 28%, rgb(88 28 135 / 0.16), transparent 60%);
+}
+[data-theme='yandere'][data-yan-mood='tender'] .yan-wash {
+  background:
+    radial-gradient(130% 120% at 50% 42%, transparent 52%, rgb(60 0 10 / 0.6) 100%),
+    radial-gradient(90% 70% at 50% 30%, rgb(255 120 150 / 0.12), transparent 62%);
+}
+[data-theme='yandere'][data-yan-mood='possessive'] .yan-wash {
+  background:
+    radial-gradient(130% 120% at 50% 42%, transparent 44%, rgb(80 0 8 / 0.82) 100%),
+    radial-gradient(90% 70% at 50% 30%, rgb(225 29 72 / 0.22), transparent 58%);
+  animation-duration: 2.4s;
+}
+
 /* Blood dripping from the top edge. */
 .yan-drips { position: fixed; inset: 0 0 auto 0; height: 100%; z-index: 0; pointer-events: none; overflow: hidden; }
 .yan-drip {
@@ -283,7 +310,7 @@ body {
   opacity: 0.7;
 }
 [data-theme='yandere'] body { animation: yanFlicker 7s infinite steps(1, end); }
-/* Affection heartbeat (gauge + living wallpaper) */
+/* Affection heartbeat (sidebar gauge) */
 @keyframes yanbeat {
   0%, 100% { transform: scale(1); }
   14% { transform: scale(1.32); }
