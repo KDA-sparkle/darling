@@ -63,7 +63,7 @@ Everything runs locally on your machine — no data is sent anywhere.
   window (nothing is kept) **or** import from the installed Discord client. See
   [Token safety](#token-safety).
 
-### 🧩 Modules (17 / 17)
+### 🧩 Modules (20 / 20)
 
 | Module | What it does | Token? | Status |
 |---|---|---|---|
@@ -83,7 +83,10 @@ Everything runs locally on your machine — no data is sent anywhere.
 | Workspaces | Save and switch whole UI profiles (theme, accent, language, compact) in one click | no | ✅ ready |
 | Theme Workshop | Create custom color themes with a live full-app preview; import / export | no | ✅ ready |
 | Message Archive | Index and search your own Discord data export locally (by text, channel, date) | no | ✅ ready |
-| Server Studio | Design & manage a guild — roles, channels, permissions, members (kick/ban/timeout), scheduled events, webhooks, emojis, a permission audit and a portable JSON blueprint; one connection, **bot or selfbot** | **optional** | ✅ ready |
+| Server Studio | Design & manage a guild — roles, channels, permissions, members (kick/ban/timeout), scheduled events, webhooks, emojis, welcome screen, onboarding, a permission audit and a portable JSON blueprint; one connection, **bot or selfbot** | **optional** | ✅ ready |
+| Ticket Manager | Button-based support tickets run by a **real bot**: a click opens a private channel with the staff; close button archives it (gateway + REST, no ban risk) | no | ✅ ready |
+| Notification Center | Unified activity feed across modules, with per-module filters and optional desktop alerts | no | ✅ ready |
+| Module Manager | Show/hide and reorder the modules in the sidebar and dashboard | no | ✅ ready |
 
 ### 🔒 Token safety
 
@@ -164,7 +167,7 @@ aucune donnée n'est envoyée nulle part.
   connexion Discord éphémère (rien n'est conservé) **ou** l'import depuis le client Discord
   installé. Voir [Sécurité du token](#sécurité-du-token).
 
-### 🧩 Modules (17 / 17)
+### 🧩 Modules (20 / 20)
 
 | Module | Rôle | Token ? | État |
 |---|---|---|---|
@@ -184,7 +187,10 @@ aucune donnée n'est envoyée nulle part.
 | Profils | Enregistrer et changer de profil d'interface complet (thème, accent, langue, compact) en un clic | non | ✅ prêt |
 | Theme Workshop | Créer des thèmes de couleurs personnalisés avec aperçu live sur toute l'app ; import / export | non | ✅ prêt |
 | Archive de messages | Indexer et chercher ton propre export de données Discord en local (texte, salon, date) | non | ✅ prêt |
-| Server Studio | Concevoir & gérer un serveur — rôles, salons, permissions, membres (expulser/bannir/timeout), événements planifiés, webhooks, emojis, un audit des permissions et un blueprint JSON portable ; une seule connexion, **bot ou selfbot** | **optionnel** | ✅ prêt |
+| Server Studio | Concevoir & gérer un serveur — rôles, salons, permissions, membres (expulser/bannir/timeout), événements planifiés, webhooks, emojis, écran d'accueil, onboarding, un audit des permissions et un blueprint JSON portable ; une seule connexion, **bot ou selfbot** | **optionnel** | ✅ prêt |
+| Ticket Manager | Tickets à bouton pilotés par un **vrai bot** : un clic ouvre un salon privé avec le staff ; le bouton de fermeture l'archive (gateway + REST, aucun risque de ban) | non | ✅ prêt |
+| Centre de notifications | Flux d'activité unifié entre modules, avec filtres par module et alertes bureau optionnelles | non | ✅ prêt |
+| Gestion des modules | Afficher/masquer et réordonner les modules de la barre latérale et du tableau de bord | non | ✅ prêt |
 
 ### 🔒 Sécurité du token
 
