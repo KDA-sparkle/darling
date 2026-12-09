@@ -12,9 +12,17 @@ type Tab = 'details' | 'progress' | 'reward' | 'reminders'
 
 export function QuestEditorHost() {
   const { editing, closeEditor, state, now } = useApp()
+  const existing = editing?.id ? state.quests.find((q) => q.id === editing.id) : undefined
+  // Snapshot the initial quest ONCE per edit session. Recomputing it on every
+  // render (state/now refresh every few seconds) would hand <QuestEditor> a new
+  // blankQuest() id, change its key, remount it, and reset the active tab +
+  // wipe the draft mid-edit. Depend only on the editor target, not on refreshes.
+  const initial = useMemo(
+    () => existing ?? blankQuest(now, state.settings),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [editing, existing?.id]
+  )
   if (!editing) return null
-  const existing = editing.id ? state.quests.find((q) => q.id === editing.id) : undefined
-  const initial = existing ?? blankQuest(now, state.settings)
   return <QuestEditor key={initial.id} initial={initial} isNew={!existing} onClose={closeEditor} />
 }
 
