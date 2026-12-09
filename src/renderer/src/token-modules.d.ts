@@ -7,6 +7,7 @@ import type { GrApi } from '@shared/greeter'
 import type { CkApi } from '@shared/checker'
 import type { OnApi } from '@shared/onliner'
 import type { QmApi } from '@shared/quickmsg'
+import type { EsApi } from '@shared/embed'
 
 declare global {
   interface Window {
@@ -19,6 +20,7 @@ declare global {
     checker: CkApi
     onliner: OnApi
     quickmsg: QmApi
+    embed: EsApi
   }
 }
 

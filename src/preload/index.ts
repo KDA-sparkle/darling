@@ -11,6 +11,7 @@ import { GR, type GrApi, type GrState } from '@shared/greeter'
 import { CK, type CkApi, type CkState } from '@shared/checker'
 import { ON, type OnApi, type OnState } from '@shared/onliner'
 import { QM, type QmApi, type QmState } from '@shared/quickmsg'
+import { ES, type EsApi, type EmbedTemplate } from '@shared/embed'
 import type { Api as TrackerApi, InvokeChannel, PushChannel } from '@tracker-shared/ipc'
 
 // ----------------------------------------------------------------- suite core
@@ -296,3 +297,17 @@ const quickmsg: QmApi = {
   }
 }
 contextBridge.exposeInMainWorld('quickmsg', quickmsg)
+
+// --------------------------------------------- Embed Studio module bridge
+const embed: EsApi = {
+  getTemplates: () => ipcRenderer.invoke(ES.getTemplates),
+  saveTemplate: (name, data) => ipcRenderer.invoke(ES.saveTemplate, name, data),
+  deleteTemplate: (id) => ipcRenderer.invoke(ES.deleteTemplate, id),
+  send: (webhookUrl, data) => ipcRenderer.invoke(ES.send, webhookUrl, data),
+  onEvent: (cb) => {
+    const handler = (_e: IpcRendererEvent, list: EmbedTemplate[]): void => cb(list)
+    ipcRenderer.on(ES.event, handler)
+    return () => ipcRenderer.removeListener(ES.event, handler)
+  }
+}
+contextBridge.exposeInMainWorld('embed', embed)

@@ -12,6 +12,7 @@ export type ModuleId =
   | 'checker'
   | 'onliner'
   | 'quickmsg'
+  | 'embed'
   | 'fakegames'
   | 'activity'
   | 'tracker'
@@ -163,6 +164,16 @@ export const MODULES: ModuleMeta[] = [
     group: 'organize',
     needsToken: false,
     origin: 'quick messages',
+    status: 'ready'
+  },
+  {
+    id: 'embed',
+    nameKey: 'mod.embed.name',
+    descKey: 'mod.embed.desc',
+    icon: 'LayoutTemplate',
+    group: 'organize',
+    needsToken: false,
+    origin: 'embed studio',
     status: 'ready'
   }
 ]
