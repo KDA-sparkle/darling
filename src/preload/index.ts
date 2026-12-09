@@ -22,6 +22,7 @@ import { SM, type SmApi, type SmState } from '@shared/servermgr'
 import { WH, type WhApi, type WhState } from '@shared/webhookstudio'
 import { SCH, type SchApi, type SchedState } from '@shared/scheduler'
 import { FR, type FrApi, type FrState } from '@shared/friendmgr'
+import { BK, type BkApi } from '@shared/backup'
 import { UP, type UpApi, type UpState } from '@shared/updater'
 import type { Api as TrackerApi, InvokeChannel, PushChannel } from '@tracker-shared/ipc'
 
@@ -373,6 +374,14 @@ const friendmgr: FrApi = {
   }
 }
 contextBridge.exposeInMainWorld('friendmgr', friendmgr)
+
+// ------------------------------------------------- Backup Center module bridge
+const backup: BkApi = {
+  info: () => ipcRenderer.invoke(BK.info),
+  exportBackup: () => ipcRenderer.invoke(BK.export),
+  importBackup: () => ipcRenderer.invoke(BK.import)
+}
+contextBridge.exposeInMainWorld('backup', backup)
 
 // ------------------------------------------- Discord Checker module bridge
 const checker: CkApi = {

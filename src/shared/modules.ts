@@ -29,6 +29,7 @@ export type ModuleId =
   | 'webhookstudio'
   | 'scheduler'
   | 'friendmgr'
+  | 'backup'
 
 export type ModuleGroup =
   | 'presence'
@@ -296,6 +297,16 @@ export const MODULES: ModuleMeta[] = [
     group: 'tools',
     needsToken: true,
     origin: 'friend manager',
+    status: 'ready'
+  },
+  {
+    id: 'backup',
+    nameKey: 'mod.backup.name',
+    descKey: 'mod.backup.desc',
+    icon: 'DatabaseBackup',
+    group: 'tools',
+    needsToken: false,
+    origin: 'backup center',
     status: 'ready'
   },
   {

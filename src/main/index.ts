@@ -28,6 +28,7 @@ import { setupServerMgr } from './modules/servermgr'
 import { setupWebhookStudio } from './modules/webhookstudio'
 import { setupScheduler } from './modules/scheduler'
 import { setupFriendMgr } from './modules/friendmgr'
+import { setupBackup } from './modules/backup'
 import { setupUpdater } from './updater'
 import { setupTokenLogin } from './token-login'
 
@@ -54,6 +55,7 @@ let stopServerMgr: (() => void) | null = null
 let stopWebhookStudio: (() => void) | null = null
 let stopScheduler: (() => void) | null = null
 let stopFriendMgr: (() => void) | null = null
+let stopBackup: (() => void) | null = null
 let stopUpdater: (() => void) | null = null
 let stopTokenLogin: (() => void) | null = null
 
@@ -162,6 +164,7 @@ if (!gotLock) {
     stopWebhookStudio = guard('webhookstudio', () => setupWebhookStudio(() => mainWindow))
     stopScheduler = guard('scheduler', () => setupScheduler(() => mainWindow))
     stopFriendMgr = guard('friendmgr', () => setupFriendMgr(() => mainWindow))
+    stopBackup = guard('backup', () => setupBackup(() => mainWindow))
     stopUpdater = guard('updater', () => setupUpdater(() => mainWindow))
     stopTokenLogin = guard('tokenlogin', () => setupTokenLogin(() => mainWindow))
     logStep('modules ready, creating window')
@@ -196,6 +199,7 @@ if (!gotLock) {
     stopWebhookStudio?.()
     stopScheduler?.()
     stopFriendMgr?.()
+    stopBackup?.()
     stopUpdater?.()
     stopTokenLogin?.()
   })

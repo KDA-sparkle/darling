@@ -40,6 +40,7 @@ import { ServerManager } from '../pages/ServerManager'
 import { WebhookStudio } from '../pages/WebhookStudio'
 import { Scheduler } from '../pages/Scheduler'
 import { FriendManager } from '../pages/FriendManager'
+import { BackupCenter } from '../pages/BackupCenter'
 
 export function Shell(): ReactNode {
   const { route, settings, updateSettings } = useApp()
@@ -75,6 +76,7 @@ export function Shell(): ReactNode {
   else if (route === 'serverstudio') page = <ServerStudio />
   else if (route === 'servermgr') page = <ServerManager />
   else if (route === 'friendmgr') page = <FriendManager />
+  else if (route === 'backup') page = <BackupCenter />
   else if (route === 'tickets') page = <Tickets />
   else if (route === 'notifications') page = <Notifications />
   else if (route === 'jsonstudio') page = <JsonStudio />

@@ -16,6 +16,13 @@ export interface ChangeEntry {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '0.49.0',
+    date: '2026-12-10',
+    items: [
+      { kind: 'feat', fr: 'Nouveau module Sauvegarde : exporte toute ta config (réglages, coffre, webhooks, planifs, stats, templates…) dans un fichier, et restaure-la.', en: 'New Backup module: export all your config (settings, vault, webhooks, schedules, stats, templates…) to a file, and restore it.' }
+    ]
+  },
+  {
     version: '0.48.0',
     date: '2026-12-09',
     items: [
