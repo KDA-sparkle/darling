@@ -21,6 +21,7 @@ import { STATS, type StatsApi, type StatAccount } from '@shared/stats'
 import { SM, type SmApi, type SmState } from '@shared/servermgr'
 import { WH, type WhApi, type WhState } from '@shared/webhookstudio'
 import { SCH, type SchApi, type SchedState } from '@shared/scheduler'
+import { FR, type FrApi, type FrState } from '@shared/friendmgr'
 import { UP, type UpApi, type UpState } from '@shared/updater'
 import type { Api as TrackerApi, InvokeChannel, PushChannel } from '@tracker-shared/ipc'
 
@@ -359,6 +360,19 @@ const scheduler: SchApi = {
   }
 }
 contextBridge.exposeInMainWorld('scheduler', scheduler)
+
+// ------------------------------------------- Friend Manager module bridge (token)
+const friendmgr: FrApi = {
+  load: (accountId) => ipcRenderer.invoke(FR.load, accountId),
+  remove: (accountId, userIds) => ipcRenderer.invoke(FR.remove, accountId, userIds),
+  accept: (accountId, userId) => ipcRenderer.invoke(FR.accept, accountId, userId),
+  onEvent: (cb) => {
+    const handler = (_e: IpcRendererEvent, s: FrState): void => cb(s)
+    ipcRenderer.on(FR.event, handler)
+    return () => ipcRenderer.removeListener(FR.event, handler)
+  }
+}
+contextBridge.exposeInMainWorld('friendmgr', friendmgr)
 
 // ------------------------------------------- Discord Checker module bridge
 const checker: CkApi = {

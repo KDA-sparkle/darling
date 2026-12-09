@@ -17,6 +17,7 @@ import type { StatsApi } from '@shared/stats'
 import type { SmApi } from '@shared/servermgr'
 import type { WhApi } from '@shared/webhookstudio'
 import type { SchApi } from '@shared/scheduler'
+import type { FrApi } from '@shared/friendmgr'
 import type { UpApi } from '@shared/updater'
 
 declare global {
@@ -40,6 +41,7 @@ declare global {
     servermgr: SmApi
     webhookstudio: WhApi
     scheduler: SchApi
+    friendmgr: FrApi
     updater: UpApi
   }
 }

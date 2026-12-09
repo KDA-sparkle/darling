@@ -16,6 +16,13 @@ export interface ChangeEntry {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '0.48.0',
+    date: '2026-12-09',
+    items: [
+      { kind: 'feat', fr: 'Nouveau module Gestionnaire d’amis : liste amis et demandes (reçues/envoyées/bloqués), accepte, refuse, retire en masse, débloque.', en: 'New Friend Manager module: lists friends and requests (incoming/outgoing/blocked), accept, decline, bulk-remove, unblock.' }
+    ]
+  },
+  {
     version: '0.47.0',
     date: '2026-12-09',
     items: [

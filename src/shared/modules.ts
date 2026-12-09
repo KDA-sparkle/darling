@@ -28,6 +28,7 @@ export type ModuleId =
   | 'servermgr'
   | 'webhookstudio'
   | 'scheduler'
+  | 'friendmgr'
 
 export type ModuleGroup =
   | 'presence'
@@ -285,6 +286,16 @@ export const MODULES: ModuleMeta[] = [
     group: 'server',
     needsToken: true,
     origin: 'server manager',
+    status: 'ready'
+  },
+  {
+    id: 'friendmgr',
+    nameKey: 'mod.friendmgr.name',
+    descKey: 'mod.friendmgr.desc',
+    icon: 'Contact',
+    group: 'tools',
+    needsToken: true,
+    origin: 'friend manager',
     status: 'ready'
   },
   {
