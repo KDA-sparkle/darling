@@ -23,6 +23,7 @@ import { setupThemes } from './modules/themes'
 import { setupArchive } from './modules/archive'
 import { setupServerStudio } from './modules/serverstudio'
 import { setupTickets } from './modules/tickets'
+import { setupStats } from './modules/stats'
 import { setupUpdater } from './updater'
 import { setupTokenLogin } from './token-login'
 
@@ -44,6 +45,7 @@ let stopThemes: (() => void) | null = null
 let stopArchive: (() => void) | null = null
 let stopServerStudio: (() => void) | null = null
 let stopTickets: (() => void) | null = null
+let stopStats: (() => void) | null = null
 let stopUpdater: (() => void) | null = null
 let stopTokenLogin: (() => void) | null = null
 
@@ -147,6 +149,7 @@ if (!gotLock) {
     stopArchive = guard('archive', () => setupArchive(() => mainWindow))
     stopServerStudio = guard('serverstudio', () => setupServerStudio(() => mainWindow))
     stopTickets = guard('tickets', () => setupTickets(() => mainWindow))
+    stopStats = guard('stats', () => setupStats(() => mainWindow))
     stopUpdater = guard('updater', () => setupUpdater(() => mainWindow))
     stopTokenLogin = guard('tokenlogin', () => setupTokenLogin(() => mainWindow))
     logStep('modules ready, creating window')
@@ -176,6 +179,7 @@ if (!gotLock) {
     stopArchive?.()
     stopServerStudio?.()
     stopTickets?.()
+    stopStats?.()
     stopUpdater?.()
     stopTokenLogin?.()
   })

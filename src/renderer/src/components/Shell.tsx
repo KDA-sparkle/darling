@@ -35,6 +35,7 @@ import { Notifications } from '../pages/Notifications'
 import { JsonStudio } from '../pages/JsonStudio'
 import { ModManager } from '../pages/ModManager'
 import { Documentation } from '../pages/Documentation'
+import { StatsPage } from '../pages/StatsPage'
 
 export function Shell(): ReactNode {
   const { route, settings, updateSettings } = useApp()
@@ -59,6 +60,7 @@ export function Shell(): ReactNode {
   else if (route === 'greeter') page = <Greeter />
   else if (route === 'checker') page = <Checker />
   else if (route === 'onliner') page = <Onliner />
+  else if (route === 'stats') page = <StatsPage />
   else if (route === 'quickmsg') page = <QuickMsg />
   else if (route === 'embed') page = <EmbedStudio />
   else if (route === 'workspaces') page = <Workspaces />

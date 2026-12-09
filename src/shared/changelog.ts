@@ -16,6 +16,14 @@ export interface ChangeEntry {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '0.43.0',
+    date: '2026-12-09',
+    items: [
+      { kind: 'feat', fr: 'Nouveau module Statistiques : par compte, le nombre de messages envoyés/vus, réactions, pings et serveurs rejoints, avec un graphe dans le temps (24 h / 7 j / 30 j).', en: 'New Statistics module: per account, messages sent/seen, reactions, pings and server joins, with a chart over time (24h / 7d / 30d).' },
+      { kind: 'feat', fr: 'Suivi en direct en arrière-plan + journal d’activité par minute (seuls les nombres sont stockés, jamais le contenu).', en: 'Live background tracking + per-minute activity log (only numbers stored, never content).' }
+    ]
+  },
+  {
     version: '0.42.0',
     date: '2026-12-09',
     items: [

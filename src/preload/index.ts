@@ -17,6 +17,7 @@ import { TH, type ThApi, type ThState } from '@shared/themes'
 import { MA, type MaApi } from '@shared/archive'
 import { SK, type SkApi, type SkState } from '@shared/serverkit'
 import { TK, type TkApi, type TkState } from '@shared/tickets'
+import { STATS, type StatsApi, type StatAccount } from '@shared/stats'
 import { UP, type UpApi, type UpState } from '@shared/updater'
 import type { Api as TrackerApi, InvokeChannel, PushChannel } from '@tracker-shared/ipc'
 
@@ -290,6 +291,26 @@ const updater: UpApi = {
   }
 }
 contextBridge.exposeInMainWorld('updater', updater)
+
+// ------------------------------------------------ Stats module bridge (token)
+const stats: StatsApi = {
+  list: () => ipcRenderer.invoke(STATS.list),
+  start: (id) => ipcRenderer.invoke(STATS.start, id),
+  stop: (id) => ipcRenderer.invoke(STATS.stop, id),
+  summary: (id, period) => ipcRenderer.invoke(STATS.summary, id, period),
+  reset: (id) => ipcRenderer.invoke(STATS.reset, id),
+  onAccounts: (cb) => {
+    const handler = (_e: IpcRendererEvent, a: StatAccount[]): void => cb(a)
+    ipcRenderer.on(STATS.accounts, handler)
+    return () => ipcRenderer.removeListener(STATS.accounts, handler)
+  },
+  onTick: (cb) => {
+    const handler = (_e: IpcRendererEvent, id: string): void => cb(id)
+    ipcRenderer.on(STATS.tick, handler)
+    return () => ipcRenderer.removeListener(STATS.tick, handler)
+  }
+}
+contextBridge.exposeInMainWorld('stats', stats)
 
 // ------------------------------------------- Discord Checker module bridge
 const checker: CkApi = {

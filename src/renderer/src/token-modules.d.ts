@@ -13,6 +13,7 @@ import type { ThApi } from '@shared/themes'
 import type { MaApi } from '@shared/archive'
 import type { SkApi } from '@shared/serverkit'
 import type { TkApi } from '@shared/tickets'
+import type { StatsApi } from '@shared/stats'
 import type { UpApi } from '@shared/updater'
 
 declare global {
@@ -32,6 +33,7 @@ declare global {
     archive: MaApi
     serverstudio: SkApi
     tickets: TkApi
+    stats: StatsApi
     updater: UpApi
   }
 }

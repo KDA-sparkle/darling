@@ -24,6 +24,7 @@ export type ModuleId =
   | 'notifications'
   | 'jsonstudio'
   | 'modmanager'
+  | 'stats'
 
 export type ModuleGroup =
   | 'presence'
@@ -181,6 +182,16 @@ export const MODULES: ModuleMeta[] = [
     group: 'presence',
     needsToken: true,
     origin: 'token onliner',
+    status: 'ready'
+  },
+  {
+    id: 'stats',
+    nameKey: 'mod.stats.name',
+    descKey: 'mod.stats.desc',
+    icon: 'BarChart3',
+    group: 'presence',
+    needsToken: true,
+    origin: 'stats',
     status: 'ready'
   },
   {

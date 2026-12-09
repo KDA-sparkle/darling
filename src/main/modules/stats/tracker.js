@@ -1,0 +1,146 @@
+import { EventEmitter } from 'node:events'
+import { Client } from 'discord.js-selfbot-v13'
+
+const CONNECT_TIMEOUT_MS = 30000
+// guildCreate fires once per guild right after READY (initial guild sync); only
+// count a join that happens after this grace window as a real "server join".
+const JOIN_GRACE_MS = 15000
+
+/**
+ * Connects selfbot clients and counts their activity, emitting one `event`
+ * ({ id, kind, at }) per counted action and `status` on link changes. Counts
+ * only — message content is never read or stored. Mirrors the Onliner driver.
+ */
+class StatsTracker extends EventEmitter {
+  constructor() {
+    super()
+    // id -> { id, client, selfId, readyAt }
+    this.clients = new Map()
+  }
+
+  status(id, link, error = null) {
+    this.emit('status', { id, link, error, at: Date.now() })
+  }
+
+  count(id, kind) {
+    this.emit('event', { id, kind, at: Date.now() })
+  }
+
+  isTracking(id) {
+    return this.clients.has(id)
+  }
+
+  list() {
+    return [...this.clients.keys()]
+  }
+
+  async connect(id, token) {
+    this.disconnect(id)
+    this.status(id, 'connecting')
+
+    const client = new Client({ checkUpdate: false })
+    const entry = { id, client, selfId: null, readyAt: 0 }
+    this.clients.set(id, entry)
+
+    try {
+      await new Promise((resolve, reject) => {
+        const timeout = setTimeout(
+          () => reject(new Error('Discord ne répond pas (timeout).')),
+          CONNECT_TIMEOUT_MS
+        )
+        client.once('ready', () => {
+          clearTimeout(timeout)
+          resolve()
+        })
+        client.login(token).catch((err) => {
+          clearTimeout(timeout)
+          reject(new Error(err && err.code === 'TOKEN_INVALID' ? 'Token invalide.' : (err && err.message) || 'login échoué'))
+        })
+      })
+
+      entry.selfId = client.user ? client.user.id : null
+      entry.readyAt = Date.now()
+      this.status(id, 'online')
+      this.attach(entry)
+      return { ok: true, tag: client.user ? client.user.tag : null }
+    } catch (err) {
+      this.status(id, 'error', err.message)
+      try {
+        client.destroy()
+      } catch {
+        /* noop */
+      }
+      this.clients.delete(id)
+      return { ok: false, error: err.message }
+    }
+  }
+
+  attach(entry) {
+    const { client, id } = entry
+    const self = entry.selfId
+
+    client.on('error', () => {
+      /* transient socket error: keep the process alive */
+    })
+
+    client.on('messageCreate', (msg) => {
+      try {
+        const authorId = msg.author ? msg.author.id : null
+        if (authorId && self && authorId === self) {
+          this.count(id, 'sent')
+          return
+        }
+        // a message we received in a channel/DM we can see
+        this.count(id, 'seen')
+        // ping = we are mentioned (directly or via @everyone)
+        const m = msg.mentions
+        const pinged =
+          !!m &&
+          ((m.users && typeof m.users.has === 'function' && self && m.users.has(self)) ||
+            m.everyone === true)
+        if (pinged) this.count(id, 'ping')
+      } catch {
+        /* ignore malformed event */
+      }
+    })
+
+    client.on('messageReactionAdd', (reaction, user) => {
+      try {
+        const uid = user ? user.id : null
+        if (uid && self && uid === self) {
+          this.count(id, 'reacted')
+          return
+        }
+        // a reaction added by someone else on one of OUR messages
+        const msg = reaction ? reaction.message : null
+        const msgAuthor = msg && msg.author ? msg.author.id : null
+        if (msgAuthor && self && msgAuthor === self) this.count(id, 'reactionIn')
+      } catch {
+        /* ignore */
+      }
+    })
+
+    client.on('guildCreate', () => {
+      // ignore the initial guild sync burst that follows READY
+      if (Date.now() - entry.readyAt > JOIN_GRACE_MS) this.count(id, 'serverJoin')
+    })
+  }
+
+  disconnect(id) {
+    const entry = this.clients.get(id)
+    if (!entry) return
+    try {
+      if (entry.client) entry.client.destroy()
+    } catch {
+      /* noop */
+    }
+    this.clients.delete(id)
+    this.status(id, 'offline')
+  }
+
+  stopAll() {
+    for (const id of [...this.clients.keys()]) this.disconnect(id)
+  }
+}
+
+export default StatsTracker
