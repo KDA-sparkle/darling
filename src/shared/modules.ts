@@ -11,6 +11,7 @@ export type ModuleId =
   | 'greeter'
   | 'checker'
   | 'onliner'
+  | 'quickmsg'
   | 'fakegames'
   | 'activity'
   | 'tracker'
@@ -152,6 +153,16 @@ export const MODULES: ModuleMeta[] = [
     group: 'automation',
     needsToken: true,
     origin: 'token onliner',
+    status: 'ready'
+  },
+  {
+    id: 'quickmsg',
+    nameKey: 'mod.quickmsg.name',
+    descKey: 'mod.quickmsg.desc',
+    icon: 'MessageSquareText',
+    group: 'organize',
+    needsToken: false,
+    origin: 'quick messages',
     status: 'ready'
   }
 ]

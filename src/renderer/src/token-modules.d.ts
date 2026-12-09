@@ -6,6 +6,7 @@ import type { DsApi } from '@shared/dbsearch'
 import type { GrApi } from '@shared/greeter'
 import type { CkApi } from '@shared/checker'
 import type { OnApi } from '@shared/onliner'
+import type { QmApi } from '@shared/quickmsg'
 
 declare global {
   interface Window {
@@ -17,6 +18,7 @@ declare global {
     greeter: GrApi
     checker: CkApi
     onliner: OnApi
+    quickmsg: QmApi
   }
 }
 

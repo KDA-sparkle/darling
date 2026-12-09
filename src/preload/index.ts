@@ -10,6 +10,7 @@ import { DS, type DsApi, type DsProgress } from '@shared/dbsearch'
 import { GR, type GrApi, type GrState } from '@shared/greeter'
 import { CK, type CkApi, type CkState } from '@shared/checker'
 import { ON, type OnApi, type OnState } from '@shared/onliner'
+import { QM, type QmApi, type QmState } from '@shared/quickmsg'
 import type { Api as TrackerApi, InvokeChannel, PushChannel } from '@tracker-shared/ipc'
 
 // ----------------------------------------------------------------- suite core
@@ -279,3 +280,19 @@ const onliner: OnApi = {
   }
 }
 contextBridge.exposeInMainWorld('onliner', onliner)
+
+// ------------------------------------------ Quick Messages module bridge
+const quickmsg: QmApi = {
+  getState: () => ipcRenderer.invoke(QM.getState),
+  save: (msg) => ipcRenderer.invoke(QM.save, msg),
+  remove: (id) => ipcRenderer.invoke(QM.remove, id),
+  bumpUse: (id) => ipcRenderer.invoke(QM.bumpUse, id),
+  importMessages: (list) => ipcRenderer.invoke(QM.importMessages, list),
+  exportAll: () => ipcRenderer.invoke(QM.exportAll),
+  onEvent: (cb) => {
+    const handler = (_e: IpcRendererEvent, s: QmState): void => cb(s)
+    ipcRenderer.on(QM.event, handler)
+    return () => ipcRenderer.removeListener(QM.event, handler)
+  }
+}
+contextBridge.exposeInMainWorld('quickmsg', quickmsg)

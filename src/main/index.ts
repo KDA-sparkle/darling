@@ -15,6 +15,7 @@ import { setupDbSearch } from './modules/dbsearch'
 import { setupGreeter } from './modules/greeter'
 import { setupChecker } from './modules/checker'
 import { setupOnliner } from './modules/onliner'
+import { setupQuickMsg } from './modules/quickmsg'
 import { setupTokenLogin } from './token-login'
 
 let stopTracker: (() => void) | null = null
@@ -28,6 +29,7 @@ let stopDbSearch: (() => void) | null = null
 let stopGreeter: (() => void) | null = null
 let stopChecker: (() => void) | null = null
 let stopOnliner: (() => void) | null = null
+let stopQuickMsg: (() => void) | null = null
 let stopTokenLogin: (() => void) | null = null
 
 // Privileged custom schemes must be declared before the app is ready.
@@ -98,6 +100,7 @@ if (!gotLock) {
     stopGreeter = setupGreeter(() => mainWindow)
     stopChecker = setupChecker(() => mainWindow)
     stopOnliner = setupOnliner(() => mainWindow)
+    stopQuickMsg = setupQuickMsg(() => mainWindow)
     stopTokenLogin = setupTokenLogin(() => mainWindow)
     createWindow()
     app.on('activate', () => {
@@ -117,6 +120,7 @@ if (!gotLock) {
     stopGreeter?.()
     stopChecker?.()
     stopOnliner?.()
+    stopQuickMsg?.()
     stopTokenLogin?.()
   })
 
