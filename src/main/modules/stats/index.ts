@@ -18,6 +18,8 @@ interface TrackerEvent {
   id: string
   kind: StatKind
   at: number
+  guildId: string
+  guildName: string
 }
 interface TrackerStatus {
   id: string
@@ -76,7 +78,7 @@ export function setupStats(getWindow: () => BrowserWindow | null): () => void {
   })
 
   tracker.on('event', (e) => {
-    store.add(e.id, e.kind, e.at)
+    store.add(e.id, e.kind, e.at, e.guildId, e.guildName)
     const m = minute.get(e.id) ?? emptyTotals()
     m[e.kind] += 1
     minute.set(e.id, m)

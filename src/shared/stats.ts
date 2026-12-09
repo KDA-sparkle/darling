@@ -30,11 +30,22 @@ export interface StatAccount {
   tracking: boolean
 }
 
+export interface StatServer {
+  guildId: string
+  name: string
+  totals: StatTotals
+}
+
 export interface StatsSummary {
   totals: StatTotals
   /** Bucketed series across the requested period, oldest → newest. */
   series: StatPoint[]
+  /** Per-server breakdown within the period, ranked by total activity. */
+  byServer: StatServer[]
 }
+
+/** Pseudo-guild id used to bucket DMs / group DMs (no real guild). */
+export const DM_GUILD = 'dm'
 
 export function emptyTotals(): StatTotals {
   return { sent: 0, seen: 0, reacted: 0, reactionIn: 0, ping: 0, serverJoin: 0 }

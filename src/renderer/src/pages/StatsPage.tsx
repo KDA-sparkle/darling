@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Activity, Send, Eye, Smile, Heart, AtSign, DoorOpen, Play, Square, RotateCcw, ShieldAlert } from 'lucide-react'
+import { Activity, Send, Eye, Smile, Heart, AtSign, DoorOpen, Play, Square, RotateCcw, ShieldAlert, Download, Server } from 'lucide-react'
 import { useApp } from '../lib/store'
 import { cx } from '../lib/format'
 import { Card, SectionTitle, Segmented, EmptyState } from '../components/ui'
@@ -10,6 +10,7 @@ import {
   type StatAccount,
   type StatKind,
   type StatPeriod,
+  type StatTotals,
   type StatsSummary
 } from '@shared/stats'
 
@@ -26,12 +27,23 @@ const KIND_ICON: Record<StatKind, typeof Send> = {
 
 const PERIODS: StatPeriod[] = ['24h', '7d', '30d']
 
+// Kinds overlaid as separate lines when the "All" metric is selected.
+const MULTI: StatKind[] = ['sent', 'seen', 'reacted', 'ping']
+const LINE_COLOR: Record<string, string> = {
+  sent: 'var(--accent)',
+  seen: 'var(--info)',
+  reacted: 'var(--ok)',
+  reactionIn: 'var(--warn)',
+  ping: 'var(--danger)',
+  serverJoin: 'var(--muted)'
+}
+
 export function StatsPage(): ReactNode {
   const { t } = useApp()
   const [accounts, setAccounts] = useState<StatAccount[]>([])
   const [selected, setSelected] = useState<string | null>(null)
   const [period, setPeriod] = useState<StatPeriod>('24h')
-  const [summary, setSummary] = useState<StatsSummary>({ totals: emptyTotals(), series: [] })
+  const [summary, setSummary] = useState<StatsSummary>({ totals: emptyTotals(), series: [], byServer: [] })
   const [metric, setMetric] = useState<Metric>('all')
   const [busy, setBusy] = useState(false)
 
@@ -189,8 +201,72 @@ export function StatsPage(): ReactNode {
         <SectionTitle title={t('stats.chart.title')} hint={t(`stats.kind.${metric}`)} />
         <Chart series={summary.series} metric={metric} period={period} />
       </Card>
+
+      {/* per-server leaderboard */}
+      <Card>
+        <div className="mb-4 flex items-center justify-between gap-3">
+          <SectionTitle title={t('stats.byServer')} hint={t(`stats.kind.${metric}`)} />
+          <button
+            className="btn-quiet shrink-0"
+            disabled={summary.byServer.length === 0}
+            onClick={() => exportCsv(current?.label ?? 'compte', period, summary.byServer)}
+          >
+            <Download className="size-4" /> {t('stats.export')}
+          </button>
+        </div>
+        <ServerBoard byServer={summary.byServer} metric={metric} />
+      </Card>
     </div>
   )
+}
+
+function ServerBoard({ byServer, metric }: { byServer: StatsSummary['byServer']; metric: Metric }): ReactNode {
+  const { t } = useApp()
+  const valueOf = (tot: StatTotals): number => (metric === 'all' ? sumTotals(tot) : tot[metric])
+
+  const ranked = useMemo(
+    () => [...byServer].map((s) => ({ ...s, v: valueOf(s.totals) })).filter((s) => s.v > 0).sort((a, b) => b.v - a.v),
+    [byServer, metric]
+  )
+  if (!ranked.length) return <EmptyState icon={<Server className="size-6" />} text={t('stats.byServerEmpty')} />
+  const max = Math.max(1, ...ranked.map((s) => s.v))
+
+  return (
+    <div className="space-y-1.5">
+      {ranked.map((s, i) => (
+        <div key={s.guildId} className="flex items-center gap-3">
+          <span className="w-5 shrink-0 text-right text-[11px] font-semibold text-faint">{i + 1}</span>
+          <span className="w-[160px] shrink-0 truncate text-[12.5px] text-ink" title={s.name}>
+            {s.name}
+          </span>
+          <div className="relative h-4 flex-1 overflow-hidden rounded bg-white/[0.04]">
+            <div
+              className="absolute inset-y-0 left-0 rounded bg-accent/70"
+              style={{ width: `${Math.max(3, (s.v / max) * 100)}%` }}
+            />
+          </div>
+          <span className="w-12 shrink-0 text-right text-[12px] font-semibold text-ink">{fmt(s.v)}</span>
+        </div>
+      ))}
+    </div>
+  )
+}
+
+function exportCsv(account: string, period: StatPeriod, byServer: StatsSummary['byServer']): void {
+  const kinds: StatKind[] = ['sent', 'seen', 'reacted', 'reactionIn', 'ping', 'serverJoin']
+  const header = ['server', ...kinds, 'total'].join(',')
+  const esc = (s: string): string => `"${s.replace(/"/g, '""')}"`
+  const rows = byServer.map((s) =>
+    [esc(s.name), ...kinds.map((k) => s.totals[k]), sumTotals(s.totals)].join(',')
+  )
+  const csv = [header, ...rows].join('\r\n')
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' })
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = `darling-stats-${account}-${period}.csv`.replace(/[^\w.-]+/g, '_')
+  a.click()
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
 function Header(): ReactNode {
@@ -265,60 +341,80 @@ function Chart({
   const H = 220
   const PAD = { l: 34, r: 12, t: 12, b: 24 }
 
-  const values = useMemo(
-    () => series.map((p) => (metric === 'all' ? sumTotals(p.counts) : p.counts[metric])),
-    [series, metric]
-  )
-  const max = Math.max(1, ...values)
-  const n = values.length
+  const multi = metric === 'all'
+  const kinds: StatKind[] = multi ? MULTI : [metric]
+  const n = series.length
 
   if (!n) return <EmptyState text={t('stats.chart.empty')} />
 
+  const max = Math.max(1, ...series.flatMap((p) => kinds.map((k) => p.counts[k])))
   const x = (i: number): number => PAD.l + (i * (W - PAD.l - PAD.r)) / Math.max(1, n - 1)
   const y = (v: number): number => PAD.t + (1 - v / max) * (H - PAD.t - PAD.b)
 
-  const line = values.map((v, i) => `${i === 0 ? 'M' : 'L'}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(' ')
-  const area = `${line} L${x(n - 1).toFixed(1)},${(H - PAD.b).toFixed(1)} L${x(0).toFixed(1)},${(H - PAD.b).toFixed(1)} Z`
-
-  // y gridlines (4)
   const ticks = [0, 0.25, 0.5, 0.75, 1].map((f) => ({ v: Math.round(max * f), yy: y(max * f) }))
-
-  // x labels: a handful, formatted by period
   const labelEvery = Math.max(1, Math.round(n / (period === '24h' ? 6 : period === '7d' ? 7 : 6)))
 
+  const pathFor = (k: StatKind): string =>
+    series.map((p, i) => `${i === 0 ? 'M' : 'L'}${x(i).toFixed(1)},${y(p.counts[k]).toFixed(1)}`).join(' ')
+
   return (
-    <svg viewBox={`0 0 ${W} ${H}`} className="w-full" role="img" preserveAspectRatio="none">
-      <defs>
-        <linearGradient id="statsFill" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor="rgb(var(--accent))" stopOpacity="0.28" />
-          <stop offset="100%" stopColor="rgb(var(--accent))" stopOpacity="0" />
-        </linearGradient>
-      </defs>
+    <div>
+      <svg viewBox={`0 0 ${W} ${H}`} className="w-full" role="img" preserveAspectRatio="none">
+        <defs>
+          <linearGradient id="statsFill" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="rgb(var(--accent))" stopOpacity="0.28" />
+            <stop offset="100%" stopColor="rgb(var(--accent))" stopOpacity="0" />
+          </linearGradient>
+        </defs>
 
-      {ticks.map((tk, i) => (
-        <g key={i}>
-          <line x1={PAD.l} y1={tk.yy} x2={W - PAD.r} y2={tk.yy} stroke="rgb(var(--line))" strokeOpacity="0.14" strokeWidth="1" />
-          <text x={PAD.l - 6} y={tk.yy + 3} textAnchor="end" className="fill-current text-faint" fontSize="9">
-            {fmt(tk.v)}
-          </text>
-        </g>
-      ))}
+        {ticks.map((tk, i) => (
+          <g key={i}>
+            <line x1={PAD.l} y1={tk.yy} x2={W - PAD.r} y2={tk.yy} stroke="rgb(var(--line))" strokeOpacity="0.14" strokeWidth="1" />
+            <text x={PAD.l - 6} y={tk.yy + 3} textAnchor="end" className="fill-current text-faint" fontSize="9">
+              {fmt(tk.v)}
+            </text>
+          </g>
+        ))}
 
-      <path d={area} fill="url(#statsFill)" />
-      <path d={line} fill="none" stroke="rgb(var(--accent))" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
+        {!multi && (
+          <path
+            d={`${pathFor(metric)} L${x(n - 1).toFixed(1)},${(H - PAD.b).toFixed(1)} L${x(0).toFixed(1)},${(H - PAD.b).toFixed(1)} Z`}
+            fill="url(#statsFill)"
+          />
+        )}
 
-      {values.map((v, i) =>
-        v > 0 ? <circle key={i} cx={x(i)} cy={y(v)} r="2.2" fill="rgb(var(--accent))" /> : null
+        {kinds.map((k) => (
+          <path
+            key={k}
+            d={pathFor(k)}
+            fill="none"
+            stroke={`rgb(${LINE_COLOR[k]})`}
+            strokeWidth="2"
+            strokeLinejoin="round"
+            strokeLinecap="round"
+          />
+        ))}
+
+        {series.map((p, i) =>
+          i % labelEvery === 0 || i === n - 1 ? (
+            <text key={i} x={x(i)} y={H - 7} textAnchor="middle" className="fill-current text-faint" fontSize="9">
+              {fmtLabel(p.t, period)}
+            </text>
+          ) : null
+        )}
+      </svg>
+
+      {multi && (
+        <div className="mt-2 flex flex-wrap gap-3 pl-8">
+          {MULTI.map((k) => (
+            <span key={k} className="inline-flex items-center gap-1.5 text-[11px] text-muted">
+              <span className="size-2.5 rounded-sm" style={{ background: `rgb(${LINE_COLOR[k]})` }} />
+              {t(`stats.kind.${k}`)}
+            </span>
+          ))}
+        </div>
       )}
-
-      {series.map((p, i) =>
-        i % labelEvery === 0 || i === n - 1 ? (
-          <text key={i} x={x(i)} y={H - 7} textAnchor="middle" className="fill-current text-faint" fontSize="9">
-            {fmtLabel(p.t, period)}
-          </text>
-        ) : null
-      )}
-    </svg>
+    </div>
   )
 }
 

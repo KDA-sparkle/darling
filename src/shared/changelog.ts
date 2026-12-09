@@ -16,6 +16,14 @@ export interface ChangeEntry {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '0.46.0',
+    date: '2026-12-09',
+    items: [
+      { kind: 'feat', fr: 'Statistiques : classement de ton activité par serveur + export CSV.', en: 'Statistics: per-server activity leaderboard + CSV export.' },
+      { kind: 'feat', fr: 'Statistiques : graphe multi-lignes quand « Tout » est sélectionné (envoyés/vus/réagis/pings superposés).', en: 'Statistics: multi-line chart when "All" is selected (sent/seen/reacted/pings overlaid).' }
+    ]
+  },
+  {
     version: '0.45.0',
     date: '2026-12-09',
     items: [

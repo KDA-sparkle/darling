@@ -22,8 +22,8 @@ class StatsTracker extends EventEmitter {
     this.emit('status', { id, link, error, at: Date.now() })
   }
 
-  count(id, kind) {
-    this.emit('event', { id, kind, at: Date.now() })
+  count(id, kind, guildId = 'dm', guildName = 'Messages privés') {
+    this.emit('event', { id, kind, at: Date.now(), guildId: guildId || 'dm', guildName: guildName || 'Messages privés' })
   }
 
   isTracking(id) {
@@ -83,22 +83,28 @@ class StatsTracker extends EventEmitter {
       /* transient socket error: keep the process alive */
     })
 
+    const guildOf = (obj) => {
+      const g = obj && obj.guild ? obj.guild : null
+      return g ? { gid: g.id, gname: g.name || g.id } : { gid: 'dm', gname: 'Messages privés' }
+    }
+
     client.on('messageCreate', (msg) => {
       try {
+        const { gid, gname } = guildOf(msg)
         const authorId = msg.author ? msg.author.id : null
         if (authorId && self && authorId === self) {
-          this.count(id, 'sent')
+          this.count(id, 'sent', gid, gname)
           return
         }
         // a message we received in a channel/DM we can see
-        this.count(id, 'seen')
+        this.count(id, 'seen', gid, gname)
         // ping = we are mentioned (directly or via @everyone)
         const m = msg.mentions
         const pinged =
           !!m &&
           ((m.users && typeof m.users.has === 'function' && self && m.users.has(self)) ||
             m.everyone === true)
-        if (pinged) this.count(id, 'ping')
+        if (pinged) this.count(id, 'ping', gid, gname)
       } catch {
         /* ignore malformed event */
       }
@@ -106,23 +112,26 @@ class StatsTracker extends EventEmitter {
 
     client.on('messageReactionAdd', (reaction, user) => {
       try {
+        const msg = reaction ? reaction.message : null
+        const { gid, gname } = guildOf(msg)
         const uid = user ? user.id : null
         if (uid && self && uid === self) {
-          this.count(id, 'reacted')
+          this.count(id, 'reacted', gid, gname)
           return
         }
         // a reaction added by someone else on one of OUR messages
-        const msg = reaction ? reaction.message : null
         const msgAuthor = msg && msg.author ? msg.author.id : null
-        if (msgAuthor && self && msgAuthor === self) this.count(id, 'reactionIn')
+        if (msgAuthor && self && msgAuthor === self) this.count(id, 'reactionIn', gid, gname)
       } catch {
         /* ignore */
       }
     })
 
-    client.on('guildCreate', () => {
+    client.on('guildCreate', (guild) => {
       // ignore the initial guild sync burst that follows READY
-      if (Date.now() - entry.readyAt > JOIN_GRACE_MS) this.count(id, 'serverJoin')
+      if (Date.now() - entry.readyAt > JOIN_GRACE_MS) {
+        this.count(id, 'serverJoin', guild ? guild.id : 'dm', guild ? guild.name : '')
+      }
     })
   }
 
