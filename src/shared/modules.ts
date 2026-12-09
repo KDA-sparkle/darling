@@ -26,6 +26,7 @@ export type ModuleId =
   | 'modmanager'
   | 'stats'
   | 'servermgr'
+  | 'webhookstudio'
 
 export type ModuleGroup =
   | 'presence'
@@ -213,6 +214,16 @@ export const MODULES: ModuleMeta[] = [
     group: 'comms',
     needsToken: false,
     origin: 'embed studio',
+    status: 'ready'
+  },
+  {
+    id: 'webhookstudio',
+    nameKey: 'mod.webhookstudio.name',
+    descKey: 'mod.webhookstudio.desc',
+    icon: 'Webhook',
+    group: 'comms',
+    needsToken: false,
+    origin: 'webhook studio',
     status: 'ready'
   },
   {

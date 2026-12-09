@@ -28,6 +28,7 @@ import {
   Ticket,
   Twitch,
   Users,
+  Webhook,
   type LucideIcon
 } from 'lucide-react'
 
@@ -59,7 +60,8 @@ const MAP: Record<string, LucideIcon> = {
   Swords,
   Ticket,
   Twitch,
-  Users
+  Users,
+  Webhook
 }
 
 export function ModuleIcon({

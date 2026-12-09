@@ -25,6 +25,7 @@ import { setupServerStudio } from './modules/serverstudio'
 import { setupTickets } from './modules/tickets'
 import { setupStats } from './modules/stats'
 import { setupServerMgr } from './modules/servermgr'
+import { setupWebhookStudio } from './modules/webhookstudio'
 import { setupUpdater } from './updater'
 import { setupTokenLogin } from './token-login'
 
@@ -48,6 +49,7 @@ let stopServerStudio: (() => void) | null = null
 let stopTickets: (() => void) | null = null
 let stopStats: (() => void) | null = null
 let stopServerMgr: (() => void) | null = null
+let stopWebhookStudio: (() => void) | null = null
 let stopUpdater: (() => void) | null = null
 let stopTokenLogin: (() => void) | null = null
 
@@ -153,6 +155,7 @@ if (!gotLock) {
     stopTickets = guard('tickets', () => setupTickets(() => mainWindow))
     stopStats = guard('stats', () => setupStats(() => mainWindow))
     stopServerMgr = guard('servermgr', () => setupServerMgr(() => mainWindow))
+    stopWebhookStudio = guard('webhookstudio', () => setupWebhookStudio(() => mainWindow))
     stopUpdater = guard('updater', () => setupUpdater(() => mainWindow))
     stopTokenLogin = guard('tokenlogin', () => setupTokenLogin(() => mainWindow))
     logStep('modules ready, creating window')
@@ -184,6 +187,7 @@ if (!gotLock) {
     stopTickets?.()
     stopStats?.()
     stopServerMgr?.()
+    stopWebhookStudio?.()
     stopUpdater?.()
     stopTokenLogin?.()
   })

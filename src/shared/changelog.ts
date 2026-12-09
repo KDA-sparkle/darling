@@ -16,6 +16,13 @@ export interface ChangeEntry {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '0.45.0',
+    date: '2026-12-09',
+    items: [
+      { kind: 'feat', fr: 'Nouveau module Webhook Studio : enregistre tes webhooks, envoie messages/embeds avec pseudo + avatar personnalisés (ou JSON brut), teste-les, et garde un journal d’envoi.', en: 'New Webhook Studio module: save your webhooks, send messages/embeds with custom username + avatar (or raw JSON), test them, and keep a send log.' }
+    ]
+  },
+  {
     version: '0.44.0',
     date: '2026-12-09',
     items: [

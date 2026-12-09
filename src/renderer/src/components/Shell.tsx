@@ -37,6 +37,7 @@ import { ModManager } from '../pages/ModManager'
 import { Documentation } from '../pages/Documentation'
 import { StatsPage } from '../pages/StatsPage'
 import { ServerManager } from '../pages/ServerManager'
+import { WebhookStudio } from '../pages/WebhookStudio'
 
 export function Shell(): ReactNode {
   const { route, settings, updateSettings } = useApp()
@@ -64,6 +65,7 @@ export function Shell(): ReactNode {
   else if (route === 'stats') page = <StatsPage />
   else if (route === 'quickmsg') page = <QuickMsg />
   else if (route === 'embed') page = <EmbedStudio />
+  else if (route === 'webhookstudio') page = <WebhookStudio />
   else if (route === 'workspaces') page = <Workspaces />
   else if (route === 'themes') page = <ThemeWorkshop />
   else if (route === 'archive') page = <Archive />

@@ -19,6 +19,7 @@ import { SK, type SkApi, type SkState } from '@shared/serverkit'
 import { TK, type TkApi, type TkState } from '@shared/tickets'
 import { STATS, type StatsApi, type StatAccount } from '@shared/stats'
 import { SM, type SmApi, type SmState } from '@shared/servermgr'
+import { WH, type WhApi, type WhState } from '@shared/webhookstudio'
 import { UP, type UpApi, type UpState } from '@shared/updater'
 import type { Api as TrackerApi, InvokeChannel, PushChannel } from '@tracker-shared/ipc'
 
@@ -326,6 +327,22 @@ const servermgr: SmApi = {
   }
 }
 contextBridge.exposeInMainWorld('servermgr', servermgr)
+
+// ---------------------------------------------- Webhook Studio module bridge
+const webhookstudio: WhApi = {
+  getState: () => ipcRenderer.invoke(WH.getState),
+  save: (name, url, id) => ipcRenderer.invoke(WH.save, name, url, id ?? null),
+  remove: (id) => ipcRenderer.invoke(WH.remove, id),
+  send: (hookId, msg) => ipcRenderer.invoke(WH.send, hookId, msg),
+  test: (hookId) => ipcRenderer.invoke(WH.test, hookId),
+  clearLog: () => ipcRenderer.invoke(WH.clearLog),
+  onEvent: (cb) => {
+    const handler = (_e: IpcRendererEvent, s: WhState): void => cb(s)
+    ipcRenderer.on(WH.event, handler)
+    return () => ipcRenderer.removeListener(WH.event, handler)
+  }
+}
+contextBridge.exposeInMainWorld('webhookstudio', webhookstudio)
 
 // ------------------------------------------- Discord Checker module bridge
 const checker: CkApi = {
