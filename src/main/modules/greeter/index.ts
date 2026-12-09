@@ -13,6 +13,7 @@ import {
   type GrWelcome
 } from '@shared/greeter'
 import { startBotGateway, type BotGateway, type GuildInfo, type MemberAdd } from './gateway'
+import { moduleLog } from '../../logging'
 
 const DISCORD_API = 'https://discord.com/api/v10'
 
@@ -109,9 +110,11 @@ export function setupGreeter(getWindow: () => BrowserWindow | null): () => void 
     const win = getWindow()
     if (win && !win.isDestroyed()) win.webContents.send(GR.event, state())
   }
+  const flog = moduleLog('greeter')
   const log = (level: string, text: string, guild: string | null = null): void => {
     logs.push({ level, text, guild, at: Date.now() })
     if (logs.length > 400) logs = logs.slice(-300)
+    flog.write(level, guild ? `[${guild}] ${text}` : text)
     emit()
   }
 

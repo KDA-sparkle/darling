@@ -19,6 +19,7 @@ import {
   type TicketGateway,
   type TicketInteraction
 } from './gateway'
+import { moduleLog } from '../../logging'
 
 const DISCORD_API = 'https://discord.com/api/v10'
 
@@ -118,9 +119,11 @@ export function setupTickets(getWindow: () => BrowserWindow | null): () => void 
     const win = getWindow()
     if (win && !win.isDestroyed()) win.webContents.send(TK.event, state())
   }
+  const flog = moduleLog('tickets')
   const log = (level: string, text: string, guild: string | null = null): void => {
     logs.push({ level, text, guild, at: Date.now() })
     if (logs.length > 400) logs = logs.slice(-300)
+    flog.write(level, guild ? `[${guild}] ${text}` : text)
     emit()
   }
 

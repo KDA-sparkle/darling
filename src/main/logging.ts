@@ -1,4 +1,5 @@
 import { app } from 'electron'
+import { join } from 'node:path'
 import log from 'electron-log/main'
 
 /**
@@ -63,6 +64,59 @@ export function setupLogging(): void {
 /** Log one lifecycle milestone. The last one printed shows where a crash hit. */
 export function logStep(step: string): void {
   log.info(`[step] ${step}`)
+}
+
+/** A per-module logger: writes to its own file AND to the global main.log. */
+export interface ModuleLog {
+  info(msg: string, ...extra: unknown[]): void
+  warn(msg: string, ...extra: unknown[]): void
+  error(msg: string, ...extra: unknown[]): void
+  /** Mirror a UI-console line (level may be 'ok'/'info'/'warn'/'error'/'debug'). */
+  write(level: string, msg: string): void
+}
+
+const moduleLoggers = new Map<string, ModuleLog>()
+
+/**
+ * One log file per "type of software" (module), at %APPDATA%/Darling/logs/<name>.log,
+ * so a bug in e.g. Quest Farm can be sent as questfarm.log alone. Every line is
+ * ALSO mirrored into the global main.log (prefixed [name]) for the full picture.
+ */
+export function moduleLog(name: string): ModuleLog {
+  const existing = moduleLoggers.get(name)
+  if (existing) return existing
+
+  const inst = log.create({ logId: `darling-${name}` })
+  inst.transports.console.level = false // the global console already covers it
+  inst.transports.file.level = 'info'
+  inst.transports.file.maxSize = 2 * 1024 * 1024 // 2 MB per module then rotate
+  inst.transports.file.format = '[{y}-{m}-{d} {h}:{i}:{s}.{ms}] [{level}] {text}'
+  inst.transports.file.resolvePathFn = () => join(app.getPath('logs'), `${name}.log`)
+
+  const scoped = log.scope(name) // → main.log with a [name] label
+
+  const api: ModuleLog = {
+    info: (m, ...a) => {
+      inst.info(m, ...a)
+      scoped.info(m, ...a)
+    },
+    warn: (m, ...a) => {
+      inst.warn(m, ...a)
+      scoped.warn(m, ...a)
+    },
+    error: (m, ...a) => {
+      inst.error(m, ...a)
+      scoped.error(m, ...a)
+    },
+    write: (level, m) => {
+      const lvl =
+        level === 'ok' ? 'info' : ['info', 'warn', 'error', 'debug'].includes(level) ? level : 'info'
+      ;(inst as unknown as Record<string, (x: string) => void>)[lvl](m)
+      ;(scoped as unknown as Record<string, (x: string) => void>)[lvl](m)
+    }
+  }
+  moduleLoggers.set(name, api)
+  return api
 }
 
 /**

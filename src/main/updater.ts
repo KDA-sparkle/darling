@@ -44,10 +44,13 @@ export function setupUpdater(getWindow: () => BrowserWindow | null): () => void 
     emit()
   }
 
+  let startTimer: NodeJS.Timeout | null = null
+  let pollTimer: NodeJS.Timeout | null = null
+
   if (app.isPackaged) {
     autoUpdater.on('checking-for-update', () => set({ status: 'checking', error: null }))
     autoUpdater.on('update-available', (info) =>
-      set({ status: 'downloading', newVersion: info?.version ?? null, progress: 0 })
+      set({ status: 'available', newVersion: info?.version ?? null, progress: 0 })
     )
     autoUpdater.on('update-not-available', () => set({ status: 'uptodate', newVersion: null, progress: null }))
     autoUpdater.on('download-progress', (p) =>
@@ -60,10 +63,13 @@ export function setupUpdater(getWindow: () => BrowserWindow | null): () => void 
       log.error('[updater]', err)
       set({ status: 'error', error: (err as Error)?.message ?? String(err) })
     })
-    // give the window a moment, then check once at startup
-    setTimeout(() => {
+    // check shortly after startup, then keep checking live while the app runs
+    // so a release published mid-session is offered without a restart.
+    const runCheck = (): void => {
       autoUpdater.checkForUpdates().catch((e) => log.error('[updater] check failed', e))
-    }, 5000)
+    }
+    startTimer = setTimeout(runCheck, 5000)
+    pollTimer = setInterval(runCheck, 30 * 60 * 1000) // every 30 min
   }
 
   ipcMain.handle(UP.getState, () => state)
@@ -90,6 +96,8 @@ export function setupUpdater(getWindow: () => BrowserWindow | null): () => void 
   })
 
   return () => {
+    if (startTimer) clearTimeout(startTimer)
+    if (pollTimer) clearInterval(pollTimer)
     autoUpdater.removeAllListeners()
     ipcMain.removeHandler(UP.getState)
     ipcMain.removeHandler(UP.check)

@@ -11,6 +11,7 @@ import {
   type OnState
 } from '@shared/onliner'
 import Onliner from './onliner.js'
+import { moduleLog } from '../../logging'
 
 // Shape of the js driver instance (it is untyped JS; mirror what we call).
 interface DriverProfile {
@@ -127,9 +128,11 @@ export function setupOnliner(getWindow: () => BrowserWindow | null): () => void 
     if (win && !win.isDestroyed()) win.webContents.send(ON.event, state())
   }
 
+  const flog = moduleLog('onliner')
   driver.on('log', (entry: OnLog) => {
     logs.push(entry)
     if (logs.length > 400) logs = logs.slice(-300)
+    flog.write(entry.level, entry.tag ? `[${entry.tag}] ${entry.text}` : entry.text)
     emit()
   })
   driver.on('accounts', (list: OnAccount[]) => {

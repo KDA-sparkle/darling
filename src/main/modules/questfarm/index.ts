@@ -12,6 +12,7 @@ import {
 } from '@shared/questfarm'
 import { revealEntry, revealEntrySecret, setEntrySecret } from '../../vault'
 import { fetchClearance } from '../../token-login'
+import { moduleLog } from '../../logging'
 // Vendored, pure-fetch logic from the original "discordquest farm token" project.
 // The module exposes { QuestManager, DiscordAPI, USER_AGENT } as ESM named exports.
 import { QuestManager as QuestManagerRaw, DiscordAPI as DiscordAPIRaw } from './questManager.js'
@@ -90,10 +91,12 @@ export function setupQuestFarm(getWindow: () => BrowserWindow | null): () => voi
     if (win && !win.isDestroyed()) win.webContents.send(QF2.event, payload)
   }
 
+  const flog = moduleLog('questfarm')
   const pushLog = (level: string, msg: string): void => {
     const l: QfLog = { level, msg, at: Date.now() }
     logs.push(l)
     if (logs.length > 400) logs = logs.slice(-300)
+    flog.write(level, msg)
     emit({ kind: 'log', log: l })
   }
 
@@ -134,8 +137,10 @@ export function setupQuestFarm(getWindow: () => BrowserWindow | null): () => voi
 
   const attach = (m: QuestManagerInstance): void => {
     m.on('log', (l) => {
-      logs.push(l as QfLog)
+      const entry = l as QfLog
+      logs.push(entry)
       if (logs.length > 400) logs = logs.slice(-300)
+      flog.write(entry.level, entry.msg)
       emit({ kind: 'log', log: l })
     })
     m.on('quests', (q) => {

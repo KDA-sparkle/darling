@@ -4,6 +4,7 @@ import { app, BrowserWindow, ipcMain } from 'electron'
 import { AB, type AbLog, type AbState, type AbTask, type AbUser } from '@shared/autobump'
 import { revealEntry } from '../../vault'
 import Bumper from './bumper.js'
+import { moduleLog } from '../../logging'
 
 export function setupAutoBump(getWindow: () => BrowserWindow | null): () => void {
   const dir = join(app.getPath('userData'), 'autobump')
@@ -37,8 +38,10 @@ export function setupAutoBump(getWindow: () => BrowserWindow | null): () => void
     }, 300)
   }
 
+  const flog = moduleLog('autobump')
   bumper.on('log', (entry: AbLog) => {
     logs = [...logs, entry].slice(-300)
+    flog.write(entry.level, entry.task ? `[${entry.task}] ${entry.text}` : entry.text)
     send(AB.log, entry)
   })
   bumper.on('tasks', (tasks: AbTask[]) => {

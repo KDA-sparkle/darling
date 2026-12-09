@@ -22,6 +22,7 @@ import {
   type SkOnboarding,
   SK_CH
 } from '@shared/serverkit'
+import { moduleLog } from '../../logging'
 
 const API = 'https://discord.com/api/v10'
 const ADMIN = 1n << 3n
@@ -37,9 +38,11 @@ export function setupServerStudio(getWindow: () => BrowserWindow | null): () => 
   let busy = false
   let log: string[] = []
 
+  const flog = moduleLog('serverstudio')
   const pushLog = (s: string): void => {
     log.push(`${new Date().toLocaleTimeString()} · ${s}`)
     if (log.length > 200) log = log.slice(-150)
+    flog.write('info', s)
   }
 
   const state = (): SkState => ({
