@@ -212,12 +212,11 @@ export function setupQuestFarm(getWindow: () => BrowserWindow | null): () => voi
       token = t
       user = me.username ?? null
       pushLog('ok', `connecté : ${user ?? '?'} (token …${t.slice(-4)} accepté)`)
-      // Instantly grab the account's browser context (cf_clearance) in the
-      // background, unless we already have a cookie (saved account or pasted by
-      // hand). Fire-and-forget so the connect stays instant; the fetch is
-      // guarded against concurrent/looping runs and uses an isolated temp
-      // session, so the old logout/token-change loop can't recur.
-      if (!sessCookie.trim()) void autoFetchCookie()
+      // We deliberately do NOT auto-fetch the cookie on connect. It only ever
+      // returned "device" cookies (useless for the quests API), opened an extra
+      // discord.com window on every connect, and historically caused a
+      // logout/token-change loop. Cookies are strictly opt-in now: the manual
+      // "fetch cookie" button, or a cf_clearance pasted into the vault.
       return { ok: true, user: user ?? undefined }
     } catch (err) {
       return { ok: false, error: (err as Error).message }
