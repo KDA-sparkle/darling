@@ -35,6 +35,13 @@ export interface SkRole {
 /** Discord channel types we surface. */
 export const SK_CH = { category: 4, text: 0, voice: 2, news: 5, stage: 13, forum: 15 } as const
 
+/** A per-channel permission overwrite (role or member), as Discord returns it. */
+export interface SkChannelOverwrite {
+  targetId: string
+  type: number // 0 role, 1 member
+  allow: string
+  deny: string
+}
 export interface SkChannel {
   id: string
   type: number
@@ -42,6 +49,7 @@ export interface SkChannel {
   parentId: string | null
   position: number
   topic: string | null
+  overwrites: SkChannelOverwrite[]
 }
 
 export interface SkStructure {

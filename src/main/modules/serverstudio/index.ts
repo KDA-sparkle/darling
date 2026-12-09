@@ -202,7 +202,15 @@ export function setupServerStudio(getWindow: () => BrowserWindow | null): () => 
           name: String(c.name ?? ''),
           parentId: c.parent_id ? String(c.parent_id) : null,
           position: Number(c.position ?? 0),
-          topic: (c.topic as string) ?? null
+          topic: (c.topic as string) ?? null,
+          overwrites: Array.isArray(c.permission_overwrites)
+            ? (c.permission_overwrites as Record<string, unknown>[]).map((o) => ({
+                targetId: String(o.id),
+                type: Number(o.type ?? 0),
+                allow: String(o.allow ?? '0'),
+                deny: String(o.deny ?? '0')
+              }))
+            : []
         })
       )
       roles.sort((a, b) => b.position - a.position)

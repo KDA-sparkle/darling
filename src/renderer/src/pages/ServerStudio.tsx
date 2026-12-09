@@ -7,6 +7,7 @@ import {
   Compass,
   Copy,
   FolderPlus,
+  Grid3x3,
   Hash,
   Link2,
   Loader2,
@@ -56,6 +57,7 @@ type Tab =
   | 'tree'
   | 'roles'
   | 'perms'
+  | 'matrix'
   | 'channels'
   | 'members'
   | 'events'
@@ -398,6 +400,147 @@ function PermsTab({ s }: { s: SkState }): ReactNode {
           </button>
         </div>
       )}
+    </Card>
+  )
+}
+
+// -------------------------------------------------------------- perm matrix
+/** Resolve a role's current tri-state for one permission bit on one channel. */
+function cellState(ch: SkChannel, roleId: string, bit: bigint): TriState {
+  const ow = ch.overwrites.find((o) => o.targetId === roleId && o.type === 0)
+  if (!ow) return 'inherit'
+  if (permHas(ow.allow, bit)) return 'allow'
+  if (permHas(ow.deny, bit)) return 'deny'
+  return 'inherit'
+}
+
+function MatrixTab({ s }: { s: SkState }): ReactNode {
+  const channels = (s.structure?.channels ?? []).filter((c) => c.type !== SK_CH.category)
+  const roles = s.structure?.roles ?? []
+  const chPerms = useMemo(() => SK_PERMS.filter((p) => p.channel), [])
+  const [permKey, setPermKey] = useState(chPerms[0]?.key ?? '')
+  // optimistic overrides keyed by `${channelId}:${roleId}` until a refresh lands
+  const [pending, setPending] = useState<Record<string, TriState>>({})
+  const [busyCell, setBusyCell] = useState<string | null>(null)
+
+  const perm = chPerms.find((p) => p.key === permKey) ?? chPerms[0]
+
+  const cycle = async (ch: SkChannel, roleId: string): Promise<void> => {
+    if (!perm) return
+    const cellKey = `${ch.id}:${roleId}`
+    const current = pending[cellKey] ?? cellState(ch, roleId, perm.bit)
+    const next: TriState = current === 'inherit' ? 'allow' : current === 'allow' ? 'deny' : 'inherit'
+
+    // merge into any existing overwrite so OTHER permission bits are preserved
+    const ow = ch.overwrites.find((o) => o.targetId === roleId && o.type === 0)
+    let allow = ow?.allow ?? '0'
+    let deny = ow?.deny ?? '0'
+    allow = permToggle(allow, perm.bit, next === 'allow')
+    deny = permToggle(deny, perm.bit, next === 'deny')
+
+    setPending((p) => ({ ...p, [cellKey]: next }))
+    setBusyCell(cellKey)
+    const r = await window.serverstudio.setOverwrite({ channelId: ch.id, targetId: roleId, allow, deny })
+    setBusyCell(null)
+    if (!r.ok) {
+      // revert optimistic state on failure
+      setPending((p) => {
+        const n = { ...p }
+        delete n[cellKey]
+        return n
+      })
+      return
+    }
+    // reconcile real overwrites from Discord, then drop the optimistic entry
+    await window.serverstudio.refresh()
+    setPending((p) => {
+      const n = { ...p }
+      delete n[cellKey]
+      return n
+    })
+  }
+
+  if (!perm) return <EmptyState text="Aucune permission de salon disponible." />
+
+  const glyph = (v: TriState): string => (v === 'allow' ? '✓' : v === 'deny' ? '✕' : '—')
+  const tone = (v: TriState): string =>
+    v === 'allow'
+      ? 'bg-ok/15 text-ok hover:bg-ok/25'
+      : v === 'deny'
+        ? 'bg-danger/15 text-danger hover:bg-danger/25'
+        : 'text-faint hover:bg-raised/60'
+
+  return (
+    <Card>
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2 text-[13px] font-semibold text-ink">
+          <Grid3x3 className="size-4 text-accent" /> Matrice des permissions
+        </div>
+        <select className="input max-w-[240px]" value={permKey} onChange={(e) => setPermKey(e.target.value)}>
+          {chPerms.map((p) => (
+            <option key={p.key} value={p.key}>
+              {p.label}
+            </option>
+          ))}
+        </select>
+      </div>
+      <p className="mb-3 text-[12px] text-faint">
+        Clique une case pour alterner hériter (—) → autoriser (✓) → refuser (✕). La modification
+        s’applique au salon aussitôt.
+      </p>
+
+      <div className="overflow-auto rounded-lg border border-line/10">
+        <table className="w-full border-collapse text-[12px]">
+          <thead>
+            <tr className="bg-raised/50">
+              <th className="sticky left-0 z-10 min-w-[160px] bg-raised/90 px-3 py-2 text-left font-medium text-muted">
+                Salon
+              </th>
+              {roles.map((r) => (
+                <th key={r.id} className="px-2 py-2 text-center font-medium text-muted" title={r.name}>
+                  <span className="block max-w-[72px] truncate">{r.name}</span>
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {channels.map((ch) => (
+              <tr key={ch.id} className="border-t border-line/[0.06]">
+                <td className="sticky left-0 z-10 bg-base/90 px-3 py-1.5 font-medium text-ink">
+                  <span className="flex items-center gap-1.5">
+                    {ch.type === SK_CH.voice ? (
+                      <Volume2 className="size-3.5 text-faint" />
+                    ) : (
+                      <Hash className="size-3.5 text-faint" />
+                    )}
+                    <span className="max-w-[140px] truncate">{ch.name}</span>
+                  </span>
+                </td>
+                {roles.map((r) => {
+                  const cellKey = `${ch.id}:${r.id}`
+                  const v = pending[cellKey] ?? cellState(ch, r.id, perm.bit)
+                  return (
+                    <td key={r.id} className="px-1 py-1 text-center">
+                      <button
+                        className={cx(
+                          'mx-auto grid size-7 place-items-center rounded-md font-semibold transition',
+                          tone(v),
+                          busyCell === cellKey && 'opacity-50'
+                        )}
+                        disabled={busyCell === cellKey}
+                        onClick={() => cycle(ch, r.id)}
+                        title={`${ch.name} · ${r.name}`}
+                      >
+                        {busyCell === cellKey ? <Loader2 className="size-3.5 animate-spin" /> : glyph(v)}
+                      </button>
+                    </td>
+                  )
+                })}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </Card>
   )
 }
@@ -1540,6 +1683,7 @@ export function ServerStudio(): ReactNode {
               { value: 'tree', label: 'Architecture' },
               { value: 'roles', label: 'Rôles' },
               { value: 'perms', label: 'Permissions' },
+              { value: 'matrix', label: 'Matrice' },
               { value: 'channels', label: 'Channels' },
               { value: 'members', label: 'Membres' },
               { value: 'events', label: 'Événements' },
@@ -1554,6 +1698,7 @@ export function ServerStudio(): ReactNode {
           {tab === 'tree' && <TreeTab s={s} />}
           {tab === 'roles' && <RolesTab s={s} />}
           {tab === 'perms' && <PermsTab s={s} />}
+          {tab === 'matrix' && <MatrixTab s={s} />}
           {tab === 'channels' && <ChannelsTab s={s} />}
           {tab === 'members' && <MembersTab s={s} />}
           {tab === 'events' && <EventsTab s={s} />}

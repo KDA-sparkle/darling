@@ -1,10 +1,11 @@
 import type { ReactNode } from 'react'
-import { useState } from 'react'
-import { Eye, EyeOff, KeyRound, Plus, Trash2, ShieldAlert } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { Eye, EyeOff, KeyRound, Plus, Trash2, ShieldAlert, FolderOpen, Copy, RefreshCw, FileText } from 'lucide-react'
 import { useApp } from '../lib/store'
 import { cx } from '../lib/format'
 import { Card, Row, SectionTitle, Segmented, Toggle } from '../components/ui'
 import { ACCENTS, LANGS, THEMES, type Accent } from '@shared/settings'
+import type { UpState } from '@shared/updater'
 
 function AccentPicker(): ReactNode {
   const { settings, updateSettings } = useApp()
@@ -133,6 +134,83 @@ function Vault(): ReactNode {
   )
 }
 
+function Diagnostics(): ReactNode {
+  const { t } = useApp()
+  const [state, setState] = useState<UpState | null>(null)
+  const [copied, setCopied] = useState(false)
+  const [checking, setChecking] = useState(false)
+
+  useEffect(() => {
+    let alive = true
+    window.updater.getState().then((s) => alive && setState(s))
+    const off = window.updater.onEvent(setState)
+    return () => {
+      alive = false
+      off()
+    }
+  }, [])
+
+  const copyPath = async (): Promise<void> => {
+    if (!state?.logFile) return
+    await navigator.clipboard.writeText(state.logFile)
+    setCopied(true)
+    window.setTimeout(() => setCopied(false), 1800)
+  }
+
+  const check = async (): Promise<void> => {
+    setChecking(true)
+    const s = await window.updater.check()
+    setState(s)
+    setChecking(false)
+  }
+
+  const isDev = state?.status === 'dev'
+
+  return (
+    <Card>
+      <SectionTitle title={t('set.diag')} hint={t('set.diag.desc')} />
+
+      <div className="space-y-3">
+        <Row label={t('set.diag.version')}>
+          <span className="font-mono text-[12.5px] text-ink">{state?.currentVersion ?? '…'}</span>
+        </Row>
+
+        <div className="rounded-lg border border-line/10 bg-raised/40 p-3">
+          <div className="mb-1 flex items-center gap-2 text-[11px] font-medium uppercase tracking-wide text-faint">
+            <FileText className="size-3.5" /> {t('set.diag.path')}
+          </div>
+          <div className="break-all font-mono text-[11.5px] text-muted">
+            {state?.logFile ?? t('set.diag.nolog')}
+          </div>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <button
+              className="btn-primary"
+              disabled={!state?.logFile}
+              onClick={() => window.updater.openLogs()}
+            >
+              <FolderOpen className="size-4" /> {t('set.diag.open')}
+            </button>
+            <button className="btn-quiet" disabled={!state?.logFile} onClick={copyPath}>
+              <Copy className="size-4" /> {copied ? t('set.diag.copied') : t('set.diag.copy')}
+            </button>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button className="btn-quiet" disabled={checking || isDev} onClick={check}>
+            <RefreshCw className={cx('size-4', checking && 'animate-spin')} />
+            {checking ? t('set.diag.checking') : t('set.diag.check')}
+          </button>
+          {isDev && <span className="text-[12px] text-faint">{t('set.diag.dev')}</span>}
+          {state?.status === 'uptodate' && (
+            <span className="text-[12px] text-ok">{t('set.diag.uptodate')}</span>
+          )}
+        </div>
+      </div>
+    </Card>
+  )
+}
+
 export function SettingsPage(): ReactNode {
   const { t, settings, updateSettings } = useApp()
   return (
@@ -172,6 +250,8 @@ export function SettingsPage(): ReactNode {
       </Card>
 
       <Vault />
+
+      <Diagnostics />
 
       <Card>
         <SectionTitle title={t('set.about')} />
