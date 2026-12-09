@@ -1,6 +1,6 @@
 # Darling ♡
 
-An all-in-one desktop app (Electron + React + TypeScript + Tailwind) that bundles seven
+An all-in-one desktop app (Electron + React + TypeScript + Tailwind) that bundles eleven
 Discord tools behind **one unified, themeable shell** — a frameless window with a
 sidebar, a custom title bar, a sober default theme and a toggleable **yandere** skin.
 
@@ -36,9 +36,11 @@ sidebar, a custom title bar, a sober default theme and a toggleable **yandere** 
 
 ### ⚠️ Read first
 
-Three of the six modules (**Quest Farm**, **Badges**, **Auto-Bump**) act on your account
-with your **user token**. That is a *selfbot*, it is **against Discord's Terms of Service**,
-and it can get your account **banned**. Use a secondary account, and use at your own risk.
+Four of the modules (**Quest Farm**, **Badges**, **Auto-Bump**, **Token Onliner**) act on
+your account with your **user token**. That is a *selfbot*, it is **against Discord's Terms
+of Service**, and it can get your account **banned**. Use a secondary account, and use at
+your own risk. The **Username Checker** does not use any account, but it hammers Discord's
+registration endpoint (ToS-aggressive — your IP may get temporarily rate-limited).
 Everything runs locally on your machine — no data is sent anywhere.
 
 ### ✨ Features
@@ -57,17 +59,21 @@ Everything runs locally on your machine — no data is sent anywhere.
   window (nothing is kept) **or** import from the installed Discord client. See
   [Token safety](#token-safety).
 
-### 🧩 Modules (7 / 7)
+### 🧩 Modules (11 / 11)
 
 | Module | What it does | Token? | Status |
 |---|---|---|---|
 | Quest Tracker | Track and plan Discord quests | no | ✅ ready |
 | Activity (RPC) | Manage/simulate Rich Presence via your own app over local RPC | no | ✅ ready |
 | Fake Games | Make Discord show you "playing" a game (launches a tiny stub exe) | no | ✅ ready |
+| DB Search | Search a word across every file in a folder (local, recursive) | no | ✅ ready |
 | Twitch Notif | Announce in your servers when a Twitch channel goes live (**real bot** + Twitch API, no ban risk) | no | ✅ ready |
+| Greeter | Welcome bot — a **real Discord bot** greets every new member (random message, optional mention, auto-delete) | no | ✅ ready |
+| Username Checker | Bulk-check Discord username availability via the register endpoint (no account used; ToS-aggressive) | no | ✅ ready |
 | Quest Farm | Farm quest progress on your account | **yes** | ✅ ready |
 | Badges | Spoof activity/"badge" progress (ported from Python) | **yes** | ✅ ready |
 | Auto-Bump | Auto-run bump slash-commands on a schedule | **yes** | ✅ ready |
+| Token Onliner | Log a batch of selfbot accounts in and keep them online with a randomised profile (name/bio/pronouns/avatar/activity) | **yes** | ✅ ready |
 
 ### 🔒 Token safety
 
@@ -123,10 +129,12 @@ or connected to Discord Inc. You are solely responsible for how you use it.
 
 ### ⚠️ À lire d'abord
 
-Trois des six modules (**Quest Farm**, **Badges**, **Auto-Bump**) agissent sur ton compte
-avec ton **token utilisateur**. C'est un *selfbot*, c'est **contraire aux Conditions
-d'utilisation de Discord**, et ça peut faire **bannir** ton compte. Utilise un compte
-secondaire, à tes risques et périls. Tout fonctionne **localement** sur ta machine —
+Quatre des modules (**Quest Farm**, **Badges**, **Auto-Bump**, **Token Onliner**) agissent
+sur ton compte avec ton **token utilisateur**. C'est un *selfbot*, c'est **contraire aux
+Conditions d'utilisation de Discord**, et ça peut faire **bannir** ton compte. Utilise un
+compte secondaire, à tes risques et périls. Le **Checker de pseudos** n'utilise aucun compte,
+mais il sollicite en boucle l'endpoint d'inscription de Discord (agressif vis-à-vis des CGU —
+ton IP peut être temporairement limitée). Tout fonctionne **localement** sur ta machine —
 aucune donnée n'est envoyée nulle part.
 
 ### ✨ Fonctionnalités
@@ -146,17 +154,21 @@ aucune donnée n'est envoyée nulle part.
   connexion Discord éphémère (rien n'est conservé) **ou** l'import depuis le client Discord
   installé. Voir [Sécurité du token](#sécurité-du-token).
 
-### 🧩 Modules (7 / 7)
+### 🧩 Modules (11 / 11)
 
 | Module | Rôle | Token ? | État |
 |---|---|---|---|
 | Quest Tracker | Suivre et planifier les quêtes Discord | non | ✅ prêt |
 | Activity (RPC) | Gérer/simuler la Rich Presence via ta propre app en RPC local | non | ✅ prêt |
 | Fake Games | Afficher que tu « joues » à un jeu (lance un petit exe stub) | non | ✅ prêt |
+| Recherche DB | Chercher un mot dans tous les fichiers d'un dossier (local, récursif) | non | ✅ prêt |
 | Twitch Notif | Prévient tes serveurs quand une chaîne Twitch passe en live (**vrai bot** + API Twitch, aucun risque de ban) | non | ✅ prêt |
+| Greeter | Bot de bienvenue — un **vrai bot Discord** accueille chaque nouveau membre (message aléatoire, mention optionnelle, suppression auto) | non | ✅ prêt |
+| Checker de pseudos | Tester en masse la dispo de pseudos Discord via l'endpoint d'inscription (aucun compte utilisé ; agressif CGU) | non | ✅ prêt |
 | Quest Farm | Farmer la progression des quêtes sur ton compte | **oui** | ✅ prêt |
 | Badges | Simuler la progression d'activité/« badges » (porté depuis Python) | **oui** | ✅ prêt |
 | Auto-Bump | Lancer automatiquement les commandes bump selon un planning | **oui** | ✅ prêt |
+| Token Onliner | Connecter un lot de comptes selfbot et les garder en ligne avec un profil tiré au hasard (nom/bio/pronoms/avatar/activité) | **oui** | ✅ prêt |
 
 ### 🔒 Sécurité du token
 
