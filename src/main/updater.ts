@@ -46,6 +46,7 @@ export function setupUpdater(getWindow: () => BrowserWindow | null): () => void 
 
   let startTimer: NodeJS.Timeout | null = null
   let pollTimer: NodeJS.Timeout | null = null
+  let focusHandler: (() => void) | null = null
 
   if (app.isPackaged) {
     autoUpdater.on('checking-for-update', () => set({ status: 'checking', error: null }))
@@ -63,13 +64,21 @@ export function setupUpdater(getWindow: () => BrowserWindow | null): () => void 
       log.error('[updater]', err)
       set({ status: 'error', error: (err as Error)?.message ?? String(err) })
     })
-    // check shortly after startup, then keep checking live while the app runs
-    // so a release published mid-session is offered without a restart.
+    // Check shortly after startup, then keep checking live while the app runs:
+    // every 10 min, AND whenever the window regains focus (throttled). A release
+    // published mid-session is thus picked up within minutes without a restart.
+    let lastCheck = 0
     const runCheck = (): void => {
+      lastCheck = Date.now()
       autoUpdater.checkForUpdates().catch((e) => log.error('[updater] check failed', e))
     }
-    startTimer = setTimeout(runCheck, 5000)
-    pollTimer = setInterval(runCheck, 30 * 60 * 1000) // every 30 min
+    const maybeCheck = (): void => {
+      if (Date.now() - lastCheck > 3 * 60 * 1000) runCheck() // throttle: 3 min min gap
+    }
+    startTimer = setTimeout(runCheck, 4000)
+    pollTimer = setInterval(runCheck, 10 * 60 * 1000) // every 10 min
+    app.on('browser-window-focus', maybeCheck)
+    focusHandler = maybeCheck
   }
 
   ipcMain.handle(UP.getState, () => state)
@@ -98,6 +107,7 @@ export function setupUpdater(getWindow: () => BrowserWindow | null): () => void 
   return () => {
     if (startTimer) clearTimeout(startTimer)
     if (pollTimer) clearInterval(pollTimer)
+    if (focusHandler) app.removeListener('browser-window-focus', focusHandler)
     autoUpdater.removeAllListeners()
     ipcMain.removeHandler(UP.getState)
     ipcMain.removeHandler(UP.check)
