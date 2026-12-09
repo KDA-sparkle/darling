@@ -1,20 +1,22 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Home, Search, Settings as SettingsIcon } from 'lucide-react'
+import { Home, Search, Settings as SettingsIcon, Palette, Languages, FileText, DownloadCloud } from 'lucide-react'
 import { useApp } from '../lib/store'
 import { cx } from '../lib/format'
 import { visibleModules } from '@shared/modules'
+import { THEMES } from '@shared/settings'
 import { ModuleIcon } from './ModuleIcon'
-import type { Route } from '../lib/store'
 
 interface Command {
-  route: Route
+  id: string
   label: string
   hint: string
   icon: ReactNode
+  group: string
+  run: () => void
 }
 
 export function CommandPalette(): ReactNode {
-  const { t, navigate, settings, yandere } = useApp()
+  const { t, navigate, settings, updateSettings, yandere } = useApp()
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
   const [index, setIndex] = useState(0)
@@ -45,18 +47,56 @@ export function CommandPalette(): ReactNode {
   }, [open])
 
   const commands = useMemo<Command[]>(() => {
-    const base: Command[] = [
-      { route: 'dashboard', label: t('nav.dashboard'), hint: '', icon: <Home className="size-4" /> },
-      { route: 'settings', label: t('nav.settings'), hint: '', icon: <SettingsIcon className="size-4" /> }
+    const go = (route: Parameters<typeof navigate>[0]) => (): void => navigate(route)
+    const nav: Command[] = [
+      { id: 'dashboard', label: t('nav.dashboard'), hint: '', icon: <Home className="size-4" />, group: t('cmd.group.nav'), run: go('dashboard') },
+      { id: 'settings', label: t('nav.settings'), hint: '', icon: <SettingsIcon className="size-4" />, group: t('cmd.group.nav'), run: go('settings') }
     ]
-    const mods = visibleModules(settings.hiddenModules, settings.moduleOrder).map((m) => ({
-      route: m.id as Route,
+    const mods: Command[] = visibleModules(settings.hiddenModules, settings.moduleOrder).map((m) => ({
+      id: m.id,
       label: t(m.nameKey),
       hint: t(m.descKey),
-      icon: <ModuleIcon name={m.icon} className="size-4" />
+      icon: <ModuleIcon name={m.icon} className="size-4" />,
+      group: t('cmd.group.modules'),
+      run: go(m.id as Parameters<typeof navigate>[0])
     }))
-    return [...base, ...mods]
-  }, [t, settings.hiddenModules, settings.moduleOrder])
+    // Action commands: do things, not just navigate.
+    const themeActions: Command[] = THEMES.map((th) => ({
+      id: `theme-${th}`,
+      label: `${t('set.theme')} : ${t(`set.theme.${th}`)}`,
+      hint: t('cmd.action.theme'),
+      icon: <Palette className="size-4" />,
+      group: t('cmd.group.actions'),
+      run: () => updateSettings({ theme: th })
+    }))
+    const actions: Command[] = [
+      {
+        id: 'lang-toggle',
+        label: `${t('set.language')} : ${settings.lang === 'fr' ? 'English' : 'Français'}`,
+        hint: t('cmd.action.lang'),
+        icon: <Languages className="size-4" />,
+        group: t('cmd.group.actions'),
+        run: () => updateSettings({ lang: settings.lang === 'fr' ? 'en' : 'fr' })
+      },
+      {
+        id: 'open-logs',
+        label: t('set.diag.open'),
+        hint: t('set.diag'),
+        icon: <FileText className="size-4" />,
+        group: t('cmd.group.actions'),
+        run: () => void window.updater.openLogs()
+      },
+      {
+        id: 'check-update',
+        label: t('set.diag.check'),
+        hint: t('set.diag'),
+        icon: <DownloadCloud className="size-4" />,
+        group: t('cmd.group.actions'),
+        run: () => void window.updater.check()
+      }
+    ]
+    return [...nav, ...mods, ...themeActions, ...actions]
+  }, [t, navigate, updateSettings, settings.hiddenModules, settings.moduleOrder, settings.lang])
 
   const results = useMemo(() => {
     const q = query.trim().toLowerCase()
@@ -70,7 +110,7 @@ export function CommandPalette(): ReactNode {
 
   const run = (c: Command | undefined): void => {
     if (!c) return
-    navigate(c.route)
+    c.run()
     setOpen(false)
   }
 
@@ -124,26 +164,35 @@ export function CommandPalette(): ReactNode {
           {results.length === 0 ? (
             <p className="px-3 py-6 text-center text-[13px] text-faint">{t('cmd.empty')}</p>
           ) : (
-            results.map((c, i) => (
-              <button
-                key={c.route}
-                data-i={i}
-                onMouseEnter={() => setIndex(i)}
-                onClick={() => run(c)}
-                className={cx(
-                  'flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left transition-colors',
-                  i === index ? 'bg-accent/[0.14]' : 'hover:bg-white/[0.04]'
-                )}
-              >
-                <span className={cx('grid size-7 shrink-0 place-items-center rounded-md', i === index ? 'text-accent' : 'text-faint')}>
-                  {c.icon}
-                </span>
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-[13px] font-medium text-ink">{c.label}</span>
-                  {c.hint && <span className="block truncate text-[11px] text-faint">{c.hint}</span>}
-                </span>
-              </button>
-            ))
+            results.map((c, i) => {
+              const showHeader = i === 0 || results[i - 1]?.group !== c.group
+              return (
+                <div key={c.id}>
+                  {showHeader && (
+                    <div className="px-3 pb-1 pt-2 text-[10px] font-semibold uppercase tracking-wide text-faint">
+                      {c.group}
+                    </div>
+                  )}
+                  <button
+                    data-i={i}
+                    onMouseEnter={() => setIndex(i)}
+                    onClick={() => run(c)}
+                    className={cx(
+                      'flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left transition-colors',
+                      i === index ? 'bg-accent/[0.14]' : 'hover:bg-white/[0.04]'
+                    )}
+                  >
+                    <span className={cx('grid size-7 shrink-0 place-items-center rounded-md', i === index ? 'text-accent' : 'text-faint')}>
+                      {c.icon}
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-[13px] font-medium text-ink">{c.label}</span>
+                      {c.hint && <span className="block truncate text-[11px] text-faint">{c.hint}</span>}
+                    </span>
+                  </button>
+                </div>
+              )
+            })
           )}
         </div>
 
