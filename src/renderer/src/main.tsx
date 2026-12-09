@@ -1,12 +1,60 @@
-import type { ReactNode } from 'react'
+import type { ErrorInfo, ReactNode } from 'react'
 import './styles.css'
-import { StrictMode, useEffect, useState } from 'react'
+import { Component, StrictMode, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { AppProvider } from './lib/store'
 import { YanLifeProvider } from './lib/yanlife'
 import { Shell } from './components/Shell'
 import type { AppInfo, VaultEntryMeta } from '@shared/ipc'
 import type { Settings } from '@shared/settings'
+
+// ---- global renderer error capture -----------------------------------------
+// console.error is mirrored into the main log file via electron-log's
+// spyRendererConsole, so these two handlers make silent renderer crashes land
+// in %APPDATA%/Darling/logs/main.log instead of leaving it empty.
+window.addEventListener('error', (e) => {
+  console.error('[renderer:error]', e.message, e.error?.stack ?? '', `${e.filename}:${e.lineno}:${e.colno}`)
+})
+window.addEventListener('unhandledrejection', (e) => {
+  const r = e.reason
+  console.error('[renderer:unhandledrejection]', r?.stack ?? r?.message ?? String(r))
+})
+
+// ---- React error boundary ---------------------------------------------------
+class ErrorBoundary extends Component<{ children: ReactNode }, { error: Error | null }> {
+  override state = { error: null as Error | null }
+  static getDerivedStateFromError(error: Error): { error: Error } {
+    return { error }
+  }
+  override componentDidCatch(error: Error, info: ErrorInfo): void {
+    console.error('[renderer:react]', error.stack ?? error.message, info.componentStack ?? '')
+  }
+  override render(): ReactNode {
+    if (!this.state.error) return this.props.children
+    return (
+      <div className="flex h-full flex-col items-center justify-center gap-4 p-8 text-center">
+        <div className="max-w-md">
+          <div className="mb-1 text-[15px] font-semibold text-danger">Une erreur est survenue</div>
+          <p className="text-[12.5px] text-muted">
+            L’interface a planté. Les détails ont été enregistrés dans le journal — ouvre-le et
+            envoie-le pour qu’on corrige.
+          </p>
+          <pre className="mt-3 max-h-40 overflow-auto rounded-lg bg-black/30 p-3 text-left font-mono text-[11px] text-faint">
+            {this.state.error.message}
+          </pre>
+        </div>
+        <div className="flex gap-2">
+          <button className="btn-primary" onClick={() => window.updater.openLogs()}>
+            Ouvrir les journaux
+          </button>
+          <button className="btn-quiet" onClick={() => window.location.reload()}>
+            Recharger
+          </button>
+        </div>
+      </div>
+    )
+  }
+}
 
 function Boot(): ReactNode {
   const [data, setData] = useState<{ info: AppInfo; settings: Settings; vault: VaultEntryMeta[] } | null>(null)
@@ -42,6 +90,8 @@ function Boot(): ReactNode {
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <Boot />
+    <ErrorBoundary>
+      <Boot />
+    </ErrorBoundary>
   </StrictMode>
 )

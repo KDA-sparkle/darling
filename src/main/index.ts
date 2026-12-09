@@ -2,6 +2,7 @@ import { app, BrowserWindow, shell } from 'electron'
 import { join } from 'node:path'
 import appIcon from '../../resources/icon.png?asset'
 import { IPC } from '@shared/ipc'
+import { setupLogging, logStep, guard, log } from './logging'
 import { registerIpc } from './ipc'
 import { readSettings, writeSettings } from './store'
 import { setupTracker } from './modules/tracker'
@@ -46,6 +47,9 @@ let stopTickets: (() => void) | null = null
 let stopUpdater: (() => void) | null = null
 let stopTokenLogin: (() => void) | null = null
 
+// Logging must come first so even an early failure is captured.
+setupLogging()
+
 // Privileged custom schemes must be declared before the app is ready.
 registerActivitySchemes()
 
@@ -73,7 +77,22 @@ function createWindow(): void {
     }
   })
 
-  mainWindow.on('ready-to-show', () => mainWindow?.show())
+  mainWindow.on('ready-to-show', () => {
+    logStep('window ready-to-show')
+    mainWindow?.show()
+  })
+
+  // Surface renderer failures that otherwise leave the log empty.
+  const wc = mainWindow.webContents
+  wc.on('render-process-gone', (_e, details) =>
+    log.error(`[crash] renderer gone reason=${details.reason} exitCode=${details.exitCode}`)
+  )
+  wc.on('did-fail-load', (_e, code, desc, url) =>
+    log.error(`[renderer] did-fail-load ${code} ${desc} url=${url}`)
+  )
+  wc.on('preload-error', (_e, path, error) => log.error(`[preload] error in ${path}`, error))
+  wc.on('unresponsive', () => log.warn('[renderer] unresponsive'))
+  wc.on('responsive', () => log.info('[renderer] responsive again'))
 
   const notifyMax = (v: boolean): void => mainWindow?.webContents.send(IPC.winMaximizedChanged, v)
   mainWindow.on('maximize', () => notifyMax(true))
@@ -86,8 +105,13 @@ function createWindow(): void {
   })
 
   const devUrl = process.env['ELECTRON_RENDERER_URL']
-  if (devUrl) mainWindow.loadURL(devUrl)
-  else mainWindow.loadFile(join(__dirname, '../renderer/index.html'))
+  if (devUrl) {
+    logStep(`loading renderer (dev) ${devUrl}`)
+    mainWindow.loadURL(devUrl)
+  } else {
+    logStep('loading renderer (file)')
+    mainWindow.loadFile(join(__dirname, '../renderer/index.html'))
+  }
 }
 
 const gotLock = app.requestSingleInstanceLock()
@@ -102,27 +126,30 @@ if (!gotLock) {
   })
 
   app.whenReady().then(() => {
-    registerIpc()
-    stopTracker = setupTracker(() => mainWindow, process.env['ELECTRON_RENDERER_URL'])
-    stopActivity = setupActivity(() => mainWindow, process.env['ELECTRON_RENDERER_URL'])
-    stopFakeGames = setupFakeGames(() => mainWindow)
-    stopQuestFarm = setupQuestFarm(() => mainWindow)
-    stopAutoBump = setupAutoBump(() => mainWindow)
-    stopBadges = setupBadges(() => mainWindow)
-    stopTwitch = setupTwitch(() => mainWindow)
-    stopDbSearch = setupDbSearch(() => mainWindow)
-    stopGreeter = setupGreeter(() => mainWindow)
-    stopChecker = setupChecker(() => mainWindow)
-    stopOnliner = setupOnliner(() => mainWindow)
-    stopQuickMsg = setupQuickMsg(() => mainWindow)
-    stopEmbed = setupEmbed(() => mainWindow)
-    stopProfiles = setupProfiles(() => mainWindow)
-    stopThemes = setupThemes(() => mainWindow)
-    stopArchive = setupArchive(() => mainWindow)
-    stopServerStudio = setupServerStudio(() => mainWindow)
-    stopTickets = setupTickets(() => mainWindow)
-    stopUpdater = setupUpdater(() => mainWindow)
-    stopTokenLogin = setupTokenLogin(() => mainWindow)
+    logStep('app ready')
+    guard('ipc', () => registerIpc())
+    const rendererUrl = process.env['ELECTRON_RENDERER_URL']
+    stopTracker = guard('tracker', () => setupTracker(() => mainWindow, rendererUrl))
+    stopActivity = guard('activity', () => setupActivity(() => mainWindow, rendererUrl))
+    stopFakeGames = guard('fakegames', () => setupFakeGames(() => mainWindow))
+    stopQuestFarm = guard('questfarm', () => setupQuestFarm(() => mainWindow))
+    stopAutoBump = guard('autobump', () => setupAutoBump(() => mainWindow))
+    stopBadges = guard('badges', () => setupBadges(() => mainWindow))
+    stopTwitch = guard('twitch', () => setupTwitch(() => mainWindow))
+    stopDbSearch = guard('dbsearch', () => setupDbSearch(() => mainWindow))
+    stopGreeter = guard('greeter', () => setupGreeter(() => mainWindow))
+    stopChecker = guard('checker', () => setupChecker(() => mainWindow))
+    stopOnliner = guard('onliner', () => setupOnliner(() => mainWindow))
+    stopQuickMsg = guard('quickmsg', () => setupQuickMsg(() => mainWindow))
+    stopEmbed = guard('embed', () => setupEmbed(() => mainWindow))
+    stopProfiles = guard('profiles', () => setupProfiles(() => mainWindow))
+    stopThemes = guard('themes', () => setupThemes(() => mainWindow))
+    stopArchive = guard('archive', () => setupArchive(() => mainWindow))
+    stopServerStudio = guard('serverstudio', () => setupServerStudio(() => mainWindow))
+    stopTickets = guard('tickets', () => setupTickets(() => mainWindow))
+    stopUpdater = guard('updater', () => setupUpdater(() => mainWindow))
+    stopTokenLogin = guard('tokenlogin', () => setupTokenLogin(() => mainWindow))
+    logStep('modules ready, creating window')
     createWindow()
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) createWindow()
@@ -130,6 +157,7 @@ if (!gotLock) {
   })
 
   app.on('before-quit', () => {
+    logStep('before-quit')
     stopTracker?.()
     stopActivity?.()
     stopFakeGames?.()

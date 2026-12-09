@@ -14,15 +14,7 @@ const { autoUpdater } = pkg
  * other platforms. Surfaced to the UI via openLogs().
  */
 export function setupUpdater(getWindow: () => BrowserWindow | null): () => void {
-  // ---- logging first, so early errors are captured ----
-  log.initialize()
-  log.transports.file.level = 'info'
-  // route uncaught exceptions / rejections into the log file
-  try {
-    log.errorHandler.startCatching({ showDialog: false })
-  } catch {
-    /* older electron-log */
-  }
+  // Logging is initialised centrally in setupLogging(); here we just reuse it.
   autoUpdater.logger = log
   autoUpdater.autoDownload = true
   autoUpdater.autoInstallOnAppQuit = true
