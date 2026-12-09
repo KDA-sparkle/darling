@@ -1,6 +1,6 @@
 # Darling ♡
 
-An all-in-one desktop app (Electron + React + TypeScript + Tailwind) that bundles eleven
+An all-in-one desktop app (Electron + React + TypeScript + Tailwind) that bundles sixteen
 Discord tools behind **one unified, themeable shell** — a frameless window with a
 sidebar, a custom title bar, a sober default theme and a toggleable **yandere** skin.
 
@@ -28,7 +28,9 @@ sidebar, a custom title bar, a sober default theme and a toggleable **yandere** 
 | **Réglages · Settings**<br>![Settings](docs/screenshots/settings-sober.png) | **Réglages — yandere**<br>![Settings — yandere](docs/screenshots/settings-yandere.png) |
 | **Badges — yandere**<br>![Badges — yandere](docs/screenshots/badges-yandere.png) | **Twitch Notif**<br>![Twitch Notif](docs/screenshots/twitch-sober.png) |
 | **Greeter** (bot de bienvenue)<br>![Greeter](docs/screenshots/greeter-sober.png) | **Checker de pseudos**<br>![Username Checker](docs/screenshots/checker-sober.png) |
-| **Token Onliner**<br>![Token Onliner](docs/screenshots/onliner-sober.png) | |
+| **Token Onliner**<br>![Token Onliner](docs/screenshots/onliner-sober.png) | **Quick Messages**<br>![Quick Messages](docs/screenshots/quickmsg-sober.png) |
+| **Embed Studio**<br>![Embed Studio](docs/screenshots/embed-sober.png) | **Workspaces / Profils**<br>![Workspaces](docs/screenshots/workspaces-sober.png) |
+| **Theme Workshop**<br>![Theme Workshop](docs/screenshots/themes-sober.png) | **Archive de messages**<br>![Message Archive](docs/screenshots/archive-sober.png) |
 
 </details>
 
@@ -61,7 +63,7 @@ Everything runs locally on your machine — no data is sent anywhere.
   window (nothing is kept) **or** import from the installed Discord client. See
   [Token safety](#token-safety).
 
-### 🧩 Modules (11 / 11)
+### 🧩 Modules (16 / 16)
 
 | Module | What it does | Token? | Status |
 |---|---|---|---|
@@ -76,6 +78,11 @@ Everything runs locally on your machine — no data is sent anywhere.
 | Badges | Spoof activity/"badge" progress (ported from Python) | **yes** | ✅ ready |
 | Auto-Bump | Auto-run bump slash-commands on a schedule | **yes** | ✅ ready |
 | Token Onliner | Log a batch of selfbot accounts in and keep them online with a randomised profile (name/bio/pronouns/avatar/activity) | **yes** | ✅ ready |
+| Quick Messages | A local library of reusable message snippets — categories, search, one-click copy, JSON import/export | no | ✅ ready |
+| Embed Studio | Build Discord embeds visually with a live preview; save templates, send via webhook | no | ✅ ready |
+| Workspaces | Save and switch whole UI profiles (theme, accent, language, compact) in one click | no | ✅ ready |
+| Theme Workshop | Create custom color themes with a live full-app preview; import / export | no | ✅ ready |
+| Message Archive | Index and search your own Discord data export locally (by text, channel, date) | no | ✅ ready |
 
 ### 🔒 Token safety
 
@@ -156,7 +163,7 @@ aucune donnée n'est envoyée nulle part.
   connexion Discord éphémère (rien n'est conservé) **ou** l'import depuis le client Discord
   installé. Voir [Sécurité du token](#sécurité-du-token).
 
-### 🧩 Modules (11 / 11)
+### 🧩 Modules (16 / 16)
 
 | Module | Rôle | Token ? | État |
 |---|---|---|---|
@@ -171,6 +178,11 @@ aucune donnée n'est envoyée nulle part.
 | Badges | Simuler la progression d'activité/« badges » (porté depuis Python) | **oui** | ✅ prêt |
 | Auto-Bump | Lancer automatiquement les commandes bump selon un planning | **oui** | ✅ prêt |
 | Token Onliner | Connecter un lot de comptes selfbot et les garder en ligne avec un profil tiré au hasard (nom/bio/pronoms/avatar/activité) | **oui** | ✅ prêt |
+| Messages rapides | Une bibliothèque locale de messages réutilisables — catégories, recherche, copie en un clic, import/export JSON | non | ✅ prêt |
+| Embed Studio | Construire des embeds Discord visuellement avec un aperçu en direct ; templates, envoi par webhook | non | ✅ prêt |
+| Profils | Enregistrer et changer de profil d'interface complet (thème, accent, langue, compact) en un clic | non | ✅ prêt |
+| Theme Workshop | Créer des thèmes de couleurs personnalisés avec aperçu live sur toute l'app ; import / export | non | ✅ prêt |
+| Archive de messages | Indexer et chercher ton propre export de données Discord en local (texte, salon, date) | non | ✅ prêt |
 
 ### 🔒 Sécurité du token
 
