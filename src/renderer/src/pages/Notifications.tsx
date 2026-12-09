@@ -76,6 +76,21 @@ export function Notifications(): ReactNode {
     setByModule((prev) => ({ ...prev, [id]: items }))
   }
 
+  // The Quest Tracker exposes its own IPC bridge (window.dqm) with a different
+  // shape: tap its recent fired reminders so quest deadlines reach this feed too.
+  const absorbTracker = (st: { recentReminders?: { title?: string; body?: string; firedAt?: string }[] }): void => {
+    const items: FeedItem[] = (st.recentReminders ?? [])
+      .filter((r) => r && r.firedAt)
+      .map((r) => ({
+        module: 'tracker' as ModuleId,
+        level: 'love',
+        text: [r.title, r.body].filter(Boolean).join(' — '),
+        at: Date.parse(r.firedAt as string)
+      }))
+      .filter((f) => !Number.isNaN(f.at))
+    setByModule((prev) => ({ ...prev, tracker: items }))
+  }
+
   useEffect(() => {
     const offs: (() => void)[] = []
     for (const tap of STREAM_TAPS) {
@@ -98,6 +113,16 @@ export function Notifications(): ReactNode {
     }
     poll()
     const timer = setInterval(poll, 4000)
+    // Quest Tracker tap (separate bridge + state shape).
+    try {
+      const dqm = window.dqm
+      if (dqm) {
+        void dqm.invoke('state:get').then((st) => absorbTracker(st as never)).catch(() => {})
+        offs.push(dqm.on('state:changed', (st) => absorbTracker(st as never)))
+      }
+    } catch {
+      /* tracker bridge missing */
+    }
     return () => {
       for (const off of offs) off()
       clearInterval(timer)
@@ -155,7 +180,7 @@ export function Notifications(): ReactNode {
     setSettings((s) => ({ ...s, desktop: v }))
   }
 
-  const tappable = [...STREAM_TAPS, ...POLL_TAPS].map((x) => x.id)
+  const tappable: ModuleId[] = [...STREAM_TAPS, ...POLL_TAPS].map((x) => x.id).concat('tracker')
 
   return (
     <div className="space-y-6">
