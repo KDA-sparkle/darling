@@ -22,6 +22,7 @@ import { setupThemes } from './modules/themes'
 import { setupArchive } from './modules/archive'
 import { setupServerStudio } from './modules/serverstudio'
 import { setupTickets } from './modules/tickets'
+import { setupUpdater } from './updater'
 import { setupTokenLogin } from './token-login'
 
 let stopTracker: (() => void) | null = null
@@ -42,6 +43,7 @@ let stopThemes: (() => void) | null = null
 let stopArchive: (() => void) | null = null
 let stopServerStudio: (() => void) | null = null
 let stopTickets: (() => void) | null = null
+let stopUpdater: (() => void) | null = null
 let stopTokenLogin: (() => void) | null = null
 
 // Privileged custom schemes must be declared before the app is ready.
@@ -119,6 +121,7 @@ if (!gotLock) {
     stopArchive = setupArchive(() => mainWindow)
     stopServerStudio = setupServerStudio(() => mainWindow)
     stopTickets = setupTickets(() => mainWindow)
+    stopUpdater = setupUpdater(() => mainWindow)
     stopTokenLogin = setupTokenLogin(() => mainWindow)
     createWindow()
     app.on('activate', () => {
@@ -145,6 +148,7 @@ if (!gotLock) {
     stopArchive?.()
     stopServerStudio?.()
     stopTickets?.()
+    stopUpdater?.()
     stopTokenLogin?.()
   })
 

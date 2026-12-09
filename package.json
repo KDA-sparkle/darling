@@ -1,7 +1,7 @@
 {
   "name": "darling",
   "productName": "Darling",
-  "version": "0.29.1",
+  "version": "0.30.0",
   "description": "All-in-one desktop suite bundling the Discord quest, badge, activity and bump tools behind one unified, themeable shell.",
   "author": "kaddourdylan",
   "license": "MIT",
@@ -19,6 +19,8 @@
   },
   "dependencies": {
     "discord.js-selfbot-v13": "^3.7.1",
+    "electron-log": "^5.4.4",
+    "electron-updater": "^6.8.11",
     "ws": "^8.18.0",
     "zod": "^4.6.7"
   },

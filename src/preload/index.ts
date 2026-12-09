@@ -17,6 +17,7 @@ import { TH, type ThApi, type ThState } from '@shared/themes'
 import { MA, type MaApi } from '@shared/archive'
 import { SK, type SkApi, type SkState } from '@shared/serverkit'
 import { TK, type TkApi, type TkState } from '@shared/tickets'
+import { UP, type UpApi, type UpState } from '@shared/updater'
 import type { Api as TrackerApi, InvokeChannel, PushChannel } from '@tracker-shared/ipc'
 
 // ----------------------------------------------------------------- suite core
@@ -273,6 +274,20 @@ const tickets: TkApi = {
   }
 }
 contextBridge.exposeInMainWorld('tickets', tickets)
+
+// ------------------------------------------- Auto-updater + logs bridge
+const updater: UpApi = {
+  getState: () => ipcRenderer.invoke(UP.getState),
+  check: () => ipcRenderer.invoke(UP.check),
+  install: () => ipcRenderer.invoke(UP.install),
+  openLogs: () => ipcRenderer.invoke(UP.openLogs),
+  onEvent: (cb) => {
+    const handler = (_e: IpcRendererEvent, s: UpState): void => cb(s)
+    ipcRenderer.on(UP.event, handler)
+    return () => ipcRenderer.removeListener(UP.event, handler)
+  }
+}
+contextBridge.exposeInMainWorld('updater', updater)
 
 // ------------------------------------------- Discord Checker module bridge
 const checker: CkApi = {

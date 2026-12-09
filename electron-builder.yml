@@ -28,6 +28,10 @@ win:
       arch: [x64]
   icon: build/icon.ico
   artifactName: Darling-Setup-${version}-x64.${ext}
+publish:
+  provider: github
+  owner: KDA-sparkle
+  repo: darling
 nsis:
   oneClick: false
   perMachine: false

@@ -13,6 +13,7 @@ import type { ThApi } from '@shared/themes'
 import type { MaApi } from '@shared/archive'
 import type { SkApi } from '@shared/serverkit'
 import type { TkApi } from '@shared/tickets'
+import type { UpApi } from '@shared/updater'
 
 declare global {
   interface Window {
@@ -31,6 +32,7 @@ declare global {
     archive: MaApi
     serverstudio: SkApi
     tickets: TkApi
+    updater: UpApi
   }
 }
 
