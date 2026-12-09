@@ -106,6 +106,13 @@ export interface SkWebhook {
   url: string | null
 }
 
+export interface SkEmoji {
+  id: string
+  name: string
+  animated: boolean
+  url: string
+}
+
 export interface SkState {
   mode: SkAuthMode
   connected: boolean
@@ -134,6 +141,9 @@ export const SK = {
   createWebhook: 'sk:createWebhook',
   deleteWebhook: 'sk:deleteWebhook',
   sendWebhook: 'sk:sendWebhook',
+  listEmojis: 'sk:listEmojis',
+  createEmoji: 'sk:createEmoji',
+  deleteEmoji: 'sk:deleteEmoji',
   event: 'sk:event'
 } as const
 
@@ -154,6 +164,9 @@ export interface SkApi {
   createWebhook(channelId: string, name: string): Promise<{ ok: boolean; error?: string }>
   deleteWebhook(webhookId: string): Promise<{ ok: boolean; error?: string }>
   sendWebhook(url: string, content: string, username?: string): Promise<{ ok: boolean; error?: string }>
+  listEmojis(): Promise<SkEmoji[]>
+  createEmoji(name: string, imageDataUri: string): Promise<{ ok: boolean; error?: string }>
+  deleteEmoji(emojiId: string): Promise<{ ok: boolean; error?: string }>
   onEvent(cb: (s: SkState) => void): () => void
 }
 

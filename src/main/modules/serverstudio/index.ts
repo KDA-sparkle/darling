@@ -14,6 +14,7 @@ import {
   type SkState,
   type SkStructure,
   type SkWebhook,
+  type SkEmoji,
   SK_CH
 } from '@shared/serverkit'
 
@@ -472,6 +473,48 @@ export function setupServerStudio(getWindow: () => BrowserWindow | null): () => 
     }
   }
 
+  // ----------------------------------------------------------------- emojis
+  const listEmojis = async (): Promise<SkEmoji[]> => {
+    if (!guildId) return []
+    const r = await req(`/guilds/${guildId}/emojis`)
+    if (r.status !== 200) {
+      pushLog(`emojis : ${errMsg(r)}`)
+      emit()
+      return []
+    }
+    return (r.json as Array<Record<string, unknown>>).map((e) => ({
+      id: String(e.id),
+      name: String(e.name ?? ''),
+      animated: !!e.animated,
+      url: `https://cdn.discordapp.com/emojis/${e.id}.${e.animated ? 'gif' : 'png'}?size=64`
+    }))
+  }
+  const createEmoji = async (name: string, image: string): Promise<{ ok: boolean; error?: string }> => {
+    if (!guildId) return { ok: false, error: 'Aucun serveur' }
+    const r = await req(`/guilds/${guildId}/emojis`, { method: 'POST', body: { name, image } })
+    if (r.status >= 200 && r.status < 300) {
+      pushLog(`emoji ajouté : ${name}`)
+      emit()
+      return { ok: true }
+    }
+    const e = errMsg(r)
+    pushLog(`emoji échoué : ${e}`)
+    emit()
+    return { ok: false, error: e }
+  }
+  const deleteEmoji = async (emojiId: string): Promise<{ ok: boolean; error?: string }> => {
+    if (!guildId) return { ok: false, error: 'Aucun serveur' }
+    const r = await req(`/guilds/${guildId}/emojis/${emojiId}`, { method: 'DELETE' })
+    if (r.status >= 200 && r.status < 300) {
+      pushLog('emoji supprimé')
+      emit()
+      return { ok: true }
+    }
+    const e = errMsg(r)
+    emit()
+    return { ok: false, error: e }
+  }
+
   // ------------------------------------------------------------------- IPC
   ipcMain.handle(SK.getState, () => state())
 
@@ -509,6 +552,9 @@ export function setupServerStudio(getWindow: () => BrowserWindow | null): () => 
   ipcMain.handle(SK.sendWebhook, (_e, url: string, content: string, username?: string) =>
     sendWebhook(url, content, username)
   )
+  ipcMain.handle(SK.listEmojis, () => listEmojis())
+  ipcMain.handle(SK.createEmoji, (_e, name: string, image: string) => createEmoji(name, image))
+  ipcMain.handle(SK.deleteEmoji, (_e, emojiId: string) => deleteEmoji(emojiId))
 
   return () => {
     for (const ch of Object.values(SK)) {

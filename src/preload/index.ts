@@ -373,6 +373,9 @@ const serverstudio: SkApi = {
   createWebhook: (channelId, name) => ipcRenderer.invoke(SK.createWebhook, channelId, name),
   deleteWebhook: (webhookId) => ipcRenderer.invoke(SK.deleteWebhook, webhookId),
   sendWebhook: (url, content, username) => ipcRenderer.invoke(SK.sendWebhook, url, content, username),
+  listEmojis: () => ipcRenderer.invoke(SK.listEmojis),
+  createEmoji: (name, imageDataUri) => ipcRenderer.invoke(SK.createEmoji, name, imageDataUri),
+  deleteEmoji: (emojiId) => ipcRenderer.invoke(SK.deleteEmoji, emojiId),
   onEvent: (cb) => {
     const handler = (_e: IpcRendererEvent, s: SkState): void => cb(s)
     ipcRenderer.on(SK.event, handler)

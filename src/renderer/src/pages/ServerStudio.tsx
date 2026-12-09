@@ -12,7 +12,9 @@ import {
   RefreshCw,
   Send,
   Shield,
+  Smile,
   Trash2,
+  Upload,
   Volume2,
   Webhook
 } from 'lucide-react'
@@ -28,12 +30,13 @@ import {
   type SkAuthMode,
   type SkBlueprint,
   type SkChannel,
+  type SkEmoji,
   type SkState,
   type SkWebhook
 } from '@shared/serverkit'
 
 const hex = (n: number): string => `#${(n & 0xffffff).toString(16).padStart(6, '0')}`
-type Tab = 'tree' | 'roles' | 'perms' | 'channels' | 'webhooks' | 'blueprint'
+type Tab = 'tree' | 'roles' | 'perms' | 'channels' | 'webhooks' | 'emojis' | 'blueprint'
 
 function useSk(): [SkState | null, (s: SkState) => void] {
   const [s, setS] = useState<SkState | null>(null)
@@ -583,6 +586,120 @@ function WebhooksTab({ s }: { s: SkState }): ReactNode {
   )
 }
 
+// -------------------------------------------------------------------- emojis
+function EmojisTab({ s }: { s: SkState }): ReactNode {
+  const [emojis, setEmojis] = useState<SkEmoji[]>([])
+  const [loading, setLoading] = useState(false)
+  const [name, setName] = useState('')
+  const [dataUri, setDataUri] = useState('')
+  const [fileName, setFileName] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [msg, setMsg] = useState<string | null>(null)
+
+  const load = async (): Promise<void> => {
+    setLoading(true)
+    setEmojis(await window.serverstudio.listEmojis())
+    setLoading(false)
+  }
+  useEffect(() => {
+    void load()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [s.guildId])
+
+  const pick = (e: React.ChangeEvent<HTMLInputElement>): void => {
+    const f = e.target.files?.[0]
+    if (!f) return
+    if (f.size > 256 * 1024) {
+      setMsg('Image trop lourde (max 256 Ko).')
+      return
+    }
+    setFileName(f.name)
+    if (!name) setName(f.name.replace(/\.[^.]+$/, '').replace(/[^\w]/g, '_').slice(0, 32))
+    const reader = new FileReader()
+    reader.onload = () => setDataUri(String(reader.result))
+    reader.readAsDataURL(f)
+  }
+  const create = async (): Promise<void> => {
+    if (!name.trim() || !dataUri) return
+    setBusy(true)
+    const r = await window.serverstudio.createEmoji(name.trim(), dataUri)
+    setBusy(false)
+    if (r.ok) {
+      setName('')
+      setDataUri('')
+      setFileName('')
+      void load()
+    } else setMsg(r.error ?? 'Échec')
+  }
+  const del = async (em: SkEmoji): Promise<void> => {
+    if (!confirm(`Supprimer :${em.name}: ?`)) return
+    await window.serverstudio.deleteEmoji(em.id)
+    void load()
+  }
+
+  return (
+    <div className="grid gap-5 lg:grid-cols-[1fr_1.4fr]">
+      <Card>
+        <div className="mb-4 flex items-center gap-2 text-[13px] font-semibold text-ink">
+          <Smile className="size-4 text-accent" /> Ajouter un emoji
+        </div>
+        <div className="space-y-4">
+          <label className="flex cursor-pointer items-center justify-center gap-2 rounded-lg border border-dashed border-line/20 bg-raised/40 p-4 text-[12.5px] text-muted hover:text-ink">
+            <Upload className="size-4" />
+            {fileName || 'Choisir une image (PNG/GIF, ≤256 Ko)'}
+            <input type="file" accept="image/png,image/jpeg,image/gif" className="hidden" onChange={pick} />
+          </label>
+          {dataUri && (
+            <div className="flex items-center gap-3">
+              <img src={dataUri} alt="" className="size-12 rounded bg-black/20 object-contain" />
+              <span className="text-[12px] text-faint">aperçu</span>
+            </div>
+          )}
+          <Field label="Nom">
+            <input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="mon_emoji" />
+          </Field>
+          <button className="btn-primary w-full" disabled={busy || !name.trim() || !dataUri} onClick={create}>
+            {busy ? <Loader2 className="size-4 animate-spin" /> : <Plus className="size-4" />} Ajouter
+          </button>
+          {msg && <p className="text-[12px] text-muted">{msg}</p>}
+        </div>
+      </Card>
+
+      <Card>
+        <div className="mb-3 flex items-center justify-between">
+          <span className="text-[11px] font-semibold uppercase tracking-[0.1em] text-faint">
+            Emojis ({emojis.length})
+          </span>
+          <button className="btn-ghost !px-2 !py-1" onClick={() => void load()}>
+            {loading ? <Loader2 className="size-3.5 animate-spin" /> : <RefreshCw className="size-3.5" />}
+          </button>
+        </div>
+        {emojis.length === 0 ? (
+          <p className="py-6 text-center text-[12px] text-faint">Aucun emoji personnalisé.</p>
+        ) : (
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(68px,1fr))] gap-2">
+            {emojis.map((em) => (
+              <div
+                key={em.id}
+                className="group relative flex flex-col items-center gap-1 rounded-lg border border-line/10 p-2"
+              >
+                <img src={em.url} alt={em.name} className="size-8 object-contain" />
+                <span className="w-full truncate text-center text-[10px] text-faint">{em.name}</span>
+                <button
+                  className="btn-ghost absolute right-0.5 top-0.5 !px-1 !py-0.5 opacity-0 transition hover:!text-danger group-hover:opacity-100"
+                  onClick={() => void del(em)}
+                >
+                  <Trash2 className="size-3" />
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </Card>
+    </div>
+  )
+}
+
 // ----------------------------------------------------------------- blueprint
 function BlueprintTab(): ReactNode {
   const [text, setText] = useState('')
@@ -731,6 +848,7 @@ export function ServerStudio(): ReactNode {
               { value: 'perms', label: 'Permissions' },
               { value: 'channels', label: 'Channels' },
               { value: 'webhooks', label: 'Webhooks' },
+              { value: 'emojis', label: 'Emojis' },
               { value: 'blueprint', label: 'Blueprint' }
             ]}
           />
@@ -739,6 +857,7 @@ export function ServerStudio(): ReactNode {
           {tab === 'perms' && <PermsTab s={s} />}
           {tab === 'channels' && <ChannelsTab s={s} />}
           {tab === 'webhooks' && <WebhooksTab s={s} />}
+          {tab === 'emojis' && <EmojisTab s={s} />}
           {tab === 'blueprint' && <BlueprintTab />}
         </>
       )}
