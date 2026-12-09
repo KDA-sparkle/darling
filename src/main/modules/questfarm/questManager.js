@@ -335,7 +335,8 @@ class QuestManager extends EventEmitter {
         level: 'error',
         msg:
           `échec /quests/@me → HTTP ${st}${body ? ' · ' + body : ''}` +
-          `${this.api.cookie ? '' : ' · AUCUN cookie cf_clearance (clique « récupérer le cookie »)'}`,
+          `${this.api.cookie ? '' : ' · AUCUN cookie cf_clearance'}` +
+          `${st === 401 ? ' · 401 fréquent sur un compte MINEUR (Discord réserve les quêtes aux comptes adultes)' : ''}`,
         at: Date.now(),
       });
       return [];

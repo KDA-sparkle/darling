@@ -201,7 +201,14 @@ export function setupQuestFarm(getWindow: () => BrowserWindow | null): () => voi
     )
     try {
       const api = new DiscordAPI(t, { cookie: sessCookie })
-      const me = (await api.get('/users/@me')) as { username?: string; __status__?: number } | null
+      const me = (await api.get('/users/@me')) as
+        | {
+            username?: string
+            __status__?: number
+            nsfw_allowed?: boolean | null
+            age_verification_status?: number
+          }
+        | null
       if (!me || me.__status__) {
         pushLog(
           'warn',
@@ -212,6 +219,15 @@ export function setupQuestFarm(getWindow: () => BrowserWindow | null): () => voi
       token = t
       user = me.username ?? null
       pushLog('ok', `connecté : ${user ?? '?'} (token …${t.slice(-4)} accepté)`)
+      // Age indicator: Discord blocks the quests API for minor accounts. A 401
+      // on /quests/@me while /users/@me works is almost always an adult/age gate.
+      const adult = me.nsfw_allowed === true
+      pushLog(
+        adult ? 'info' : 'warn',
+        adult
+          ? 'compte adulte (nsfw_allowed=true) — accès aux quêtes autorisé'
+          : `compte NON adulte (nsfw_allowed=${me.nsfw_allowed === null ? 'null' : me.nsfw_allowed}) — Discord bloque souvent les quêtes pour les comptes mineurs (401 attendu)`
+      )
       // We deliberately do NOT auto-fetch the cookie on connect. It only ever
       // returned "device" cookies (useless for the quests API), opened an extra
       // discord.com window on every connect, and historically caused a
