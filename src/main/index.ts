@@ -17,6 +17,7 @@ import { setupChecker } from './modules/checker'
 import { setupOnliner } from './modules/onliner'
 import { setupQuickMsg } from './modules/quickmsg'
 import { setupEmbed } from './modules/embed'
+import { setupProfiles } from './modules/profiles'
 import { setupTokenLogin } from './token-login'
 
 let stopTracker: (() => void) | null = null
@@ -32,6 +33,7 @@ let stopChecker: (() => void) | null = null
 let stopOnliner: (() => void) | null = null
 let stopQuickMsg: (() => void) | null = null
 let stopEmbed: (() => void) | null = null
+let stopProfiles: (() => void) | null = null
 let stopTokenLogin: (() => void) | null = null
 
 // Privileged custom schemes must be declared before the app is ready.
@@ -104,6 +106,7 @@ if (!gotLock) {
     stopOnliner = setupOnliner(() => mainWindow)
     stopQuickMsg = setupQuickMsg(() => mainWindow)
     stopEmbed = setupEmbed(() => mainWindow)
+    stopProfiles = setupProfiles(() => mainWindow)
     stopTokenLogin = setupTokenLogin(() => mainWindow)
     createWindow()
     app.on('activate', () => {
@@ -125,6 +128,7 @@ if (!gotLock) {
     stopOnliner?.()
     stopQuickMsg?.()
     stopEmbed?.()
+    stopProfiles?.()
     stopTokenLogin?.()
   })
 

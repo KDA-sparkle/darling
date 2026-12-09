@@ -13,6 +13,7 @@ export type ModuleId =
   | 'onliner'
   | 'quickmsg'
   | 'embed'
+  | 'workspaces'
   | 'fakegames'
   | 'activity'
   | 'tracker'
@@ -174,6 +175,16 @@ export const MODULES: ModuleMeta[] = [
     group: 'organize',
     needsToken: false,
     origin: 'embed studio',
+    status: 'ready'
+  },
+  {
+    id: 'workspaces',
+    nameKey: 'mod.workspaces.name',
+    descKey: 'mod.workspaces.desc',
+    icon: 'LayoutGrid',
+    group: 'organize',
+    needsToken: false,
+    origin: 'multi-profile workspace',
     status: 'ready'
   }
 ]

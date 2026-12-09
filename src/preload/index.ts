@@ -12,6 +12,7 @@ import { CK, type CkApi, type CkState } from '@shared/checker'
 import { ON, type OnApi, type OnState } from '@shared/onliner'
 import { QM, type QmApi, type QmState } from '@shared/quickmsg'
 import { ES, type EsApi, type EmbedTemplate } from '@shared/embed'
+import { WS, type WsApi, type WsProfile } from '@shared/profiles'
 import type { Api as TrackerApi, InvokeChannel, PushChannel } from '@tracker-shared/ipc'
 
 // ----------------------------------------------------------------- suite core
@@ -311,3 +312,17 @@ const embed: EsApi = {
   }
 }
 contextBridge.exposeInMainWorld('embed', embed)
+
+// ---------------------------------------- Multi-Profile Workspace bridge
+const workspaces: WsApi = {
+  getProfiles: () => ipcRenderer.invoke(WS.getProfiles),
+  saveProfile: (name, emoji, settings) => ipcRenderer.invoke(WS.saveProfile, name, emoji, settings),
+  updateProfile: (id, settings) => ipcRenderer.invoke(WS.updateProfile, id, settings),
+  deleteProfile: (id) => ipcRenderer.invoke(WS.deleteProfile, id),
+  onEvent: (cb) => {
+    const handler = (_e: IpcRendererEvent, list: WsProfile[]): void => cb(list)
+    ipcRenderer.on(WS.event, handler)
+    return () => ipcRenderer.removeListener(WS.event, handler)
+  }
+}
+contextBridge.exposeInMainWorld('workspaces', workspaces)

@@ -8,6 +8,7 @@ import type { CkApi } from '@shared/checker'
 import type { OnApi } from '@shared/onliner'
 import type { QmApi } from '@shared/quickmsg'
 import type { EsApi } from '@shared/embed'
+import type { WsApi } from '@shared/profiles'
 
 declare global {
   interface Window {
@@ -21,6 +22,7 @@ declare global {
     onliner: OnApi
     quickmsg: QmApi
     embed: EsApi
+    workspaces: WsApi
   }
 }
 

@@ -21,6 +21,7 @@ import { Checker } from '../pages/Checker'
 import { Onliner } from '../pages/Onliner'
 import { QuickMsg } from '../pages/QuickMsg'
 import { EmbedStudio } from '../pages/EmbedStudio'
+import { Workspaces } from '../pages/Workspaces'
 
 export function Shell(): ReactNode {
   const { route, settings, updateSettings } = useApp()
@@ -46,6 +47,7 @@ export function Shell(): ReactNode {
   else if (route === 'onliner') page = <Onliner />
   else if (route === 'quickmsg') page = <QuickMsg />
   else if (route === 'embed') page = <EmbedStudio />
+  else if (route === 'workspaces') page = <Workspaces />
   else page = <ModulePlaceholder meta={MODULE_BY_ID[route]} />
 
   // These modules bring their own full-width layout, so they skip the centered wrapper.
