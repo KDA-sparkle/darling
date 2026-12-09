@@ -17,6 +17,8 @@ import {
   Search,
   Send,
   Shield,
+  ShieldAlert,
+  ShieldCheck,
   Smile,
   Trash2,
   Upload,
@@ -53,6 +55,7 @@ type Tab =
   | 'events'
   | 'webhooks'
   | 'emojis'
+  | 'audit'
   | 'blueprint'
 
 function useSk(): [SkState | null, (s: SkState) => void] {
@@ -1016,6 +1019,136 @@ function EmojisTab({ s }: { s: SkState }): ReactNode {
   )
 }
 
+// --------------------------------------------------------------------- audit
+const DANGER_KEYS = [
+  'ADMINISTRATOR',
+  'MANAGE_GUILD',
+  'MANAGE_ROLES',
+  'MANAGE_CHANNELS',
+  'BAN_MEMBERS',
+  'KICK_MEMBERS',
+  'MENTION_EVERYONE'
+]
+type Finding = { level: 'high' | 'warn'; title: string; detail: string }
+function AuditTab({ s }: { s: SkState }): ReactNode {
+  const findings = useMemo<Finding[]>(() => {
+    const st = s.structure
+    if (!st) return []
+    const out: Finding[] = []
+    const danger = SK_PERMS.filter((p) => DANGER_KEYS.includes(p.key))
+    const everyone = st.roles.find((r) => r.id === s.guildId)
+
+    // @everyone with dangerous perms
+    if (everyone) {
+      for (const p of danger) {
+        if (permHas(everyone.permissions, p.bit)) {
+          out.push({
+            level: 'high',
+            title: `@everyone a « ${p.label} »`,
+            detail: 'Cette permission est accordée à tous les membres. À retirer du rôle @everyone.'
+          })
+        }
+      }
+    }
+
+    // roles with ADMINISTRATOR
+    const adminBit = SK_PERMS.find((p) => p.key === 'ADMINISTRATOR')!.bit
+    for (const r of st.roles) {
+      if (r.id === s.guildId) continue
+      if (permHas(r.permissions, adminBit)) {
+        out.push({
+          level: r.managed ? 'warn' : 'high',
+          title: `Rôle « ${r.name} » est Administrateur`,
+          detail: r.managed
+            ? 'Rôle géré par une intégration — vérifie que le bot associé est de confiance.'
+            : 'Accès total au serveur. Limite ce rôle aux personnes de confiance.'
+        })
+      } else {
+        // non-admin roles with several dangerous perms
+        const got = danger.filter((p) => p.key !== 'ADMINISTRATOR' && permHas(r.permissions, p.bit))
+        if (got.length >= 3) {
+          out.push({
+            level: 'warn',
+            title: `Rôle « ${r.name} » cumule ${got.length} permissions sensibles`,
+            detail: got.map((p) => p.label).join(', ')
+          })
+        }
+      }
+    }
+
+    // mentionable roles that are also admin
+    for (const r of st.roles) {
+      if (r.mentionable && permHas(r.permissions, adminBit) && r.id !== s.guildId) {
+        out.push({
+          level: 'warn',
+          title: `Rôle admin « ${r.name} » est mentionnable`,
+          detail: "N'importe qui pouvant le mentionner peut ping un rôle à hautes permissions."
+        })
+      }
+    }
+
+    return out
+  }, [s.structure, s.guildId])
+
+  const st = s.structure
+  const roleCount = st?.roles.length ?? 0
+  const chCount = st?.channels.filter((c) => c.type !== SK_CH.category).length ?? 0
+  const catCount = st?.channels.filter((c) => c.type === SK_CH.category).length ?? 0
+  const high = findings.filter((f) => f.level === 'high').length
+
+  return (
+    <div className="space-y-4">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        {[
+          { k: 'Rôles', v: roleCount },
+          { k: 'Catégories', v: catCount },
+          { k: 'Salons', v: chCount },
+          { k: 'Risques élevés', v: high }
+        ].map((stat) => (
+          <Card key={stat.k} className="text-center">
+            <div className={cx('text-2xl font-semibold', stat.k === 'Risques élevés' && high > 0 ? 'text-danger' : 'text-ink')}>
+              {stat.v}
+            </div>
+            <div className="mt-1 text-[11px] uppercase tracking-[0.08em] text-faint">{stat.k}</div>
+          </Card>
+        ))}
+      </div>
+
+      <Card>
+        <div className="mb-3 text-[11px] font-semibold uppercase tracking-[0.1em] text-faint">
+          Analyse des permissions
+        </div>
+        {findings.length === 0 ? (
+          <EmptyState icon={<ShieldCheck className="size-6" />} text="Aucun risque de permission détecté. ♡" />
+        ) : (
+          <div className="space-y-2">
+            {findings.map((f, i) => (
+              <div
+                key={i}
+                className={cx(
+                  'flex items-start gap-2 rounded-lg border p-3',
+                  f.level === 'high' ? 'border-danger/30 bg-danger/5' : 'border-warn/30 bg-warn/5'
+                )}
+              >
+                <ShieldAlert
+                  className={cx('mt-0.5 size-4 shrink-0', f.level === 'high' ? 'text-danger' : 'text-warn')}
+                />
+                <div className="min-w-0">
+                  <div className="text-[13px] font-medium text-ink">{f.title}</div>
+                  <div className="mt-0.5 text-[12px] text-muted">{f.detail}</div>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+        <p className="mt-3 text-[11px] text-faint">
+          Analyse locale et en lecture seule de la structure chargée — aucune donnée n'est envoyée.
+        </p>
+      </Card>
+    </div>
+  )
+}
+
 // ----------------------------------------------------------------- blueprint
 function BlueprintTab(): ReactNode {
   const [text, setText] = useState('')
@@ -1167,6 +1300,7 @@ export function ServerStudio(): ReactNode {
               { value: 'events', label: 'Événements' },
               { value: 'webhooks', label: 'Webhooks' },
               { value: 'emojis', label: 'Emojis' },
+              { value: 'audit', label: 'Audit' },
               { value: 'blueprint', label: 'Blueprint' }
             ]}
           />
@@ -1178,6 +1312,7 @@ export function ServerStudio(): ReactNode {
           {tab === 'events' && <EventsTab s={s} />}
           {tab === 'webhooks' && <WebhooksTab s={s} />}
           {tab === 'emojis' && <EmojisTab s={s} />}
+          {tab === 'audit' && <AuditTab s={s} />}
           {tab === 'blueprint' && <BlueprintTab />}
         </>
       )}
