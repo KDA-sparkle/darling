@@ -20,6 +20,7 @@ export type ModuleId =
   | 'fakegames'
   | 'activity'
   | 'tracker'
+  | 'tickets'
 
 export type ModuleGroup = 'automation' | 'presence' | 'organize'
 
@@ -218,6 +219,16 @@ export const MODULES: ModuleMeta[] = [
     group: 'organize',
     needsToken: false,
     origin: 'server structure pack',
+    status: 'ready'
+  },
+  {
+    id: 'tickets',
+    nameKey: 'mod.tickets.name',
+    descKey: 'mod.tickets.desc',
+    icon: 'Ticket',
+    group: 'automation',
+    needsToken: false,
+    origin: 'ticket manager bot',
     status: 'ready'
   }
 ]

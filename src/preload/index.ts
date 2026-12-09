@@ -16,6 +16,7 @@ import { WS, type WsApi, type WsProfile } from '@shared/profiles'
 import { TH, type ThApi, type ThState } from '@shared/themes'
 import { MA, type MaApi } from '@shared/archive'
 import { SK, type SkApi, type SkState } from '@shared/serverkit'
+import { TK, type TkApi, type TkState } from '@shared/tickets'
 import type { Api as TrackerApi, InvokeChannel, PushChannel } from '@tracker-shared/ipc'
 
 // ----------------------------------------------------------------- suite core
@@ -250,6 +251,28 @@ const greeter: GrApi = {
   }
 }
 contextBridge.exposeInMainWorld('greeter', greeter)
+
+// ------------------------------------------- Ticket Manager module bridge
+const tickets: TkApi = {
+  getState: () => ipcRenderer.invoke(TK.getState),
+  addBot: (label, token) => ipcRenderer.invoke(TK.addBot, label, token),
+  removeBot: (id) => ipcRenderer.invoke(TK.removeBot, id),
+  listGuilds: (botId) => ipcRenderer.invoke(TK.listGuilds, botId),
+  savePanel: (data) => ipcRenderer.invoke(TK.savePanel, data),
+  removePanel: (id) => ipcRenderer.invoke(TK.removePanel, id),
+  togglePanel: (id, enabled) => ipcRenderer.invoke(TK.togglePanel, id, enabled),
+  postPanel: (id) => ipcRenderer.invoke(TK.postPanel, id),
+  closeTicket: (channelId) => ipcRenderer.invoke(TK.closeTicket, channelId),
+  start: () => ipcRenderer.invoke(TK.start),
+  stop: () => ipcRenderer.invoke(TK.stop),
+  clearLogs: () => ipcRenderer.invoke(TK.clearLogs),
+  onEvent: (cb) => {
+    const handler = (_e: IpcRendererEvent, s: TkState): void => cb(s)
+    ipcRenderer.on(TK.event, handler)
+    return () => ipcRenderer.removeListener(TK.event, handler)
+  }
+}
+contextBridge.exposeInMainWorld('tickets', tickets)
 
 // ------------------------------------------- Discord Checker module bridge
 const checker: CkApi = {

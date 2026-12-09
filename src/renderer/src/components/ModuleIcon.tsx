@@ -20,6 +20,7 @@ import {
   Settings as SettingsIcon,
   ShieldAlert,
   Swords,
+  Ticket,
   Twitch,
   Users,
   type LucideIcon
@@ -46,6 +47,7 @@ const MAP: Record<string, LucideIcon> = {
   Settings: SettingsIcon,
   ShieldAlert,
   Swords,
+  Ticket,
   Twitch,
   Users
 }

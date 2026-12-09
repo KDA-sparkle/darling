@@ -12,6 +12,7 @@ import type { WsApi } from '@shared/profiles'
 import type { ThApi } from '@shared/themes'
 import type { MaApi } from '@shared/archive'
 import type { SkApi } from '@shared/serverkit'
+import type { TkApi } from '@shared/tickets'
 
 declare global {
   interface Window {
@@ -29,6 +30,7 @@ declare global {
     themes: ThApi
     archive: MaApi
     serverstudio: SkApi
+    tickets: TkApi
   }
 }
 
