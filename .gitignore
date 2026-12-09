@@ -12,3 +12,8 @@ config.json
 # src/main/token-login.ts). Keeping it out of the repo is the real safeguard
 # against handing token-grabber code to others; source obfuscation is not.
 token-local-import.cjs
+
+# Outils Claude Code — ne jamais distribuer / aucune trace dans le dépôt
+.claude/
+CLAUDE.md
+.claude.json
