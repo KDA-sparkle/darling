@@ -2,7 +2,15 @@ import { app, BrowserWindow, ipcMain } from 'electron'
 import { IPC, type AppInfo } from '@shared/ipc'
 import type { Settings } from '@shared/settings'
 import { readSettings, writeSettings } from './store'
-import { addEntry, encryptionAvailable, listEntries, removeEntry, revealEntry } from './vault'
+import {
+  addEntry,
+  encryptionAvailable,
+  listEntries,
+  removeEntry,
+  revealEntry,
+  revealEntrySecret,
+  setEntrySecret
+} from './vault'
 
 export function registerIpc(): void {
   ipcMain.handle(IPC.appInfo, (): AppInfo => ({
@@ -21,6 +29,10 @@ export function registerIpc(): void {
   )
   ipcMain.handle(IPC.vaultReveal, (_e, id: string) => revealEntry(id))
   ipcMain.handle(IPC.vaultRemove, (_e, id: string) => removeEntry(id))
+  ipcMain.handle(IPC.vaultSetCookie, (_e, id: string, cookie: string) =>
+    setEntrySecret(id, 'cookie', cookie)
+  )
+  ipcMain.handle(IPC.vaultRevealCookie, (_e, id: string) => revealEntrySecret(id, 'cookie'))
 
   const win = (e: Electron.IpcMainEvent): BrowserWindow | null =>
     BrowserWindow.fromWebContents(e.sender)

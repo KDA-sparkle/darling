@@ -88,7 +88,7 @@ export function moduleLog(name: string): ModuleLog {
 
   const inst = log.create({ logId: `darling-${name}` })
   inst.transports.console.level = false // the global console already covers it
-  inst.transports.file.level = 'info'
+  inst.transports.file.level = 'debug' // per-module files keep the finest detail
   inst.transports.file.maxSize = 2 * 1024 * 1024 // 2 MB per module then rotate
   inst.transports.file.format = '[{y}-{m}-{d} {h}:{i}:{s}.{ms}] [{level}] {text}'
   inst.transports.file.resolvePathFn = () => join(app.getPath('logs'), `${name}.log`)

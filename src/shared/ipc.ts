@@ -30,6 +30,8 @@ export const IPC = {
   vaultAdd: 'vault:add',
   vaultReveal: 'vault:reveal',
   vaultRemove: 'vault:remove',
+  vaultSetCookie: 'vault:setCookie',
+  vaultRevealCookie: 'vault:revealCookie',
   winMinimize: 'win:minimize',
   winMaximizeToggle: 'win:maximizeToggle',
   winClose: 'win:close',
@@ -47,6 +49,10 @@ export interface SuiteApi {
     add(label: string, token: string, username?: string | null, cookie?: string | null): Promise<VaultEntryMeta[]>
     reveal(id: string): Promise<string | null>
     remove(id: string): Promise<VaultEntryMeta[]>
+    /** Set (or replace) the cf_clearance cookie bound to an existing account. */
+    setCookie(id: string, cookie: string): Promise<VaultEntryMeta[]>
+    /** Reveal the cf_clearance cookie bound to an account, or null. */
+    revealCookie(id: string): Promise<string | null>
   }
   token: TokenApi
   window: {

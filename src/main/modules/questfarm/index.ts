@@ -101,19 +101,39 @@ export function setupQuestFarm(getWindow: () => BrowserWindow | null): () => voi
   }
 
   // Auto-acquire the account's browser context (cf_clearance) with no manual
-  // step — the key fix for a friend who only pastes a token.
+  // step — the key fix for a friend who only pastes a token. Guarded against
+  // concurrent runs so firing it on connect can never open two windows or loop.
+  let cookieBusy = false
   const autoFetchCookie = async (): Promise<boolean> => {
-    pushLog('info', 'récupération du cookie cf_clearance…')
-    const cookie = await fetchClearance(getWindow(), REQUEST_UA)
-    if (!cookie) {
-      pushLog('warn', 'cookie non récupéré (réessaie, ou colle-le à la main)')
-      return false
+    if (cookieBusy) return false
+    cookieBusy = true
+    try {
+      pushLog('info', 'récupération du cookie cf_clearance…')
+      const cookie = await fetchClearance(getWindow(), REQUEST_UA)
+      if (!cookie) {
+        pushLog('warn', 'cookie non récupéré (réessaie, ou colle-le à la main)')
+        return false
+      }
+      sessCookie = cookie
+      if (connectedVaultId) setEntrySecret(connectedVaultId, 'cookie', cookie)
+      pushLog('ok', cookie.includes('cf_clearance=') ? 'cookie cf_clearance récupéré ✓' : 'contexte navigateur récupéré ✓')
+      // Refresh quests now that we have the browser context, so the first scan
+      // after connect benefits from the cookie even though the fetch ran async.
+      if (token && !active) {
+        try {
+          const tmp = new QuestManager(token, { lang: 'fr', cookie: sessCookie })
+          tmp.on('log', (l) => forwardLog(l as QfLog & { net?: boolean }))
+          lastQuests = await tmp.fetchQuests()
+          emit({ kind: 'quests', quests: lastQuests })
+        } catch {
+          /* best-effort rescan */
+        }
+      }
+      emit({ kind: 'state', running: !!active })
+      return true
+    } finally {
+      cookieBusy = false
     }
-    sessCookie = cookie
-    if (connectedVaultId) setEntrySecret(connectedVaultId, 'cookie', cookie)
-    pushLog('ok', cookie.includes('cf_clearance=') ? 'cookie cf_clearance récupéré ✓' : 'contexte navigateur récupéré ✓')
-    emit({ kind: 'state', running: !!active })
-    return true
   }
 
   const state = (): QfState => ({
@@ -135,14 +155,18 @@ export function setupQuestFarm(getWindow: () => BrowserWindow | null): () => voi
     return t || null
   }
 
+  // Every quest-manager log line: always written to the detailed file log, but
+  // low-level per-request/debug lines are kept out of the small UI console.
+  const forwardLog = (l: QfLog & { net?: boolean }): void => {
+    flog.write(l.level, l.msg)
+    if (l.level === 'debug' || l.net) return
+    logs.push(l)
+    if (logs.length > 400) logs = logs.slice(-300)
+    emit({ kind: 'log', log: l })
+  }
+
   const attach = (m: QuestManagerInstance): void => {
-    m.on('log', (l) => {
-      const entry = l as QfLog
-      logs.push(entry)
-      if (logs.length > 400) logs = logs.slice(-300)
-      flog.write(entry.level, entry.msg)
-      emit({ kind: 'log', log: l })
-    })
+    m.on('log', (l) => forwardLog(l as QfLog & { net?: boolean }))
     m.on('quests', (q) => {
       lastQuests = q as QfQuest[]
       emit({ kind: 'quests', quests: q })
@@ -188,13 +212,12 @@ export function setupQuestFarm(getWindow: () => BrowserWindow | null): () => voi
       token = t
       user = me.username ?? null
       pushLog('ok', `connecté : ${user ?? '?'} (token …${t.slice(-4)} accepté)`)
-      // We deliberately do NOT auto-open a background discord.com window here.
-      // cf_clearance is a Cloudflare cookie bound to browser+IP, not to the
-      // account, so it cannot stop Discord from invalidating a token. Fetching
-      // it on every connect also created an infinite logout/token-change loop:
-      // for a pasted token the cookie was never persisted, so it re-fired on
-      // each reconnect. Cookies are now strictly opt-in (manual "auto cookie"
-      // button), never triggered automatically.
+      // Instantly grab the account's browser context (cf_clearance) in the
+      // background, unless we already have a cookie (saved account or pasted by
+      // hand). Fire-and-forget so the connect stays instant; the fetch is
+      // guarded against concurrent/looping runs and uses an isolated temp
+      // session, so the old logout/token-change loop can't recur.
+      if (!sessCookie.trim()) void autoFetchCookie()
       return { ok: true, user: user ?? undefined }
     } catch (err) {
       return { ok: false, error: (err as Error).message }
@@ -215,6 +238,7 @@ export function setupQuestFarm(getWindow: () => BrowserWindow | null): () => voi
   ipcMain.handle(QF2.scan, async () => {
     if (!token) return []
     const tmp = new QuestManager(token, { lang: 'fr', cookie: sessCookie })
+    tmp.on('log', (l) => forwardLog(l as QfLog & { net?: boolean }))
     lastQuests = await tmp.fetchQuests()
     return lastQuests
   })

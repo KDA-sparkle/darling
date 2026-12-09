@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { useEffect, useState } from 'react'
-import { Eye, EyeOff, KeyRound, Plus, Trash2, ShieldAlert, FolderOpen, Copy, RefreshCw, FileText } from 'lucide-react'
+import { Eye, EyeOff, KeyRound, Plus, Trash2, ShieldAlert, FolderOpen, Copy, RefreshCw, FileText, Cookie, HelpCircle, Check } from 'lucide-react'
 import { useApp } from '../lib/store'
 import { cx } from '../lib/format'
 import { Card, Row, SectionTitle, Segmented, Toggle } from '../components/ui'
@@ -28,21 +28,97 @@ function AccentPicker(): ReactNode {
   )
 }
 
+function CookieGuide(): ReactNode {
+  const { t } = useApp()
+  const steps = ['s1', 's2', 's3', 's4', 's5'] as const
+  return (
+    <div className="rounded-xl border border-accent/20 bg-accent/5 p-3.5">
+      <div className="mb-2 flex items-center gap-2 text-[13px] font-semibold text-ink">
+        <HelpCircle className="size-4 text-accent" /> {t('set.cookieGuide.title')}
+      </div>
+      <p className="mb-3 text-[11.5px] leading-relaxed text-muted">{t('set.cookieGuide.intro')}</p>
+      <ol className="space-y-2">
+        {steps.map((s, i) => (
+          <li key={s} className="flex gap-2.5 text-[12px] leading-relaxed text-ink">
+            <span className="grid size-5 shrink-0 place-items-center rounded-full bg-accent/15 text-[11px] font-semibold text-accent">
+              {i + 1}
+            </span>
+            <span>{t(`set.cookieGuide.${s}`)}</span>
+          </li>
+        ))}
+      </ol>
+      <p className="mt-3 rounded-lg border border-line/10 bg-base/40 p-2.5 text-[11px] leading-relaxed text-faint">
+        {t('set.cookieGuide.note')}
+      </p>
+    </div>
+  )
+}
+
+function CookieEditor({ id, onSaved }: { id: string; onSaved: () => void }): ReactNode {
+  const { t } = useApp()
+  const [value, setValue] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [loaded, setLoaded] = useState(false)
+
+  useEffect(() => {
+    let alive = true
+    window.api.vault.revealCookie(id).then((c) => {
+      if (alive) {
+        setValue(c ?? '')
+        setLoaded(true)
+      }
+    })
+    return () => {
+      alive = false
+    }
+  }, [id])
+
+  const save = async (): Promise<void> => {
+    setBusy(true)
+    try {
+      await window.api.vault.setCookie(id, value.trim())
+      onSaved()
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="mt-2 space-y-2 rounded-lg border border-line/10 bg-base/40 p-2.5">
+      <input
+        className="input font-mono text-[11px]"
+        placeholder={loaded ? 'cf_clearance=…' : '…'}
+        value={value}
+        onChange={(e) => setValue(e.target.value)}
+      />
+      <button className="btn-quiet w-full !py-1.5 text-[12px]" disabled={busy} onClick={save}>
+        <Check className="size-3.5" /> {t('set.vault.cookieSave')}
+      </button>
+    </div>
+  )
+}
+
 function Vault(): ReactNode {
   const { t, info, vault, refreshVault } = useApp()
   const [adding, setAdding] = useState(false)
   const [label, setLabel] = useState('')
   const [token, setToken] = useState('')
+  const [username, setUsername] = useState('')
+  const [cookie, setCookie] = useState('')
   const [busy, setBusy] = useState(false)
   const [revealed, setRevealed] = useState<Record<string, string>>({})
+  const [editingCookie, setEditingCookie] = useState<string | null>(null)
+  const [showGuide, setShowGuide] = useState(false)
 
   const save = async (): Promise<void> => {
     if (!token.trim()) return
     setBusy(true)
     try {
-      await window.api.vault.add(label, token)
+      await window.api.vault.add(label, token, username.trim() || null, cookie.trim() || null)
       setLabel('')
       setToken('')
+      setUsername('')
+      setCookie('')
       setAdding(false)
       await refreshVault()
     } finally {
@@ -65,7 +141,16 @@ function Vault(): ReactNode {
 
   return (
     <Card>
-      <SectionTitle title={t('set.vault')} hint={t('set.vault.desc')} />
+      <div className="flex items-start justify-between gap-3">
+        <SectionTitle title={t('set.vault')} hint={t('set.vault.desc')} />
+        <button
+          className="btn-ghost shrink-0 !px-2 !py-1.5 text-[12px]"
+          onClick={() => setShowGuide((v) => !v)}
+          title={t('set.vault.cookieHelp')}
+        >
+          <HelpCircle className="size-4" /> {t('set.vault.cookieHelp')}
+        </button>
+      </div>
 
       {!info.encryptionAvailable && (
         <div className="mb-3 flex items-start gap-2 rounded-lg border border-warn/30 bg-warn/10 p-3 text-[12px] text-warn">
@@ -74,62 +159,106 @@ function Vault(): ReactNode {
         </div>
       )}
 
-      <div className="space-y-2">
-        {vault.length === 0 && !adding && <p className="text-[12.5px] text-faint">{t('set.vault.empty')}</p>}
-        {vault.map((e) => (
-          <div key={e.id} className="flex items-center gap-3 rounded-lg border border-line/10 bg-raised/40 px-3 py-2">
-            <KeyRound className="size-4 shrink-0 text-accent" />
-            <div className="min-w-0 flex-1">
-              <div className="truncate text-[13px] font-medium text-ink">{e.label}</div>
-              <div className="truncate font-mono text-[11px] text-faint">
-                {revealed[e.id] ?? '••••••••••••••••••••••••••••'}
+      <div className={cx('gap-4', showGuide && 'grid lg:grid-cols-[1fr_320px]')}>
+        <div>
+          <div className="space-y-2">
+            {vault.length === 0 && !adding && (
+              <p className="text-[12.5px] text-faint">{t('set.vault.empty')}</p>
+            )}
+            {vault.map((e) => (
+              <div key={e.id} className="rounded-lg border border-line/10 bg-raised/40 px-3 py-2">
+                <div className="flex items-center gap-3">
+                  <KeyRound className="size-4 shrink-0 text-accent" />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2">
+                      <span className="truncate text-[13px] font-medium text-ink">{e.label}</span>
+                      {e.username && <span className="truncate text-[11px] text-faint">@{e.username}</span>}
+                      <span
+                        className={cx(
+                          'ml-auto shrink-0 rounded-full px-2 py-0.5 text-[10px] font-medium',
+                          e.hasCookie ? 'bg-ok/15 text-ok' : 'bg-white/5 text-faint'
+                        )}
+                      >
+                        {e.hasCookie ? t('set.vault.cookieSet') : t('set.vault.cookieNone')}
+                      </span>
+                    </div>
+                    <div className="truncate font-mono text-[11px] text-faint">
+                      {revealed[e.id] ?? '••••••••••••••••••••••••••••'}
+                    </div>
+                  </div>
+                  <button
+                    className="btn-ghost !px-2 !py-1.5"
+                    title={revealed[e.id] ? t('set.vault.hide') : t('set.vault.reveal')}
+                    onClick={() => toggleReveal(e.id)}
+                  >
+                    {revealed[e.id] ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+                  </button>
+                  <button
+                    className={cx('btn-ghost !px-2 !py-1.5', editingCookie === e.id && '!text-accent')}
+                    title={t('set.vault.cookieEdit')}
+                    onClick={() => setEditingCookie((c) => (c === e.id ? null : e.id))}
+                  >
+                    <Cookie className="size-4" />
+                  </button>
+                  <button
+                    className="btn-ghost !px-2 !py-1.5 hover:!text-danger"
+                    title={t('set.vault.remove')}
+                    onClick={async () => {
+                      await window.api.vault.remove(e.id)
+                      await refreshVault()
+                    }}
+                  >
+                    <Trash2 className="size-4" />
+                  </button>
+                </div>
+                {editingCookie === e.id && (
+                  <CookieEditor
+                    id={e.id}
+                    onSaved={async () => {
+                      setEditingCookie(null)
+                      await refreshVault()
+                    }}
+                  />
+                )}
+              </div>
+            ))}
+          </div>
+
+          {adding ? (
+            <div className="mt-3 space-y-2 rounded-lg border border-line/10 bg-raised/40 p-3">
+              <input className="input" placeholder={t('set.vault.label')} value={label} onChange={(e) => setLabel(e.target.value)} />
+              <input
+                className="input font-mono"
+                type="password"
+                placeholder={t('set.vault.token')}
+                value={token}
+                onChange={(e) => setToken(e.target.value)}
+              />
+              <input className="input" placeholder={t('set.vault.username')} value={username} onChange={(e) => setUsername(e.target.value)} />
+              <input
+                className="input font-mono text-[11px]"
+                placeholder={t('set.vault.cookie')}
+                value={cookie}
+                onChange={(e) => setCookie(e.target.value)}
+              />
+              <div className="flex justify-end gap-2">
+                <button className="btn-ghost" onClick={() => setAdding(false)}>
+                  {t('set.vault.cancel')}
+                </button>
+                <button className="btn-primary" disabled={busy || !token.trim()} onClick={save}>
+                  {t('set.vault.save')}
+                </button>
               </div>
             </div>
-            <button className="btn-ghost !px-2 !py-1.5" title={revealed[e.id] ? t('set.vault.hide') : t('set.vault.reveal')} onClick={() => toggleReveal(e.id)}>
-              {revealed[e.id] ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+          ) : (
+            <button className="btn-quiet mt-3" disabled={!info.encryptionAvailable} onClick={() => setAdding(true)}>
+              <Plus className="size-4" /> {t('set.vault.add')}
             </button>
-            <button
-              className="btn-ghost !px-2 !py-1.5 hover:!text-danger"
-              title={t('set.vault.remove')}
-              onClick={async () => {
-                await window.api.vault.remove(e.id)
-                await refreshVault()
-              }}
-            >
-              <Trash2 className="size-4" />
-            </button>
-          </div>
-        ))}
-      </div>
-
-      {adding ? (
-        <div className="mt-3 space-y-2 rounded-lg border border-line/10 bg-raised/40 p-3">
-          <input className="input" placeholder={t('set.vault.label')} value={label} onChange={(e) => setLabel(e.target.value)} />
-          <input
-            className="input font-mono"
-            type="password"
-            placeholder={t('set.vault.token')}
-            value={token}
-            onChange={(e) => setToken(e.target.value)}
-          />
-          <div className="flex justify-end gap-2">
-            <button className="btn-ghost" onClick={() => setAdding(false)}>
-              {t('set.vault.cancel')}
-            </button>
-            <button className="btn-primary" disabled={busy || !token.trim()} onClick={save}>
-              {t('set.vault.save')}
-            </button>
-          </div>
+          )}
         </div>
-      ) : (
-        <button
-          className="btn-quiet mt-3"
-          disabled={!info.encryptionAvailable}
-          onClick={() => setAdding(true)}
-        >
-          <Plus className="size-4" /> {t('set.vault.add')}
-        </button>
-      )}
+
+        {showGuide && <CookieGuide />}
+      </div>
     </Card>
   )
 }

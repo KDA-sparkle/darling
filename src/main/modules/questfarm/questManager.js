@@ -172,6 +172,8 @@ class DiscordAPI {
     // session instead of a headless client, which is what triggers Discord's
     // anti-automation re-auth / token rotation on secondary accounts.
     this.cookie = opts.cookie || '';
+    // Optional detailed network logger: (method, path, status, body, note) => void
+    this.onNet = typeof opts.onNet === 'function' ? opts.onNet : null;
   }
 
   headers() {
@@ -194,6 +196,7 @@ class DiscordAPI {
   async request(method, path, payload) {
     const url = API_BASE + path;
     if (!this.superProps) this.superProps = superProperties(await fetchBuildNumber());
+    const note = this.cookie ? `cookie=${this.cookie.includes('cf_clearance=') ? 'cf_clearance' : 'device'}` : 'sans cookie';
     for (let attempt = 0; attempt < 4; attempt++) {
       try {
         const res = await fetch(url, {
@@ -205,21 +208,26 @@ class DiscordAPI {
         if (res.status === 429) {
           const data = await res.json().catch(() => ({}));
           const wait = (Number(data.retry_after) || 1) * 1000 + 300;
+          if (this.onNet) this.onNet(method, path, 429, JSON.stringify(data), `rate-limited, retry dans ${wait}ms (essai ${attempt + 1}/4)`);
           await sleep(wait);
           continue;
         }
         if ([500, 502, 503, 504].includes(res.status)) {
+          if (this.onNet) this.onNet(method, path, res.status, '', `erreur serveur, retry (essai ${attempt + 1}/4)`);
           await sleep(1500 * (attempt + 1));
           continue;
         }
 
         const text = await res.text();
+        if (this.onNet) this.onNet(method, path, res.status, text, note);
         if (res.status >= 400) return { __status__: res.status, __body__: text };
         return text ? JSON.parse(text) : {};
       } catch (err) {
+        if (this.onNet) this.onNet(method, path, 0, String(err && err.message || err), `exception réseau (essai ${attempt + 1}/4)`);
         await sleep(1500 * (attempt + 1));
       }
     }
+    if (this.onNet) this.onNet(method, path, -1, '', 'abandon après 4 essais');
     return null;
   }
 
@@ -238,7 +246,22 @@ class QuestManager extends EventEmitter {
   constructor(token, { dryRun = false, lang = 'fr', achievementBypass = false, cookie = '' } = {}) {
     super();
     this.lang = lang;
-    this.api = new DiscordAPI(token, { cookie });
+    this.api = new DiscordAPI(token, {
+      cookie,
+      // Mirror every HTTP call into the detailed log stream (level 'debug' for
+      // success, 'warn' for 4xx, 'error' for 5xx/network) with full context.
+      onNet: (method, path, status, body, noteExtra) => {
+        const level = status >= 500 || status === 0 || status === -1 ? 'error' : status >= 400 ? 'warn' : 'debug';
+        const bodyPart = body ? ` · ${String(body).slice(0, 500)}` : '';
+        const notePart = noteExtra ? ` · ${noteExtra}` : '';
+        this.emit('log', {
+          level,
+          msg: `${method} ${path} → HTTP ${status}${notePart}${bodyPart}`,
+          at: Date.now(),
+          net: true,
+        });
+      },
+    });
     this.dryRun = dryRun;
     this.achievementBypass = achievementBypass;
     this.stopped = false;
@@ -306,6 +329,15 @@ class QuestManager extends EventEmitter {
     }
     if (!data || !Array.isArray(data.quests)) {
       this.log('error', 'fetchFailed');
+      const st = data && data.__status__ !== undefined ? data.__status__ : 'n/a';
+      const body = data && data.__body__ !== undefined ? String(data.__body__).slice(0, 500) : '';
+      this.emit('log', {
+        level: 'error',
+        msg:
+          `échec /quests/@me → HTTP ${st}${body ? ' · ' + body : ''}` +
+          `${this.api.cookie ? '' : ' · AUCUN cookie cf_clearance (clique « récupérer le cookie »)'}`,
+        at: Date.now(),
+      });
       return [];
     }
 
