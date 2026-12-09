@@ -9,6 +9,7 @@ import type { OnApi } from '@shared/onliner'
 import type { QmApi } from '@shared/quickmsg'
 import type { EsApi } from '@shared/embed'
 import type { WsApi } from '@shared/profiles'
+import type { ThApi } from '@shared/themes'
 
 declare global {
   interface Window {
@@ -23,6 +24,7 @@ declare global {
     quickmsg: QmApi
     embed: EsApi
     workspaces: WsApi
+    themes: ThApi
   }
 }
 

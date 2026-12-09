@@ -14,6 +14,7 @@ export type ModuleId =
   | 'quickmsg'
   | 'embed'
   | 'workspaces'
+  | 'themes'
   | 'fakegames'
   | 'activity'
   | 'tracker'
@@ -185,6 +186,16 @@ export const MODULES: ModuleMeta[] = [
     group: 'organize',
     needsToken: false,
     origin: 'multi-profile workspace',
+    status: 'ready'
+  },
+  {
+    id: 'themes',
+    nameKey: 'mod.themes.name',
+    descKey: 'mod.themes.desc',
+    icon: 'Palette',
+    group: 'organize',
+    needsToken: false,
+    origin: 'theme workshop',
     status: 'ready'
   }
 ]

@@ -8,6 +8,7 @@ import {
   type ReactNode
 } from 'react'
 import { translate } from '@shared/i18n'
+import { applyThemeVars } from './theme'
 import type { Settings } from '@shared/settings'
 import type { AppInfo, VaultEntryMeta } from '@shared/ipc'
 import type { ModuleId } from '@shared/modules'
@@ -55,6 +56,17 @@ export function AppProvider({
   const [route, setRoute] = useState<Route>('dashboard')
 
   useEffect(() => applyChrome(settings), [settings])
+
+  // Re-apply the active custom theme (Theme Workshop) at startup so it persists.
+  useEffect(() => {
+    window.themes
+      ?.getState()
+      .then((s) => {
+        const active = s.themes.find((th) => th.id === s.activeId)
+        if (active) applyThemeVars(active.vars)
+      })
+      .catch(() => {})
+  }, [])
 
   // Language is owned globally by the suite: cascade it into the embedded
   // modules (activity = window.dam, tracker = window.dqm) so one toggle switches

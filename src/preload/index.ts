@@ -13,6 +13,7 @@ import { ON, type OnApi, type OnState } from '@shared/onliner'
 import { QM, type QmApi, type QmState } from '@shared/quickmsg'
 import { ES, type EsApi, type EmbedTemplate } from '@shared/embed'
 import { WS, type WsApi, type WsProfile } from '@shared/profiles'
+import { TH, type ThApi, type ThState } from '@shared/themes'
 import type { Api as TrackerApi, InvokeChannel, PushChannel } from '@tracker-shared/ipc'
 
 // ----------------------------------------------------------------- suite core
@@ -326,3 +327,19 @@ const workspaces: WsApi = {
   }
 }
 contextBridge.exposeInMainWorld('workspaces', workspaces)
+
+// ------------------------------------------- Theme Workshop module bridge
+const themes: ThApi = {
+  getState: () => ipcRenderer.invoke(TH.getState),
+  save: (name, vars) => ipcRenderer.invoke(TH.save, name, vars),
+  update: (id, name, vars) => ipcRenderer.invoke(TH.update, id, name, vars),
+  remove: (id) => ipcRenderer.invoke(TH.remove, id),
+  setActive: (id) => ipcRenderer.invoke(TH.setActive, id),
+  importThemes: (list) => ipcRenderer.invoke(TH.importThemes, list),
+  onEvent: (cb) => {
+    const handler = (_e: IpcRendererEvent, s: ThState): void => cb(s)
+    ipcRenderer.on(TH.event, handler)
+    return () => ipcRenderer.removeListener(TH.event, handler)
+  }
+}
+contextBridge.exposeInMainWorld('themes', themes)
