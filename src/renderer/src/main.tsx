@@ -3,6 +3,7 @@ import './styles.css'
 import { StrictMode, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { AppProvider } from './lib/store'
+import { YanLifeProvider } from './lib/yanlife'
 import { Shell } from './components/Shell'
 import type { AppInfo, VaultEntryMeta } from '@shared/ipc'
 import type { Settings } from '@shared/settings'
@@ -32,7 +33,9 @@ function Boot(): ReactNode {
 
   return (
     <AppProvider info={data.info} initialSettings={data.settings} initialVault={data.vault}>
-      <Shell />
+      <YanLifeProvider>
+        <Shell />
+      </YanLifeProvider>
     </AppProvider>
   )
 }

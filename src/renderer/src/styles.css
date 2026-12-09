@@ -283,6 +283,13 @@ body {
   opacity: 0.7;
 }
 [data-theme='yandere'] body { animation: yanFlicker 7s infinite steps(1, end); }
+/* Affection heartbeat (gauge + living wallpaper) */
+@keyframes yanbeat {
+  0%, 100% { transform: scale(1); }
+  14% { transform: scale(1.32); }
+  28% { transform: scale(1); }
+  42% { transform: scale(1.22); }
+}
 @keyframes yanFlicker {
   0%, 96%, 100% { filter: none; }
   97% { filter: brightness(1.25) hue-rotate(-8deg); }
@@ -366,6 +373,15 @@ body {
   36% { box-shadow: inset 0 0 150px rgb(225 29 72 / 0.5); }
   48% { box-shadow: inset 0 0 90px rgb(193 18 31 / 0.3); }
 }
+
+/* Affection drives how strongly the whole haunting reads (set from JS, 0.4..1.4). */
+:root { --yan-intensity: 1; }
+[data-theme='yandere'] .yan-pulse,
+[data-theme='yandere'] .yan-wash { opacity: clamp(0.3, var(--yan-intensity), 1.3); }
+[data-theme='yandere'] .yan-eyes,
+[data-theme='yandere'] .yan-hearts,
+[data-theme='yandere'] .yan-drips,
+[data-theme='yandere'] .yan-cracks { opacity: clamp(0.35, var(--yan-intensity), 1); }
 
 /* Occasional horizontal glitch slices. */
 .yan-slices { position: fixed; inset: 0; z-index: 0; pointer-events: none; overflow: hidden; }

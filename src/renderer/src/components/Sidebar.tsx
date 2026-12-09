@@ -4,6 +4,7 @@ import { cx } from '../lib/format'
 import { useApp } from '../lib/store'
 import { GROUP_LABEL, GROUP_ORDER, MODULES, type ModuleMeta } from '@shared/modules'
 import { ModuleIcon } from './ModuleIcon'
+import { AffectionGauge } from './AffectionGauge'
 
 function Item({
   active,
@@ -104,6 +105,8 @@ export function Sidebar({ collapsed }: { collapsed: boolean }): ReactNode {
         label={t('nav.settings')}
         onClick={() => navigate('settings')}
       />
+
+      {!collapsed && <AffectionGauge />}
 
       {!collapsed && (
         <p className="px-2.5 pt-1 text-[10.5px] leading-relaxed text-faint">
