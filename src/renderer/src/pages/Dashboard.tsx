@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 import { ArrowRight, HeartCrack, ShieldCheck, Sparkles, WifiOff, Zap } from 'lucide-react'
 import { useApp } from '../lib/store'
 import { cx } from '../lib/format'
-import { GROUP_LABEL, GROUP_ORDER, MODULES, visibleModules, type ModuleMeta } from '@shared/modules'
+import { GROUP_LABEL, GROUP_ORDER, MODULE_BY_ID, MODULES, visibleModules, type ModuleId, type ModuleMeta } from '@shared/modules'
 import { ModuleIcon } from '../components/ModuleIcon'
 import { GlitchText } from '../components/YandereFX'
 
@@ -110,10 +110,29 @@ export function Dashboard(): ReactNode {
   const groups = GROUP_ORDER.map((g) => ({ group: g, items: shown.filter((m) => m.group === g) })).filter(
     (g) => g.items.length > 0
   )
+  const shownIds = new Set(shown.map((m) => m.id))
+  const favItems = settings.pinnedModules
+    .filter((id) => shownIds.has(id as ModuleId))
+    .map((id) => MODULE_BY_ID[id as ModuleId])
+    .filter(Boolean) as ModuleMeta[]
 
   return (
     <div className="space-y-8">
       <Hero />
+
+      {favItems.length > 0 && (
+        <section>
+          <h2 className="mb-4 flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.14em] text-faint">
+            <span className="h-px w-5 bg-gradient-to-r from-accent/70 to-transparent" />
+            {t('group.favorites')}
+          </h2>
+          <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
+            {favItems.map((m) => (
+              <ModuleCard key={m.id} m={m} />
+            ))}
+          </div>
+        </section>
+      )}
 
       {groups.map(({ group, items }) => (
         <section key={group}>
