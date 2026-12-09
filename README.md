@@ -27,6 +27,8 @@ sidebar, a custom title bar, a sober default theme and a toggleable **yandere** 
 | **Auto-Bump**<br>![Auto-Bump](docs/screenshots/autobump-sober.png) | **Suivi de quêtes · Tracker**<br>![Tracker](docs/screenshots/tracker-sober.png) |
 | **Réglages · Settings**<br>![Settings](docs/screenshots/settings-sober.png) | **Réglages — yandere**<br>![Settings — yandere](docs/screenshots/settings-yandere.png) |
 | **Badges — yandere**<br>![Badges — yandere](docs/screenshots/badges-yandere.png) | **Twitch Notif**<br>![Twitch Notif](docs/screenshots/twitch-sober.png) |
+| **Greeter** (bot de bienvenue)<br>![Greeter](docs/screenshots/greeter-sober.png) | **Checker de pseudos**<br>![Username Checker](docs/screenshots/checker-sober.png) |
+| **Token Onliner**<br>![Token Onliner](docs/screenshots/onliner-sober.png) | |
 
 </details>
 
