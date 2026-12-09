@@ -1,7 +1,7 @@
 // Contract for the Quick Messages module — a fully local library of reusable
 // messages (quick replies, announcements, recruitment, support…) that you copy
 // to the clipboard in one click. No Discord connection, no token: pure local
-// storage. needsToken:false, group 'organize'.
+// storage. needsToken:false, group 'comms'.
 
 export interface QmMessage {
   id: string

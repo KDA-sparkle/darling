@@ -24,7 +24,14 @@ export type ModuleId =
   | 'notifications'
   | 'modmanager'
 
-export type ModuleGroup = 'automation' | 'presence' | 'organize'
+export type ModuleGroup =
+  | 'presence'
+  | 'automation'
+  | 'server'
+  | 'comms'
+  | 'tools'
+  | 'alerts'
+  | 'customize'
 
 export type ModuleStatus = 'planned' | 'wip' | 'ready'
 
@@ -44,12 +51,24 @@ export interface ModuleMeta {
   status: ModuleStatus
 }
 
-export const GROUP_ORDER: ModuleGroup[] = ['presence', 'organize', 'automation']
+export const GROUP_ORDER: ModuleGroup[] = [
+  'presence',
+  'automation',
+  'server',
+  'comms',
+  'tools',
+  'alerts',
+  'customize'
+]
 
 export const GROUP_LABEL: Record<ModuleGroup, string> = {
   presence: 'group.presence',
-  organize: 'group.organize',
-  automation: 'group.automation'
+  automation: 'group.automation',
+  server: 'group.server',
+  comms: 'group.comms',
+  tools: 'group.tools',
+  alerts: 'group.alerts',
+  customize: 'group.customize'
 }
 
 export const MODULES: ModuleMeta[] = [
@@ -58,7 +77,7 @@ export const MODULES: ModuleMeta[] = [
     nameKey: 'mod.tracker.name',
     descKey: 'mod.tracker.desc',
     icon: 'ListChecks',
-    group: 'organize',
+    group: 'tools',
     needsToken: false,
     origin: 'discord quest dashboard',
     status: 'ready'
@@ -118,7 +137,7 @@ export const MODULES: ModuleMeta[] = [
     nameKey: 'mod.twitch.name',
     descKey: 'mod.twitch.desc',
     icon: 'Twitch',
-    group: 'automation',
+    group: 'alerts',
     needsToken: false,
     origin: 'twitch notif',
     status: 'ready'
@@ -128,7 +147,7 @@ export const MODULES: ModuleMeta[] = [
     nameKey: 'mod.dbsearch.name',
     descKey: 'mod.dbsearch.desc',
     icon: 'Database',
-    group: 'organize',
+    group: 'tools',
     needsToken: false,
     origin: 'db search',
     status: 'ready'
@@ -138,7 +157,7 @@ export const MODULES: ModuleMeta[] = [
     nameKey: 'mod.greeter.name',
     descKey: 'mod.greeter.desc',
     icon: 'DoorOpen',
-    group: 'automation',
+    group: 'server',
     needsToken: false,
     origin: 'greeter welcome bot',
     status: 'ready'
@@ -148,7 +167,7 @@ export const MODULES: ModuleMeta[] = [
     nameKey: 'mod.checker.name',
     descKey: 'mod.checker.desc',
     icon: 'AtSign',
-    group: 'organize',
+    group: 'tools',
     needsToken: false,
     origin: 'discord-checker',
     status: 'ready'
@@ -158,7 +177,7 @@ export const MODULES: ModuleMeta[] = [
     nameKey: 'mod.onliner.name',
     descKey: 'mod.onliner.desc',
     icon: 'Users',
-    group: 'automation',
+    group: 'presence',
     needsToken: true,
     origin: 'token onliner',
     status: 'ready'
@@ -168,7 +187,7 @@ export const MODULES: ModuleMeta[] = [
     nameKey: 'mod.quickmsg.name',
     descKey: 'mod.quickmsg.desc',
     icon: 'MessageSquareText',
-    group: 'organize',
+    group: 'comms',
     needsToken: false,
     origin: 'quick messages',
     status: 'ready'
@@ -178,7 +197,7 @@ export const MODULES: ModuleMeta[] = [
     nameKey: 'mod.embed.name',
     descKey: 'mod.embed.desc',
     icon: 'LayoutTemplate',
-    group: 'organize',
+    group: 'comms',
     needsToken: false,
     origin: 'embed studio',
     status: 'ready'
@@ -188,7 +207,7 @@ export const MODULES: ModuleMeta[] = [
     nameKey: 'mod.workspaces.name',
     descKey: 'mod.workspaces.desc',
     icon: 'LayoutGrid',
-    group: 'organize',
+    group: 'customize',
     needsToken: false,
     origin: 'multi-profile workspace',
     status: 'ready'
@@ -198,7 +217,7 @@ export const MODULES: ModuleMeta[] = [
     nameKey: 'mod.themes.name',
     descKey: 'mod.themes.desc',
     icon: 'Palette',
-    group: 'organize',
+    group: 'customize',
     needsToken: false,
     origin: 'theme workshop',
     status: 'ready'
@@ -208,7 +227,7 @@ export const MODULES: ModuleMeta[] = [
     nameKey: 'mod.archive.name',
     descKey: 'mod.archive.desc',
     icon: 'Archive',
-    group: 'organize',
+    group: 'tools',
     needsToken: false,
     origin: 'local message archive',
     status: 'ready'
@@ -218,7 +237,7 @@ export const MODULES: ModuleMeta[] = [
     nameKey: 'mod.serverstudio.name',
     descKey: 'mod.serverstudio.desc',
     icon: 'Network',
-    group: 'organize',
+    group: 'server',
     needsToken: false,
     origin: 'server structure pack',
     status: 'ready'
@@ -228,7 +247,7 @@ export const MODULES: ModuleMeta[] = [
     nameKey: 'mod.tickets.name',
     descKey: 'mod.tickets.desc',
     icon: 'Ticket',
-    group: 'automation',
+    group: 'server',
     needsToken: false,
     origin: 'ticket manager bot',
     status: 'ready'
@@ -238,7 +257,7 @@ export const MODULES: ModuleMeta[] = [
     nameKey: 'mod.notifications.name',
     descKey: 'mod.notifications.desc',
     icon: 'Bell',
-    group: 'organize',
+    group: 'alerts',
     needsToken: false,
     origin: 'cross-module notification hub',
     status: 'ready'
@@ -248,7 +267,7 @@ export const MODULES: ModuleMeta[] = [
     nameKey: 'mod.modmanager.name',
     descKey: 'mod.modmanager.desc',
     icon: 'SlidersHorizontal',
-    group: 'organize',
+    group: 'tools',
     needsToken: false,
     origin: 'module manager',
     status: 'ready'
