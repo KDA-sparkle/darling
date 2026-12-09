@@ -1,8 +1,15 @@
 import type { ReactNode } from 'react'
-import { Home, Settings as SettingsIcon } from 'lucide-react'
+import { ChevronDown, Home, Settings as SettingsIcon, Star } from 'lucide-react'
 import { cx } from '../lib/format'
 import { useApp } from '../lib/store'
-import { GROUP_LABEL, GROUP_ORDER, visibleModules, type ModuleMeta } from '@shared/modules'
+import {
+  GROUP_LABEL,
+  GROUP_ORDER,
+  MODULE_BY_ID,
+  visibleModules,
+  type ModuleId,
+  type ModuleMeta
+} from '@shared/modules'
 import { ModuleIcon } from './ModuleIcon'
 import { AffectionGauge } from './AffectionGauge'
 
@@ -12,6 +19,8 @@ function Item({
   icon,
   label,
   token,
+  pinned,
+  onTogglePin,
   onClick
 }: {
   active: boolean
@@ -19,44 +28,102 @@ function Item({
   icon: ReactNode
   label: string
   token?: boolean
+  pinned?: boolean
+  onTogglePin?: () => void
   onClick: () => void
 }): ReactNode {
   const { t } = useApp()
   return (
-    <button
-      onClick={onClick}
-      aria-current={active ? 'page' : undefined}
-      title={collapsed ? label : undefined}
-      className={cx(
-        'group relative flex h-9 w-full items-center gap-3 rounded-lg px-2.5 text-left text-[13px] font-medium transition-colors',
-        active ? 'bg-accent/[0.14] text-ink' : 'text-muted hover:bg-white/[0.04] hover:text-ink',
-        collapsed && 'justify-center px-0'
-      )}
-    >
-      {active && (
-        <span className="absolute left-0 top-2 bottom-2 w-[3px] rounded-full bg-accent shadow-[0_0_10px_rgb(var(--accent))]" />
-      )}
-      <span className={cx('grid size-[18px] shrink-0 place-items-center', active ? 'text-accent' : 'text-faint group-hover:text-muted')}>
-        {icon}
-      </span>
-      {!collapsed && <span className="flex-1 truncate">{label}</span>}
-      {!collapsed && token && (
-        <span className="chip border-danger/30 bg-danger/10 text-danger" title={t('badge.token.title')}>
-          {t('badge.token')}
+    <div className="group relative">
+      <button
+        onClick={onClick}
+        aria-current={active ? 'page' : undefined}
+        title={collapsed ? label : undefined}
+        className={cx(
+          'relative flex h-9 w-full items-center gap-3 rounded-lg px-2.5 text-left text-[13px] font-medium transition-colors',
+          active ? 'bg-accent/[0.14] text-ink' : 'text-muted hover:bg-white/[0.04] hover:text-ink',
+          collapsed && 'justify-center px-0'
+        )}
+      >
+        {active && (
+          <span className="absolute left-0 top-2 bottom-2 w-[3px] rounded-full bg-accent shadow-[0_0_10px_rgb(var(--accent))]" />
+        )}
+        <span className={cx('grid size-[18px] shrink-0 place-items-center', active ? 'text-accent' : 'text-faint group-hover:text-muted')}>
+          {icon}
         </span>
+        {!collapsed && <span className="flex-1 truncate">{label}</span>}
+        {!collapsed && token && (
+          <span className="chip border-danger/30 bg-danger/10 text-danger" title={t('badge.token.title')}>
+            {t('badge.token')}
+          </span>
+        )}
+      </button>
+      {!collapsed && onTogglePin && (
+        <button
+          onClick={onTogglePin}
+          title={pinned ? t('nav.unpin') : t('nav.pin')}
+          aria-pressed={pinned}
+          className={cx(
+            'absolute right-1.5 top-1/2 -translate-y-1/2 grid size-6 place-items-center rounded-md transition',
+            pinned
+              ? 'text-accent opacity-100'
+              : 'text-faint opacity-0 group-hover:opacity-100 hover:text-ink hover:bg-white/[0.06]'
+          )}
+        >
+          <Star className={cx('size-3.5', pinned && 'fill-current')} />
+        </button>
       )}
-    </button>
+    </div>
   )
 }
 
 export function Sidebar({ collapsed }: { collapsed: boolean }): ReactNode {
-  const { t, route, navigate, yandere, settings } = useApp()
+  const { t, route, navigate, yandere, settings, updateSettings } = useApp()
 
   const shown = visibleModules(settings.hiddenModules, settings.moduleOrder)
+  const pinnedIds = settings.pinnedModules.filter((id) => shown.some((m) => m.id === id))
+  const pinnedSet = new Set(pinnedIds)
+
+  const togglePin = (id: ModuleId): void => {
+    const next = pinnedSet.has(id)
+      ? settings.pinnedModules.filter((x) => x !== id)
+      : [...settings.pinnedModules, id]
+    void updateSettings({ pinnedModules: next })
+  }
+  const toggleGroup = (key: string): void => {
+    const next = settings.collapsedGroups.includes(key)
+      ? settings.collapsedGroups.filter((x) => x !== key)
+      : [...settings.collapsedGroups, key]
+    void updateSettings({ collapsedGroups: next })
+  }
+
   const groups = GROUP_ORDER.map((g) => ({
-    group: g,
+    key: g as string,
+    label: GROUP_LABEL[g],
     items: shown.filter((m) => m.group === g)
   })).filter((g) => g.items.length > 0)
+
+  // Favourites pseudo-group, in pin order, shown first when non-empty.
+  const favItems = pinnedIds.map((id) => MODULE_BY_ID[id as ModuleId]).filter(Boolean) as ModuleMeta[]
+  const sections =
+    favItems.length > 0
+      ? [{ key: 'favorites', label: 'group.favorites', items: favItems }, ...groups]
+      : groups
+
+  const renderItems = (items: ModuleMeta[]): ReactNode =>
+    items.map((m) => (
+      <Item
+        key={m.id}
+        active={route === m.id}
+        collapsed={collapsed}
+        token={m.needsToken}
+        pinned={pinnedSet.has(m.id)}
+        onTogglePin={() => togglePin(m.id)}
+        icon={<ModuleIcon name={m.icon} className="size-[18px]" />}
+        label={t(m.nameKey)}
+        onClick={() => navigate(m.id)}
+      />
+    ))
 
   return (
     <nav
@@ -74,29 +141,25 @@ export function Sidebar({ collapsed }: { collapsed: boolean }): ReactNode {
         onClick={() => navigate('dashboard')}
       />
 
-      <div className="mt-1 flex-1 space-y-3 overflow-y-auto">
-        {groups.map(({ group, items }) => (
-          <div key={group}>
-            {!collapsed && (
-              <div className="px-2.5 pb-1 pt-1 text-[10px] font-semibold uppercase tracking-[0.12em] text-faint">
-                {t(GROUP_LABEL[group])}
-              </div>
-            )}
-            <div className="space-y-0.5">
-              {items.map((m: ModuleMeta) => (
-                <Item
-                  key={m.id}
-                  active={route === m.id}
-                  collapsed={collapsed}
-                  token={m.needsToken}
-                  icon={<ModuleIcon name={m.icon} className="size-[18px]" />}
-                  label={t(m.nameKey)}
-                  onClick={() => navigate(m.id)}
-                />
-              ))}
+      <div className="mt-1 flex-1 space-y-2 overflow-y-auto">
+        {sections.map(({ key, label, items }) => {
+          const isCollapsed = !collapsed && settings.collapsedGroups.includes(key)
+          return (
+            <div key={key}>
+              {!collapsed && (
+                <button
+                  onClick={() => toggleGroup(key)}
+                  className="flex w-full items-center gap-1 px-2.5 pb-1 pt-1 text-[10px] font-semibold uppercase tracking-[0.12em] text-faint transition-colors hover:text-muted"
+                >
+                  <ChevronDown className={cx('size-3 transition-transform', isCollapsed && '-rotate-90')} />
+                  <span className="flex-1 text-left">{t(label)}</span>
+                  <span className="text-[9px] opacity-60">{items.length}</span>
+                </button>
+              )}
+              {!isCollapsed && <div className="space-y-0.5">{renderItems(items)}</div>}
             </div>
-          </div>
-        ))}
+          )
+        })}
       </div>
 
       <Item

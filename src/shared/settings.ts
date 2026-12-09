@@ -22,7 +22,11 @@ export const SettingsSchema = z.object({
   launchCount: z.number().int().nonnegative().default(0),
   // Module Manager: ids hidden from the sidebar/dashboard, and a custom order.
   hiddenModules: z.array(z.string()).default([]),
-  moduleOrder: z.array(z.string()).default([])
+  moduleOrder: z.array(z.string()).default([]),
+  // Pinned module ids (shown in a Favourites group at the top of the sidebar).
+  pinnedModules: z.array(z.string()).default([]),
+  // Sidebar group keys the user has collapsed (dropdown closed).
+  collapsedGroups: z.array(z.string()).default([])
 })
 
 export type Settings = z.infer<typeof SettingsSchema>

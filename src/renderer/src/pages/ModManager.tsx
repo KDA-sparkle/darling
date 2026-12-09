@@ -1,5 +1,5 @@
 import { type ReactNode } from 'react'
-import { ArrowDown, ArrowUp, Eye, EyeOff, RotateCcw, SlidersHorizontal } from 'lucide-react'
+import { ArrowDown, ArrowUp, Eye, EyeOff, RotateCcw, SlidersHorizontal, Star } from 'lucide-react'
 import { useApp } from '../lib/store'
 import { cx } from '../lib/format'
 import { Card, PageHeader, SectionTitle } from '../components/ui'
@@ -30,8 +30,13 @@ export function ModManager(): ReactNode {
     const next = hidden.includes(id) ? hidden.filter((x) => x !== id) : [...hidden, id]
     void updateSettings({ hiddenModules: next })
   }
+  const pinned = settings.pinnedModules
+  const togglePin = (id: ModuleId): void => {
+    const next = pinned.includes(id) ? pinned.filter((x) => x !== id) : [...pinned, id]
+    void updateSettings({ pinnedModules: next })
+  }
   const reset = (): void => {
-    void updateSettings({ hiddenModules: [], moduleOrder: [] })
+    void updateSettings({ hiddenModules: [], moduleOrder: [], pinnedModules: [] })
   }
 
   const shownCount = MODULES.filter((m) => ALWAYS_VISIBLE.includes(m.id) || !hidden.includes(m.id)).length
@@ -77,6 +82,13 @@ export function ModManager(): ReactNode {
                 </div>
 
                 <div className="flex shrink-0 items-center gap-0.5">
+                  <button
+                    className={cx('btn-ghost !px-2 !py-1.5', pinned.includes(m.id) && '!text-accent')}
+                    onClick={() => togglePin(m.id)}
+                    title={pinned.includes(m.id) ? t('nav.unpin') : t('nav.pin')}
+                  >
+                    <Star className={cx('size-4', pinned.includes(m.id) && 'fill-current')} />
+                  </button>
                   <button
                     className="btn-ghost !px-1.5 !py-1.5 disabled:opacity-30"
                     disabled={i === 0}

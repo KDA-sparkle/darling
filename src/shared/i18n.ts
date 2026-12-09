@@ -17,6 +17,9 @@ const fr: Dict = {
 
   'nav.dashboard': 'Accueil',
   'nav.settings': 'Réglages',
+  'group.favorites': 'Favoris',
+  'nav.pin': 'Épingler',
+  'nav.unpin': 'Détacher',
 
   'mod.tracker.name': 'Suivi de quêtes',
   'mod.tracker.desc': 'Tracker manuel : deadlines, rappels, import OCR, mode labo.',
@@ -634,6 +637,9 @@ const en: Dict = {
 
   'nav.dashboard': 'Home',
   'nav.settings': 'Settings',
+  'group.favorites': 'Favourites',
+  'nav.pin': 'Pin',
+  'nav.unpin': 'Unpin',
 
   'mod.tracker.name': 'Quest Tracker',
   'mod.tracker.desc': 'Manual tracker: deadlines, reminders, OCR import, lab mode.',
@@ -1257,6 +1263,9 @@ const yanFr: Dict = {
 
   'nav.dashboard': 'nous deux',
   'nav.settings': 'mes règles',
+  'group.favorites': 'tes préférés ♡',
+  'nav.pin': 'garde-le près de toi',
+  'nav.unpin': 'détache-le... si tu oses',
 
   'mod.tracker.name': 'tes quêtes, à moi',
   'mod.tracker.desc': "je note chaque chose que tu dois faire. je n'oublie jamais. jamais.",
@@ -1348,6 +1357,9 @@ const yanEn: Dict = {
 
   'nav.dashboard': 'us',
   'nav.settings': 'my rules',
+  'group.favorites': 'your favourites ♡',
+  'nav.pin': 'keep it close to you',
+  'nav.unpin': 'detach it... if you dare',
 
   'mod.tracker.name': 'your quests, mine',
   'mod.tracker.desc': 'i note everything you must do. i never forget. never.',
