@@ -23,6 +23,7 @@ import { WH, type WhApi, type WhState } from '@shared/webhookstudio'
 import { SCH, type SchApi, type SchedState } from '@shared/scheduler'
 import { FR, type FrApi, type FrState } from '@shared/friendmgr'
 import { BK, type BkApi } from '@shared/backup'
+import { PR, type PrApi, type PrState } from '@shared/richpresence'
 import { UP, type UpApi, type UpState } from '@shared/updater'
 import type { Api as TrackerApi, InvokeChannel, PushChannel } from '@tracker-shared/ipc'
 
@@ -400,6 +401,21 @@ const backup: BkApi = {
   importBackup: () => ipcRenderer.invoke(BK.import)
 }
 safeExpose('backup', backup)
+
+// ------------------------------------------- Rich Presence module bridge
+const richpresence: PrApi = {
+  getState: () => ipcRenderer.invoke(PR.getState),
+  setConfig: (patch) => ipcRenderer.invoke(PR.setConfig, patch),
+  start: () => ipcRenderer.invoke(PR.start),
+  stop: () => ipcRenderer.invoke(PR.stop),
+  clearLogs: () => ipcRenderer.invoke(PR.clearLogs),
+  onEvent: (cb) => {
+    const handler = (_e: IpcRendererEvent, s: PrState): void => cb(s)
+    ipcRenderer.on(PR.event, handler)
+    return () => ipcRenderer.removeListener(PR.event, handler)
+  }
+}
+safeExpose('richpresence', richpresence)
 
 // ------------------------------------------- Discord Checker module bridge
 const checker: CkApi = {

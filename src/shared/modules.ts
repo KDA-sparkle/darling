@@ -30,6 +30,7 @@ export type ModuleId =
   | 'scheduler'
   | 'friendmgr'
   | 'backup'
+  | 'richpresence'
 
 export type ModuleGroup =
   | 'presence'
@@ -307,6 +308,16 @@ export const MODULES: ModuleMeta[] = [
     group: 'tools',
     needsToken: false,
     origin: 'backup center',
+    status: 'ready'
+  },
+  {
+    id: 'richpresence',
+    nameKey: 'mod.richpresence.name',
+    descKey: 'mod.richpresence.desc',
+    icon: 'Twitch',
+    group: 'presence',
+    needsToken: true,
+    origin: 'rich presence',
     status: 'ready'
   },
   {

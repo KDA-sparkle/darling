@@ -16,6 +16,13 @@ export interface ChangeEntry {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '0.50.0',
+    date: '2026-12-10',
+    items: [
+      { kind: 'feat', fr: 'Nouveau module Présence : affiche une activité custom sur ton profil Discord (ex. « Diffuse Darling » vers ton Twitch), automatiquement au lancement. Entièrement personnalisable (type, nom, lien, statut) et désactivable d’un clic. Ne touche jamais ton pseudo/avatar/bio.', en: 'New Presence module: show a custom activity on your Discord profile (e.g. "Streaming Darling" to your Twitch), automatically on launch. Fully customizable (type, name, link, status) and switchable off in one click. Never touches your name/avatar/bio.' }
+    ]
+  },
+  {
     version: '0.49.1',
     date: '2026-12-10',
     items: [
