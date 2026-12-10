@@ -1,7 +1,11 @@
 import { EventEmitter } from 'node:events'
 import { Client } from 'discord.js-selfbot-v13'
 
-const CONNECT_TIMEOUT_MS = 30000
+// A selfbot IDENTIFY on a large account (hundreds of guilds) can take a while to
+// reach 'ready', especially when another module already holds a gateway session
+// for the same account (Discord serialises IDENTIFY per account). 30s was too
+// tight and produced false "timeout" failures; 75s covers big accounts.
+const CONNECT_TIMEOUT_MS = 75000
 
 /**
  * Connects a selfbot client on demand to enumerate the account's guilds (with
@@ -19,15 +23,37 @@ class ServerManager extends EventEmitter {
   }
 
   async connect(id, token) {
+    // Already connected and ready for this account? Reuse it instead of opening a
+    // second gateway session — a concurrent fresh IDENTIFY for the same account
+    // tends to hang behind the first one and time out.
+    const existing = this.clients.get(id)
+    if (existing && existing.client && existing.client.user) {
+      return { ok: true, tag: existing.client.user.tag, reused: true }
+    }
+
     this.disconnect(id)
     const client = new Client({ checkUpdate: false })
     const entry = { client, selfId: null }
     this.clients.set(id, entry)
 
+    // Capture the real reason behind a silent hang (captcha, auth fail, etc.).
+    let lastDiag = null
+    const onErr = (e) => {
+      lastDiag = e && e.message ? e.message : String(e)
+    }
+    client.on('error', onErr)
+    client.on('warn', onErr)
+    client.on('shardError', onErr)
+    if (client.ws && typeof client.ws.on === 'function') {
+      client.ws.on('close', (code) => {
+        lastDiag = `gateway fermée (code ${code})`
+      })
+    }
+
     try {
       await new Promise((resolve, reject) => {
         const timeout = setTimeout(
-          () => reject(new Error('Discord ne répond pas (timeout).')),
+          () => reject(new Error(lastDiag ? `timeout — ${lastDiag}` : 'Discord ne répond pas (timeout). Token expiré, captcha, ou réseau bloqué ?')),
           CONNECT_TIMEOUT_MS
         )
         client.once('ready', () => {
@@ -36,11 +62,9 @@ class ServerManager extends EventEmitter {
         })
         client.login(token).catch((err) => {
           clearTimeout(timeout)
-          reject(new Error(err && err.code === 'TOKEN_INVALID' ? 'Token invalide.' : (err && err.message) || 'login échoué'))
+          const msg = err && err.code === 'TOKEN_INVALID' ? 'Token invalide.' : (err && err.message) || lastDiag || 'login échoué'
+          reject(new Error(msg))
         })
-      })
-      client.on('error', () => {
-        /* keep alive on transient socket errors */
       })
       entry.selfId = client.user ? client.user.id : null
       return { ok: true, tag: client.user ? client.user.tag : null }

@@ -26,6 +26,24 @@ import { BK, type BkApi } from '@shared/backup'
 import { UP, type UpApi, type UpState } from '@shared/updater'
 import type { Api as TrackerApi, InvokeChannel, PushChannel } from '@tracker-shared/ipc'
 
+/**
+ * Expose a bridge under `key`, but NEVER let one failure abort the whole preload.
+ * Electron throws "Cannot bind an API on top of an existing property on the window
+ * object" when `key` collides with a native window property — e.g. the Web
+ * Prioritized Task Scheduling API lives at window.scheduler in Chromium. Before
+ * this guard, such a throw killed every bridge declared after it, so half the app
+ * saw `window.<module>` === undefined and crashed on the first call. Catching here
+ * keeps every other bridge alive even if one key ever collides again.
+ */
+function safeExpose(key: string, bridge: unknown): void {
+  try {
+    contextBridge.exposeInMainWorld(key, bridge as never)
+  } catch (err) {
+    // routed into main.log via electron-log's renderer console spy
+    console.error(`[preload] exposeInMainWorld('${key}') failed:`, (err as Error)?.message ?? err)
+  }
+}
+
 // ----------------------------------------------------------------- suite core
 const api: SuiteApi = {
   getAppInfo: () => ipcRenderer.invoke(IPC.appInfo),
@@ -57,7 +75,7 @@ const api: SuiteApi = {
     }
   }
 }
-contextBridge.exposeInMainWorld('api', api)
+safeExpose('api', api)
 
 // ----------------------------------------------- Quest Tracker module bridge
 // Channel lists are duplicated here (not imported at runtime) so the bridge
@@ -91,7 +109,7 @@ const dqm: TrackerApi = {
     }
   }
 }
-contextBridge.exposeInMainWorld('dqm', Object.freeze(dqm))
+safeExpose('dqm', Object.freeze(dqm))
 
 // ------------------------------------------ Activity Manager module bridge
 // Mirrors the origin app's `window.dam`: one invoke (result unwrapped from the
@@ -114,7 +132,7 @@ const dam = {
     return () => ipcRenderer.removeListener(DAM_STATE_CHANGED, listener)
   }
 }
-contextBridge.exposeInMainWorld('dam', dam)
+safeExpose('dam', dam)
 
 // ------------------------------------------------ Fake Games module bridge
 const fakegames: FakeGamesApi = {
@@ -132,7 +150,7 @@ const fakegames: FakeGamesApi = {
     return () => ipcRenderer.removeListener(FG.changed, handler)
   }
 }
-contextBridge.exposeInMainWorld('fakegames', fakegames)
+safeExpose('fakegames', fakegames)
 
 // --------------------------------------- Quest Farm module bridge (token)
 const questfarm: QuestFarmApi = {
@@ -154,7 +172,7 @@ const questfarm: QuestFarmApi = {
     return () => ipcRenderer.removeListener(QF2.event, handler)
   }
 }
-contextBridge.exposeInMainWorld('questfarm', questfarm)
+safeExpose('questfarm', questfarm)
 
 // ---------------------------------------- Auto-Bump module bridge (token)
 const autobump: AutoBumpApi = {
@@ -180,7 +198,7 @@ const autobump: AutoBumpApi = {
     return () => ipcRenderer.removeListener(AB.tasks, handler)
   }
 }
-contextBridge.exposeInMainWorld('autobump', autobump)
+safeExpose('autobump', autobump)
 
 // ------------------------------------------ Badges module bridge (token)
 const badges: BadgesApi = {
@@ -203,7 +221,7 @@ const badges: BadgesApi = {
     return () => ipcRenderer.removeListener(BG.event, handler)
   }
 }
-contextBridge.exposeInMainWorld('badges', badges)
+safeExpose('badges', badges)
 
 // ----------------------------------------- Twitch Notif module bridge (bot)
 const twitch: TwApi = {
@@ -225,7 +243,7 @@ const twitch: TwApi = {
     return () => ipcRenderer.removeListener(TW.event, handler)
   }
 }
-contextBridge.exposeInMainWorld('twitch', twitch)
+safeExpose('twitch', twitch)
 
 // ------------------------------------------------ DB Search module bridge
 const dbsearch: DsApi = {
@@ -238,7 +256,7 @@ const dbsearch: DsApi = {
     return () => ipcRenderer.removeListener(DS.progress, handler)
   }
 }
-contextBridge.exposeInMainWorld('dbsearch', dbsearch)
+safeExpose('dbsearch', dbsearch)
 
 // ------------------------------------------- Greeter welcome module bridge (bot)
 const greeter: GrApi = {
@@ -259,7 +277,7 @@ const greeter: GrApi = {
     return () => ipcRenderer.removeListener(GR.event, handler)
   }
 }
-contextBridge.exposeInMainWorld('greeter', greeter)
+safeExpose('greeter', greeter)
 
 // ------------------------------------------- Ticket Manager module bridge
 const tickets: TkApi = {
@@ -281,7 +299,7 @@ const tickets: TkApi = {
     return () => ipcRenderer.removeListener(TK.event, handler)
   }
 }
-contextBridge.exposeInMainWorld('tickets', tickets)
+safeExpose('tickets', tickets)
 
 // ------------------------------------------- Auto-updater + logs bridge
 const updater: UpApi = {
@@ -295,7 +313,7 @@ const updater: UpApi = {
     return () => ipcRenderer.removeListener(UP.event, handler)
   }
 }
-contextBridge.exposeInMainWorld('updater', updater)
+safeExpose('updater', updater)
 
 // ------------------------------------------------ Stats module bridge (token)
 const stats: StatsApi = {
@@ -315,7 +333,7 @@ const stats: StatsApi = {
     return () => ipcRenderer.removeListener(STATS.tick, handler)
   }
 }
-contextBridge.exposeInMainWorld('stats', stats)
+safeExpose('stats', stats)
 
 // ----------------------------------------- Server Manager module bridge (token)
 const servermgr: SmApi = {
@@ -329,7 +347,7 @@ const servermgr: SmApi = {
     return () => ipcRenderer.removeListener(SM.event, handler)
   }
 }
-contextBridge.exposeInMainWorld('servermgr', servermgr)
+safeExpose('servermgr', servermgr)
 
 // ---------------------------------------------- Webhook Studio module bridge
 const webhookstudio: WhApi = {
@@ -345,7 +363,7 @@ const webhookstudio: WhApi = {
     return () => ipcRenderer.removeListener(WH.event, handler)
   }
 }
-contextBridge.exposeInMainWorld('webhookstudio', webhookstudio)
+safeExpose('webhookstudio', webhookstudio)
 
 // -------------------------------------------- Message Scheduler module bridge
 const scheduler: SchApi = {
@@ -360,7 +378,7 @@ const scheduler: SchApi = {
     return () => ipcRenderer.removeListener(SCH.event, handler)
   }
 }
-contextBridge.exposeInMainWorld('scheduler', scheduler)
+safeExpose('msgscheduler', scheduler)
 
 // ------------------------------------------- Friend Manager module bridge (token)
 const friendmgr: FrApi = {
@@ -373,7 +391,7 @@ const friendmgr: FrApi = {
     return () => ipcRenderer.removeListener(FR.event, handler)
   }
 }
-contextBridge.exposeInMainWorld('friendmgr', friendmgr)
+safeExpose('friendmgr', friendmgr)
 
 // ------------------------------------------------- Backup Center module bridge
 const backup: BkApi = {
@@ -381,7 +399,7 @@ const backup: BkApi = {
   exportBackup: () => ipcRenderer.invoke(BK.export),
   importBackup: () => ipcRenderer.invoke(BK.import)
 }
-contextBridge.exposeInMainWorld('backup', backup)
+safeExpose('backup', backup)
 
 // ------------------------------------------- Discord Checker module bridge
 const checker: CkApi = {
@@ -397,7 +415,7 @@ const checker: CkApi = {
     return () => ipcRenderer.removeListener(CK.event, handler)
   }
 }
-contextBridge.exposeInMainWorld('checker', checker)
+safeExpose('checker', checker)
 
 // ---------------------------------------- Token Onliner module bridge (token)
 const onliner: OnApi = {
@@ -416,7 +434,7 @@ const onliner: OnApi = {
     return () => ipcRenderer.removeListener(ON.event, handler)
   }
 }
-contextBridge.exposeInMainWorld('onliner', onliner)
+safeExpose('onliner', onliner)
 
 // ------------------------------------------ Quick Messages module bridge
 const quickmsg: QmApi = {
@@ -432,7 +450,7 @@ const quickmsg: QmApi = {
     return () => ipcRenderer.removeListener(QM.event, handler)
   }
 }
-contextBridge.exposeInMainWorld('quickmsg', quickmsg)
+safeExpose('quickmsg', quickmsg)
 
 // --------------------------------------------- Embed Studio module bridge
 const embed: EsApi = {
@@ -446,7 +464,7 @@ const embed: EsApi = {
     return () => ipcRenderer.removeListener(ES.event, handler)
   }
 }
-contextBridge.exposeInMainWorld('embed', embed)
+safeExpose('embed', embed)
 
 // ---------------------------------------- Multi-Profile Workspace bridge
 const workspaces: WsApi = {
@@ -460,7 +478,7 @@ const workspaces: WsApi = {
     return () => ipcRenderer.removeListener(WS.event, handler)
   }
 }
-contextBridge.exposeInMainWorld('workspaces', workspaces)
+safeExpose('workspaces', workspaces)
 
 // ------------------------------------------- Theme Workshop module bridge
 const themes: ThApi = {
@@ -476,7 +494,7 @@ const themes: ThApi = {
     return () => ipcRenderer.removeListener(TH.event, handler)
   }
 }
-contextBridge.exposeInMainWorld('themes', themes)
+safeExpose('themes', themes)
 
 // ----------------------------------------- Local Message Archive bridge
 const archive: MaApi = {
@@ -485,7 +503,7 @@ const archive: MaApi = {
   search: (opts) => ipcRenderer.invoke(MA.search, opts),
   clear: () => ipcRenderer.invoke(MA.clear)
 }
-contextBridge.exposeInMainWorld('archive', archive)
+safeExpose('archive', archive)
 
 // ---------------------------------------------- Server Studio module bridge
 const serverstudio: SkApi = {
@@ -525,4 +543,4 @@ const serverstudio: SkApi = {
     return () => ipcRenderer.removeListener(SK.event, handler)
   }
 }
-contextBridge.exposeInMainWorld('serverstudio', serverstudio)
+safeExpose('serverstudio', serverstudio)

@@ -1,7 +1,9 @@
 import { EventEmitter } from 'node:events'
 import { Client } from 'discord.js-selfbot-v13'
 
-const CONNECT_TIMEOUT_MS = 30000
+// Large accounts (hundreds of guilds) can need well over 30s to reach 'ready',
+// especially when another module holds a gateway session for the same account.
+const CONNECT_TIMEOUT_MS = 75000
 // guildCreate fires once per guild right after READY (initial guild sync); only
 // count a join that happens after this grace window as a real "server join".
 const JOIN_GRACE_MS = 15000
@@ -42,19 +44,43 @@ class StatsTracker extends EventEmitter {
     const entry = { id, client, selfId: null, readyAt: 0 }
     this.clients.set(id, entry)
 
+    let lastDiag = null
+    const onDiag = (e) => {
+      lastDiag = e && e.message ? e.message : String(e)
+    }
+
     try {
       await new Promise((resolve, reject) => {
         const timeout = setTimeout(
-          () => reject(new Error('Discord ne répond pas (timeout).')),
+          () =>
+            reject(
+              new Error(
+                lastDiag
+                  ? `timeout — ${lastDiag}`
+                  : 'Discord ne répond pas (timeout). Token expiré, captcha, ou réseau bloqué ?'
+              )
+            ),
           CONNECT_TIMEOUT_MS
         )
+        client.on('error', onDiag)
+        client.on('warn', onDiag)
+        client.on('shardError', onDiag)
+        if (client.ws && typeof client.ws.on === 'function') {
+          client.ws.on('close', (code) => {
+            lastDiag = `gateway fermée (code ${code})`
+          })
+        }
         client.once('ready', () => {
           clearTimeout(timeout)
           resolve()
         })
         client.login(token).catch((err) => {
           clearTimeout(timeout)
-          reject(new Error(err && err.code === 'TOKEN_INVALID' ? 'Token invalide.' : (err && err.message) || 'login échoué'))
+          const base =
+            err && err.code === 'TOKEN_INVALID'
+              ? 'Token invalide.'
+              : (err && err.message) || 'login échoué'
+          reject(new Error(lastDiag && !/invalide/i.test(base) ? `${base} — ${lastDiag}` : base))
         })
       })
 

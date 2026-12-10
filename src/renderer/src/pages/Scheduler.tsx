@@ -39,8 +39,8 @@ export function Scheduler(): ReactNode {
 
   useEffect(() => {
     void window.api.vault.list().then(setAccounts)
-    void window.scheduler.getState().then(setState)
-    const off = window.scheduler.onEvent(setState)
+    void window.msgscheduler.getState().then(setState)
+    const off = window.msgscheduler.onEvent(setState)
     return off
   }, [])
 
@@ -71,7 +71,7 @@ export function Scheduler(): ReactNode {
       time: draft.kind === 'daily' ? draft.time : null,
       intervalMin: draft.kind === 'interval' ? draft.intervalMin : null
     }
-    setState(await window.scheduler.save(payload))
+    setState(await window.msgscheduler.save(payload))
     setDraft(null)
   }
 
@@ -214,15 +214,15 @@ function JobRow({ job, onEdit }: { job: SchedJob; onEdit: () => void }): ReactNo
   const [busy, setBusy] = useState(false)
 
   const toggle = async (): Promise<void> => {
-    await window.scheduler.toggle(job.id)
+    await window.msgscheduler.toggle(job.id)
   }
   const remove = async (): Promise<void> => {
-    await window.scheduler.remove(job.id)
+    await window.msgscheduler.remove(job.id)
   }
   const runNow = async (): Promise<void> => {
     setBusy(true)
     try {
-      await window.scheduler.runNow(job.id)
+      await window.msgscheduler.runNow(job.id)
     } finally {
       setBusy(false)
     }

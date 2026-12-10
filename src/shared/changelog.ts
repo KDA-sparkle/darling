@@ -16,6 +16,14 @@ export interface ChangeEntry {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '0.49.1',
+    date: '2026-12-10',
+    items: [
+      { kind: 'fix', fr: 'Correctif majeur : plusieurs modules (Server Studio, Planificateur, Amis, Sauvegarde, Onliner, Quick Msg…) plantaient avec « Cannot read … getState ». En cause : le module Planificateur entrait en conflit avec une fonction interne de Chromium, ce qui cassait tous les modules chargés après lui. Corrigé, et le chargement est désormais blindé contre ce type de conflit.', en: 'Major fix: several modules (Server Studio, Scheduler, Friends, Backup, Onliner, Quick Msg…) crashed with "Cannot read … getState". Cause: the Scheduler module collided with a built-in Chromium name, which broke every module loaded after it. Fixed, and module loading is now hardened against this kind of collision.' },
+      { kind: 'fix', fr: 'Gestionnaire de serveurs / Stats : fin des faux « Discord ne répond pas (timeout) » sur les gros comptes (délai élargi + réutilisation de la connexion au lieu d’en rouvrir une).', en: 'Server Manager / Stats: no more false "Discord not responding (timeout)" on large accounts (longer wait + reuses the existing connection instead of opening a new one).' }
+    ]
+  },
+  {
     version: '0.49.0',
     date: '2026-12-10',
     items: [

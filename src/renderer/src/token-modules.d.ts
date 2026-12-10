@@ -41,7 +41,7 @@ declare global {
     stats: StatsApi
     servermgr: SmApi
     webhookstudio: WhApi
-    scheduler: SchApi
+    msgscheduler: SchApi
     friendmgr: FrApi
     backup: BkApi
     updater: UpApi
