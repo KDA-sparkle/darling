@@ -685,11 +685,15 @@ export function setupTwitch(getWindow: () => BrowserWindow | null): () => void {
         b.activityUrl = (presence.activityUrl ?? '').slice(0, 512)
         persist()
         if (store.keepOnline) {
-          if (gateway.isOnline(b.id)) gateway.updatePresence(b.id, presenceOf(b))
-          else {
+          if (gateway.isOnline(b.id)) {
+            gateway.updatePresence(b.id, presenceOf(b))
+            flog.info(`présence mise à jour (${b.label}) : ${b.status} / ${b.activityType} ${b.activityText}`)
+          } else {
             const token = decStr(b.enc)
             if (token) gateway.connect(b.id, token, presenceOf(b))
           }
+        } else {
+          flog.info(`présence enregistrée (${b.label}) mais "garder en ligne" est OFF, rien d'affiché`)
         }
         emit()
       }
@@ -704,6 +708,7 @@ export function setupTwitch(getWindow: () => BrowserWindow | null): () => void {
     if (!token) return { ok: false, error: 'token-unreadable' }
     const name = (username ?? '').trim()
     if (name.length < 2 || name.length > 32) return { ok: false, error: 'bad-length' }
+    flog.info(`changement de pseudo demandé (${b.label}) -> ${name}`)
     try {
       const r = await discord(token, '/users/@me', { method: 'PATCH', body: { username: name } })
       if (!r.ok) {
@@ -715,6 +720,7 @@ export function setupTwitch(getWindow: () => BrowserWindow | null): () => void {
       b.botName = u.username
       persist()
       log('ok', `pseudo changé : ${u.username}`)
+      flog.info(`pseudo changé : ${u.username}`)
       emit()
       return { ok: true }
     } catch (e) {
@@ -724,11 +730,13 @@ export function setupTwitch(getWindow: () => BrowserWindow | null): () => void {
 
   // Read a picked image into a Discord-ready data URI (png/jpg/gif, max ~10MB).
   const pickImageDataUri = async (title: string): Promise<string | null> => {
-    const res = await dialog.showOpenDialog({
+    const win = getWindow()
+    const opts = {
       title,
-      properties: ['openFile'],
+      properties: ['openFile' as const],
       filters: [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp'] }]
-    })
+    }
+    const res = win ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts)
     if (res.canceled || !res.filePaths[0]) return null
     const path = res.filePaths[0]
     if (statSync(path).size > 10 * 1024 * 1024) throw new Error('image-too-large')
@@ -749,6 +757,7 @@ export function setupTwitch(getWindow: () => BrowserWindow | null): () => void {
     try {
       const dataUri = await pickImageDataUri(title)
       if (!dataUri) return { ok: false, error: 'cancelled' }
+      flog.info(`${field} : envoi en cours (${b.label})`)
       const r = await discord(token, '/users/@me', { method: 'PATCH', body: { [field]: dataUri } })
       if (!r.ok) {
         const txt = await r.text()
@@ -767,6 +776,7 @@ export function setupTwitch(getWindow: () => BrowserWindow | null): () => void {
       }
       persist()
       log('ok', field === 'avatar' ? 'avatar mis à jour' : 'bannière mise à jour')
+      flog.info(field === 'avatar' ? 'avatar mis à jour' : 'bannière mise à jour')
       emit()
       return { ok: true }
     } catch (e) {

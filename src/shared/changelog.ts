@@ -16,6 +16,14 @@ export interface ChangeEntry {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '0.52.1',
+    date: '2026-12-10',
+    items: [
+      { kind: 'fix', fr: 'Interrupteurs (toggles) qui s’écrasaient à côté d’un texte long : le bouton garde sa taille et la pastille coulisse correctement.', en: 'Toggles that got squished next to a long text: the switch keeps its size and the knob slides correctly.' },
+      { kind: 'fix', fr: 'Personnalisation du bot : le sélecteur d’image s’ouvre devant la fenêtre, et les actions (pseudo, avatar, bannière, présence) sont tracées dans twitch.log pour diagnostiquer.', en: 'Bot customization: the image picker opens in front of the window, and actions (username, avatar, banner, presence) are logged in twitch.log for diagnosis.' }
+    ]
+  },
+  {
     version: '0.52.0',
     date: '2026-12-10',
     items: [

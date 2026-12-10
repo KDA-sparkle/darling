@@ -158,14 +158,14 @@ export function Toggle({
       aria-label={label}
       onClick={() => onChange(!on)}
       className={cx(
-        'relative h-6 w-11 rounded-full border transition-colors',
+        'relative h-6 w-11 shrink-0 rounded-full border transition-colors',
         on ? 'border-accent/50 bg-accent/80' : 'border-line/15 bg-raised'
       )}
     >
       <span
         className={cx(
-          'absolute top-0.5 size-4 rounded-full bg-white shadow transition-all',
-          on ? 'left-[22px]' : 'left-0.5'
+          'absolute top-1 size-4 rounded-full bg-white shadow transition-all',
+          on ? 'left-6' : 'left-1'
         )}
       />
     </button>
