@@ -1,4 +1,4 @@
-// Contract for the Auto-Bump module (selfbot — uses the Discord user token).
+// Contract for the Auto-Bump module (selfbot, uses the Discord user token).
 
 export interface AbTask {
   id: string

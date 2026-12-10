@@ -1,4 +1,4 @@
-// Contract for the DB Search module — a local file-content search utility
+// Contract for the DB Search module, a local file-content search utility
 // (generic recursive text search over a chosen folder, like a visual findstr).
 
 export interface DsMatch {

@@ -1,4 +1,4 @@
-// Contract for the Multi-Profile Workspace module — save several named
+// Contract for the Multi-Profile Workspace module, save several named
 // configurations of the app (theme, accent, language, density…) and switch
 // between them in one click (gaming, work, moderation…). Fully local.
 

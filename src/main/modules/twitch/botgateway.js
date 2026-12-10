@@ -13,7 +13,7 @@ const FATAL_CLOSE = new Set([4004, 4010, 4011, 4012, 4013, 4014])
  * Keeps Discord BOT tokens connected to the gateway with only one purpose:
  * make the bot show up ONLINE (green dot) with an optional activity, while the
  * app is running. We send IDENTIFY with intents:0 (no event subscriptions) and
- * a heartbeat loop — nothing else. Notifications still go out over REST.
+ * a heartbeat loop, nothing else. Notifications still go out over REST.
  *
  * One socket per bot id. Emits 'online' { id } and 'offline' { id, reason }.
  */
@@ -48,19 +48,30 @@ class BotGateway extends EventEmitter {
   }
 
   buildPresence(presence) {
-    const status = ['online', 'idle', 'dnd'].includes(presence?.status) ? presence.status : 'online'
-    const activities =
-      presence && presence.text
-        ? [{ name: presence.text, type: ACTIVITY_TYPE[presence.type] ?? ACTIVITY_TYPE.WATCHING }]
-        : []
+    const status = ['online', 'idle', 'dnd', 'invisible'].includes(presence?.status)
+      ? presence.status
+      : 'online'
+    const activities = []
+    if (presence && presence.text) {
+      const act = { name: presence.text, type: ACTIVITY_TYPE[presence.type] ?? ACTIVITY_TYPE.WATCHING }
+      // STREAMING only renders (purple) with a twitch/youtube url.
+      if (act.type === ACTIVITY_TYPE.STREAMING && presence.url) act.url = presence.url
+      activities.push(act)
+    }
     return { since: null, activities, status, afk: false }
   }
 
   open(rec) {
     let ws
     try {
+      this.emit('log', { id: rec.id, level: 'info', text: 'connexion au gateway…' })
       ws = new WebSocket(GATEWAY_URL)
-    } catch {
+    } catch (err) {
+      this.emit('log', {
+        id: rec.id,
+        level: 'error',
+        text: `ouverture WebSocket échouée : ${err && err.message ? err.message : err}`
+      })
       this.scheduleReconnect(rec)
       return
     }

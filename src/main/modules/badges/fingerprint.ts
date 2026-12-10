@@ -2,7 +2,7 @@
 // `spoof-discord-badges` project. Parses a PE32+ header, hashes header/section/
 // machine-GUID/Authenticode-cert data, then XOR-wraps it with a key derived from
 // the user id. Windows-only (uses PowerShell + crypt32). This is a benign
-// fingerprint of a file the user points at — not a credential extractor.
+// fingerprint of a file the user points at, not a credential extractor.
 import { execFile } from 'node:child_process'
 import { mkdtempSync, writeFileSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'

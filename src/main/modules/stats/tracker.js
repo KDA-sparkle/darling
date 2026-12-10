@@ -11,7 +11,7 @@ const JOIN_GRACE_MS = 15000
 /**
  * Connects selfbot clients and counts their activity, emitting one `event`
  * ({ id, kind, at }) per counted action and `status` on link changes. Counts
- * only — message content is never read or stored. Mirrors the Onliner driver.
+ * only, message content is never read or stored. Mirrors the Onliner driver.
  */
 class StatsTracker extends EventEmitter {
   constructor() {
@@ -56,7 +56,7 @@ class StatsTracker extends EventEmitter {
             reject(
               new Error(
                 lastDiag
-                  ? `timeout — ${lastDiag}`
+                  ? `timeout, ${lastDiag}`
                   : 'Discord ne répond pas (timeout). Token expiré, captcha, ou réseau bloqué ?'
               )
             ),
@@ -80,7 +80,7 @@ class StatsTracker extends EventEmitter {
             err && err.code === 'TOKEN_INVALID'
               ? 'Token invalide.'
               : (err && err.message) || 'login échoué'
-          reject(new Error(lastDiag && !/invalide/i.test(base) ? `${base} — ${lastDiag}` : base))
+          reject(new Error(lastDiag && !/invalide/i.test(base) ? `${base}, ${lastDiag}` : base))
         })
       })
 

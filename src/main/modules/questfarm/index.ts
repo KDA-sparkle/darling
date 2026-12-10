@@ -18,7 +18,7 @@ import { moduleLog } from '../../logging'
 import { QuestManager as QuestManagerRaw, DiscordAPI as DiscordAPIRaw } from './questManager.js'
 import { USER_AGENT as UA_RAW } from './net.js'
 
-// The exact desktop User-Agent the quest requests use — the cf_clearance cookie
+// The exact desktop User-Agent the quest requests use, the cf_clearance cookie
 // must be fetched with this same UA to be accepted by Cloudflare.
 const REQUEST_UA = UA_RAW as string
 
@@ -101,7 +101,7 @@ export function setupQuestFarm(getWindow: () => BrowserWindow | null): () => voi
   }
 
   // Auto-acquire the account's browser context (cf_clearance) with no manual
-  // step — the key fix for a friend who only pastes a token. Guarded against
+  // step, the key fix for a friend who only pastes a token. Guarded against
   // concurrent runs so firing it on connect can never open two windows or loop.
   let cookieBusy = false
   const autoFetchCookie = async (): Promise<boolean> => {
@@ -194,7 +194,7 @@ export function setupQuestFarm(getWindow: () => BrowserWindow | null): () => voi
     connectedVaultId = opts.vaultId ?? null
     sessCookie = opts.vaultId ? revealEntrySecret(opts.vaultId, 'cookie') ?? '' : ''
     // Masked diagnostic so you can SEE whether the token value actually changes
-    // between connects or is merely rejected — never logs the secret itself.
+    // between connects or is merely rejected, never logs the secret itself.
     pushLog(
       'info',
       `connexion token …${t.slice(-4)} (len ${t.length})${opts.vaultId ? ' [compte sauvegardé]' : ' [collé]'}`
@@ -212,7 +212,7 @@ export function setupQuestFarm(getWindow: () => BrowserWindow | null): () => voi
       if (!me || me.__status__) {
         pushLog(
           'warn',
-          `token …${t.slice(-4)} refusé par Discord (HTTP ${me?.__status__ ?? '?'}) — invalidé côté Discord, l'app ne le modifie pas`
+          `token …${t.slice(-4)} refusé par Discord (HTTP ${me?.__status__ ?? '?'}), invalidé côté Discord, l'app ne le modifie pas`
         )
         return { ok: false, error: 'Invalid token' }
       }
@@ -225,8 +225,8 @@ export function setupQuestFarm(getWindow: () => BrowserWindow | null): () => voi
       pushLog(
         adult ? 'info' : 'warn',
         adult
-          ? 'compte adulte (nsfw_allowed=true) — accès aux quêtes autorisé'
-          : `compte NON adulte (nsfw_allowed=${me.nsfw_allowed === null ? 'null' : me.nsfw_allowed}) — Discord bloque souvent les quêtes pour les comptes mineurs (401 attendu)`
+          ? 'compte adulte (nsfw_allowed=true), accès aux quêtes autorisé'
+          : `compte NON adulte (nsfw_allowed=${me.nsfw_allowed === null ? 'null' : me.nsfw_allowed}), Discord bloque souvent les quêtes pour les comptes mineurs (401 attendu)`
       )
       // We deliberately do NOT auto-fetch the cookie on connect. It only ever
       // returned "device" cookies (useless for the quests API), opened an extra

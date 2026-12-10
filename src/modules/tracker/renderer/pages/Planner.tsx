@@ -81,7 +81,7 @@ export function Planner() {
           ) : byGame ? (
             <div className="space-y-5">
               {groupByGame(recs.map((r) => r.quest)).map((g) => (
-                <div key={g.game || '—'}>
+                <div key={g.game || '-'}>
                   <p className="label mb-2 flex items-center gap-2">
                     <Icon.Gamepad size={13} />
                     {g.game || t('quest.noGame')}

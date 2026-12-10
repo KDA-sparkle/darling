@@ -1,4 +1,4 @@
-// Contract for the Local Message Archive module — index and search your OWN
+// Contract for the Local Message Archive module, index and search your OWN
 // Discord data export (the "package" you request from Discord), fully offline.
 // It reads the export's messages/ folder (channel.json + messages.json/.csv),
 // builds an in-memory index, and lets you filter by keyword, channel and date.

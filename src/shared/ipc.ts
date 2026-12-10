@@ -2,7 +2,7 @@ import type { Settings } from './settings'
 import type { TokenApi } from './token'
 
 // Metadata about a stored credential. The token value itself is never part of
-// metadata — it is only ever returned by an explicit vault:reveal call.
+// metadata, it is only ever returned by an explicit vault:reveal call.
 export interface VaultEntryMeta {
   id: string
   label: string

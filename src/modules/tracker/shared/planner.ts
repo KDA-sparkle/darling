@@ -5,7 +5,7 @@ import { DAY, MINUTE } from './time'
 /**
  * Transparent recommendation engine. Every recommendation carries the reasons
  * that produced it, expressed as i18n codes so the UI can explain itself.
- * It never claims a task *will* fit before expiry — only whether the user's
+ * It never claims a task *will* fit before expiry, only whether the user's
  * own estimate fits in the remaining time.
  */
 

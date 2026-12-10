@@ -293,7 +293,7 @@ export function buildReport(results: DiagnosticResult[], discord: DiscordStatus,
 
 export function reportToText(report: ReturnType<typeof buildReport>, t: T = en) {
   const lines = [
-    t("Discord Activity Manager — diagnostic report"),
+    t("Discord Activity Manager, diagnostic report"),
     t("Generated: {date}", { date: report.generatedAt }),
     t("Version: {version} (Electron {electron}, {platform}/{arch})", {
       version: report.app.version,

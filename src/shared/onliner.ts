@@ -1,4 +1,4 @@
-// Contract for the Token Onliner module — logs a batch of selfbot tokens in,
+// Contract for the Token Onliner module, logs a batch of selfbot tokens in,
 // applies a (randomised) profile to each (display name, About Me, pronouns,
 // avatar, activity) and keeps them connected so the accounts show as online.
 //

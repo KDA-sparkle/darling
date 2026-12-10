@@ -7,7 +7,7 @@ import { LANGUAGES } from "./i18n";
 
 export const idSchema = z.string().regex(/^[a-zA-Z0-9_-]{1,64}$/, "Invalid identifier");
 /** Discord snowflake (application ID). Public value, not a secret. */
-export const snowflakeSchema = z.string().regex(/^\d{17,20}$/, "An application ID is a 17–20 digit number");
+export const snowflakeSchema = z.string().regex(/^\d{17,20}$/, "An application ID is a 17-20 digit number");
 export const timestampSchema = z.number().int().nonnegative();
 const shortText = (max: number) => z.string().trim().max(max);
 
@@ -318,7 +318,7 @@ export const presetExportSchema = z.object({
 });
 export type PresetExport = z.infer<typeof presetExportSchema>;
 
-/** Full settings backup (settings only; never contains secrets — the app stores none). */
+/** Full settings backup (settings only; never contains secrets, the app stores none). */
 export const settingsExportSchema = z.object({
   format: z.literal("dam-settings"),
   version: z.literal(1),

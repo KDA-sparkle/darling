@@ -240,7 +240,7 @@ function JobRow({ job, onEdit }: { job: SchedJob; onEdit: () => void }): ReactNo
         </button>
 
         <div className="min-w-0 flex-1">
-          <div className="truncate text-[13px] text-ink">{job.content || '—'}</div>
+          <div className="truncate text-[13px] text-ink">{job.content || '-'}</div>
           <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-faint">
             <span className="chip border-line/15 bg-white/5">{job.accountLabel}</span>
             <span>#{job.channelId}</span>

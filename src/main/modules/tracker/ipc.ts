@@ -12,7 +12,7 @@ import { sanitizedReport } from './diagnostics'
 // OCR (tesseract.js) is not wired into the suite yet; screenshot import is
 // disabled and surfaces a clear message. Paste-text import still works.
 async function recognizeQuestImage(_dataUrl: string): Promise<string> {
-  throw new Error('Screenshot OCR is not available in Darling yet — paste the quest text instead.')
+  throw new Error('Screenshot OCR is not available in Darling yet, paste the quest text instead.')
 }
 
 export interface IpcDeps {

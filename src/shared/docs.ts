@@ -75,8 +75,8 @@ export const DOCS: DocSection[] = [
     blocks: [
       {
         kind: 'p',
-        fr: "Les modules marqués « token » ont besoin d'un token Discord. Tu l'ajoutes une seule fois dans le Coffre (Réglages → Coffre de tokens), et tous les modules l'utilisent. Les tokens sont chiffrés par Windows (DPAPI) et stockés en local — rien n'est envoyé sur Internet.",
-        en: 'Modules marked "token" need a Discord token. You add it once in the Vault (Settings → Token vault), and every module uses it. Tokens are encrypted by Windows (DPAPI) and stored locally — nothing is sent online.'
+        fr: "Les modules marqués « token » ont besoin d'un token Discord. Tu l'ajoutes une seule fois dans le Coffre (Réglages → Coffre de tokens), et tous les modules l'utilisent. Les tokens sont chiffrés par Windows (DPAPI) et stockés en local, rien n'est envoyé sur Internet.",
+        en: 'Modules marked "token" need a Discord token. You add it once in the Vault (Settings → Token vault), and every module uses it. Tokens are encrypted by Windows (DPAPI) and stored locally, nothing is sent online.'
       },
       {
         kind: 'steps',

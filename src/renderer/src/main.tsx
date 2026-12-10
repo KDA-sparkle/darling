@@ -39,7 +39,7 @@ class ErrorBoundary extends Component<{ children: ReactNode }, { error: Error | 
         <div className="max-w-md">
           <div className="mb-1 text-[15px] font-semibold text-danger">Une erreur est survenue</div>
           <p className="text-[12.5px] text-muted">
-            L’interface a planté. Les détails ont été enregistrés dans le journal — ouvre-le et
+            L’interface a planté. Les détails ont été enregistrés dans le journal, ouvre-le et
             envoie-le pour qu’on corrige.
           </p>
           <pre className="mt-3 max-h-40 overflow-auto rounded-lg bg-black/30 p-3 text-left font-mono text-[11px] text-faint">

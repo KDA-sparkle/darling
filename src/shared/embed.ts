@@ -1,4 +1,4 @@
-// Contract for the Embed Studio module — build Discord embeds with a live
+// Contract for the Embed Studio module, build Discord embeds with a live
 // preview, save them as templates, copy the ready-to-send JSON, and optionally
 // POST to one of your own webhook URLs. Mostly local; the only network action
 // is an explicit, user-triggered send to a webhook the user pastes.

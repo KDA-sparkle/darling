@@ -84,7 +84,7 @@ export function Notifications(): ReactNode {
       .map((r) => ({
         module: 'tracker' as ModuleId,
         level: 'love',
-        text: [r.title, r.body].filter(Boolean).join(' — '),
+        text: [r.title, r.body].filter(Boolean).join(', '),
         at: Date.parse(r.firedAt as string)
       }))
       .filter((f) => !Number.isNaN(f.at))

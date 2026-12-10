@@ -30,7 +30,7 @@ import type { Api as TrackerApi, InvokeChannel, PushChannel } from '@tracker-sha
 /**
  * Expose a bridge under `key`, but NEVER let one failure abort the whole preload.
  * Electron throws "Cannot bind an API on top of an existing property on the window
- * object" when `key` collides with a native window property — e.g. the Web
+ * object" when `key` collides with a native window property, e.g. the Web
  * Prioritized Task Scheduling API lives at window.scheduler in Chromium. Before
  * this guard, such a throw killed every bridge declared after it, so half the app
  * saw `window.<module>` === undefined and crashed on the first call. Catching here
@@ -238,6 +238,12 @@ const twitch: TwApi = {
   checkNow: () => ipcRenderer.invoke(TW.checkNow),
   setPollInterval: (sec) => ipcRenderer.invoke(TW.setInterval, sec),
   setKeepOnline: (on, presenceText) => ipcRenderer.invoke(TW.setKeepOnline, on, presenceText),
+  setBotPresence: (botId, presence) => ipcRenderer.invoke(TW.setBotPresence, botId, presence),
+  setBotUsername: (botId, username) => ipcRenderer.invoke(TW.setBotUsername, botId, username),
+  setBotAvatar: (botId) => ipcRenderer.invoke(TW.setBotAvatar, botId),
+  setBotBanner: (botId) => ipcRenderer.invoke(TW.setBotBanner, botId),
+  listBotGuilds: (botId) => ipcRenderer.invoke(TW.listBotGuilds, botId),
+  leaveBotGuild: (botId, guildId) => ipcRenderer.invoke(TW.leaveBotGuild, botId, guildId),
   clearLogs: () => ipcRenderer.invoke(TW.clearLogs),
   onEvent: (cb) => {
     const handler = (_e: IpcRendererEvent, s: TwState): void => cb(s)

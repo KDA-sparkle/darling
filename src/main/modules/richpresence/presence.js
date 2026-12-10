@@ -6,7 +6,7 @@ const CONNECT_TIMEOUT_MS = 75000
 
 /**
  * Keeps ONE selfbot account connected and shows a custom activity on it.
- * Only touches presence (setPresence) — never the account's profile fields.
+ * Only touches presence (setPresence), never the account's profile fields.
  * Emits: 'status' { link, tag, error }, 'log' { level, text, at }.
  */
 class PresenceDriver extends EventEmitter {
@@ -71,7 +71,7 @@ class PresenceDriver extends EventEmitter {
             reject(
               new Error(
                 lastDiag
-                  ? `timeout — ${lastDiag}`
+                  ? `timeout, ${lastDiag}`
                   : 'Discord ne répond pas (timeout). Token expiré, captcha, ou réseau bloqué ?'
               )
             ),
@@ -93,7 +93,7 @@ class PresenceDriver extends EventEmitter {
           clearTimeout(timeout)
           const base =
             err && err.code === 'TOKEN_INVALID' ? 'Token invalide.' : (err && err.message) || 'login échoué'
-          reject(new Error(lastDiag && !/invalide/i.test(base) ? `${base} — ${lastDiag}` : base))
+          reject(new Error(lastDiag && !/invalide/i.test(base) ? `${base}, ${lastDiag}` : base))
         })
       })
 

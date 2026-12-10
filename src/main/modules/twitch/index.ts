@@ -1,18 +1,24 @@
-import { app, BrowserWindow, ipcMain, safeStorage } from 'electron'
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { app, BrowserWindow, dialog, ipcMain, safeStorage } from 'electron'
+import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { extname, join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import {
   TW,
   TW_DEFAULT_TEMPLATE,
   renderTemplate,
   type TwBot,
+  type TwBotActivityType,
+  type TwBotGuild,
+  type TwBotStatus,
   type TwGuildChannels,
   type TwLog,
   type TwState,
   type TwWatch
 } from '@shared/twitch'
 import BotGateway from './botgateway.js'
+import { moduleLog } from '../../logging'
+
+const flog = moduleLog('twitch')
 
 const DISCORD_API = 'https://discord.com/api/v10'
 const TWITCH_HELIX = 'https://api.twitch.tv/helix'
@@ -25,8 +31,23 @@ interface StoredBot {
   label: string
   botName: string | null
   botAvatar: string | null
+  botBanner: string | null
   createdAt: number
   enc: string
+  status: TwBotStatus
+  activityType: TwBotActivityType
+  activityText: string
+  activityUrl: string
+}
+
+function botDefaults(): {
+  botBanner: null
+  status: TwBotStatus
+  activityType: TwBotActivityType
+  activityText: string
+  activityUrl: string
+} {
+  return { botBanner: null, status: 'online', activityType: 'WATCHING', activityText: '', activityUrl: '' }
 }
 interface Store {
   bots: StoredBot[]
@@ -70,7 +91,10 @@ export function setupTwitch(getWindow: () => BrowserWindow | null): () => void {
 
   const load = (): Store => {
     try {
-      return { ...emptyStore(), ...(JSON.parse(readFileSync(storePath, 'utf8')) as Store) }
+      const raw = { ...emptyStore(), ...(JSON.parse(readFileSync(storePath, 'utf8')) as Store) }
+      // Back-fill fields added after a bot was first saved.
+      raw.bots = raw.bots.map((b) => ({ ...botDefaults(), ...b }))
+      return raw
     } catch {
       return emptyStore()
     }
@@ -97,30 +121,42 @@ export function setupTwitch(getWindow: () => BrowserWindow | null): () => void {
   const avatarCache = new Map<string, string>()
 
   // ---- gateway keeper: makes bots show online (green dot) while app runs ----
+  type Presence = { text: string; type: string; status: string; url: string }
   interface GatewayLike {
     isOnline(id: string): boolean
-    connect(id: string, token: string, presence: { text: string; type: string; status: string }): void
-    updatePresence(id: string, presence: { text: string; type: string; status: string }): void
+    connect(id: string, token: string, presence: Presence): void
+    updatePresence(id: string, presence: Presence): void
     disconnect(id: string): void
     disconnectAll(): void
     on(ev: 'online', cb: (e: { id: string }) => void): void
     on(ev: 'offline', cb: (e: { id: string; reason: string; fatal?: boolean }) => void): void
+    on(ev: 'log', cb: (e: { id: string; level: string; text: string }) => void): void
   }
   const gateway = new (BotGateway as unknown as { new (): GatewayLike })()
-  const presenceOpts = (): { text: string; type: string; status: string } => ({
-    text: store.presenceText,
-    type: 'WATCHING',
-    status: 'online'
-  })
   const botLabel = (id: string): string =>
     store.bots.find((b) => b.id === id)?.botName ?? id.slice(0, 6)
 
+  /** Each bot shows its own activity; falls back to the shared default text. */
+  const presenceOf = (b: StoredBot): Presence => ({
+    text: b.activityText || store.presenceText,
+    type: b.activityType || 'WATCHING',
+    status: b.status || 'online',
+    url: b.activityUrl || ''
+  })
+
+  gateway.on('log', (e) => {
+    flog.write(e.level, `[${botLabel(e.id)}] ${e.text}`)
+  })
   gateway.on('online', (e) => {
     log('ok', `bot en ligne : ${botLabel(e.id)}`)
+    flog.info(`bot en ligne : ${botLabel(e.id)}`)
     emit()
   })
   gateway.on('offline', (e) => {
-    if (e.fatal) log('error', `bot hors ligne (${botLabel(e.id)}) : ${e.reason}`)
+    if (e.fatal) {
+      log('error', `bot hors ligne (${botLabel(e.id)}) : ${e.reason}`)
+      flog.error(`bot hors ligne (${botLabel(e.id)}) : ${e.reason}`)
+    }
     emit()
   })
 
@@ -130,9 +166,10 @@ export function setupTwitch(getWindow: () => BrowserWindow | null): () => void {
       for (const b of store.bots) {
         if (!gateway.isOnline(b.id)) {
           const token = decStr(b.enc)
-          if (token) gateway.connect(b.id, token, presenceOpts())
+          if (token) gateway.connect(b.id, token, presenceOf(b))
+          else flog.error(`token illisible pour ${botLabel(b.id)} (chiffrement ?)`)
         } else {
-          gateway.updatePresence(b.id, presenceOpts())
+          gateway.updatePresence(b.id, presenceOf(b))
         }
       }
     } else {
@@ -146,7 +183,12 @@ export function setupTwitch(getWindow: () => BrowserWindow | null): () => void {
     label: b.label,
     botName: b.botName,
     botAvatar: b.botAvatar,
+    botBanner: b.botBanner,
     createdAt: b.createdAt,
+    status: b.status,
+    activityType: b.activityType,
+    activityText: b.activityText,
+    activityUrl: b.activityUrl,
     online: gateway.isOnline(b.id)
   })
 
@@ -296,7 +338,7 @@ export function setupTwitch(getWindow: () => BrowserWindow | null): () => void {
       prefix +
       renderTemplate(w.template, {
         streamer: s.user_name,
-        game: s.game_name || '—',
+        game: s.game_name || '-',
         title: s.title || '',
         url,
         viewers: s.viewer_count
@@ -307,7 +349,7 @@ export function setupTwitch(getWindow: () => BrowserWindow | null): () => void {
       color: 0x9146ff,
       author: { name: `${s.user_name} est en live !`, url, icon_url: avatar ?? undefined },
       fields: [
-        { name: 'Jeu', value: s.game_name || '—', inline: true },
+        { name: 'Jeu', value: s.game_name || '-', inline: true },
         { name: 'Viewers', value: String(s.viewer_count), inline: true }
       ],
       image: { url: thumb }
@@ -325,7 +367,7 @@ export function setupTwitch(getWindow: () => BrowserWindow | null): () => void {
         log('error', `salon ${channelId} : ${(e as Error).message}`, w.twitchLogin)
       }
     }
-    if (sent) log('love', `live annoncé dans ${sent} salon(s) · ${s.title || '—'}`, w.twitchLogin)
+    if (sent) log('love', `live annoncé dans ${sent} salon(s) · ${s.title || '-'}`, w.twitchLogin)
   }
 
   const sendOffline = async (w: TwWatch): Promise<void> => {
@@ -429,12 +471,13 @@ export function setupTwitch(getWindow: () => BrowserWindow | null): () => void {
           ? `https://cdn.discordapp.com/avatars/${u.id}/${u.avatar}.png?size=64`
           : null,
         createdAt: Date.now(),
-        enc: encStr(clean)
+        enc: encStr(clean),
+        ...botDefaults()
       }
       store.bots.push(bot)
       persist()
       log('ok', `bot ajouté : ${bot.botName}`)
-      if (store.keepOnline) gateway.connect(bot.id, clean, presenceOpts())
+      if (store.keepOnline) gateway.connect(bot.id, clean, presenceOf(bot))
       emit()
       return { ok: true, bot: publicBot(bot) }
     } catch (e) {
@@ -624,6 +667,158 @@ export function setupTwitch(getWindow: () => BrowserWindow | null): () => void {
     return state()
   })
 
+  // ---- per-bot customization: presence, profile, guilds --------------------
+  const botById = (id: string): StoredBot | undefined => store.bots.find((b) => b.id === id)
+
+  ipcMain.handle(
+    TW.setBotPresence,
+    (
+      _e,
+      botId: string,
+      presence: { status: TwBotStatus; activityType: TwBotActivityType; activityText: string; activityUrl: string }
+    ) => {
+      const b = botById(botId)
+      if (b) {
+        b.status = presence.status
+        b.activityType = presence.activityType
+        b.activityText = (presence.activityText ?? '').slice(0, 128)
+        b.activityUrl = (presence.activityUrl ?? '').slice(0, 512)
+        persist()
+        if (store.keepOnline) {
+          if (gateway.isOnline(b.id)) gateway.updatePresence(b.id, presenceOf(b))
+          else {
+            const token = decStr(b.enc)
+            if (token) gateway.connect(b.id, token, presenceOf(b))
+          }
+        }
+        emit()
+      }
+      return state()
+    }
+  )
+
+  ipcMain.handle(TW.setBotUsername, async (_e, botId: string, username: string) => {
+    const b = botById(botId)
+    if (!b) return { ok: false, error: 'not-found' }
+    const token = decStr(b.enc)
+    if (!token) return { ok: false, error: 'token-unreadable' }
+    const name = (username ?? '').trim()
+    if (name.length < 2 || name.length > 32) return { ok: false, error: 'bad-length' }
+    try {
+      const r = await discord(token, '/users/@me', { method: 'PATCH', body: { username: name } })
+      if (!r.ok) {
+        const txt = await r.text()
+        flog.error(`pseudo refusé (${b.label}) : ${r.status} ${txt.slice(0, 120)}`)
+        return { ok: false, error: r.status === 429 ? 'rate-limited' : `http-${r.status}` }
+      }
+      const u = (await r.json()) as { username: string }
+      b.botName = u.username
+      persist()
+      log('ok', `pseudo changé : ${u.username}`)
+      emit()
+      return { ok: true }
+    } catch (e) {
+      return { ok: false, error: (e as Error).message }
+    }
+  })
+
+  // Read a picked image into a Discord-ready data URI (png/jpg/gif, max ~10MB).
+  const pickImageDataUri = async (title: string): Promise<string | null> => {
+    const res = await dialog.showOpenDialog({
+      title,
+      properties: ['openFile'],
+      filters: [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp'] }]
+    })
+    if (res.canceled || !res.filePaths[0]) return null
+    const path = res.filePaths[0]
+    if (statSync(path).size > 10 * 1024 * 1024) throw new Error('image-too-large')
+    const ext = extname(path).toLowerCase().replace('.', '')
+    const mime = ext === 'jpg' ? 'jpeg' : ext
+    return `data:image/${mime};base64,${readFileSync(path).toString('base64')}`
+  }
+
+  const patchBotImage = async (
+    botId: string,
+    field: 'avatar' | 'banner',
+    title: string
+  ): Promise<{ ok: boolean; error?: string }> => {
+    const b = botById(botId)
+    if (!b) return { ok: false, error: 'not-found' }
+    const token = decStr(b.enc)
+    if (!token) return { ok: false, error: 'token-unreadable' }
+    try {
+      const dataUri = await pickImageDataUri(title)
+      if (!dataUri) return { ok: false, error: 'cancelled' }
+      const r = await discord(token, '/users/@me', { method: 'PATCH', body: { [field]: dataUri } })
+      if (!r.ok) {
+        const txt = await r.text()
+        flog.error(`${field} refusé (${b.label}) : ${r.status} ${txt.slice(0, 120)}`)
+        return { ok: false, error: `http-${r.status}` }
+      }
+      const u = (await r.json()) as { id: string; avatar: string | null; banner: string | null }
+      if (field === 'avatar') {
+        b.botAvatar = u.avatar
+          ? `https://cdn.discordapp.com/avatars/${u.id}/${u.avatar}.png?size=64`
+          : b.botAvatar
+      } else {
+        b.botBanner = u.banner
+          ? `https://cdn.discordapp.com/banners/${u.id}/${u.banner}.png?size=480`
+          : b.botBanner
+      }
+      persist()
+      log('ok', field === 'avatar' ? 'avatar mis à jour' : 'bannière mise à jour')
+      emit()
+      return { ok: true }
+    } catch (e) {
+      return { ok: false, error: (e as Error).message }
+    }
+  }
+
+  ipcMain.handle(TW.setBotAvatar, (_e, botId: string) =>
+    patchBotImage(botId, 'avatar', 'Choisir un avatar')
+  )
+  ipcMain.handle(TW.setBotBanner, (_e, botId: string) =>
+    patchBotImage(botId, 'banner', 'Choisir une bannière')
+  )
+
+  ipcMain.handle(TW.listBotGuilds, async (_e, botId: string): Promise<TwBotGuild[]> => {
+    const b = botById(botId)
+    if (!b) return []
+    const token = decStr(b.enc)
+    if (!token) return []
+    try {
+      const r = await discord(token, '/users/@me/guilds?with_counts=false')
+      if (!r.ok) return []
+      const guilds = (await r.json()) as { id: string; name: string; icon: string | null; owner: boolean }[]
+      return guilds.map((g) => ({
+        id: g.id,
+        name: g.name,
+        icon: g.icon ? `https://cdn.discordapp.com/icons/${g.id}/${g.icon}.png?size=32` : null,
+        owner: !!g.owner
+      }))
+    } catch {
+      return []
+    }
+  })
+
+  ipcMain.handle(TW.leaveBotGuild, async (_e, botId: string, guildId: string) => {
+    const b = botById(botId)
+    if (!b) return { ok: false, error: 'not-found' }
+    const token = decStr(b.enc)
+    if (!token) return { ok: false, error: 'token-unreadable' }
+    try {
+      const r = await discord(token, `/users/@me/guilds/${guildId}`, { method: 'DELETE' })
+      if (!r.ok && r.status !== 404) {
+        flog.error(`quitter serveur échoué (${b.label}) : ${r.status}`)
+        return { ok: false, error: `http-${r.status}` }
+      }
+      log('ok', `bot a quitté un serveur (${b.label})`)
+      return { ok: true }
+    } catch (e) {
+      return { ok: false, error: (e as Error).message }
+    }
+  })
+
   ipcMain.handle(TW.clearLogs, () => {
     logs = []
     emit()
@@ -654,6 +849,12 @@ export function setupTwitch(getWindow: () => BrowserWindow | null): () => void {
     ipcMain.removeHandler(TW.testWatch)
     ipcMain.removeHandler(TW.checkNow)
     ipcMain.removeHandler(TW.setInterval)
+    ipcMain.removeHandler(TW.setBotPresence)
+    ipcMain.removeHandler(TW.setBotUsername)
+    ipcMain.removeHandler(TW.setBotAvatar)
+    ipcMain.removeHandler(TW.setBotBanner)
+    ipcMain.removeHandler(TW.listBotGuilds)
+    ipcMain.removeHandler(TW.leaveBotGuild)
     ipcMain.removeHandler(TW.clearLogs)
   }
 }

@@ -163,7 +163,7 @@ export function setupScheduler(getWindow: () => BrowserWindow | null): () => voi
     return { ok: job.lastStatus === 'ok', error: job.lastError ?? undefined }
   })
 
-  flog.info(`module Planificateur prêt — ${jobs.length} tâche(s)`)
+  flog.info(`module Planificateur prêt, ${jobs.length} tâche(s)`)
 
   return () => {
     clearInterval(timer)

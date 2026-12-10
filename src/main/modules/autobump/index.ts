@@ -63,7 +63,7 @@ export function setupAutoBump(getWindow: () => BrowserWindow | null): () => void
     if (!token) return { ok: false, error: 'No token provided' }
     try {
       user = await bumper.login(token)
-      // Resume any bumps that were enabled in a previous session — they run on
+      // Resume any bumps that were enabled in a previous session, they run on
       // their own as soon as the account is back online.
       bumper.resume()
       return { ok: true, user }

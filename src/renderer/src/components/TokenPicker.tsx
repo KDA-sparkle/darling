@@ -6,8 +6,8 @@ import type { CapturedUser } from '@shared/token'
 import type { VaultEntryMeta } from '@shared/ipc'
 
 /**
- * Lets a token module connect by (a) one of the automatic capture flows — an
- * ephemeral Discord login window, or import from the installed client — or
+ * Lets a token module connect by (a) one of the automatic capture flows, an
+ * ephemeral Discord login window, or import from the installed client, or
  * (b) a saved vault entry, or (c) a pasted one-off token.
  * The token value is resolved in main and never kept in the renderer beyond the
  * single onConnect call (plus an optional, explicit save to the vault).
@@ -168,7 +168,7 @@ export function TokenPicker({
                 onClick={() => finalize(u)}
               >
                 <UserRound className="size-4 text-accent" />
-                <span className="flex-1 truncate">{u.username ?? '—'}</span>
+                <span className="flex-1 truncate">{u.username ?? '-'}</span>
                 {u.origin && <span className="text-[10.5px] text-faint">{u.origin}</span>}
               </button>
             ))}

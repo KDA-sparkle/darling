@@ -1,4 +1,4 @@
-// Contract for the Server Manager module — lists the guilds a selfbot account
+// Contract for the Server Manager module, lists the guilds a selfbot account
 // is in (with join date + member count), and bulk-leaves selected ones. Drives
 // a Discord *user* token through discord.js-selfbot-v13 (against Discord's ToS,
 // ban risk) → needsToken:true. Treated as the user's OWN account.

@@ -77,7 +77,7 @@ async function readClearance(ses: Electron.Session): Promise<string | null> {
 // action. cf_clearance is bound to the browser + IP + User-Agent, NOT to the
 // Discord account, so loading discord.com in a hidden Chromium window (which
 // runs Cloudflare's JS challenge like a real browser) yields a cookie that is
-// valid for API requests made from the same machine — provided the SAME
+// valid for API requests made from the same machine, provided the SAME
 // User-Agent is used on those requests. This is what lets a friend who only
 // pastes a token still get the browser context that stops secondary accounts
 // from being flagged, with zero manual steps.
@@ -147,7 +147,7 @@ export async function fetchClearance(
         // Best case: Cloudflare issued a clearance → take it immediately.
         if (hasCf) finish(str)
         // Otherwise, after a short grace, the device cookies (__dcfduid…) are
-        // enough browser context — no challenge means none is needed anyway.
+        // enough browser context, no challenge means none is needed anyway.
         else if (str && elapsed > 8000) finish(str)
         else if (elapsed > 20000) finish(str)
       })

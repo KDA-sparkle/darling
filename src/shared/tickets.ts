@@ -1,4 +1,4 @@
-// Contract for the Ticket Manager module — a real Discord *bot* that runs a
+// Contract for the Ticket Manager module, a real Discord *bot* that runs a
 // button-based support-ticket system over the official gateway + REST.
 //
 // Like Greeter and Twitch Notif this is NOT a selfbot: it drives a real bot token,

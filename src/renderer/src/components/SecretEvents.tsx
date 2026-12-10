@@ -50,7 +50,7 @@ export function SecretEvents(): ReactNode {
       } else {
         konamiPos.current = e.key === KONAMI[0] ? 1 : 0
       }
-      // "darling" typed anywhere (ignore when in a text field is not needed — it
+      // "darling" typed anywhere (ignore when in a text field is not needed, it
       // only reacts to the exact word landing in the rolling buffer)
       if (/^[a-zA-Z]$/.test(e.key)) {
         typed.current = (typed.current + e.key.toLowerCase()).slice(-12)

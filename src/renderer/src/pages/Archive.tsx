@@ -7,7 +7,7 @@ import type { MaMessage, MaResult, MaSummary } from '@shared/archive'
 const PAGE = 200
 
 function fmtDate(ts: number): string {
-  if (!ts) return '—'
+  if (!ts) return '-'
   return new Date(ts).toLocaleString()
 }
 
@@ -112,8 +112,8 @@ export function Archive(): ReactNode {
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             <Stat label={t('ma.stat.messages')} value={summary.total.toLocaleString()} />
             <Stat label={t('ma.stat.channels')} value={String(summary.channels.length)} />
-            <Stat label={t('ma.stat.oldest')} value={summary.oldest ? new Date(summary.oldest).toLocaleDateString() : '—'} />
-            <Stat label={t('ma.stat.newest')} value={summary.newest ? new Date(summary.newest).toLocaleDateString() : '—'} />
+            <Stat label={t('ma.stat.oldest')} value={summary.oldest ? new Date(summary.oldest).toLocaleDateString() : '-'} />
+            <Stat label={t('ma.stat.newest')} value={summary.newest ? new Date(summary.newest).toLocaleDateString() : '-'} />
           </div>
 
           <Card className="space-y-4">

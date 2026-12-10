@@ -96,7 +96,7 @@ export class LabService {
     const s = this.get()
     const q = s.quests.find((x) => x.id === id)
     if (!q) throw new Error('Unknown synthetic quest')
-    const left = q.deadline.expiresAt ? formatCountdown(Date.parse(q.deadline.expiresAt) - Date.parse(s.simNow)) : '—'
+    const left = q.deadline.expiresAt ? formatCountdown(Date.parse(q.deadline.expiresAt) - Date.parse(s.simNow)) : '-'
     const shown = this.notify(`[${SIM_LABEL}] ${q.title}`, `${SIM_LABEL}: test reminder. Simulated time left: ${left}. Not a real Discord quest.`)
     this.commit(withLog(s, `Test notification for "${q.title}"`))
     return { shown, deferredByQuietHours: false }

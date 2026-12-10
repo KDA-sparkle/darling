@@ -1,6 +1,6 @@
 // User-facing changelog, shown by the "What's new" modal when the app version
 // changes (and from Settings → Diagnostics). Newest first. Keep entries short
-// and user-facing — not every commit, just what people will notice.
+// and user-facing, not every commit, just what people will notice.
 
 export interface ChangeItem {
   kind: 'feat' | 'fix'
@@ -16,10 +16,18 @@ export interface ChangeEntry {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '0.52.0',
+    date: '2026-12-10',
+    items: [
+      { kind: 'feat', fr: 'Notif Twitch : personnalisation complète de chaque bot. Change le pseudo, l’avatar, la bannière, le statut (en ligne/absent/ne pas déranger/invisible) et l’activité (Joue à, Diffuse, Écoute…). Liste aussi les serveurs du bot avec un bouton pour l’en faire sortir.', en: 'Twitch Notif: full customization per bot. Change the username, avatar, banner, status (online/idle/dnd/invisible) and activity (Playing, Streaming, Listening…). Also lists the bot’s servers with a button to make it leave.' },
+      { kind: 'fix', fr: 'Plus aucun tiret long « — » dans toute l’app (préférence de style).', en: 'No more long dashes "—" anywhere in the app (style preference).' }
+    ]
+  },
+  {
     version: '0.51.0',
     date: '2026-12-10',
     items: [
-      { kind: 'feat', fr: 'Notif Twitch : option « Garder les bots en ligne » — tes bots affichent la pastille verte (+ une activité type « Regarde les lives 👀 ») tant que Darling est ouvert. Les alertes marchaient déjà sans, mais le bot restait gris.', en: 'Twitch Notif: "Keep bots online" option — your bots show the green online dot (+ an activity like "Watching streams 👀") while Darling is open. Alerts already worked without it, but the bot stayed grey.' }
+      { kind: 'feat', fr: 'Notif Twitch : option « Garder les bots en ligne », tes bots affichent la pastille verte (+ une activité type « Regarde les lives 👀 ») tant que Darling est ouvert. Les alertes marchaient déjà sans, mais le bot restait gris.', en: 'Twitch Notif: "Keep bots online" option, your bots show the green online dot (+ an activity like "Watching streams 👀") while Darling is open. Alerts already worked without it, but the bot stayed grey.' }
     ]
   },
   {

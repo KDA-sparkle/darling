@@ -85,7 +85,7 @@ const BADGE: Record<BadgeTone, string> = {
   info: "bg-info/12 text-info"
 };
 
-/** A quiet, natural-case tag — soft tinted fill, no border, no shouting caps. */
+/** A quiet, natural-case tag, soft tinted fill, no border, no shouting caps. */
 export function Badge({
   tone = "neutral",
   children,

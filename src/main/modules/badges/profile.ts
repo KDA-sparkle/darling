@@ -82,7 +82,7 @@ async function fetchEffect(
     token,
     superProps
   )
-  // The response is a product object (with `items`) — tolerate an array of them.
+  // The response is a product object (with `items`), tolerate an array of them.
   const products = Array.isArray(data) ? data : data ? [data] : []
   const items: Record<string, unknown>[] = []
   for (const p of products) {

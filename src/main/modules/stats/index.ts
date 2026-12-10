@@ -140,7 +140,7 @@ export function setupStats(getWindow: () => BrowserWindow | null): () => void {
     tick(id)
   })
 
-  flog.info(`module Stats prêt — ${store.tracking().length} compte(s) suivi(s) au démarrage`)
+  flog.info(`module Stats prêt, ${store.tracking().length} compte(s) suivi(s) au démarrage`)
 
   return () => {
     clearInterval(heartbeat)

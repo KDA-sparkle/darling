@@ -9,7 +9,7 @@ const UA =
 // A static fingerprint is enough to get a validation answer from the endpoint.
 const FINGERPRINT = '1077366796466600087.SNw19DJbgQ8dJS4MBYJYHx5ocJ4'
 
-// Discord usernames: 2–32 chars, a–z 0–9 _ . — but not starting/ending with a
+// Discord usernames: 2-32 chars, a-z 0-9 _ ., but not starting/ending with a
 // dot and no consecutive dots. We sample from a safe alphabet and keep the dot
 // out of the edges to avoid wasting probes on obviously-invalid names.
 function randomUsername(length: number): string {

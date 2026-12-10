@@ -197,7 +197,7 @@ export function JsonStudio(): ReactNode {
             <div className="flex items-start gap-2 rounded-lg border border-danger/30 bg-danger/10 p-2.5 text-[12px] text-danger">
               <TriangleAlert className="mt-0.5 size-4 shrink-0" />
               <span>
-                {result.line ? `${t('js.lineCol', { l: result.line, c: result.col ?? 0 })} — ` : ''}
+                {result.line ? `${t('js.lineCol', { l: result.line, c: result.col ?? 0 })}, ` : ''}
                 {result.error}
               </span>
             </div>

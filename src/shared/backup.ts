@@ -1,4 +1,4 @@
-// Contract for the Backup Center — exports all of Darling's local data (settings,
+// Contract for the Backup Center, exports all of Darling's local data (settings,
 // vault, saved webhooks, scheduled messages, stats, templates…) into one backup
 // file, and restores it. Fully local, no network. The backup can contain the
 // DPAPI-encrypted vault, so it only restores on the same Windows user, and must

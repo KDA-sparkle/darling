@@ -3,9 +3,9 @@
  *
  * Discord's Quest Home lays cards out in a grid. OCR reads left-to-right across
  * the whole page, so the cards on one visual row get interleaved on each output
- * line. We fix this by detecting columns from a reliable anchor — the word
+ * line. We fix this by detecting columns from a reliable anchor, the word
  * "Promotion" (FR) / "Sponsored"/"Promotion" (EN), which appears once per card at
- * its left edge — then emitting each column top-to-bottom. Within a column the
+ * its left edge, then emitting each column top-to-bottom. Within a column the
  * cards are stacked vertically and read in the correct order.
  *
  * Pure and deterministic so it can be unit-tested without an OCR engine.

@@ -147,7 +147,7 @@ export const TEMPLATES: Record<TemplateId, TemplateDef> = {
         max: 3,
         required: true,
         visible: hasTier,
-        help: "1–3. Radiant has no tier."
+        help: "1-3. Radiant has no tier."
       },
       {
         key: "rankKind",
@@ -544,7 +544,7 @@ export function validateValorant(f: Record<string, FieldValue>, t: T = en): Vali
   if (typeof a === "number" && typeof e === "number" && typeof r === "number" && r > a + e + 1)
     issues.push({
       path: "fields.round",
-      message: t("Round {round} is impossible with a {ally}–{enemy} score (max round {max})", {
+      message: t("Round {round} is impossible with a {ally}-{enemy} score (max round {max})", {
         round: r,
         ally: a,
         enemy: e,
@@ -575,7 +575,7 @@ export function computeVariables(preset: Preset, t: T = en, locale = "en-US"): R
     const rank = t(String(f.rank ?? ""));
     vars.rankFull = f.rank === "Radiant" || f.tier === undefined || f.tier === "" ? rank : `${rank} ${f.tier}`;
     vars.score =
-      typeof f.allyScore === "number" && typeof f.enemyScore === "number" ? `${f.allyScore}–${f.enemyScore}` : "";
+      typeof f.allyScore === "number" && typeof f.enemyScore === "number" ? `${f.allyScore}-${f.enemyScore}` : "";
   }
   if (preset.template === "streaming") {
     vars.viewers = f.includeViewers

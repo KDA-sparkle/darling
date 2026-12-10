@@ -77,7 +77,7 @@ function AddEntryDialog({ open, onClose }: { open: boolean; onClose(): void }) {
         <Field
           label={t("Application ID (optional)")}
           htmlFor="entry-app"
-          error={appIdInvalid ? t("An application ID is a 17–20 digit number") : undefined}
+          error={appIdInvalid ? t("An application ID is a 17-20 digit number") : undefined}
           hint={t("The public ID of a Discord application, if you know it.")}
         >
           <Input
@@ -542,7 +542,7 @@ export function ActivitiesPage() {
                         className="px-4 py-2.5 text-right text-muted"
                         title={e.lastObservedAt ? new Date(e.lastObservedAt).toISOString() : undefined}
                       >
-                        {e.lastObservedAt ? formatRelative(e.lastObservedAt, now, t, locale) : "—"}
+                        {e.lastObservedAt ? formatRelative(e.lastObservedAt, now, t, locale) : "-"}
                       </td>
                     </tr>
                   );

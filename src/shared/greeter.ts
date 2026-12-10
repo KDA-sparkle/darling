@@ -1,4 +1,4 @@
-// Contract for the Greeter module — a real Discord *bot* that greets new members.
+// Contract for the Greeter module, a real Discord *bot* that greets new members.
 //
 // Like Twitch Notif this is NOT a selfbot: it drives a real bot token over the
 // official gateway + REST, so there is no ToS/ban risk. It needs the privileged

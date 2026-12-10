@@ -5,7 +5,7 @@ import type { UpState } from '@shared/updater'
 
 /**
  * A small toast pinned to the TOP-RIGHT of the window that proposes an update
- * live — even while the app is open and in use. It appears as soon as a new
+ * live, even while the app is open and in use. It appears as soon as a new
  * version is found (available), tracks the background download, and flips to a
  * "restart to install" prompt when ready. Dismissible; reappears on a new event.
  */

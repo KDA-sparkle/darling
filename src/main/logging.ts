@@ -12,7 +12,7 @@ import log from 'electron-log/main'
  *  - renderer-process console output (spyRendererConsole) and uncaught errors
  *    (the renderer forwards window.onerror / unhandledrejection to console.error)
  *  - renderer / child / GPU process crashes (render-process-gone, etc.) WITH the
- *    OS reason + exit code — this is what empty logs were missing before
+ *    OS reason + exit code, this is what empty logs were missing before
  *  - a lifecycle trail (logStep) so the LAST line tells you where it died
  *
  * File: %APPDATA%/Darling/logs/main.log (Windows). Rotates at 5 MB to main.old.log.
@@ -30,7 +30,7 @@ export function setupLogging(): void {
   try {
     log.errorHandler.startCatching({ showDialog: false })
   } catch {
-    /* older electron-log — ignore */
+    /* older electron-log, ignore */
   }
 
   // ---- process-crash hooks: THE missing piece behind "empty logs after crash"

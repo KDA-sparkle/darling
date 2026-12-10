@@ -78,7 +78,7 @@ export function setupBadges(getWindow: () => BrowserWindow | null): () => void {
   // ---- in-memory (token never persisted here: it comes from the vault) ----
   let token = ''
   let user: string | null = null
-  // The account currently connected, when it is a saved vault entry — this is
+  // The account currently connected, when it is a saved vault entry, this is
   // what binds the cookie/fingerprint to the right account.
   let connectedVaultId: string | null = null
   // Device secrets for the connected account (loaded from its vault entry, or
@@ -386,7 +386,7 @@ export function setupBadges(getWindow: () => BrowserWindow | null): () => void {
       p.totalGames += ok
       p.totalHours += selected.slice(0, ok).reduce((a, g) => a + (hoursMap.get(g.id) ?? 0), 0)
       persist()
-      log('ok', 'game_hours', `${ok}/${selected.length} · badges en 1–2 jours`)
+      log('ok', 'game_hours', `${ok}/${selected.length} · badges en 1-2 jours`)
       void refreshProfileInner()
       return { ok: true }
     } catch (e) {

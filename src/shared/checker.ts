@@ -1,4 +1,4 @@
-// Contract for the Discord Checker module — tests whether Discord usernames are
+// Contract for the Discord Checker module, tests whether Discord usernames are
 // still available by probing the register endpoint and reading the validation
 // error. This hammers discord.com/api/.../auth/register, which is aggressive
 // toward Discord's ToS, so the UI shows a clear warning. It does NOT use the

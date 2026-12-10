@@ -5,16 +5,42 @@
 // risk. Bot tokens and the Twitch client-secret are stored OS-encrypted
 // (safeStorage/DPAPI) in the module's own store, never in plain .env.
 
+export type TwBotStatus = 'online' | 'idle' | 'dnd' | 'invisible'
+export type TwBotActivityType = 'PLAYING' | 'STREAMING' | 'LISTENING' | 'WATCHING' | 'COMPETING'
+
 /** A Discord bot identity. The token lives encrypted in the module store. */
 export interface TwBot {
   id: string
   label: string
   botName: string | null
   botAvatar: string | null
+  botBanner: string | null
   createdAt: number
+  /** Per-bot presence shown while "keep online" is on. */
+  status: TwBotStatus
+  activityType: TwBotActivityType
+  activityText: string
+  /** For STREAMING activities: a twitch/youtube url. */
+  activityUrl: string
   /** Runtime: true when the bot holds a gateway connection (shows online). */
   online?: boolean
 }
+
+/** A guild the bot is a member of. */
+export interface TwBotGuild {
+  id: string
+  name: string
+  icon: string | null
+  owner: boolean
+}
+
+export const TW_ACTIVITY_TYPES: { value: TwBotActivityType; fr: string; en: string }[] = [
+  { value: 'WATCHING', fr: 'Regarde', en: 'Watching' },
+  { value: 'PLAYING', fr: 'Joue à', en: 'Playing' },
+  { value: 'STREAMING', fr: 'Diffuse', en: 'Streaming' },
+  { value: 'LISTENING', fr: 'Écoute', en: 'Listening to' },
+  { value: 'COMPETING', fr: 'En compétition dans', en: 'Competing in' }
+]
 
 /** Shared Twitch application credentials (one app covers every watch). */
 export interface TwTwitchApp {
@@ -89,6 +115,12 @@ export const TW = {
   checkNow: 'tw:checkNow',
   setInterval: 'tw:setInterval',
   setKeepOnline: 'tw:setKeepOnline',
+  setBotPresence: 'tw:setBotPresence',
+  setBotUsername: 'tw:setBotUsername',
+  setBotAvatar: 'tw:setBotAvatar',
+  setBotBanner: 'tw:setBotBanner',
+  listBotGuilds: 'tw:listBotGuilds',
+  leaveBotGuild: 'tw:leaveBotGuild',
   clearLogs: 'tw:clearLogs',
   event: 'tw:event'
 } as const
@@ -106,6 +138,15 @@ export interface TwApi {
   checkNow(): Promise<TwState>
   setPollInterval(sec: number): Promise<TwState>
   setKeepOnline(on: boolean, presenceText?: string): Promise<TwState>
+  setBotPresence(
+    botId: string,
+    presence: { status: TwBotStatus; activityType: TwBotActivityType; activityText: string; activityUrl: string }
+  ): Promise<TwState>
+  setBotUsername(botId: string, username: string): Promise<{ ok: boolean; error?: string }>
+  setBotAvatar(botId: string): Promise<{ ok: boolean; error?: string }>
+  setBotBanner(botId: string): Promise<{ ok: boolean; error?: string }>
+  listBotGuilds(botId: string): Promise<TwBotGuild[]>
+  leaveBotGuild(botId: string, guildId: string): Promise<{ ok: boolean; error?: string }>
   clearLogs(): Promise<TwState>
   onEvent(cb: (s: TwState) => void): () => void
 }

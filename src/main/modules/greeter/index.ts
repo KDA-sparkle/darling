@@ -149,7 +149,7 @@ export function setupGreeter(getWindow: () => BrowserWindow | null): () => void 
       user: m.globalName || m.username,
       mention: `<@${m.userId}>`,
       server: w.guildName,
-      count: m.memberCount ?? '—'
+      count: m.memberCount ?? '-'
     })
     w.lastJoinName = m.globalName || m.username
     w.lastSentAt = Date.now()
@@ -223,7 +223,7 @@ export function setupGreeter(getWindow: () => BrowserWindow | null): () => void 
           if (detail === 'intents-privilegies-desactives') {
             log(
               'error',
-              'Intent « Server Members » désactivé — active-le dans le portail développeur Discord',
+              'Intent « Server Members » désactivé, active-le dans le portail développeur Discord',
               null
             )
           }

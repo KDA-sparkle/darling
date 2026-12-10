@@ -118,7 +118,7 @@ export function startPresenceGateway(
         },
         compress: false,
         client_state: { guild_versions: {} },
-        // GUILDS | GUILD_PRESENCES — lets READY/own presence come through.
+        // GUILDS | GUILD_PRESENCES, lets READY/own presence come through.
         intents: 257,
         presence: { status: 'online', since: 0, activities: [], afk: false }
       }

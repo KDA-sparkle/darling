@@ -77,7 +77,7 @@ export const DeadlineSchema = z
   })
 export type Deadline = z.infer<typeof DeadlineSchema>
 
-/** Actual quest progress as shown by Discord — kept separate from the personal checklist. */
+/** Actual quest progress as shown by Discord, kept separate from the personal checklist. */
 export const ActualProgressSchema = z
   .object({
     source: ProvenanceSchema,
@@ -216,7 +216,7 @@ export const AppStateSchema = z.object({
   templates: z.array(QuestTemplateSchema).max(200),
   settings: SettingsSchema,
   reminders: z.record(z.string().max(200), ReminderRecordSchema),
-  /** Rolling list of the last few reminders shown — not a history or analytics log. */
+  /** Rolling list of the last few reminders shown, not a history or analytics log. */
   recentReminders: z.array(RecentReminderSchema).max(20)
 })
 export type AppState = z.infer<typeof AppStateSchema>

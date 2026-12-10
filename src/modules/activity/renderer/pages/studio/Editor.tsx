@@ -77,7 +77,7 @@ function FieldInput({
         invalid={!!error}
         onChange={e => onChange(e.target.value || undefined)}
       >
-        {!def.required && <option value="">—</option>}
+        {!def.required && <option value="">-</option>}
         {typeof value === "string" && value && !options.includes(value) && (
           <option value={value}>{t("{value} (not in list)", { value })}</option>
         )}

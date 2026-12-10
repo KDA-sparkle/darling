@@ -147,7 +147,7 @@ export function ActivityControlPage({ navigate }: { navigate(p: PageId): void })
             <Field
               label={t("Application ID")}
               htmlFor="client-id"
-              error={invalid ? t("An application ID is a 17–20 digit number") : undefined}
+              error={invalid ? t("An application ID is a 17-20 digit number") : undefined}
               hint={t(
                 "Create an application in the Discord Developer Portal and copy its Application ID. It's a public identifier, not a password. Discord shows this application's name as the activity title."
               )}

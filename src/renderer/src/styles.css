@@ -3,7 +3,7 @@
 @tailwind utilities;
 
 /* ============================================================ design tokens */
-/* Default: "sober" — a calm, neutral dark surface for a serious tool. */
+/* Default: "sober", a calm, neutral dark surface for a serious tool. */
 :root,
 [data-theme='sober'] {
   --bg: 12 13 18;
@@ -148,7 +148,7 @@ body {
   overflow: hidden;
 }
 
-/* Ambient animated grid — the "gaming" substrate behind everything. */
+/* Ambient animated grid, the "gaming" substrate behind everything. */
 #root::before {
   content: '';
   position: fixed;
@@ -282,7 +282,7 @@ body {
   100% { transform: translateY(26px) scaleY(1.6); opacity: 0; }
 }
 
-/* Crimson pulsing wash + heavy vignette — the whole screen breathes red. */
+/* Crimson pulsing wash + heavy vignette, the whole screen breathes red. */
 .yan-wash {
   position: fixed;
   inset: 0;
@@ -300,7 +300,7 @@ body {
 
 /* ------------------------------------------------------------------ mood system
    The derived mood (time-of-day + affection, set as data-yan-mood on <html>)
-   subtly re-grades the whole app and tints the crimson wash. No extra elements —
+   subtly re-grades the whole app and tints the crimson wash. No extra elements -
    the room just *feels* different depending on when, and how loved, you are. */
 #root { transition: filter 1.2s ease; }
 [data-theme='yandere'][data-yan-mood='nocturnal'] #root { filter: brightness(0.82) saturate(0.9) hue-rotate(-8deg) contrast(1.04); }
@@ -456,7 +456,7 @@ body {
   100% { opacity: 0; filter: blur(5px); transform: translate(-50%, -54%) rotate(-4deg) scale(1.05); }
 }
 
-/* Heartbeat glow — a double-thump red breathing over the edges. */
+/* Heartbeat glow, a double-thump red breathing over the edges. */
 .yan-pulse {
   position: fixed;
   inset: 0;
@@ -662,7 +662,7 @@ body {
     border-color: rgb(var(--accent) / 0.2);
     box-shadow: 0 0 0 1px rgb(255 255 255 / 0.05), 0 1px 0 0 rgb(255 255 255 / 0.05) inset, 0 18px 44px -24px rgb(0 0 0 / 0.9);
   }
-  /* Neon corner brackets — a lightweight HUD frame drawn with layered gradients. */
+  /* Neon corner brackets, a lightweight HUD frame drawn with layered gradients. */
   .hud {
     @apply relative;
   }
@@ -686,7 +686,7 @@ body {
     background-clip: text;
     color: transparent;
   }
-  /* Neon headline — gradient fill plus a soft accent halo. */
+  /* Neon headline, gradient fill plus a soft accent halo. */
   .neon-text {
     background: linear-gradient(100deg, rgb(var(--accent)), rgb(var(--accent-2)));
     -webkit-background-clip: text;

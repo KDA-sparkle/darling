@@ -1,6 +1,6 @@
 /// <reference types="vite/client" />
 
-// Asset imports (handled by Vite — resolved to a URL at build time, so the
+// Asset imports (handled by Vite, resolved to a URL at build time, so the
 // path works both in dev and in the packaged file:// app).
 declare module '*.png' {
   const src: string

@@ -1,12 +1,12 @@
 import { en, type T } from "@activity-shared/i18n";
 
 export function formatDateTime(ts: number | null | undefined, locale = "en-GB") {
-  if (!ts) return "—";
+  if (!ts) return "-";
   return new Date(ts).toLocaleString(locale, { dateStyle: "medium", timeStyle: "short" });
 }
 
 export function formatTime(ts: number | null | undefined, locale = "en-GB") {
-  if (!ts) return "—";
+  if (!ts) return "-";
   return new Date(ts).toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 }
 

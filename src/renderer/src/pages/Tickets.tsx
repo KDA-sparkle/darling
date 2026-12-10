@@ -50,7 +50,7 @@ function BotsCard({ s, refresh }: { s: TkState; refresh: () => void }): ReactNod
 
   return (
     <Card className="space-y-4">
-      <SectionTitle title="Bots" hint="Un vrai bot Discord — aucun risque de ban." />
+      <SectionTitle title="Bots" hint="Un vrai bot Discord, aucun risque de ban." />
       {s.bots.length === 0 ? (
         <p className="text-[12.5px] text-faint">Aucun bot pour l&apos;instant.</p>
       ) : (
@@ -189,7 +189,7 @@ function PanelForm({ s, edit, onDone }: { s: TkState; edit: TkPanel | null; onDo
                 setSupportRoleId('')
               }}
             >
-              <option value="">— choisir —</option>
+              <option value="">- choisir -</option>
               {guilds.map((g) => (
                 <option key={g.guildId} value={g.guildId}>
                   {g.guildName}
@@ -208,7 +208,7 @@ function PanelForm({ s, edit, onDone }: { s: TkState; edit: TkPanel | null; onDo
           <div className="grid gap-4 sm:grid-cols-3">
             <Field label="Salon du panneau">
               <select className="input" value={panelChannelId} onChange={(e) => setPanelChannelId(e.target.value)}>
-                <option value="">— salon —</option>
+                <option value="">- salon -</option>
                 {textChannels.map((c) => (
                   <option key={c.id} value={c.id}>
                     #{c.name}
@@ -218,7 +218,7 @@ function PanelForm({ s, edit, onDone }: { s: TkState; edit: TkPanel | null; onDo
             </Field>
             <Field label="Catégorie des tickets (option)">
               <select className="input" value={categoryId} onChange={(e) => setCategoryId(e.target.value)}>
-                <option value="">— aucune —</option>
+                <option value="">- aucune -</option>
                 {categories.map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.name}
@@ -228,7 +228,7 @@ function PanelForm({ s, edit, onDone }: { s: TkState; edit: TkPanel | null; onDo
             </Field>
             <Field label="Rôle staff (option)">
               <select className="input" value={supportRoleId} onChange={(e) => setSupportRoleId(e.target.value)}>
-                <option value="">— aucun —</option>
+                <option value="">- aucun -</option>
                 {(activeGuild?.roles ?? []).map((r) => (
                   <option key={r.id} value={r.id}>
                     @{r.name}
@@ -298,7 +298,7 @@ function PanelRow({ p, s, onEdit }: { p: TkPanel; s: TkState; onEdit: () => void
           <Ticket className="size-3.5 text-accent" /> {p.guildName || p.guildId}
         </div>
         <div className="truncate text-[11px] text-faint">
-          {bot?.label ?? '—'} · {p.openedCount} ouvert(s) au total · {openCount} actif(s)
+          {bot?.label ?? '-'} · {p.openedCount} ouvert(s) au total · {openCount} actif(s)
         </div>
         {p.lastOpenedName && <div className="truncate text-[11px] text-muted">dernier : {p.lastOpenedName}</div>}
         {msg && <div className="truncate text-[11px] text-muted">{msg}</div>}
@@ -354,7 +354,7 @@ export function Tickets(): ReactNode {
       <div className="panel flex items-start gap-3 p-4">
         <ShieldCheck className="mt-0.5 size-5 shrink-0 text-ok" />
         <p className="text-[12.5px] leading-relaxed text-muted">
-          Vrai bot Discord officiel (gateway + REST) — aucun risque de ban. Le bot doit avoir la permission « Gérer les
+          Vrai bot Discord officiel (gateway + REST), aucun risque de ban. Le bot doit avoir la permission « Gérer les
           salons » et <b>aucune</b> « Interactions Endpoint URL » configurée dans le portail développeur, sinon les
           clics de bouton ne passent pas par l&apos;app.
         </p>

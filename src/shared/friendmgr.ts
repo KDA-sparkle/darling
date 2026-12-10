@@ -1,4 +1,4 @@
-// Contract for the Friend Manager — lists an account's relationships (friends,
+// Contract for the Friend Manager, lists an account's relationships (friends,
 // pending requests, blocked) and manages them: bulk-remove friends, accept /
 // decline / cancel requests, unblock. REST only (/users/@me/relationships) with
 // the vault token (selfbot, against Discord's ToS). The user's OWN accounts.

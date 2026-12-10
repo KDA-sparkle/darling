@@ -166,7 +166,7 @@ export class DiscordService extends EventEmitter<{ changed: [] }> {
               }
             });
           this.state.log("warning", "discord", "Connection closed ({code}): {message}", {
-            code: info.code ?? "—",
+            code: info.code ?? "-",
             message: info.message
           });
           if (this.state.settings.notifications && this.state.activeProfile.notificationPrefs.onDiscordDisconnect)

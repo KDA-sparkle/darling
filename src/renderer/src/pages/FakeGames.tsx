@@ -196,7 +196,7 @@ export function FakeGames(): ReactNode {
           <Card>
             <SectionTitle title={t('fg.quest')} hint={t('fg.questHint')} />
             <select className="input mb-2" value={questId} onChange={(e) => setQuestId(e.target.value)}>
-              <option value="">—</option>
+              <option value="">-</option>
               {results.slice(0, 50).map((g) => (
                 <option key={g.id} value={g.id}>
                   {g.name}

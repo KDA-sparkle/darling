@@ -307,7 +307,7 @@ function WelcomeRow({ w, s, onEdit }: { w: GrWelcome; s: GrState; onEdit: () => 
           <DoorOpen className="size-3.5 text-accent" /> {w.guildName || w.guildId}
         </div>
         <div className="truncate text-[11px] text-faint">
-          {bot?.label ?? '—'} · {w.channelIds.length} salon(s) · {w.messages.length} message(s)
+          {bot?.label ?? '-'} · {w.channelIds.length} salon(s) · {w.messages.length} message(s)
           {w.joinCount > 0 && ` · ${t('gr.welcome.joined', { n: w.joinCount })}`}
         </div>
         {w.lastJoinName && (

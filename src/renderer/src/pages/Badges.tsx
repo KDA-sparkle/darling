@@ -14,7 +14,7 @@ function Orb({ orb }: { orb: BgOrb }): ReactNode {
   const { t } = useApp()
   const v = orb.value
   // Match the original spoofer: the bar is progress WITHIN the current tier band,
-  // i.e. (value - floor) / (nextThreshold - floor) — not value / nextThreshold.
+  // i.e. (value - floor) / (nextThreshold - floor), not value / nextThreshold.
   let pct = 0
   let remaining: number | null = null
   if (v != null) {
@@ -33,7 +33,7 @@ function Orb({ orb }: { orb: BgOrb }): ReactNode {
       <div className="flex items-baseline justify-between">
         <span className="text-[12px] font-semibold text-ink">{orb.label}</span>
         <span className="grad-text text-[15px] font-bold">
-          {v != null ? Math.round(v).toLocaleString() : '—'}
+          {v != null ? Math.round(v).toLocaleString() : '-'}
           <span className="ml-0.5 text-[10px] font-normal text-faint">{orb.unit}</span>
         </span>
       </div>
@@ -44,7 +44,7 @@ function Orb({ orb }: { orb: BgOrb }): ReactNode {
         />
       </div>
       <div className="mt-1.5 flex items-center justify-between gap-2 text-[10.5px]">
-        <span className="text-accent">{orb.tierName ?? (orb.tier ? t('bg.tier', { n: orb.tier }) : '—')}</span>
+        <span className="text-accent">{orb.tierName ?? (orb.tier ? t('bg.tier', { n: orb.tier }) : '-')}</span>
         {remaining != null && orb.nextName ? (
           <span className="text-faint">{t('bg.remaining', { v: remaining, u: orb.unit, name: orb.nextName })}</span>
         ) : maxed ? (
@@ -107,7 +107,7 @@ function nameStyleCss(ns: BgNameStyle): CSSProperties {
       return { ...base, color: c0, textShadow: `0 0 6px ${c0}, 0 0 12px ${c0}` }
     case 6: // GLOW
       return { ...base, color: c0, textShadow: `0 0 8px ${c0}, 0 0 2px ${c0}` }
-    case 4: // TOON — bright fill with a dark cartoon outline
+    case 4: // TOON, bright fill with a dark cartoon outline
       return {
         ...base,
         color: c0,
@@ -213,7 +213,7 @@ function ProfileMirror({ profile, presence }: { profile: BgProfile; presence: Bg
     else s.bottom = -(f.overflowBottom * ratio)
     return s
   }
-  const name = profile.globalName || profile.username || '—'
+  const name = profile.globalName || profile.username || '-'
   const status = presence && presence.link === 'live' ? presence.status : null
   const statusColor = STATUS_COLOR[status ?? 'offline']
   const customEmojiUrl =
@@ -227,14 +227,14 @@ function ProfileMirror({ profile, presence }: { profile: BgProfile; presence: Bg
       : profile.accentColor != null
         ? { background: `linear-gradient(120deg, ${hex(profile.accentColor)}, rgb(var(--accent-2) / 0.5))` }
         : { background: 'linear-gradient(120deg, rgb(var(--accent) / 0.5), rgb(var(--accent-2) / 0.4))' }
-  // Theme colours tint the whole card body (not just the banner), like Discord —
+  // Theme colours tint the whole card body (not just the banner), like Discord -
   // darkened so the effect overlay and the brighter display name stand out.
   const cardBg = profile.themeColors
     ? { background: `linear-gradient(180deg, ${shade(profile.themeColors[0], 0.4)}, ${shade(profile.themeColors[1], 0.32)})` }
     : profile.accentColor != null
       ? { background: `linear-gradient(180deg, ${shade(profile.accentColor, 0.4)}, rgb(var(--surface)))` }
       : null
-  // The display name stays white/bright for legibility — on Discord the theme
+  // The display name stays white/bright for legibility, on Discord the theme
   // colours tint the card background (above), NOT the name. The darker theme
   // colour is near-black, so clipping it into the text would make it vanish.
   const frameBack = profile.frame?.layers.filter((L) => L.z === 'back') ?? []
@@ -331,7 +331,7 @@ function ProfileMirror({ profile, presence }: { profile: BgProfile; presence: Bg
           )}
         </div>
 
-        {/* identity — sits BELOW the banner, never overlapping it */}
+        {/* identity, sits BELOW the banner, never overlapping it */}
         <div className="mt-3">
           {/* the nameplate is the BACKGROUND of the whole identity block, like
               Discord: name/tag on top, @username + pronouns below, art on the right */}

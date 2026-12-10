@@ -1,10 +1,10 @@
-// Contract for the Rich Presence module — sets a custom activity (e.g. a
+// Contract for the Rich Presence module, sets a custom activity (e.g. a
 // "Streaming Darling" card linked to your Twitch) on ONE selfbot account and
 // keeps the gateway connection alive so the activity stays visible. It auto-
 // applies on app launch when enabled.
 //
 // IMPORTANT: this module ONLY sets the presence/activity. Unlike the Onliner it
-// never edits the account's display name, avatar, bio or any profile field — so
+// never edits the account's display name, avatar, bio or any profile field, so
 // it is safe to point at a main account.
 //
 // Drives a Discord *user* token through discord.js-selfbot-v13 (against Discord
@@ -20,7 +20,7 @@ export interface PrConfig {
   /** Auto-connect and apply the presence as soon as the app launches. */
   enabled: boolean
   type: PrActivityType
-  /** Main label — shows as "Playing/Streaming <name>". Default "Darling". */
+  /** Main label, shows as "Playing/Streaming <name>". Default "Darling". */
   name: string
   /** For STREAMING: a twitch.tv / youtube.com URL (needed for the purple badge
    *  and the "Watch" button). Ignored for the other types. */

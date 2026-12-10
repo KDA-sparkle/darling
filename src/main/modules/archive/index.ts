@@ -24,7 +24,7 @@ function channelMeta(dir: string): { id: string; name: string; guild: string } {
       recipients?: string[]
     }
     const id = raw.id ?? dir
-    const guild = raw.guild?.name ?? (raw.type === 1 || raw.type === 3 ? 'Messages privés' : '—')
+    const guild = raw.guild?.name ?? (raw.type === 1 || raw.type === 3 ? 'Messages privés' : '-')
     let name = raw.name ?? ''
     if (!name) {
       if (raw.recipients?.length) name = `DM ${raw.recipients.join(', ').slice(0, 40)}`
@@ -32,11 +32,11 @@ function channelMeta(dir: string): { id: string; name: string; guild: string } {
     }
     return { id, name, guild }
   } catch {
-    return { id: dir, name: dir, guild: '—' }
+    return { id: dir, name: dir, guild: '-' }
   }
 }
 
-// Parse messages.csv (fallback) — columns: ID,Timestamp,Contents,Attachments.
+// Parse messages.csv (fallback), columns: ID,Timestamp,Contents,Attachments.
 function parseCsv(text: string): { ts: string; content: string }[] {
   const out: { ts: string; content: string }[] = []
   const rows = text.split(/\r?\n/)

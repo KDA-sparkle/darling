@@ -1,4 +1,4 @@
-// Contract for the Quest Farm module (selfbot — uses the Discord user token).
+// Contract for the Quest Farm module (selfbot, uses the Discord user token).
 
 export interface QfTask {
   type: string

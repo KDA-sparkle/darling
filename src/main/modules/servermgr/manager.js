@@ -24,7 +24,7 @@ class ServerManager extends EventEmitter {
 
   async connect(id, token) {
     // Already connected and ready for this account? Reuse it instead of opening a
-    // second gateway session — a concurrent fresh IDENTIFY for the same account
+    // second gateway session, a concurrent fresh IDENTIFY for the same account
     // tends to hang behind the first one and time out.
     const existing = this.clients.get(id)
     if (existing && existing.client && existing.client.user) {
@@ -53,7 +53,7 @@ class ServerManager extends EventEmitter {
     try {
       await new Promise((resolve, reject) => {
         const timeout = setTimeout(
-          () => reject(new Error(lastDiag ? `timeout — ${lastDiag}` : 'Discord ne répond pas (timeout). Token expiré, captcha, ou réseau bloqué ?')),
+          () => reject(new Error(lastDiag ? `timeout, ${lastDiag}` : 'Discord ne répond pas (timeout). Token expiré, captcha, ou réseau bloqué ?')),
           CONNECT_TIMEOUT_MS
         )
         client.once('ready', () => {

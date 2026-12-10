@@ -1,4 +1,4 @@
-// Contract for Server Studio — design a guild's structure (channels, roles,
+// Contract for Server Studio, design a guild's structure (channels, roles,
 // permissions) and apply it with EITHER a real bot token OR your own user token
 // (selfbot). The two modes hit the exact same Discord REST endpoints; only the
 // Authorization header differs (`Bot <token>` vs the raw user token). Selfbot

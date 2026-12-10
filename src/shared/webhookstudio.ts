@@ -1,4 +1,4 @@
-// Contract for Webhook Studio — a saved library of named Discord webhooks, with
+// Contract for Webhook Studio, a saved library of named Discord webhooks, with
 // quick sends (message + per-send username/avatar override, optional simple
 // embed, or raw JSON) and a send log. Fully local: the only network action is an
 // explicit, user-triggered POST to a webhook URL the user pasted. No token.

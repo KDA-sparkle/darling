@@ -82,7 +82,7 @@ export function UrgencyRadar() {
                   <g key={q.id}>
                     <circle cx={C + Math.cos(a) * r} cy={C + Math.sin(a) * r} r={9} fill={RING_COLOR[b]} opacity={0.14} className={b === 'soon' ? 'animate-pulseDot' : undefined} />
                     <circle cx={C + Math.cos(a) * r} cy={C + Math.sin(a) * r} r={4} fill={RING_COLOR[b]}>
-                      <title>{`${q.title} — ${formatCountdown((expiresAtMs(q) ?? 0) - now.getTime())}`}</title>
+                      <title>{`${q.title}, ${formatCountdown((expiresAtMs(q) ?? 0) - now.getTime())}`}</title>
                     </circle>
                   </g>
                 )

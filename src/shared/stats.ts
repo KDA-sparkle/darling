@@ -1,8 +1,8 @@
-// Contract for the Stats module — counts activity per account (selfbot) over
+// Contract for the Stats module, counts activity per account (selfbot) over
 // time: messages sent / seen, reactions added / received, pings received, and
 // servers joined. It drives Discord *user* tokens through discord.js-selfbot-v13
 // (against Discord's ToS, ban risk) → needsToken:true. Treated as the user's OWN
-// accounts. Only COUNTS are stored — never message content.
+// accounts. Only COUNTS are stored, never message content.
 
 export type StatKind = 'sent' | 'seen' | 'reacted' | 'reactionIn' | 'ping' | 'serverJoin'
 

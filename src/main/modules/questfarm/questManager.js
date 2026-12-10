@@ -425,7 +425,7 @@ class QuestManager extends EventEmitter {
     }
     if (res.__status__ === undefined) {
       const orbs = Number(pick(res, 'orb_quantity_claimed') || pick(userStatus(res), 'orb_quantity_claimed') || 0);
-      this.log('ok', 'claimed', { name: quest.name, reward: quest.reward ? ' — ' + quest.reward : '' });
+      this.log('ok', 'claimed', { name: quest.name, reward: quest.reward ? ', ' + quest.reward : '' });
       this.stats.claimed += 1;
       this.stats.credits += orbs;
       this.emit('stats', this.stats);

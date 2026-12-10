@@ -2,7 +2,7 @@
 // module. It stays connected with the (non-privileged) GUILDS intent and surfaces
 // INTERACTION_CREATE for message-component (button) clicks so the module can open
 // or close ticket channels. Component interactions are NOT gated by a privileged
-// intent, so no portal toggle is required — but the bot must NOT have an
+// intent, so no portal toggle is required, but the bot must NOT have an
 // "Interactions Endpoint URL" set in the dev portal, otherwise Discord delivers
 // interactions over HTTP instead of the gateway.
 import WebSocket from 'ws'

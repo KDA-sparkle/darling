@@ -64,7 +64,7 @@ export function byDeadline(a: Quest, b: Quest): number {
 
 export const PRIORITY_RANK: Record<Priority, number> = { critical: 3, high: 2, normal: 1, low: 0 }
 
-/** Local checklist completion — personal planning only, never Discord progress. */
+/** Local checklist completion, personal planning only, never Discord progress. */
 export function checklistProgress(q: Pick<Quest, 'objectives'>): { done: number; total: number; percent: number } {
   const total = q.objectives.length
   const done = q.objectives.filter((o) => o.done).length

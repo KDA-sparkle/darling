@@ -175,7 +175,7 @@ function ValorantCard({ preset, clock, t }: CardProps) {
           <div className="text-right">
             <div className="font-display text-2xl leading-none font-black tabular-nums">
               <span className="text-[#5eead4]">{str(f.allyScore)}</span>
-              <span className="mx-1 text-white/30">–</span>
+              <span className="mx-1 text-white/30">-</span>
               <span className="text-[#fb7185]">{str(f.enemyScore)}</span>
             </div>
             <div className="mt-1 text-[10px] tracking-wider text-white/45 uppercase">{t("Score")}</div>

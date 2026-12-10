@@ -1,10 +1,16 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import {
   Bell,
+  Check,
+  ChevronDown,
+  Image as ImageIcon,
+  LogOut,
   Pencil,
   Plus,
   RefreshCw,
   Send,
+  Server,
+  SlidersHorizontal,
   ShieldCheck,
   Trash2,
   Tv,
@@ -12,9 +18,14 @@ import {
 } from 'lucide-react'
 import { useApp } from '../lib/store'
 import { cx } from '../lib/format'
-import { Card, ConsoleBox, Field, PageHeader, SectionTitle, Toggle } from '../components/ui'
+import { Card, ConsoleBox, Field, PageHeader, SectionTitle, Segmented, Toggle } from '../components/ui'
 import {
+  TW_ACTIVITY_TYPES,
   TW_DEFAULT_TEMPLATE,
+  type TwBot,
+  type TwBotActivityType,
+  type TwBotGuild,
+  type TwBotStatus,
   type TwGuildChannels,
   type TwMentionKind,
   type TwState,
@@ -29,6 +40,7 @@ function BotsCard({ s, refresh }: { s: TwState; refresh: () => void }): ReactNod
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState<string | null>(null)
   const [presence, setPresence] = useState(s.presenceText)
+  const [openBot, setOpenBot] = useState<string | null>(null)
 
   useEffect(() => setPresence(s.presenceText), [s.presenceText])
 
@@ -59,34 +71,45 @@ function BotsCard({ s, refresh }: { s: TwState; refresh: () => void }): ReactNod
       ) : (
         <div className="space-y-2">
           {s.bots.map((b) => (
-            <div key={b.id} className="panel flex items-center gap-3 p-2.5">
-              {b.botAvatar ? (
-                <img src={b.botAvatar} alt="" className="size-7 rounded-full" />
-              ) : (
-                <span className="grid size-7 place-items-center rounded-full bg-accent/15 text-accent">
-                  <Tv className="size-4" />
-                </span>
-              )}
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-1.5">
-                  <span
-                    className={cx(
-                      'size-2 shrink-0 rounded-full',
-                      b.online ? 'bg-emerald-400 shadow-[0_0_6px] shadow-emerald-400/60' : 'bg-zinc-600'
-                    )}
-                    title={b.online ? t('tw.keep.on') : t('tw.keep.off')}
-                  />
-                  <div className="truncate text-[13px] font-medium text-ink">{b.label}</div>
+            <div key={b.id} className="panel overflow-hidden p-0">
+              <div className="flex items-center gap-3 p-2.5">
+                {b.botAvatar ? (
+                  <img src={b.botAvatar} alt="" className="size-7 rounded-full" />
+                ) : (
+                  <span className="grid size-7 place-items-center rounded-full bg-accent/15 text-accent">
+                    <Tv className="size-4" />
+                  </span>
+                )}
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1.5">
+                    <span
+                      className={cx(
+                        'size-2 shrink-0 rounded-full',
+                        b.online ? 'bg-emerald-400 shadow-[0_0_6px] shadow-emerald-400/60' : 'bg-zinc-600'
+                      )}
+                      title={b.online ? t('tw.keep.on') : t('tw.keep.off')}
+                    />
+                    <div className="truncate text-[13px] font-medium text-ink">{b.label}</div>
+                  </div>
+                  {b.botName && <div className="truncate text-[11px] text-faint">@{b.botName}</div>}
                 </div>
-                {b.botName && <div className="truncate text-[11px] text-faint">@{b.botName}</div>}
+                <button
+                  className={cx('btn-ghost !px-2 !py-1.5', openBot === b.id && '!text-accent')}
+                  title={t('tw.cust.title')}
+                  onClick={() => setOpenBot(openBot === b.id ? null : b.id)}
+                >
+                  <SlidersHorizontal className="size-4" />
+                  <ChevronDown className={cx('size-3 transition-transform', openBot === b.id && 'rotate-180')} />
+                </button>
+                <button
+                  className="btn-ghost !px-2 !py-1.5 hover:!text-danger"
+                  title={t('tw.bots.remove')}
+                  onClick={() => window.twitch.removeBot(b.id).then(refresh)}
+                >
+                  <Trash2 className="size-4" />
+                </button>
               </div>
-              <button
-                className="btn-ghost !px-2 !py-1.5 hover:!text-danger"
-                title={t('tw.bots.remove')}
-                onClick={() => window.twitch.removeBot(b.id).then(refresh)}
-              >
-                <Trash2 className="size-4" />
-              </button>
+              {openBot === b.id && <BotCustomize b={b} refresh={refresh} />}
             </div>
           ))}
         </div>
@@ -139,6 +162,180 @@ function BotsCard({ s, refresh }: { s: TwState; refresh: () => void }): ReactNod
         )}
       </div>
     </Card>
+  )
+}
+
+// ----------------------------------------------------------- bot customization
+function BotCustomize({ b, refresh }: { b: TwBot; refresh: () => void }): ReactNode {
+  const { t, settings } = useApp()
+  const lang = settings.lang
+  const [name, setName] = useState(b.botName ?? '')
+  const [status, setStatus] = useState<TwBotStatus>(b.status)
+  const [actType, setActType] = useState<TwBotActivityType>(b.activityType)
+  const [actText, setActText] = useState(b.activityText)
+  const [actUrl, setActUrl] = useState(b.activityUrl)
+  const [guilds, setGuilds] = useState<TwBotGuild[] | null>(null)
+  const [busy, setBusy] = useState<string | null>(null)
+  const [msg, setMsg] = useState<string | null>(null)
+
+  useEffect(() => {
+    setName(b.botName ?? '')
+    setStatus(b.status)
+    setActType(b.activityType)
+    setActText(b.activityText)
+    setActUrl(b.activityUrl)
+  }, [b.id, b.botName, b.status, b.activityType, b.activityText, b.activityUrl])
+
+  const savePresence = (patch: Partial<{ status: TwBotStatus; activityType: TwBotActivityType; activityText: string; activityUrl: string }>): void => {
+    void window.twitch
+      .setBotPresence(b.id, {
+        status: patch.status ?? status,
+        activityType: patch.activityType ?? actType,
+        activityText: patch.activityText ?? actText,
+        activityUrl: patch.activityUrl ?? actUrl
+      })
+      .then(refresh)
+  }
+
+  const run = async (key: string, fn: () => Promise<{ ok: boolean; error?: string }>): Promise<void> => {
+    setBusy(key)
+    setMsg(null)
+    try {
+      const r = await fn()
+      if (!r.ok && r.error !== 'cancelled') setMsg(t('tw.cust.failed') + (r.error ? ` (${r.error})` : ''))
+      else if (r.ok) setMsg(t('tw.cust.done'))
+      refresh()
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const loadGuilds = async (): Promise<void> => {
+    setBusy('guilds')
+    try {
+      setGuilds(await window.twitch.listBotGuilds(b.id))
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const streaming = actType === 'STREAMING'
+
+  return (
+    <div className="space-y-4 border-t border-line/[0.06] bg-black/20 p-4">
+      {/* identity */}
+      <div className="flex items-end gap-2">
+        <Field label={t('tw.cust.username')}>
+          <input className="input" value={name} maxLength={32} onChange={(e) => setName(e.target.value)} />
+        </Field>
+        <button
+          className="btn-quiet mb-[1px] shrink-0"
+          disabled={busy === 'name' || name.trim() === (b.botName ?? '')}
+          onClick={() => run('name', () => window.twitch.setBotUsername(b.id, name))}
+        >
+          <Check className="size-4" /> {t('tw.cust.save')}
+        </button>
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <button className="btn-quiet" disabled={busy === 'avatar'} onClick={() => run('avatar', () => window.twitch.setBotAvatar(b.id))}>
+          <ImageIcon className="size-4" /> {t('tw.cust.avatar')}
+        </button>
+        <button className="btn-quiet" disabled={busy === 'banner'} onClick={() => run('banner', () => window.twitch.setBotBanner(b.id))}>
+          <ImageIcon className="size-4" /> {t('tw.cust.banner')}
+        </button>
+        {msg && <span className="self-center text-[11.5px] text-muted">{msg}</span>}
+      </div>
+
+      {/* presence */}
+      <Field label={t('tw.cust.status')} hint={t('tw.cust.statusHint')}>
+        <Segmented<TwBotStatus>
+          value={status}
+          onChange={(v) => {
+            setStatus(v)
+            savePresence({ status: v })
+          }}
+          options={[
+            { value: 'online', label: t('pr.status.online') },
+            { value: 'idle', label: t('pr.status.idle') },
+            { value: 'dnd', label: t('pr.status.dnd') },
+            { value: 'invisible', label: t('pr.status.invisible') }
+          ]}
+        />
+      </Field>
+      <Field label={t('tw.cust.activity')}>
+        <Segmented<TwBotActivityType>
+          value={actType}
+          onChange={(v) => {
+            setActType(v)
+            savePresence({ activityType: v })
+          }}
+          options={TW_ACTIVITY_TYPES.map((o) => ({ value: o.value, label: lang === 'en' ? o.en : o.fr }))}
+        />
+      </Field>
+      <div className="grid gap-2 sm:grid-cols-2">
+        <input
+          className="input"
+          value={actText}
+          maxLength={128}
+          placeholder={t('tw.cust.activityText')}
+          onChange={(e) => setActText(e.target.value)}
+          onBlur={() => savePresence({})}
+        />
+        {streaming && (
+          <input
+            className="input"
+            value={actUrl}
+            placeholder="https://www.twitch.tv/kda_sythra"
+            onChange={(e) => setActUrl(e.target.value)}
+            onBlur={() => savePresence({})}
+          />
+        )}
+      </div>
+
+      {/* guilds */}
+      <div className="space-y-2">
+        <div className="flex items-center justify-between">
+          <span className="text-[12.5px] font-medium text-ink">{t('tw.cust.guilds')}</span>
+          <button className="btn-ghost !px-2 !py-1 text-[11px]" disabled={busy === 'guilds'} onClick={loadGuilds}>
+            <Server className="size-3.5" /> {guilds ? t('tw.cust.reload') : t('tw.cust.load')}
+          </button>
+        </div>
+        {guilds && guilds.length === 0 && <p className="text-[11.5px] text-faint">{t('tw.cust.noGuilds')}</p>}
+        {guilds && guilds.length > 0 && (
+          <div className="max-h-52 space-y-1 overflow-y-auto">
+            {guilds.map((g) => (
+              <div key={g.id} className="flex items-center gap-2 rounded-md bg-black/25 px-2 py-1.5">
+                {g.icon ? (
+                  <img src={g.icon} alt="" className="size-5 rounded" />
+                ) : (
+                  <span className="grid size-5 place-items-center rounded bg-accent/15 text-[9px] text-accent">
+                    {g.name.slice(0, 1)}
+                  </span>
+                )}
+                <span className="min-w-0 flex-1 truncate text-[12px] text-ink">{g.name}</span>
+                {g.owner ? (
+                  <span className="text-[10px] text-amber-400" title={t('tw.cust.owner')}>
+                    👑
+                  </span>
+                ) : (
+                  <button
+                    className="btn-ghost !px-1.5 !py-1 text-[10px] hover:!text-danger"
+                    title={t('tw.cust.leave')}
+                    onClick={() =>
+                      void window.twitch.leaveBotGuild(b.id, g.id).then(() => {
+                        setGuilds((prev) => (prev ? prev.filter((x) => x.id !== g.id) : prev))
+                      })
+                    }
+                  >
+                    <LogOut className="size-3.5" />
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
   )
 }
 
@@ -370,7 +567,7 @@ function WatchRow({ w, s, onEdit }: { w: TwWatch; s: TwState; onEdit: () => void
           )}
         </div>
         <div className="truncate text-[11px] text-faint">
-          {bot?.label ?? '—'} · {w.channelIds.length} salon(s)
+          {bot?.label ?? '-'} · {w.channelIds.length} salon(s)
           {w.live && w.lastViewers !== null && ` · ${t('tw.watch.viewers', { n: w.lastViewers })}`}
         </div>
         {w.live && w.lastTitle && <div className="truncate text-[11px] text-muted">{w.lastTitle}</div>}

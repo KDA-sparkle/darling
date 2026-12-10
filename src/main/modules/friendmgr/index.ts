@@ -74,7 +74,7 @@ export function setupFriendMgr(getWindow: () => BrowserWindow | null): () => voi
           avatar: avatarUrl(x.user)
         }))
       cache.set(accountId, relations)
-      flog.info(`${label(accountId)} — ${relations.length} relation(s) chargée(s)`)
+      flog.info(`${label(accountId)}, ${relations.length} relation(s) chargée(s)`)
       return push(state(accountId, 'ready', null))
     } catch (e) {
       return push(state(accountId, 'error', (e as Error).message))

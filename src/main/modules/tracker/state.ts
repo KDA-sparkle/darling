@@ -216,7 +216,7 @@ export class AppStateService {
     }))
     return {
       state: fixed,
-      summary: `${quests.length} quest(s), ${file.sessions.length} session(s), ${templates.length} template(s) — ${mode}`
+      summary: `${quests.length} quest(s), ${file.sessions.length} session(s), ${templates.length} template(s), ${mode}`
     }
   }
 }

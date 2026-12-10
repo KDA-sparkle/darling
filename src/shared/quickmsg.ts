@@ -1,4 +1,4 @@
-// Contract for the Quick Messages module — a fully local library of reusable
+// Contract for the Quick Messages module, a fully local library of reusable
 // messages (quick replies, announcements, recruitment, support…) that you copy
 // to the clipboard in one click. No Discord connection, no token: pure local
 // storage. needsToken:false, group 'comms'.

@@ -177,7 +177,7 @@ export function Lab() {
                       <div>
                         <div className="mb-1 flex justify-between text-[11px]">
                           <span className="text-muted">{t('checklist.local')}</span>
-                          <span className="font-mono text-faint">{check.total ? `${check.done}/${check.total}` : '—'}</span>
+                          <span className="font-mono text-faint">{check.total ? `${check.done}/${check.total}` : '-'}</span>
                         </div>
                         <ProgressBar value={check.total ? check.percent : null} label={t('checklist.local')} />
                       </div>

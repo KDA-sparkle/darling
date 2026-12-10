@@ -1,4 +1,4 @@
-// Contract for the Theme Workshop module — design custom color themes (CSS
+// Contract for the Theme Workshop module, design custom color themes (CSS
 // variable overrides), preview them live, save/apply/export them. Fully local.
 
 // Each value is a space-separated "r g b" triplet, matching the app's tokens.

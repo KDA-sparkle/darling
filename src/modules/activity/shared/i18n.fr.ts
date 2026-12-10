@@ -25,7 +25,7 @@ export const fr: Record<string, string> = {
   "(empty)": "(vide)",
   "(empty, not sent)": "(vide, non envoyé)",
   ". Stored only on this computer.": ". Stocké uniquement sur cet ordinateur.",
-  "1–3. Radiant has no tier.": "1 à 3. Radiant n'a pas de palier.",
+  "1-3. Radiant has no tier.": "1 à 3. Radiant n'a pas de palier.",
   "<this app's process id>": "<identifiant de processus de cette app>",
   "A Discord process is running.": "Un processus Discord est en cours d'exécution.",
   "A Spotify-style listening card with a simulated playback timer.":
@@ -97,7 +97,7 @@ export const fr: Record<string, string> = {
   "All templates": "Tous les modèles",
   "All types": "Tous les types",
   "Already elapsed at start": "Déjà écoulé au départ",
-  "An application ID is a 17–20 digit number": "Un ID d'application est un nombre de 17 à 20 chiffres",
+  "An application ID is a 17-20 digit number": "Un ID d'application est un nombre de 17 à 20 chiffres",
   "An application ID is configured.": "Un ID d'application est configuré.",
   "An entry with this application ID already exists": "Une entrée avec cet ID d'application existe déjà",
   "Another entry already uses this application ID": "Une autre entrée utilise déjà cet ID d'application",
@@ -256,7 +256,7 @@ export const fr: Record<string, string> = {
   Disconnect: "Se déconnecter",
   Disconnected: "Déconnecté",
   "Disconnected by you.": "Déconnecté par vous.",
-  "Discord Activity Manager — diagnostic report": "Discord Activity Manager — rapport de diagnostic",
+  "Discord Activity Manager, diagnostic report": "Discord Activity Manager, rapport de diagnostic",
   "Discord READY event": "Événement READY de Discord",
   "Discord accepted a Studio publication": "Discord a accepté une publication du Studio",
   "Discord accepted the SET_ACTIVITY command.": "Discord a accepté la commande SET_ACTIVITY.",
@@ -741,8 +741,8 @@ export const fr: Record<string, string> = {
   "Rich Presence approximation": "Approximation de la Rich Presence",
   Round: "Manche",
   "Round {round}": "Manche {round}",
-  "Round {round} is impossible with a {ally}–{enemy} score (max round {max})":
-    "La manche {round} est impossible avec un score de {ally}–{enemy} (manche max. {max})",
+  "Round {round} is impossible with a {ally}-{enemy} score (max round {max})":
+    "La manche {round} est impossible avec un score de {ally}-{enemy} (manche max. {max})",
   "Run checks": "Lancer les vérifications",
   Running: "Lancé",
   "Running checks…": "Vérifications en cours…",

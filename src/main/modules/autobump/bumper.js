@@ -164,7 +164,7 @@ class Bumper extends EventEmitter {
             id: existing?.id ?? crypto.randomUUID(),
         };
         if (!existing) {
-            // A freshly created bump starts on its own — no need to press play.
+            // A freshly created bump starts on its own, no need to press play.
             task.enabled = true;
             task.nextAt = fitWindow(Date.now(), task.activeFrom, task.activeTo, task.activeDays);
         } else if (existing.enabled && existing.nextAt && timingChanged(existing, task)) {

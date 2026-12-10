@@ -114,7 +114,7 @@ function ConnectCard({ mode: initMode }: { mode: SkAuthMode }): ReactNode {
             <AlertTriangle className="mt-0.5 size-4 shrink-0" />
             <span>
               Le mode selfbot utilise ton <b>token utilisateur</b> pour créer rôles/salons. C'est un
-              selfbot, contraire aux CGU de Discord — risque de bannissement. Utilise un compte
+              selfbot, contraire aux CGU de Discord, risque de bannissement. Utilise un compte
               secondaire.
             </span>
           </div>
@@ -355,7 +355,7 @@ function PermsTab({ s }: { s: SkState }): ReactNode {
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Salon">
           <select className="input" value={channelId} onChange={(e) => setChannelId(e.target.value)}>
-            <option value="">— choisir —</option>
+            <option value="">- choisir -</option>
             {channels.map((c) => (
               <option key={c.id} value={c.id}>
                 {c.name}
@@ -365,7 +365,7 @@ function PermsTab({ s }: { s: SkState }): ReactNode {
         </Field>
         <Field label="Rôle">
           <select className="input" value={roleId} onChange={(e) => setRoleId(e.target.value)}>
-            <option value="">— choisir —</option>
+            <option value="">- choisir -</option>
             {roles.map((r) => (
               <option key={r.id} value={r.id}>
                 {r.name}
@@ -386,7 +386,7 @@ function PermsTab({ s }: { s: SkState }): ReactNode {
                   value={v}
                   onChange={(nv) => setTri((x) => ({ ...x, [p.key]: nv }))}
                   options={[
-                    { value: 'inherit', label: '—' },
+                    { value: 'inherit', label: '-' },
                     { value: 'allow', label: '✓' },
                     { value: 'deny', label: '✕' }
                   ]}
@@ -462,7 +462,7 @@ function MatrixTab({ s }: { s: SkState }): ReactNode {
 
   if (!perm) return <EmptyState text="Aucune permission de salon disponible." />
 
-  const glyph = (v: TriState): string => (v === 'allow' ? '✓' : v === 'deny' ? '✕' : '—')
+  const glyph = (v: TriState): string => (v === 'allow' ? '✓' : v === 'deny' ? '✕' : '-')
   const tone = (v: TriState): string =>
     v === 'allow'
       ? 'bg-ok/15 text-ok hover:bg-ok/25'
@@ -485,7 +485,7 @@ function MatrixTab({ s }: { s: SkState }): ReactNode {
         </select>
       </div>
       <p className="mb-3 text-[12px] text-faint">
-        Clique une case pour alterner hériter (—) → autoriser (✓) → refuser (✕). La modification
+        Clique une case pour alterner hériter (-) → autoriser (✓) → refuser (✕). La modification
         s’applique au salon aussitôt.
       </p>
 
@@ -591,7 +591,7 @@ function ChannelsTab({ s }: { s: SkState }): ReactNode {
         {type !== SK_CH.category && (
           <Field label="Catégorie parente">
             <select className="input" value={parentId} onChange={(e) => setParentId(e.target.value)}>
-              <option value="">— aucune —</option>
+              <option value="">- aucune -</option>
               {cats.map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.name}
@@ -850,7 +850,7 @@ function EventsTab({ s }: { s: SkState }): ReactNode {
         ) : (
           <Field label="Salon vocal">
             <select className="input" value={channelId} onChange={(e) => setChannelId(e.target.value)}>
-              <option value="">— choisir —</option>
+              <option value="">- choisir -</option>
               {voiceChannels.map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.name}
@@ -973,7 +973,7 @@ function WebhooksTab({ s }: { s: SkState }): ReactNode {
           <div className="space-y-4">
             <Field label="Salon">
               <select className="input" value={channelId} onChange={(e) => setChannelId(e.target.value)}>
-                <option value="">— choisir —</option>
+                <option value="">- choisir -</option>
                 {channels.map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.name}
@@ -1379,7 +1379,7 @@ function OnboardingTab({ s }: { s: SkState }): ReactNode {
       {o.prompts.length > 0 && (
         <Card>
           <div className="mb-2 text-[11px] font-semibold uppercase tracking-[0.1em] text-faint">
-            Questions existantes ({o.prompts.length}) — lecture seule
+            Questions existantes ({o.prompts.length}), lecture seule
           </div>
           <div className="space-y-2">
             {o.prompts.map((p) => (
@@ -1448,7 +1448,7 @@ function AuditTab({ s }: { s: SkState }): ReactNode {
           level: r.managed ? 'warn' : 'high',
           title: `Rôle « ${r.name} » est Administrateur`,
           detail: r.managed
-            ? 'Rôle géré par une intégration — vérifie que le bot associé est de confiance.'
+            ? 'Rôle géré par une intégration, vérifie que le bot associé est de confiance.'
             : 'Accès total au serveur. Limite ce rôle aux personnes de confiance.'
         })
       } else {
@@ -1530,7 +1530,7 @@ function AuditTab({ s }: { s: SkState }): ReactNode {
           </div>
         )}
         <p className="mt-3 text-[11px] text-faint">
-          Analyse locale et en lecture seule de la structure chargée — aucune donnée n'est envoyée.
+          Analyse locale et en lecture seule de la structure chargée, aucune donnée n'est envoyée.
         </p>
       </Card>
     </div>
@@ -1546,7 +1546,7 @@ function BlueprintTab(): ReactNode {
   const doExport = async (): Promise<void> => {
     const bp = await window.serverstudio.exportBlueprint()
     if (!bp) {
-      setMsg('Rien à exporter — sélectionne un serveur.')
+      setMsg('Rien à exporter, sélectionne un serveur.')
       return
     }
     const json = JSON.stringify(bp, null, 2)
@@ -1652,7 +1652,7 @@ export function ServerStudio(): ReactNode {
           value={s.guildId ?? ''}
           onChange={(e) => void window.serverstudio.selectGuild(e.target.value)}
         >
-          <option value="">— choisir un serveur —</option>
+          <option value="">- choisir un serveur -</option>
           {s.guilds.map((g) => (
             <option key={g.id} value={g.id} disabled={!g.canManage}>
               {g.name}

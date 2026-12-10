@@ -170,7 +170,7 @@ export function setupRichPresence(getWindow: () => BrowserWindow | null): () => 
   })
 
   flog.info(
-    `module Présence prêt — ${config.enabled ? 'activé' : 'désactivé'}${
+    `module Présence prêt, ${config.enabled ? 'activé' : 'désactivé'}${
       config.accountId ? '' : ' (aucun compte)'
     }`
   )

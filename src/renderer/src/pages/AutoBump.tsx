@@ -72,7 +72,7 @@ function TaskForm({ onDone }: { onDone: () => void }): ReactNode {
       <SectionTitle title={t('ab.add')} />
       <label className="block text-[12px] text-muted">{t('ab.guild')}</label>
       <select className="input" value={guildId} onChange={(e) => loadChannels(e.target.value)}>
-        <option value="">—</option>
+        <option value="">-</option>
         {guilds.map((g) => (
           <option key={g.id} value={g.id}>
             {g.name}
@@ -84,7 +84,7 @@ function TaskForm({ onDone }: { onDone: () => void }): ReactNode {
         <>
           <label className="block text-[12px] text-muted">{t('ab.channel')}</label>
           <select className="input" value={channelId} onChange={(e) => setChannelId(e.target.value)}>
-            <option value="">—</option>
+            <option value="">-</option>
             {channels.map((c) => (
               <option key={c.id} value={c.id}>
                 {c.category ? `${c.category} / ` : ''}#{c.name}
@@ -104,7 +104,7 @@ function TaskForm({ onDone }: { onDone: () => void }): ReactNode {
         <>
           <label className="block text-[12px] text-muted">{t('ab.command')}</label>
           <select className="input" value={cmdKey} onChange={(e) => setCmdKey(e.target.value)}>
-            <option value="">—</option>
+            <option value="">-</option>
             {commands.map((c) => (
               <option key={`${c.botId}:${c.command}`} value={`${c.botId}:${c.command}`}>
                 {c.botName} · /{c.command}

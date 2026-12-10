@@ -1,7 +1,7 @@
-// Discord activity-badge spoofer — ported from the `spoof-discord-badges`
+// Discord activity-badge spoofer, ported from the `spoof-discord-badges`
 // project. Drives the three "orb" activity badges (play time, game variety,
 // stream time) by posting client-shaped events to /api/v9/science, and mirrors
-// the live account profile. Selfbot (user token) — against the Discord ToS.
+// the live account profile. Selfbot (user token), against the Discord ToS.
 
 export type BgOrbKey = 'game_time' | 'variety' | 'streaming'
 
@@ -34,18 +34,18 @@ export interface BgNameplate {
   url: string
   /** Static frame fallback (png). */
   still: string
-  /** Accessibility description — tooltip only, never shown as text. */
+  /** Accessibility description, tooltip only, never shown as text. */
   label: string | null
   palette: string | null
 }
 
-/** Discord "Display Name Style" collectible — tints/animates the display name. */
+/** Discord "Display Name Style" collectible, tints/animates the display name. */
 export interface BgNameStyle {
   /** Font family id (see Discord's font table; 10 = SINISTRE, 11 = default…). */
   fontId: number
   /** Effect id (1 SOLID, 2 GRADIENT, 3 NEON, 4 TOON, 5 POP, 6 GLOW, 7 PRISM…). */
   effectId: number
-  /** Packed RGB ints, 1–5 depending on the effect. */
+  /** Packed RGB ints, 1-5 depending on the effect. */
   colors: number[]
 }
 

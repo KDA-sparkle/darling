@@ -341,7 +341,7 @@ function LogPanel({ log }: { log: WhState['log'] }): ReactNode {
             <div key={e.id} className="flex items-center gap-2.5 rounded-lg border border-line/10 bg-raised/25 px-2.5 py-1.5 text-[12px]">
               {e.ok ? <CircleCheck className="size-4 shrink-0 text-ok" /> : <CircleX className="size-4 shrink-0 text-danger" />}
               <span className="font-medium text-ink">{e.hookName}</span>
-              <span className="min-w-0 flex-1 truncate text-faint">{e.snippet || (e.ok ? '—' : e.error)}</span>
+              <span className="min-w-0 flex-1 truncate text-faint">{e.snippet || (e.ok ? '-' : e.error)}</span>
               <span className="shrink-0 text-faint">{new Date(e.at).toLocaleTimeString()}</span>
             </div>
           ))}

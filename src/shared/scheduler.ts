@@ -1,4 +1,4 @@
-// Contract for the Message Scheduler — schedules messages to be sent later via
+// Contract for the Message Scheduler, schedules messages to be sent later via
 // a selfbot account, by REST (POST /channels/{id}/messages). One-time, daily at
 // a time, or every N minutes. Fires only while Darling is running. Against
 // Discord's ToS (selfbot) → needsToken:true. The user's OWN accounts only.
@@ -74,8 +74,8 @@ export function computeNextRun(job: SchedJob, from: number): number | null {
 }
 
 export function describeSchedule(job: SchedJob): string {
-  if (job.kind === 'once') return job.when ? new Date(job.when).toLocaleString() : '—'
-  if (job.kind === 'daily') return `${job.time ?? '—'}`
-  if (job.kind === 'interval') return job.intervalMin ? `~${job.intervalMin} min` : '—'
-  return '—'
+  if (job.kind === 'once') return job.when ? new Date(job.when).toLocaleString() : '-'
+  if (job.kind === 'daily') return `${job.time ?? '-'}`
+  if (job.kind === 'interval') return job.intervalMin ? `~${job.intervalMin} min` : '-'
+  return '-'
 }

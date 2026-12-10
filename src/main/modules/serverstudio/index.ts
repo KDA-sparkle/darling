@@ -414,7 +414,7 @@ export function setupServerStudio(getWindow: () => BrowserWindow | null): () => 
       result.ok = result.errors.length === 0
       pushLog(
         `blueprint appliqué : ${result.created.roles} rôles, ${result.created.categories} catégories, ${result.created.channels} salons` +
-          (result.errors.length ? ` — ${result.errors.length} erreur(s)` : '')
+          (result.errors.length ? `, ${result.errors.length} erreur(s)` : '')
       )
       await loadStructure()
       return result

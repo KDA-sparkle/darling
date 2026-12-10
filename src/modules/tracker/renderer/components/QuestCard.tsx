@@ -68,7 +68,7 @@ export function QuestCard({ quest: q }: { quest: Quest }) {
           <div className="mb-1 flex items-center justify-between text-[11.5px]">
             <span className="text-muted">{t('progress.actual')}</span>
             <span className="flex items-center gap-1.5">
-              <span className="font-mono text-info">{q.actualProgress.percent === null ? '—' : `${q.actualProgress.percent}%`}</span>
+              <span className="font-mono text-info">{q.actualProgress.percent === null ? '-' : `${q.actualProgress.percent}%`}</span>
               <ProvenanceBadge source={q.actualProgress.source} compact />
             </span>
           </div>
@@ -77,7 +77,7 @@ export function QuestCard({ quest: q }: { quest: Quest }) {
         <div>
           <div className="mb-1 flex items-center justify-between text-[11.5px]">
             <span className="text-muted">{t('checklist.local')}</span>
-            <span className="font-mono text-faint">{check.total ? `${check.done}/${check.total}` : '—'}</span>
+            <span className="font-mono text-faint">{check.total ? `${check.done}/${check.total}` : '-'}</span>
           </div>
           <ProgressBar value={check.total ? check.percent : null} label={t('checklist.local')} />
         </div>

@@ -12,16 +12,16 @@ import { MODULE_BY_ID } from '@shared/modules'
 import { useApp } from './store'
 
 // ---------------------------------------------------------------------------
-// Darling's "theme-life" core — the state that makes the yandere skin feel
+// Darling's "theme-life" core, the state that makes the yandere skin feel
 // alive instead of merely decorative. Everything here lives in the renderer and
 // is persisted to localStorage (not sensitive). Five systems read from it:
-//   • Affection  — a relationship gauge that grows with use and decays when you
+//   • Affection , a relationship gauge that grows with use and decays when you
 //                  stay away; it is the backbone every other system reads.
-//   • Mood       — a time-of-day + affection derived state.
-//   • Corruption — a 0..100 meter that creeps up with certain interactions and
+//   • Mood      , a time-of-day + affection derived state.
+//   • Corruption, a 0..100 meter that creeps up with certain interactions and
 //                  slowly drives the FX darker.
-//   • Secret events — rare hidden moments, random or trigger-based.
-//   • Living wallpaper — the dashboard character reacts to all of the above.
+//   • Secret events, rare hidden moments, random or trigger-based.
+//   • Living wallpaper, the dashboard character reacts to all of the above.
 // ---------------------------------------------------------------------------
 
 export interface YanLifeState {

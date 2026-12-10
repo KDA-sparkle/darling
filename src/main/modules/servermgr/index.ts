@@ -50,7 +50,7 @@ export function setupServerMgr(getWindow: () => BrowserWindow | null): () => voi
     if (res.ok) {
       meta.set(accountId, { link: 'online', error: null, tag: res.tag ?? null })
       const s = state(accountId)
-      flog.info(`connecté : ${res.tag ?? label(accountId)} — ${s.guilds.length} serveur(s)`)
+      flog.info(`connecté : ${res.tag ?? label(accountId)}, ${s.guilds.length} serveur(s)`)
       getWindow()?.webContents.send(SM.event, s)
       return s
     }

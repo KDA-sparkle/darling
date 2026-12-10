@@ -99,7 +99,7 @@ function RotationCard() {
   const stop = () => void call("rotation:stop");
 
   const currentId = r.active ? r.presetIds[r.currentIndex] : null;
-  const currentName = presets.find(p => p.id === currentId)?.name ?? "—";
+  const currentName = presets.find(p => p.id === currentId)?.name ?? "-";
   const secsLeft = r.active && r.nextAt ? Math.max(0, Math.round((r.nextAt - now) / 1000)) : null;
 
   return (
