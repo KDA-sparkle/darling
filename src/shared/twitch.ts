@@ -12,6 +12,8 @@ export interface TwBot {
   botName: string | null
   botAvatar: string | null
   createdAt: number
+  /** Runtime: true when the bot holds a gateway connection (shows online). */
+  online?: boolean
 }
 
 /** Shared Twitch application credentials (one app covers every watch). */
@@ -59,6 +61,10 @@ export interface TwState {
   watches: TwWatch[]
   running: boolean
   checkIntervalSec: number
+  /** Keep bots connected to the gateway so they show online (green dot). */
+  keepOnline: boolean
+  /** Optional activity shown while online (e.g. "les lives Twitch 👀"). */
+  presenceText: string
   logs: TwLog[]
 }
 
@@ -82,6 +88,7 @@ export const TW = {
   testWatch: 'tw:testWatch',
   checkNow: 'tw:checkNow',
   setInterval: 'tw:setInterval',
+  setKeepOnline: 'tw:setKeepOnline',
   clearLogs: 'tw:clearLogs',
   event: 'tw:event'
 } as const
@@ -98,6 +105,7 @@ export interface TwApi {
   testWatch(id: string): Promise<{ ok: boolean; error?: string }>
   checkNow(): Promise<TwState>
   setPollInterval(sec: number): Promise<TwState>
+  setKeepOnline(on: boolean, presenceText?: string): Promise<TwState>
   clearLogs(): Promise<TwState>
   onEvent(cb: (s: TwState) => void): () => void
 }

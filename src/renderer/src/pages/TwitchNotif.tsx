@@ -28,6 +28,9 @@ function BotsCard({ s, refresh }: { s: TwState; refresh: () => void }): ReactNod
   const [token, setToken] = useState('')
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState<string | null>(null)
+  const [presence, setPresence] = useState(s.presenceText)
+
+  useEffect(() => setPresence(s.presenceText), [s.presenceText])
 
   const add = async (): Promise<void> => {
     if (!token.trim()) return
@@ -65,7 +68,16 @@ function BotsCard({ s, refresh }: { s: TwState; refresh: () => void }): ReactNod
                 </span>
               )}
               <div className="min-w-0 flex-1">
-                <div className="truncate text-[13px] font-medium text-ink">{b.label}</div>
+                <div className="flex items-center gap-1.5">
+                  <span
+                    className={cx(
+                      'size-2 shrink-0 rounded-full',
+                      b.online ? 'bg-emerald-400 shadow-[0_0_6px] shadow-emerald-400/60' : 'bg-zinc-600'
+                    )}
+                    title={b.online ? t('tw.keep.on') : t('tw.keep.off')}
+                  />
+                  <div className="truncate text-[13px] font-medium text-ink">{b.label}</div>
+                </div>
                 {b.botName && <div className="truncate text-[11px] text-faint">@{b.botName}</div>}
               </div>
               <button
@@ -99,6 +111,32 @@ function BotsCard({ s, refresh }: { s: TwState; refresh: () => void }): ReactNod
             <Plus className="size-4" /> {t('tw.bots.add')}
           </button>
         </div>
+      </div>
+
+      <div className="space-y-3 border-t border-line/[0.06] pt-4">
+        <div className="flex items-center justify-between gap-4">
+          <div className="min-w-0">
+            <div className="text-[13px] font-medium text-ink">{t('tw.keep.title')}</div>
+            <div className="text-[11.5px] leading-relaxed text-muted">{t('tw.keep.hint')}</div>
+          </div>
+          <Toggle
+            on={s.keepOnline}
+            onChange={(v) => window.twitch.setKeepOnline(v, presence).then(refresh)}
+            label={t('tw.keep.title')}
+          />
+        </div>
+        {s.keepOnline && (
+          <Field label={t('tw.keep.activity')} hint={t('tw.keep.activityHint')}>
+            <input
+              className="input"
+              value={presence}
+              maxLength={128}
+              placeholder="les lives Twitch 👀"
+              onChange={(e) => setPresence(e.target.value)}
+              onBlur={() => window.twitch.setKeepOnline(true, presence).then(refresh)}
+            />
+          </Field>
+        )}
       </div>
     </Card>
   )

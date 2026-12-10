@@ -237,6 +237,7 @@ const twitch: TwApi = {
   testWatch: (id) => ipcRenderer.invoke(TW.testWatch, id),
   checkNow: () => ipcRenderer.invoke(TW.checkNow),
   setPollInterval: (sec) => ipcRenderer.invoke(TW.setInterval, sec),
+  setKeepOnline: (on, presenceText) => ipcRenderer.invoke(TW.setKeepOnline, on, presenceText),
   clearLogs: () => ipcRenderer.invoke(TW.clearLogs),
   onEvent: (cb) => {
     const handler = (_e: IpcRendererEvent, s: TwState): void => cb(s)

@@ -16,6 +16,13 @@ export interface ChangeEntry {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '0.51.0',
+    date: '2026-12-10',
+    items: [
+      { kind: 'feat', fr: 'Notif Twitch : option « Garder les bots en ligne » — tes bots affichent la pastille verte (+ une activité type « Regarde les lives 👀 ») tant que Darling est ouvert. Les alertes marchaient déjà sans, mais le bot restait gris.', en: 'Twitch Notif: "Keep bots online" option — your bots show the green online dot (+ an activity like "Watching streams 👀") while Darling is open. Alerts already worked without it, but the bot stayed grey.' }
+    ]
+  },
+  {
     version: '0.50.0',
     date: '2026-12-10',
     items: [

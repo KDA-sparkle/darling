@@ -12,6 +12,7 @@ import {
   type TwState,
   type TwWatch
 } from '@shared/twitch'
+import BotGateway from './botgateway.js'
 
 const DISCORD_API = 'https://discord.com/api/v10'
 const TWITCH_HELIX = 'https://api.twitch.tv/helix'
@@ -32,10 +33,19 @@ interface Store {
   twitch: { clientId: string; secretEnc: string | null }
   watches: TwWatch[]
   checkIntervalSec: number
+  keepOnline: boolean
+  presenceText: string
 }
 
 function emptyStore(): Store {
-  return { bots: [], twitch: { clientId: '', secretEnc: null }, watches: [], checkIntervalSec: DEFAULT_INTERVAL }
+  return {
+    bots: [],
+    twitch: { clientId: '', secretEnc: null },
+    watches: [],
+    checkIntervalSec: DEFAULT_INTERVAL,
+    keepOnline: false,
+    presenceText: 'les lives Twitch 👀'
+  }
 }
 
 const encOk = (): boolean => {
@@ -86,13 +96,58 @@ export function setupTwitch(getWindow: () => BrowserWindow | null): () => void {
   // Twitch login → profile_image_url cache.
   const avatarCache = new Map<string, string>()
 
+  // ---- gateway keeper: makes bots show online (green dot) while app runs ----
+  interface GatewayLike {
+    isOnline(id: string): boolean
+    connect(id: string, token: string, presence: { text: string; type: string; status: string }): void
+    updatePresence(id: string, presence: { text: string; type: string; status: string }): void
+    disconnect(id: string): void
+    disconnectAll(): void
+    on(ev: 'online', cb: (e: { id: string }) => void): void
+    on(ev: 'offline', cb: (e: { id: string; reason: string; fatal?: boolean }) => void): void
+  }
+  const gateway = new (BotGateway as unknown as { new (): GatewayLike })()
+  const presenceOpts = (): { text: string; type: string; status: string } => ({
+    text: store.presenceText,
+    type: 'WATCHING',
+    status: 'online'
+  })
+  const botLabel = (id: string): string =>
+    store.bots.find((b) => b.id === id)?.botName ?? id.slice(0, 6)
+
+  gateway.on('online', (e) => {
+    log('ok', `bot en ligne : ${botLabel(e.id)}`)
+    emit()
+  })
+  gateway.on('offline', (e) => {
+    if (e.fatal) log('error', `bot hors ligne (${botLabel(e.id)}) : ${e.reason}`)
+    emit()
+  })
+
+  /** Reconcile gateway connections with the keepOnline setting. */
+  const syncGateway = (): void => {
+    if (store.keepOnline) {
+      for (const b of store.bots) {
+        if (!gateway.isOnline(b.id)) {
+          const token = decStr(b.enc)
+          if (token) gateway.connect(b.id, token, presenceOpts())
+        } else {
+          gateway.updatePresence(b.id, presenceOpts())
+        }
+      }
+    } else {
+      gateway.disconnectAll()
+    }
+  }
+
   // ----------------------------------------------------------------- state
   const publicBot = (b: StoredBot): TwBot => ({
     id: b.id,
     label: b.label,
     botName: b.botName,
     botAvatar: b.botAvatar,
-    createdAt: b.createdAt
+    createdAt: b.createdAt,
+    online: gateway.isOnline(b.id)
   })
 
   const state = (): TwState => ({
@@ -102,6 +157,8 @@ export function setupTwitch(getWindow: () => BrowserWindow | null): () => void {
     watches: store.watches,
     running: !!timer,
     checkIntervalSec: store.checkIntervalSec,
+    keepOnline: store.keepOnline,
+    presenceText: store.presenceText,
     logs: logs.slice(-300)
   })
 
@@ -377,6 +434,7 @@ export function setupTwitch(getWindow: () => BrowserWindow | null): () => void {
       store.bots.push(bot)
       persist()
       log('ok', `bot ajouté : ${bot.botName}`)
+      if (store.keepOnline) gateway.connect(bot.id, clean, presenceOpts())
       emit()
       return { ok: true, bot: publicBot(bot) }
     } catch (e) {
@@ -385,6 +443,7 @@ export function setupTwitch(getWindow: () => BrowserWindow | null): () => void {
   })
 
   ipcMain.handle(TW.removeBot, (_e, id: string) => {
+    gateway.disconnect(id)
     store.bots = store.bots.filter((b) => b.id !== id)
     // Disable watches that referenced it.
     for (const w of store.watches) if (w.botId === id) w.enabled = false
@@ -555,6 +614,16 @@ export function setupTwitch(getWindow: () => BrowserWindow | null): () => void {
     return state()
   })
 
+  ipcMain.handle(TW.setKeepOnline, (_e, on: boolean, presenceText?: string) => {
+    store.keepOnline = !!on
+    if (typeof presenceText === 'string') store.presenceText = presenceText.slice(0, 128)
+    persist()
+    log('info', on ? 'bots : maintien en ligne activé' : 'bots : maintien en ligne désactivé')
+    syncGateway()
+    emit()
+    return state()
+  })
+
   ipcMain.handle(TW.clearLogs, () => {
     logs = []
     emit()
@@ -563,10 +632,18 @@ export function setupTwitch(getWindow: () => BrowserWindow | null): () => void {
 
   // Kick off monitoring if already configured from a previous session.
   startLoop()
+  // Reconnect bots to the gateway if the user left "keep online" enabled.
+  if (store.keepOnline) syncGateway()
 
   return () => {
     stopLoop()
+    try {
+      gateway.disconnectAll()
+    } catch {
+      /* noop */
+    }
     ipcMain.removeHandler(TW.getState)
+    ipcMain.removeHandler(TW.setKeepOnline)
     ipcMain.removeHandler(TW.addBot)
     ipcMain.removeHandler(TW.removeBot)
     ipcMain.removeHandler(TW.setTwitchApp)
