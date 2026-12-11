@@ -90,10 +90,19 @@ export function setupRichPresence(getWindow: () => BrowserWindow | null): () => 
     link = s.link
     tag = s.tag
     error = s.error
+    // Mirror the connection lifecycle to the file log so it can be diagnosed
+    // after the fact (the in-app console is cleared when the window closes).
+    if (s.link === 'online') flog.info(`présence en ligne : ${s.tag ?? '?'}`)
+    else if (s.link === 'error') flog.error(`présence en erreur : ${s.error ?? '?'}`)
+    else if (s.link === 'connecting') flog.info('connexion de la présence en cours')
+    else if (s.link === 'offline') flog.info('présence hors ligne')
     push()
   })
   driver.on('log', (l) => {
     logs = [{ level: l.level, text: l.text, at: l.at }, ...logs].slice(0, MAX_LOGS)
+    if (l.level === 'error') flog.error(l.text)
+    else if (l.level === 'warn') flog.warn(l.text)
+    else flog.info(l.text)
     push()
   })
 
@@ -142,10 +151,11 @@ export function setupRichPresence(getWindow: () => BrowserWindow | null): () => 
     // The "activé" toggle is a real on/off switch, not just an auto-start flag.
     if ('enabled' in patch && patch.enabled !== wasEnabled) {
       if (config.enabled) {
+        flog.info('présence activée via l’interrupteur, démarrage')
         if (!driver.isOnline()) await start()
       } else {
         driver.disconnect()
-        flog.info('présence désactivée')
+        flog.info('présence désactivée via l’interrupteur')
       }
     } else if (driver.isOnline()) {
       // Live-apply field edits (name, type, url…) without reconnecting.

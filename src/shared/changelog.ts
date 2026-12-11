@@ -16,6 +16,13 @@ export interface ChangeEntry {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '0.52.2',
+    date: '2026-12-11',
+    items: [
+      { kind: 'fix', fr: 'Présence Darling : les étapes de connexion (en ligne, erreur, raison) sont maintenant écrites dans richpresence.log pour diagnostiquer quand elle ne s’affiche pas. Rappel : il faut activer le grand interrupteur sur la page Présence pour qu’elle apparaisse sur Discord.', en: 'Darling Presence: connection steps (online, error, reason) are now written to richpresence.log to diagnose when it does not show. Reminder: turn on the master switch on the Presence page for it to appear on Discord.' }
+    ]
+  },
+  {
     version: '0.52.1',
     date: '2026-12-10',
     items: [
