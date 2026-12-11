@@ -47,6 +47,7 @@ export const WH = {
   remove: 'wh:remove',
   send: 'wh:send',
   test: 'wh:test',
+  deleteUrl: 'wh:deleteUrl',
   clearLog: 'wh:clearLog',
   event: 'wh:event'
 } as const
@@ -58,6 +59,8 @@ export interface WhApi {
   remove(id: string): Promise<WhState>
   send(hookId: string, msg: WhMessage): Promise<{ ok: boolean; error?: string }>
   test(hookId: string): Promise<{ ok: boolean; error?: string }>
+  /** Permanently delete a Discord webhook from its full URL (DELETE on the url). */
+  deleteByUrl(url: string): Promise<{ ok: boolean; status?: number; error?: string }>
   clearLog(): Promise<WhState>
   onEvent(cb: (s: WhState) => void): () => void
 }

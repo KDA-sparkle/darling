@@ -364,6 +364,7 @@ const webhookstudio: WhApi = {
   remove: (id) => ipcRenderer.invoke(WH.remove, id),
   send: (hookId, msg) => ipcRenderer.invoke(WH.send, hookId, msg),
   test: (hookId) => ipcRenderer.invoke(WH.test, hookId),
+  deleteByUrl: (url) => ipcRenderer.invoke(WH.deleteUrl, url),
   clearLog: () => ipcRenderer.invoke(WH.clearLog),
   onEvent: (cb) => {
     const handler = (_e: IpcRendererEvent, s: WhState): void => cb(s)

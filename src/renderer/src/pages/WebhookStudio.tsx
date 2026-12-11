@@ -57,10 +57,69 @@ export function WebhookStudio(): ReactNode {
               <EmptyState icon={<WebhookIcon className="size-6" />} text={t('wh.pickHint')} />
             </Card>
           )}
+          <DeleteByUrl />
           <LogPanel log={state.log} />
         </div>
       </div>
     </div>
+  )
+}
+
+function DeleteByUrl(): ReactNode {
+  const { t } = useApp()
+  const [url, setUrl] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [res, setRes] = useState<{ ok: boolean; msg: string } | null>(null)
+
+  const valid = WEBHOOK_RE.test(url.trim())
+
+  const run = async (): Promise<void> => {
+    if (!valid || busy) return
+    setBusy(true)
+    setRes(null)
+    const r = await window.webhookstudio.deleteByUrl(url.trim())
+    setRes(
+      r.ok
+        ? { ok: true, msg: t('wh.del.ok') }
+        : { ok: false, msg: r.error === 'url-invalide' ? t('wh.del.bad') : t('wh.del.fail', { e: r.error ?? '?' }) }
+    )
+    if (r.ok) setUrl('')
+    setBusy(false)
+  }
+
+  return (
+    <Card>
+      <SectionTitle title={t('wh.del.title')} hint={t('wh.del.hint')} />
+      <div className="mt-3 flex gap-2">
+        <input
+          className={cx('input flex-1', url && !valid && 'ring-1 ring-rose-500/50')}
+          placeholder="https://discord.com/api/webhooks/..."
+          value={url}
+          onChange={(e) => {
+            setUrl(e.target.value)
+            setRes(null)
+          }}
+        />
+        <button
+          className="btn-ghost inline-flex items-center gap-1.5 text-danger"
+          disabled={!valid || busy}
+          onClick={run}
+        >
+          <Trash2 className="size-4" /> {busy ? '…' : t('wh.del.btn')}
+        </button>
+      </div>
+      {res && (
+        <div
+          className={cx(
+            'mt-2 inline-flex items-center gap-1.5 text-[12.5px]',
+            res.ok ? 'text-emerald-400' : 'text-rose-400'
+          )}
+        >
+          {res.ok ? <CircleCheck className="size-4" /> : <CircleX className="size-4" />}
+          {res.msg}
+        </div>
+      )}
+    </Card>
   )
 }
 

@@ -16,6 +16,14 @@ export interface ChangeEntry {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '0.55.0',
+    date: '2026-12-11',
+    items: [
+      { kind: 'feat', fr: 'Webhook Studio : supprimer un webhook par URL. Colle le lien complet, un clic, et le webhook est détruit sur Discord.', en: 'Webhook Studio: delete a webhook by URL. Paste the full link, one click, and the webhook is destroyed on Discord.' },
+      { kind: 'fix', fr: 'Barres de défilement plus jolies : piste discrète, pouce arrondi qui s’éclaire au survol.', en: 'Nicer scrollbars: subtle track, rounded thumb that brightens on hover.' }
+    ]
+  },
+  {
     version: '0.54.0',
     date: '2026-12-11',
     items: [

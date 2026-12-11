@@ -134,6 +134,22 @@ export function setupWebhookStudio(getWindow: () => BrowserWindow | null): () =>
     return post(hook, { content: '✅ Test depuis Darling' }, '✅ Test depuis Darling')
   })
 
+  ipcMain.handle(
+    WH.deleteUrl,
+    async (_e, url: string): Promise<{ ok: boolean; status?: number; error?: string }> => {
+      const trimmed = String(url ?? '').trim()
+      if (!WEBHOOK_RE.test(trimmed)) return { ok: false, error: 'url-invalide' }
+      try {
+        const res = await fetch(trimmed, { method: 'DELETE' })
+        // 204 = deleted, 404 = already gone (treat as success).
+        if (res.status === 204 || res.status === 404) return { ok: true, status: res.status }
+        return { ok: false, status: res.status, error: `HTTP ${res.status}` }
+      } catch (e) {
+        return { ok: false, error: (e as Error).message }
+      }
+    }
+  )
+
   ipcMain.handle(WH.clearLog, (): WhState => {
     log.length = 0
     return push()
@@ -145,6 +161,7 @@ export function setupWebhookStudio(getWindow: () => BrowserWindow | null): () =>
     ipcMain.removeHandler(WH.remove)
     ipcMain.removeHandler(WH.send)
     ipcMain.removeHandler(WH.test)
+    ipcMain.removeHandler(WH.deleteUrl)
     ipcMain.removeHandler(WH.clearLog)
   }
 }

@@ -176,15 +176,30 @@ body {
 
 * {
   scrollbar-width: thin;
-  scrollbar-color: rgb(var(--accent) / 0.4) transparent;
+  scrollbar-color: rgb(var(--accent) / 0.45) rgb(var(--accent) / 0.06);
 }
-*::-webkit-scrollbar { width: 9px; height: 9px; }
+*::-webkit-scrollbar { width: 11px; height: 11px; }
+*::-webkit-scrollbar-track {
+  background: rgb(var(--accent) / 0.05);
+  border-radius: 11px;
+  margin: 3px;
+}
 *::-webkit-scrollbar-thumb {
-  background: linear-gradient(rgb(var(--accent) / 0.55), rgb(var(--accent-2) / 0.55));
-  border-radius: 9px;
-  border: 2px solid transparent;
+  background: linear-gradient(rgb(var(--accent) / 0.6), rgb(var(--accent-2) / 0.6));
+  border-radius: 11px;
+  border: 3px solid transparent;
+  background-clip: content-box;
+  transition: background 0.15s ease;
+}
+*::-webkit-scrollbar-thumb:hover {
+  background: linear-gradient(rgb(var(--accent) / 0.95), rgb(var(--accent-2) / 0.95));
   background-clip: content-box;
 }
+*::-webkit-scrollbar-thumb:active {
+  background: linear-gradient(rgb(var(--accent)), rgb(var(--accent-2)));
+  background-clip: content-box;
+}
+*::-webkit-scrollbar-corner { background: transparent; }
 
 :focus-visible {
   outline: 2px solid rgb(var(--accent) / 0.8);
