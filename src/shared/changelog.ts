@@ -16,6 +16,17 @@ export interface ChangeEntry {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '0.64.0',
+    date: '2026-12-11',
+    items: [
+      { kind: 'feat', fr: 'Nouveau module Auto React : réagit automatiquement, soit en miroir quand quelqu’un met un de tes emojis, soit sur chaque message d’un utilisateur ciblé (jusqu’à 5 emojis, filtres par serveur et salons).', en: 'New Auto React module: reacts automatically, either mirroring when someone adds one of your emojis, or on every message from a target user (up to 5 emojis, server and channel filters).' },
+      { kind: 'feat', fr: 'Nouveau module Bot Checker : scanne un serveur et liste tous ses bots avec rôles, permissions clés, statut admin et dates. Lecture seule.', en: 'New Bot Checker module: scans a server and lists all its bots with roles, key permissions, admin status and dates. Read-only.' },
+      { kind: 'feat', fr: 'Nouveau module Auto Message Sender : envoie un message en boucle dans un salon à intervalle réglable, avec démarrage/arrêt par tâche.', en: 'New Auto Message Sender module: repeats a message into a channel on a set interval, with per-task start/stop.' },
+      { kind: 'feat', fr: 'Nouveau module Check VC : dit si un utilisateur est connecté à un salon vocal et dans quel serveur.', en: 'New Check VC module: tells you if a user is in a voice channel and in which server.' },
+      { kind: 'feat', fr: 'Nouveau module Crypto TX Checker : vérifie une transaction BTC, ETH, LTC, DOGE, DASH, BCH (token BlockCypher) ou Solana par son hash. Sans compte Discord.', en: 'New Crypto TX Checker module: looks up a BTC, ETH, LTC, DOGE, DASH, BCH (BlockCypher token) or Solana transaction by its hash. No Discord account needed.' }
+    ]
+  },
+  {
     version: '0.63.0',
     date: '2026-12-11',
     items: [

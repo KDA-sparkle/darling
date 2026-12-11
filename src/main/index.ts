@@ -37,6 +37,11 @@ import { setupAutoFriend } from './modules/autofriend'
 import { setupDmCloser } from './modules/dmcloser'
 import { setupFakePings } from './modules/fakepings'
 import { setupCleaner } from './modules/cleaner'
+import { setupAutoReact } from './modules/autoreact'
+import { setupBotChecker } from './modules/botchecker'
+import { setupAutoMsg } from './modules/automsg'
+import { setupCheckVc } from './modules/checkvc'
+import { setupCryptoTx } from './modules/cryptotx'
 import { setupUpdater } from './updater'
 import { setupTokenLogin } from './token-login'
 
@@ -72,6 +77,11 @@ let stopAutoFriend: (() => void) | null = null
 let stopDmCloser: (() => void) | null = null
 let stopFakePings: (() => void) | null = null
 let stopCleaner: (() => void) | null = null
+let stopAutoReact: (() => void) | null = null
+let stopBotChecker: (() => void) | null = null
+let stopAutoMsg: (() => void) | null = null
+let stopCheckVc: (() => void) | null = null
+let stopCryptoTx: (() => void) | null = null
 let stopUpdater: (() => void) | null = null
 let stopTokenLogin: (() => void) | null = null
 
@@ -189,6 +199,11 @@ if (!gotLock) {
     stopDmCloser = guard('dmcloser', () => setupDmCloser(() => mainWindow))
     stopFakePings = guard('fakepings', () => setupFakePings(() => mainWindow))
     stopCleaner = guard('cleaner', () => setupCleaner(() => mainWindow))
+    stopAutoReact = guard('autoreact', () => setupAutoReact(() => mainWindow))
+    stopBotChecker = guard('botchecker', () => setupBotChecker(() => mainWindow))
+    stopAutoMsg = guard('automsg', () => setupAutoMsg(() => mainWindow))
+    stopCheckVc = guard('checkvc', () => setupCheckVc(() => mainWindow))
+    stopCryptoTx = guard('cryptotx', () => setupCryptoTx(() => mainWindow))
     stopUpdater = guard('updater', () => setupUpdater(() => mainWindow))
     stopTokenLogin = guard('tokenlogin', () => setupTokenLogin(() => mainWindow))
     logStep('modules ready, creating window')
@@ -232,6 +247,11 @@ if (!gotLock) {
     stopDmCloser?.()
     stopFakePings?.()
     stopCleaner?.()
+    stopAutoReact?.()
+    stopBotChecker?.()
+    stopAutoMsg?.()
+    stopCheckVc?.()
+    stopCryptoTx?.()
     stopUpdater?.()
     stopTokenLogin?.()
   })

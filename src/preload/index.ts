@@ -31,6 +31,11 @@ import { AF, type AfApi, type AfState } from '@shared/autofriend'
 import { DC, type DcApi, type DcState } from '@shared/dmcloser'
 import { FP, type FpApi, type FpState } from '@shared/fakepings'
 import { CL, type ClApi, type ClState } from '@shared/cleaner'
+import { AR, type ArApi, type ArState } from '@shared/autoreact'
+import { BC, type BcApi, type BcState } from '@shared/botchecker'
+import { AM, type AmApi, type AmState } from '@shared/automsg'
+import { CV, type CvApi, type CvState } from '@shared/checkvc'
+import { CX, type CxApi, type CxState } from '@shared/cryptotx'
 import { UP, type UpApi, type UpState } from '@shared/updater'
 import type { Api as TrackerApi, InvokeChannel, PushChannel } from '@tracker-shared/ipc'
 
@@ -560,6 +565,88 @@ const cleaner: ClApi = {
   }
 }
 safeExpose('cleaner', cleaner)
+
+// ------------------------------------------- Auto React module bridge
+const autoreact: ArApi = {
+  getState: () => ipcRenderer.invoke(AR.getState),
+  setAccount: (id) => ipcRenderer.invoke(AR.setAccount, id),
+  setConfig: (patch) => ipcRenderer.invoke(AR.setConfig, patch),
+  connect: () => ipcRenderer.invoke(AR.connect),
+  disconnect: () => ipcRenderer.invoke(AR.disconnect),
+  clearLog: () => ipcRenderer.invoke(AR.clearLog),
+  onEvent: (cb) => {
+    const handler = (_e: IpcRendererEvent, s: ArState): void => cb(s)
+    ipcRenderer.on(AR.event, handler)
+    return () => ipcRenderer.removeListener(AR.event, handler)
+  }
+}
+safeExpose('autoreact', autoreact)
+
+// ------------------------------------------- Bot Checker module bridge
+const botchecker: BcApi = {
+  getState: () => ipcRenderer.invoke(BC.getState),
+  setAccount: (id) => ipcRenderer.invoke(BC.setAccount, id),
+  connect: () => ipcRenderer.invoke(BC.connect),
+  disconnect: () => ipcRenderer.invoke(BC.disconnect),
+  scan: (guildId) => ipcRenderer.invoke(BC.scan, guildId),
+  clearLog: () => ipcRenderer.invoke(BC.clearLog),
+  onEvent: (cb) => {
+    const handler = (_e: IpcRendererEvent, s: BcState): void => cb(s)
+    ipcRenderer.on(BC.event, handler)
+    return () => ipcRenderer.removeListener(BC.event, handler)
+  }
+}
+safeExpose('botchecker', botchecker)
+
+// ------------------------------------------- Auto Message Sender module bridge
+const automsg: AmApi = {
+  getState: () => ipcRenderer.invoke(AM.getState),
+  setAccount: (id) => ipcRenderer.invoke(AM.setAccount, id),
+  connect: () => ipcRenderer.invoke(AM.connect),
+  disconnect: () => ipcRenderer.invoke(AM.disconnect),
+  addTask: (task) => ipcRenderer.invoke(AM.addTask, task),
+  removeTask: (id) => ipcRenderer.invoke(AM.removeTask, id),
+  startTask: (id) => ipcRenderer.invoke(AM.startTask, id),
+  stopTask: (id) => ipcRenderer.invoke(AM.stopTask, id),
+  stopAll: () => ipcRenderer.invoke(AM.stopAll),
+  clearLog: () => ipcRenderer.invoke(AM.clearLog),
+  onEvent: (cb) => {
+    const handler = (_e: IpcRendererEvent, s: AmState): void => cb(s)
+    ipcRenderer.on(AM.event, handler)
+    return () => ipcRenderer.removeListener(AM.event, handler)
+  }
+}
+safeExpose('automsg', automsg)
+
+// ------------------------------------------- Check VC module bridge
+const checkvc: CvApi = {
+  getState: () => ipcRenderer.invoke(CV.getState),
+  setAccount: (id) => ipcRenderer.invoke(CV.setAccount, id),
+  connect: () => ipcRenderer.invoke(CV.connect),
+  disconnect: () => ipcRenderer.invoke(CV.disconnect),
+  check: (userId) => ipcRenderer.invoke(CV.check, userId),
+  clearLog: () => ipcRenderer.invoke(CV.clearLog),
+  onEvent: (cb) => {
+    const handler = (_e: IpcRendererEvent, s: CvState): void => cb(s)
+    ipcRenderer.on(CV.event, handler)
+    return () => ipcRenderer.removeListener(CV.event, handler)
+  }
+}
+safeExpose('checkvc', checkvc)
+
+// ------------------------------------------- Crypto TX Checker module bridge
+const cryptotx: CxApi = {
+  getState: () => ipcRenderer.invoke(CX.getState),
+  setToken: (token) => ipcRenderer.invoke(CX.setToken, token),
+  check: (txid) => ipcRenderer.invoke(CX.check, txid),
+  clearLog: () => ipcRenderer.invoke(CX.clearLog),
+  onEvent: (cb) => {
+    const handler = (_e: IpcRendererEvent, s: CxState): void => cb(s)
+    ipcRenderer.on(CX.event, handler)
+    return () => ipcRenderer.removeListener(CX.event, handler)
+  }
+}
+safeExpose('cryptotx', cryptotx)
 
 // ------------------------------------------- Discord Checker module bridge
 const checker: CkApi = {

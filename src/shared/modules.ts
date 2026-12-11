@@ -38,6 +38,11 @@ export type ModuleId =
   | 'dmcloser'
   | 'fakepings'
   | 'cleaner'
+  | 'autoreact'
+  | 'botchecker'
+  | 'automsg'
+  | 'checkvc'
+  | 'cryptotx'
 
 export type ModuleGroup =
   | 'presence'
@@ -395,6 +400,56 @@ export const MODULES: ModuleMeta[] = [
     group: 'tools',
     needsToken: true,
     origin: 'account cleaner',
+    status: 'ready'
+  },
+  {
+    id: 'autoreact',
+    nameKey: 'mod.autoreact.name',
+    descKey: 'mod.autoreact.desc',
+    icon: 'Smile',
+    group: 'automation',
+    needsToken: true,
+    origin: 'auto react',
+    status: 'ready'
+  },
+  {
+    id: 'botchecker',
+    nameKey: 'mod.botchecker.name',
+    descKey: 'mod.botchecker.desc',
+    icon: 'Bot',
+    group: 'tools',
+    needsToken: true,
+    origin: 'bot checker',
+    status: 'ready'
+  },
+  {
+    id: 'automsg',
+    nameKey: 'mod.automsg.name',
+    descKey: 'mod.automsg.desc',
+    icon: 'Send',
+    group: 'comms',
+    needsToken: true,
+    origin: 'auto message sender',
+    status: 'ready'
+  },
+  {
+    id: 'checkvc',
+    nameKey: 'mod.checkvc.name',
+    descKey: 'mod.checkvc.desc',
+    icon: 'PhoneCall',
+    group: 'tools',
+    needsToken: true,
+    origin: 'check vc',
+    status: 'ready'
+  },
+  {
+    id: 'cryptotx',
+    nameKey: 'mod.cryptotx.name',
+    descKey: 'mod.cryptotx.desc',
+    icon: 'Coins',
+    group: 'tools',
+    needsToken: false,
+    origin: 'universal tx checker',
     status: 'ready'
   },
   {

@@ -27,6 +27,11 @@ import type { AfApi } from '@shared/autofriend'
 import type { DcApi } from '@shared/dmcloser'
 import type { FpApi } from '@shared/fakepings'
 import type { ClApi } from '@shared/cleaner'
+import type { ArApi } from '@shared/autoreact'
+import type { BcApi } from '@shared/botchecker'
+import type { AmApi } from '@shared/automsg'
+import type { CvApi } from '@shared/checkvc'
+import type { CxApi } from '@shared/cryptotx'
 import type { UpApi } from '@shared/updater'
 
 declare global {
@@ -60,6 +65,11 @@ declare global {
     dmcloser: DcApi
     fakepings: FpApi
     cleaner: ClApi
+    autoreact: ArApi
+    botchecker: BcApi
+    automsg: AmApi
+    checkvc: CvApi
+    cryptotx: CxApi
     updater: UpApi
   }
 }

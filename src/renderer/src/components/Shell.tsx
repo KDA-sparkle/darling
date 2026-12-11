@@ -49,6 +49,11 @@ import { AutoFriendPage } from '../pages/AutoFriendPage'
 import { DmCloserPage } from '../pages/DmCloserPage'
 import { FakePingsPage } from '../pages/FakePingsPage'
 import { CleanerPage } from '../pages/CleanerPage'
+import { AutoReactPage } from '../pages/AutoReactPage'
+import { BotCheckerPage } from '../pages/BotCheckerPage'
+import { AutoMsgPage } from '../pages/AutoMsgPage'
+import { CheckVcPage } from '../pages/CheckVcPage'
+import { CryptoTxPage } from '../pages/CryptoTxPage'
 
 export function Shell(): ReactNode {
   const { route, settings, updateSettings } = useApp()
@@ -93,6 +98,11 @@ export function Shell(): ReactNode {
   else if (route === 'dmcloser') page = <DmCloserPage />
   else if (route === 'fakepings') page = <FakePingsPage />
   else if (route === 'cleaner') page = <CleanerPage />
+  else if (route === 'autoreact') page = <AutoReactPage />
+  else if (route === 'botchecker') page = <BotCheckerPage />
+  else if (route === 'automsg') page = <AutoMsgPage />
+  else if (route === 'checkvc') page = <CheckVcPage />
+  else if (route === 'cryptotx') page = <CryptoTxPage />
   else if (route === 'tickets') page = <Tickets />
   else if (route === 'notifications') page = <Notifications />
   else if (route === 'jsonstudio') page = <JsonStudio />
