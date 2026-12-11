@@ -16,6 +16,13 @@ export interface ChangeEntry {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '0.59.0',
+    date: '2026-12-11',
+    items: [
+      { kind: 'feat', fr: 'Nouveau module Accueil & anti-raid : accueille les nouveaux membres d’un serveur (message dans un salon ou en MP, avec {user}/{username}/{server}/{count}) et détecte les vagues d’arrivées pour alerter, expulser ou bannir automatiquement les raids. Filtre aussi les comptes trop récents. Compteurs en direct (arrivées, accueillis, sanctionnés) et journal.', en: 'New Welcome & anti-raid module: greets new server members (channel message or DM, with {user}/{username}/{server}/{count}) and detects join floods to alert, kick or ban raids automatically. Also filters too-young accounts. Live counters (joins, greeted, actioned) and a log.' }
+    ]
+  },
+  {
     version: '0.58.0',
     date: '2026-12-11',
     items: [

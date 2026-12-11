@@ -32,6 +32,7 @@ export type ModuleId =
   | 'backup'
   | 'richpresence'
   | 'voicemanager'
+  | 'welcome'
 
 export type ModuleGroup =
   | 'presence'
@@ -329,6 +330,16 @@ export const MODULES: ModuleMeta[] = [
     group: 'presence',
     needsToken: true,
     origin: 'voice manager',
+    status: 'ready'
+  },
+  {
+    id: 'welcome',
+    nameKey: 'mod.welcome.name',
+    descKey: 'mod.welcome.desc',
+    icon: 'ShieldAlert',
+    group: 'server',
+    needsToken: true,
+    origin: 'welcome & anti-raid',
     status: 'ready'
   },
   {

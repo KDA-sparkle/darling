@@ -21,6 +21,7 @@ import type { FrApi } from '@shared/friendmgr'
 import type { BkApi } from '@shared/backup'
 import type { PrApi } from '@shared/richpresence'
 import type { VmApi } from '@shared/voicemanager'
+import type { WgApi } from '@shared/welcome'
 import type { UpApi } from '@shared/updater'
 
 declare global {
@@ -48,6 +49,7 @@ declare global {
     backup: BkApi
     richpresence: PrApi
     voicemanager: VmApi
+    welcome: WgApi
     updater: UpApi
   }
 }

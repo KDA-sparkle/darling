@@ -25,6 +25,7 @@ import { FR, type FrApi, type FrState } from '@shared/friendmgr'
 import { BK, type BkApi } from '@shared/backup'
 import { PR, type PrApi, type PrState } from '@shared/richpresence'
 import { VM, type VmApi, type VmState } from '@shared/voicemanager'
+import { WG, type WgApi, type WgState } from '@shared/welcome'
 import { UP, type UpApi, type UpState } from '@shared/updater'
 import type { Api as TrackerApi, InvokeChannel, PushChannel } from '@tracker-shared/ipc'
 
@@ -443,6 +444,24 @@ const voicemanager: VmApi = {
   }
 }
 safeExpose('voicemanager', voicemanager)
+
+// ------------------------------------------- Welcome & anti-raid module bridge
+const welcome: WgApi = {
+  getState: () => ipcRenderer.invoke(WG.getState),
+  setAccount: (id) => ipcRenderer.invoke(WG.setAccount, id),
+  connect: () => ipcRenderer.invoke(WG.connect),
+  disconnect: () => ipcRenderer.invoke(WG.disconnect),
+  setConfig: (patch) => ipcRenderer.invoke(WG.setConfig, patch),
+  testWelcome: () => ipcRenderer.invoke(WG.testWelcome),
+  resetRaid: () => ipcRenderer.invoke(WG.resetRaid),
+  clearLogs: () => ipcRenderer.invoke(WG.clearLogs),
+  onEvent: (cb) => {
+    const handler = (_e: IpcRendererEvent, s: WgState): void => cb(s)
+    ipcRenderer.on(WG.event, handler)
+    return () => ipcRenderer.removeListener(WG.event, handler)
+  }
+}
+safeExpose('welcome', welcome)
 
 // ------------------------------------------- Discord Checker module bridge
 const checker: CkApi = {

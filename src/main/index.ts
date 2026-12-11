@@ -31,6 +31,7 @@ import { setupFriendMgr } from './modules/friendmgr'
 import { setupBackup } from './modules/backup'
 import { setupRichPresence } from './modules/richpresence'
 import { setupVoiceManager } from './modules/voicemanager'
+import { setupWelcome } from './modules/welcome'
 import { setupUpdater } from './updater'
 import { setupTokenLogin } from './token-login'
 
@@ -60,6 +61,7 @@ let stopFriendMgr: (() => void) | null = null
 let stopBackup: (() => void) | null = null
 let stopRichPresence: (() => void) | null = null
 let stopVoiceManager: (() => void) | null = null
+let stopWelcome: (() => void) | null = null
 let stopUpdater: (() => void) | null = null
 let stopTokenLogin: (() => void) | null = null
 
@@ -171,6 +173,7 @@ if (!gotLock) {
     stopBackup = guard('backup', () => setupBackup(() => mainWindow))
     stopRichPresence = guard('richpresence', () => setupRichPresence(() => mainWindow))
     stopVoiceManager = guard('voicemanager', () => setupVoiceManager(() => mainWindow))
+    stopWelcome = guard('welcome', () => setupWelcome(() => mainWindow))
     stopUpdater = guard('updater', () => setupUpdater(() => mainWindow))
     stopTokenLogin = guard('tokenlogin', () => setupTokenLogin(() => mainWindow))
     logStep('modules ready, creating window')
@@ -208,6 +211,7 @@ if (!gotLock) {
     stopBackup?.()
     stopRichPresence?.()
     stopVoiceManager?.()
+    stopWelcome?.()
     stopUpdater?.()
     stopTokenLogin?.()
   })
