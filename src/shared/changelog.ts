@@ -16,6 +16,13 @@ export interface ChangeEntry {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '0.63.0',
+    date: '2026-12-11',
+    items: [
+      { kind: 'feat', fr: 'Server Studio : l’export du blueprint inclut maintenant les id des salons et des rôles. À l’application, les permissions sont posées sur les salons existants ciblés par leur id (fiable même si un nom a changé), sans rien supprimer ni recréer. Flux : Exporter la structure, ajuster les blocs "overwrites", recoller et Appliquer : ça édite les perms en place.', en: 'Server Studio: blueprint export now includes channel and role ids. On apply, permissions are set on existing channels targeted by id (reliable even if a name changed), without deleting or recreating anything. Flow: Export the structure, tweak the "overwrites" blocks, paste back and Apply: it edits permissions in place.' }
+    ]
+  },
+  {
     version: '0.62.0',
     date: '2026-12-11',
     items: [

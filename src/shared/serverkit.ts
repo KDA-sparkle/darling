@@ -61,19 +61,24 @@ export interface SkStructure {
 // Ids are intentionally dropped; apply matches by name so a blueprint is
 // server-agnostic.
 export interface SkBlueprintRole {
+  /** Source id, added on export. Used to target the exact role when re-applied on the same server. */
+  id?: string
   name: string
   color: number
   hoist: boolean
   mentionable: boolean
   permissions: string
 }
-/** Portable permission overwrite: targets a role by NAME ("@everyone" allowed). */
+/** Portable permission overwrite: targets a role by NAME ("@everyone" allowed); roleId wins when it still exists. */
 export interface SkBlueprintOverwrite {
   role: string
+  roleId?: string
   allow: string
   deny: string
 }
 export interface SkBlueprintChannel {
+  /** Source id, added on export. Used to target the exact existing channel when re-applied. */
+  id?: string
   type: number
   name: string
   parent: string | null // parent category NAME, or null

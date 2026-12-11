@@ -467,6 +467,7 @@ export function setupServerStudio(getWindow: () => BrowserWindow | null): () => 
       roles: structure.roles
         .filter((r) => !r.managed && r.name !== '@everyone')
         .map((r) => ({
+          id: r.id,
           name: r.name,
           color: r.color,
           hoist: r.hoist,
@@ -477,9 +478,10 @@ export function setupServerStudio(getWindow: () => BrowserWindow | null): () => 
         // Keep only role overwrites (type 0) that resolve to a known role name.
         const ows = (c.overwrites ?? [])
           .filter((o) => o.type === 0 && roleName.has(o.targetId))
-          .map((o) => ({ role: roleName.get(o.targetId) as string, allow: o.allow, deny: o.deny }))
+          .map((o) => ({ role: roleName.get(o.targetId) as string, roleId: o.targetId, allow: o.allow, deny: o.deny }))
           .filter((o) => o.allow !== '0' || o.deny !== '0')
         return {
+          id: c.id,
           type: c.type,
           name: c.name,
           parent: c.parentId ? catName.get(c.parentId) ?? null : null,
@@ -572,27 +574,36 @@ export function setupServerStudio(getWindow: () => BrowserWindow | null): () => 
       // name. Needs up-to-date ids, so reload first.
       await loadStructure()
       const roleIdByName = new Map<string, string>()
-      for (const r of structure?.roles ?? []) roleIdByName.set(lower(r.name), r.id)
+      const roleIdSet = new Set<string>()
+      for (const r of structure?.roles ?? []) {
+        roleIdByName.set(lower(r.name), r.id)
+        roleIdSet.add(r.id)
+      }
       const catIdNow = new Map<string, string>()
       const chanIdByKey = new Map<string, string>()
+      const chanIdSet = new Set<string>()
       for (const c of structure?.channels ?? []) {
         if (c.type === SK_CH.category) catIdNow.set(lower(c.name), c.id)
         chanIdByKey.set(`${c.type}:${lower(c.name)}:${c.parentId ?? ''}`, c.id)
+        chanIdSet.add(c.id)
       }
       for (const c of bp.channels ?? []) {
         if (!c.overwrites || c.overwrites.length === 0) continue
         const parentId =
           c.type === SK_CH.category ? null : c.parent ? catIdNow.get(lower(c.parent)) ?? null : null
+        // Prefer the exact id captured on export; fall back to name+parent matching.
         const channelId =
-          c.type === SK_CH.category
-            ? catIdNow.get(lower(c.name))
-            : chanIdByKey.get(`${c.type}:${lower(c.name)}:${parentId ?? ''}`)
+          c.id && chanIdSet.has(c.id)
+            ? c.id
+            : c.type === SK_CH.category
+              ? catIdNow.get(lower(c.name))
+              : chanIdByKey.get(`${c.type}:${lower(c.name)}:${parentId ?? ''}`)
         if (!channelId) {
           result.errors.push(`perms ${c.name}: salon introuvable`)
           continue
         }
         for (const o of c.overwrites) {
-          const roleId = roleIdByName.get(lower(o.role))
+          const roleId = o.roleId && roleIdSet.has(o.roleId) ? o.roleId : roleIdByName.get(lower(o.role))
           if (!roleId) {
             result.errors.push(`perms ${c.name}/${o.role}: rôle introuvable`)
             continue
