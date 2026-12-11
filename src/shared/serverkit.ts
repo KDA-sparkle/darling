@@ -67,11 +67,19 @@ export interface SkBlueprintRole {
   mentionable: boolean
   permissions: string
 }
+/** Portable permission overwrite: targets a role by NAME ("@everyone" allowed). */
+export interface SkBlueprintOverwrite {
+  role: string
+  allow: string
+  deny: string
+}
 export interface SkBlueprintChannel {
   type: number
   name: string
   parent: string | null // parent category NAME, or null
   topic?: string
+  /** Per-channel permission overwrites, by role name. Member overwrites are dropped (not portable). */
+  overwrites?: SkBlueprintOverwrite[]
 }
 export interface SkBlueprint {
   version: 1
@@ -115,7 +123,7 @@ export interface SkOverwrite {
 
 export interface SkApplyResult {
   ok: boolean
-  created: { roles: number; categories: number; channels: number }
+  created: { roles: number; categories: number; channels: number; overwrites: number }
   errors: string[]
 }
 

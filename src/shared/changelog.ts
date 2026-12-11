@@ -16,6 +16,13 @@ export interface ChangeEntry {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '0.62.0',
+    date: '2026-12-11',
+    items: [
+      { kind: 'feat', fr: 'Server Studio : le blueprint gère maintenant les permissions de salon. Chaque salon peut porter un bloc "overwrites" (par nom de rôle, avec allow/deny) ; à l’application elles sont posées même sur les salons déjà existants. L’export de la structure actuelle inclut automatiquement ces permissions, donc tu peux configurer un serveur à la main puis le rejouer ailleurs.', en: 'Server Studio: the blueprint now handles channel permissions. Each channel can carry an "overwrites" block (by role name, with allow/deny); on apply they are set even on channels that already exist. Exporting the current structure now includes these permissions, so you can set a server up by hand then replay it elsewhere.' }
+    ]
+  },
+  {
     version: '0.61.1',
     date: '2026-12-11',
     items: [

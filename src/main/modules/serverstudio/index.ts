@@ -458,6 +458,8 @@ export function setupServerStudio(getWindow: () => BrowserWindow | null): () => 
     const catName = new Map(
       structure.channels.filter((c) => c.type === SK_CH.category).map((c) => [c.id, c.name])
     )
+    // Map role id -> name, so channel overwrites can be stored by name (portable).
+    const roleName = new Map(structure.roles.map((r) => [r.id, r.name]))
     const g = guilds.find((x) => x.id === guildId)
     return {
       version: 1,
@@ -471,19 +473,31 @@ export function setupServerStudio(getWindow: () => BrowserWindow | null): () => 
           mentionable: r.mentionable,
           permissions: r.permissions
         })),
-      channels: structure.channels.map((c) => ({
-        type: c.type,
-        name: c.name,
-        parent: c.parentId ? catName.get(c.parentId) ?? null : null,
-        topic: c.topic || undefined
-      }))
+      channels: structure.channels.map((c) => {
+        // Keep only role overwrites (type 0) that resolve to a known role name.
+        const ows = (c.overwrites ?? [])
+          .filter((o) => o.type === 0 && roleName.has(o.targetId))
+          .map((o) => ({ role: roleName.get(o.targetId) as string, allow: o.allow, deny: o.deny }))
+          .filter((o) => o.allow !== '0' || o.deny !== '0')
+        return {
+          type: c.type,
+          name: c.name,
+          parent: c.parentId ? catName.get(c.parentId) ?? null : null,
+          topic: c.topic || undefined,
+          ...(ows.length ? { overwrites: ows } : {})
+        }
+      })
     }
   }
 
   const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
 
   const applyBlueprint = async (bp: SkBlueprint): Promise<SkApplyResult> => {
-    const result: SkApplyResult = { ok: false, created: { roles: 0, categories: 0, channels: 0 }, errors: [] }
+    const result: SkApplyResult = {
+      ok: false,
+      created: { roles: 0, categories: 0, channels: 0, overwrites: 0 },
+      errors: []
+    }
     if (!guildId) {
       result.errors.push('Aucun serveur sélectionné')
       return result
@@ -553,9 +567,52 @@ export function setupServerStudio(getWindow: () => BrowserWindow | null): () => 
         emit()
         await sleep(400)
       }
+
+      // permission overwrites: applied to both new and existing channels, by role
+      // name. Needs up-to-date ids, so reload first.
+      await loadStructure()
+      const roleIdByName = new Map<string, string>()
+      for (const r of structure?.roles ?? []) roleIdByName.set(lower(r.name), r.id)
+      const catIdNow = new Map<string, string>()
+      const chanIdByKey = new Map<string, string>()
+      for (const c of structure?.channels ?? []) {
+        if (c.type === SK_CH.category) catIdNow.set(lower(c.name), c.id)
+        chanIdByKey.set(`${c.type}:${lower(c.name)}:${c.parentId ?? ''}`, c.id)
+      }
+      for (const c of bp.channels ?? []) {
+        if (!c.overwrites || c.overwrites.length === 0) continue
+        const parentId =
+          c.type === SK_CH.category ? null : c.parent ? catIdNow.get(lower(c.parent)) ?? null : null
+        const channelId =
+          c.type === SK_CH.category
+            ? catIdNow.get(lower(c.name))
+            : chanIdByKey.get(`${c.type}:${lower(c.name)}:${parentId ?? ''}`)
+        if (!channelId) {
+          result.errors.push(`perms ${c.name}: salon introuvable`)
+          continue
+        }
+        for (const o of c.overwrites) {
+          const roleId = roleIdByName.get(lower(o.role))
+          if (!roleId) {
+            result.errors.push(`perms ${c.name}/${o.role}: rôle introuvable`)
+            continue
+          }
+          const res = await req(`/channels/${channelId}/permissions/${roleId}`, {
+            method: 'PUT',
+            body: { type: 0, allow: String(o.allow || '0'), deny: String(o.deny || '0') }
+          })
+          if (res.status >= 200 && res.status < 300) {
+            result.created.overwrites++
+            pushLog(`perms : ${c.name} / ${o.role}`)
+          } else result.errors.push(`perms ${c.name}/${o.role}: ${errMsg(res)}`)
+          emit()
+          await sleep(300)
+        }
+      }
+
       result.ok = result.errors.length === 0
       pushLog(
-        `blueprint appliqué : ${result.created.roles} rôles, ${result.created.categories} catégories, ${result.created.channels} salons` +
+        `blueprint appliqué : ${result.created.roles} rôles, ${result.created.categories} catégories, ${result.created.channels} salons, ${result.created.overwrites} perms` +
           (result.errors.length ? `, ${result.errors.length} erreur(s)` : '')
       )
       await loadStructure()

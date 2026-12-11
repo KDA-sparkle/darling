@@ -1959,15 +1959,15 @@ function BlueprintTab(): ReactNode {
     setMsg('Application en cours…')
     const r = await window.serverstudio.applyBlueprint(bp as SkBlueprint)
     setBusy(false)
-    const total = r.created.roles + r.created.categories + r.created.channels
+    const total = r.created.roles + r.created.categories + r.created.channels + r.created.overwrites
     if (total === 0 && r.errors.length === 0) {
       setMsg(
-        'Rien à créer : tout ce que contient le blueprint existe déjà sur ce serveur (comparé par nom). ' +
-          'Pour recréer, supprime d’abord les rôles/salons, ou renomme-les dans le blueprint.'
+        'Rien à faire : rôles/salons déjà présents (comparés par nom) et aucune permission à poser. ' +
+          'Pour recréer, supprime d’abord les rôles/salons ; pour les permissions, ajoute un bloc "overwrites" aux salons du blueprint.'
       )
     } else {
       setMsg(
-        `Créé : ${r.created.roles} rôles, ${r.created.categories} catégories, ${r.created.channels} salons.` +
+        `Créé : ${r.created.roles} rôles, ${r.created.categories} catégories, ${r.created.channels} salons, ${r.created.overwrites} permissions.` +
           (r.errors.length ? ` ${r.errors.length} erreur(s) : ${r.errors.slice(0, 3).join(' | ')}` : ' ✓')
       )
     }
