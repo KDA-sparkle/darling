@@ -436,6 +436,12 @@ const voicemanager: VmApi = {
   join: (channelId) => ipcRenderer.invoke(VM.join, channelId),
   leave: () => ipcRenderer.invoke(VM.leave),
   setFlag: (flag, on) => ipcRenderer.invoke(VM.setFlag, { flag, on }),
+  setAutomation: (patch) => ipcRenderer.invoke(VM.setAutomation, patch),
+  clearHistory: () => ipcRenderer.invoke(VM.clearHistory),
+  setSecondaries: (ids) => ipcRenderer.invoke(VM.setSecondaries, ids),
+  joinAll: (channelId) => ipcRenderer.invoke(VM.joinAll, channelId),
+  leaveAll: () => ipcRenderer.invoke(VM.leaveAll),
+  leaveSecondary: (id) => ipcRenderer.invoke(VM.leaveSecondary, id),
   clearLogs: () => ipcRenderer.invoke(VM.clearLogs),
   onEvent: (cb) => {
     const handler = (_e: IpcRendererEvent, s: VmState): void => cb(s)

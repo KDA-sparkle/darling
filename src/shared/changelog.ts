@@ -16,6 +16,13 @@ export interface ChangeEntry {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '0.60.0',
+    date: '2026-12-11',
+    items: [
+      { kind: 'feat', fr: 'Voice Manager fortement enrichi : télémétrie (chrono de session en direct, temps total cumulé, historique des salons fréquentés), automatisations (reconnexion auto si on te drop, partir si seul, suivre un membre, minuteur de déconnexion), multi-comptes (sélectionne des comptes du coffre et fais-les rejoindre/quitter un même vocal d’un coup), liste des participants avec leur état, et vrai Go Live via op 18/22.', en: 'Voice Manager greatly expanded: telemetry (live session clock, cumulative total time, channel history), automation (auto-reconnect on drop, leave when alone, follow a member, disconnect timer), multi-account (pick vault accounts and bulk join/leave one channel), a participants list with their state, and real Go Live via op 18/22.' }
+    ]
+  },
+  {
     version: '0.59.0',
     date: '2026-12-11',
     items: [
