@@ -46,6 +46,7 @@ import {
   type SkEvent,
   type SkMember,
   type SkOnboarding,
+  type SkSavedToken,
   type SkState,
   type SkWebhook,
   type SkWelcome,
@@ -78,17 +79,29 @@ function useSk(): [SkState | null, (s: SkState) => void] {
 }
 
 // ---------------------------------------------------------------- connection
-function ConnectCard({ mode: initMode }: { mode: SkAuthMode }): ReactNode {
+function ConnectCard({ mode: initMode, saved }: { mode: SkAuthMode; saved: SkSavedToken[] }): ReactNode {
   const [mode, setMode] = useState<SkAuthMode>(initMode)
   const [token, setToken] = useState('')
   const [busy, setBusy] = useState(false)
+  const [busyId, setBusyId] = useState<string | null>(null)
   const [err, setErr] = useState<string | null>(null)
+  const [remember, setRemember] = useState(true)
+  const [label, setLabel] = useState('')
 
   const connect = async (): Promise<void> => {
     setBusy(true)
     setErr(null)
     const r = await window.serverstudio.connect(mode, token)
+    if (r.ok && remember) await window.serverstudio.saveToken(label.trim(), mode, token)
     setBusy(false)
+    if (!r.ok) setErr(r.error ?? 'Échec')
+  }
+
+  const connectSaved = async (id: string): Promise<void> => {
+    setBusyId(id)
+    setErr(null)
+    const r = await window.serverstudio.connectSaved(id)
+    setBusyId(null)
     if (!r.ok) setErr(r.error ?? 'Échec')
   }
 
@@ -97,6 +110,46 @@ function ConnectCard({ mode: initMode }: { mode: SkAuthMode }): ReactNode {
       <div className="mb-4 flex items-center gap-2 text-[13px] font-semibold text-ink">
         <Plug className="size-4 text-accent" /> Connexion
       </div>
+
+      {saved.length > 0 && (
+        <div className="mb-5">
+          <div className="mb-2 text-[12px] font-medium text-muted">Tokens enregistrés</div>
+          <div className="space-y-1.5">
+            {saved.map((sv) => (
+              <div
+                key={sv.id}
+                className="flex items-center gap-2 rounded-lg border border-line/[0.08] bg-raised/40 px-3 py-2"
+              >
+                <Shield className="size-4 shrink-0 text-accent" />
+                <div className="min-w-0 flex-1">
+                  <div className="truncate text-[13px] font-medium text-ink">{sv.label}</div>
+                  <div className="truncate text-[11px] text-faint">
+                    {sv.mode === 'bot' ? 'Bot' : 'Selfbot'}
+                    {sv.name ? ` · ${sv.name}` : ''}
+                  </div>
+                </div>
+                <button
+                  className="btn-primary !py-1.5 shrink-0"
+                  disabled={busyId === sv.id}
+                  onClick={() => connectSaved(sv.id)}
+                >
+                  {busyId === sv.id ? <Loader2 className="size-3.5 animate-spin" /> : <Plug className="size-3.5" />}
+                  Connecter
+                </button>
+                <button
+                  className="btn-ghost !px-2 !py-1.5 shrink-0 text-danger"
+                  title="Oublier"
+                  onClick={() => void window.serverstudio.removeToken(sv.id)}
+                >
+                  <Trash2 className="size-4" />
+                </button>
+              </div>
+            ))}
+          </div>
+          <div className="mt-4 text-[12px] font-medium text-muted">Ou un nouveau token</div>
+        </div>
+      )}
+
       <div className="space-y-4">
         <Field label="Mode" hint="Bot = aucun risque. Selfbot = ton compte, contraire aux CGU Discord.">
           <Segmented
@@ -134,7 +187,25 @@ function ConnectCard({ mode: initMode }: { mode: SkAuthMode }): ReactNode {
           />
         </Field>
 
-        {err && <p className="text-[12px] text-danger">{err}</p>}
+        <div className="flex items-center justify-between gap-3">
+          <span className="inline-flex items-center gap-2 text-[13px] text-ink">
+            <Save className="size-4 text-accent" /> Retenir ce token
+          </span>
+          <Toggle on={remember} onChange={setRemember} label="Retenir ce token" />
+        </div>
+        {remember && (
+          <Field label="Nom (optionnel)">
+            <input
+              className="input"
+              value={label}
+              placeholder="ex. Bot principal"
+              maxLength={40}
+              onChange={(e) => setLabel(e.target.value)}
+            />
+          </Field>
+        )}
+
+        {err && <p className="break-words text-[12px] text-danger">{err}</p>}
 
         <button className="btn-primary w-full" disabled={busy || !token.trim()} onClick={connect}>
           {busy ? <Loader2 className="size-4 animate-spin" /> : <Plug className="size-4" />}
@@ -1621,7 +1692,7 @@ export function ServerStudio(): ReactNode {
           title={t('mod.serverstudio.name')}
           subtitle={t('mod.serverstudio.desc')}
         />
-        <ConnectCard mode={s.mode} />
+        <ConnectCard mode={s.mode} saved={s.saved} />
       </div>
     )
   }
@@ -1633,11 +1704,11 @@ export function ServerStudio(): ReactNode {
         title={t('mod.serverstudio.name')}
         subtitle={t('mod.serverstudio.desc')}
         actions={
-          <div className="flex items-center gap-2">
-            <span className="chip border-ok/30 bg-ok/10 text-ok">
+          <div className="flex min-w-0 items-center gap-2">
+            <span className="chip max-w-[220px] truncate border-ok/30 bg-ok/10 text-ok">
               {s.identity?.name} · {s.mode === 'bot' ? 'bot' : 'selfbot'}
             </span>
-            <button className="btn-quiet" onClick={() => void window.serverstudio.disconnect()}>
+            <button className="btn-quiet shrink-0" onClick={() => void window.serverstudio.disconnect()}>
               Déconnecter
             </button>
           </div>
@@ -1679,6 +1750,7 @@ export function ServerStudio(): ReactNode {
           <Segmented
             value={tab}
             onChange={setTab}
+            wrap
             options={[
               { value: 'tree', label: 'Architecture' },
               { value: 'roles', label: 'Rôles' },

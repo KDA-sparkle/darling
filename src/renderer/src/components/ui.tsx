@@ -175,14 +175,22 @@ export function Toggle({
 export function Segmented<T extends string>({
   value,
   options,
-  onChange
+  onChange,
+  wrap = false
 }: {
   value: T
   options: { value: T; label: string }[]
   onChange: (v: T) => void
+  /** Allow the pills to wrap onto several lines instead of overflowing. */
+  wrap?: boolean
 }): ReactNode {
   return (
-    <div className="inline-flex rounded-lg border border-line/10 bg-raised/50 p-0.5">
+    <div
+      className={cx(
+        'rounded-lg border border-line/10 bg-raised/50 p-0.5',
+        wrap ? 'flex max-w-full flex-wrap gap-0.5' : 'inline-flex'
+      )}
+    >
       {options.map((o) => (
         <button
           key={o.value}

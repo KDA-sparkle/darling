@@ -552,6 +552,9 @@ safeExpose('archive', archive)
 const serverstudio: SkApi = {
   getState: () => ipcRenderer.invoke(SK.getState),
   connect: (mode, token) => ipcRenderer.invoke(SK.connect, mode, token),
+  connectSaved: (id) => ipcRenderer.invoke(SK.connectSaved, id),
+  saveToken: (label, mode, token) => ipcRenderer.invoke(SK.saveToken, label, mode, token),
+  removeToken: (id) => ipcRenderer.invoke(SK.removeToken, id),
   disconnect: () => ipcRenderer.invoke(SK.disconnect),
   selectGuild: (guildId) => ipcRenderer.invoke(SK.selectGuild, guildId),
   refresh: () => ipcRenderer.invoke(SK.refresh),

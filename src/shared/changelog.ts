@@ -16,6 +16,14 @@ export interface ChangeEntry {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '0.57.0',
+    date: '2026-12-11',
+    items: [
+      { kind: 'feat', fr: 'Server Studio : enregistre tes tokens (bot ou selfbot), chiffrés par Windows. Reconnecte-toi en un clic depuis la liste, plus besoin de recoller le token à chaque fois.', en: 'Server Studio: save your tokens (bot or selfbot), Windows-encrypted. Reconnect in one click from the list, no need to paste the token every time.' },
+      { kind: 'fix', fr: 'Server Studio : la barre d’onglets qui débordait passe maintenant à la ligne, et les noms longs ne poussent plus la mise en page.', en: 'Server Studio: the overflowing tab bar now wraps, and long names no longer push the layout.' }
+    ]
+  },
+  {
     version: '0.56.0',
     date: '2026-12-11',
     items: [

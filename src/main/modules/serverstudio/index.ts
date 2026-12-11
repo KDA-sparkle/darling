@@ -1,6 +1,10 @@
-import { BrowserWindow, ipcMain } from 'electron'
+import { app, BrowserWindow, ipcMain, safeStorage } from 'electron'
+import { join } from 'node:path'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
 import {
   SK,
+  type SkSavedToken,
   type SkApplyResult,
   type SkAuthMode,
   type SkBlueprint,
@@ -38,6 +42,44 @@ export function setupServerStudio(getWindow: () => BrowserWindow | null): () => 
   let busy = false
   let log: string[] = []
 
+  // ---- saved tokens (OS-encrypted on disk) --------------------------------
+  interface SavedRec {
+    id: string
+    label: string
+    mode: SkAuthMode
+    name: string | null
+    enc: string // base64 of safeStorage.encryptString(token)
+  }
+  const skDir = join(app.getPath('userData'), 'serverstudio')
+  const tokensFile = join(skDir, 'tokens.json')
+  let savedRecs: SavedRec[] = []
+  const loadSaved = (): void => {
+    try {
+      if (existsSync(tokensFile)) {
+        const raw = JSON.parse(readFileSync(tokensFile, 'utf8'))
+        if (Array.isArray(raw)) savedRecs = raw.filter((r) => r && r.id && r.enc)
+      }
+    } catch {
+      savedRecs = []
+    }
+  }
+  const persistSaved = (): void => {
+    try {
+      if (!existsSync(skDir)) mkdirSync(skDir, { recursive: true })
+      writeFileSync(tokensFile, JSON.stringify(savedRecs), 'utf8')
+    } catch (err) {
+      flog.write('error', `sauvegarde tokens échouée : ${(err as Error).message}`)
+    }
+  }
+  const decryptRec = (r: SavedRec): string | null => {
+    try {
+      if (!safeStorage.isEncryptionAvailable()) return null
+      return safeStorage.decryptString(Buffer.from(r.enc, 'base64'))
+    } catch {
+      return null
+    }
+  }
+
   const flog = moduleLog('serverstudio')
   const pushLog = (s: string): void => {
     log.push(`${new Date().toLocaleTimeString()} · ${s}`)
@@ -53,7 +95,8 @@ export function setupServerStudio(getWindow: () => BrowserWindow | null): () => 
     guildId,
     structure,
     busy,
-    log: log.slice(-120)
+    log: log.slice(-120),
+    saved: savedRecs.map((r): SkSavedToken => ({ id: r.id, label: r.label, mode: r.mode, name: r.name }))
   })
 
   const emit = (): void => {
@@ -788,10 +831,56 @@ export function setupServerStudio(getWindow: () => BrowserWindow | null): () => 
     return { ok: false, error: e }
   }
 
+  loadSaved()
+
   // ------------------------------------------------------------------- IPC
   ipcMain.handle(SK.getState, () => state())
 
   ipcMain.handle(SK.connect, (_e, m: SkAuthMode, t: string) => connect(m, t))
+
+  ipcMain.handle(SK.saveToken, async (_e, label: string, m: SkAuthMode, t: string): Promise<SkState> => {
+    const clean = String(t ?? '').trim()
+    if (!clean) return state()
+    if (!safeStorage.isEncryptionAvailable()) {
+      pushLog('sauvegarde impossible : chiffrement indisponible')
+      return state()
+    }
+    // Best effort: capture the identity name for display (does not block saving).
+    let name: string | null = null
+    try {
+      const res = await fetch(`${API}/users/@me`, {
+        headers: { Authorization: m === 'bot' ? `Bot ${clean}` : clean }
+      })
+      if (res.ok) {
+        const u = (await res.json()) as { username?: string; global_name?: string | null }
+        name = u.global_name || u.username || null
+      }
+    } catch {
+      /* ignore, save anyway */
+    }
+    const enc = safeStorage.encryptString(clean).toString('base64')
+    const lbl = String(label ?? '').trim() || name || (m === 'bot' ? 'Bot' : 'Compte')
+    savedRecs.push({ id: randomUUID(), label: lbl, mode: m, name, enc })
+    persistSaved()
+    pushLog(`token enregistré : ${lbl}`)
+    emit()
+    return state()
+  })
+
+  ipcMain.handle(SK.removeToken, (_e, id: string): SkState => {
+    savedRecs = savedRecs.filter((r) => r.id !== id)
+    persistSaved()
+    emit()
+    return state()
+  })
+
+  ipcMain.handle(SK.connectSaved, async (_e, id: string): Promise<{ ok: boolean; error?: string }> => {
+    const rec = savedRecs.find((r) => r.id === id)
+    if (!rec) return { ok: false, error: 'Token introuvable' }
+    const t = decryptRec(rec)
+    if (!t) return { ok: false, error: 'Déchiffrement impossible' }
+    return connect(rec.mode, t)
+  })
 
   ipcMain.handle(SK.disconnect, () => {
     token = ''

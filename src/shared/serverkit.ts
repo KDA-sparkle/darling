@@ -188,6 +188,15 @@ export interface SkOnboarding {
   prompts: SkOnboardingPrompt[]
 }
 
+/** A saved, OS-encrypted token the user can reconnect with in one click. */
+export interface SkSavedToken {
+  id: string
+  label: string
+  mode: SkAuthMode
+  /** Identity name captured when saved, for display. Never the token itself. */
+  name: string | null
+}
+
 export interface SkState {
   mode: SkAuthMode
   connected: boolean
@@ -197,11 +206,16 @@ export interface SkState {
   structure: SkStructure | null
   busy: boolean
   log: string[]
+  /** Saved tokens (bot or selfbot), tokens kept encrypted on disk only. */
+  saved: SkSavedToken[]
 }
 
 export const SK = {
   getState: 'sk:getState',
   connect: 'sk:connect',
+  connectSaved: 'sk:connectSaved',
+  saveToken: 'sk:saveToken',
+  removeToken: 'sk:removeToken',
   disconnect: 'sk:disconnect',
   selectGuild: 'sk:selectGuild',
   refresh: 'sk:refresh',
@@ -236,6 +250,12 @@ export const SK = {
 export interface SkApi {
   getState(): Promise<SkState>
   connect(mode: SkAuthMode, token: string): Promise<{ ok: boolean; error?: string }>
+  /** Connect using a previously saved token, by its id. */
+  connectSaved(id: string): Promise<{ ok: boolean; error?: string }>
+  /** Save a token (OS-encrypted) under a label for later reuse. */
+  saveToken(label: string, mode: SkAuthMode, token: string): Promise<SkState>
+  /** Forget a saved token by its id. */
+  removeToken(id: string): Promise<SkState>
   disconnect(): Promise<SkState>
   selectGuild(guildId: string): Promise<{ ok: boolean; error?: string }>
   refresh(): Promise<{ ok: boolean; error?: string }>
