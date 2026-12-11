@@ -1,12 +1,32 @@
 import { EventEmitter } from 'node:events'
-import { Client } from 'discord.js-selfbot-v13'
+import { Client, RichPresence } from 'discord.js-selfbot-v13'
 
 // A large account can need well over 30s to reach 'ready'.
 const CONNECT_TIMEOUT_MS = 75000
+// A Discord application id is a 17 to 19 digit snowflake.
+const APP_ID_RE = /^[0-9]{17,19}$/
+
+function isValidUrl(s) {
+  if (typeof s !== 'string' || !s) return false
+  try {
+    const u = new URL(s)
+    return u.protocol === 'http:' || u.protocol === 'https:'
+  } catch {
+    return false
+  }
+}
+
+// Discord cdn/media urls are turned into mp: ids by the library directly, so
+// only other hosts (imgur, pinimg, ...) need the external-assets proxy.
+function needsProxy(s) {
+  return isValidUrl(s) && !/(cdn\.discordapp\.com|media\.discordapp\.net)/i.test(s)
+}
 
 /**
  * Keeps ONE selfbot account connected and shows a custom activity on it.
  * Only touches presence (setPresence), never the account's profile fields.
+ * When the config has a valid applicationId it builds a full Rich Presence
+ * (images, buttons, timer, party); otherwise a simple activity.
  * Emits: 'status' { link, tag, error }, 'log' { level, text, at }.
  */
 class PresenceDriver extends EventEmitter {
@@ -25,15 +45,81 @@ class PresenceDriver extends EventEmitter {
     return !!(this.client && this.client.user)
   }
 
-  /** Build the activities array Discord expects from our config. */
-  activities(config) {
-    if (!config || !config.name) return []
+  hasRich(config) {
+    return !!(config && APP_ID_RE.test(config.applicationId || ''))
+  }
+
+  /** Build a simple activity object (no app id needed). */
+  simpleActivity(config) {
+    if (!config || !config.name) return null
     const activity = { name: config.name, type: config.type || 'PLAYING' }
-    // STREAMING needs a twitch/youtube url to render the purple card for others.
     if (config.type === 'STREAMING' && config.url) activity.url = config.url
     if (config.details) activity.details = config.details
     if (config.state) activity.state = config.state
-    return [activity]
+    return activity
+  }
+
+  /** Resolve external image urls to mp:external ids (needs the app id). */
+  async resolveImages(client, config) {
+    const queue = []
+    const largeExt = needsProxy(config.largeImage)
+    const smallExt = needsProxy(config.smallImage)
+    if (largeExt) queue.push(config.largeImage)
+    if (smallExt) queue.push(config.smallImage)
+
+    let resolved = []
+    if (queue.length) {
+      try {
+        resolved = await RichPresence.getExternal(client, config.applicationId, ...queue)
+      } catch (err) {
+        this.log('warn', `images externes non résolues : ${err && err.message ? err.message : err}`)
+        resolved = []
+      }
+    }
+    let i = 0
+    const large = largeExt
+      ? resolved[i++]?.external_asset_path || null
+      : config.largeImage || null
+    const small = smallExt
+      ? resolved[i++]?.external_asset_path || null
+      : config.smallImage || null
+    return { large, small }
+  }
+
+  /** Build a full RichPresence instance from the config. */
+  async buildRich(client, config) {
+    const rp = new RichPresence(client)
+      .setApplicationId(config.applicationId)
+      .setType(config.type || 'PLAYING')
+      .setName(config.name || 'Darling')
+
+    if (config.type === 'STREAMING' && isValidUrl(config.url)) rp.setURL(config.url)
+    if (config.details) rp.setDetails(config.details)
+    if (config.state) rp.setState(config.state)
+
+    const { large, small } = await this.resolveImages(client, config)
+    if (large) rp.setAssetsLargeImage(large)
+    if (config.largeText) rp.setAssetsLargeText(config.largeText)
+    if (small) rp.setAssetsSmallImage(small)
+    if (config.smallText) rp.setAssetsSmallText(config.smallText)
+
+    if (config.timerStart) rp.setStartTimestamp(Number(config.timerStart))
+    if (config.timerEnd) rp.setEndTimestamp(Number(config.timerEnd))
+
+    const cur = Number(config.partyCurrent) || 0
+    const max = Number(config.partyMax) || 0
+    if (cur > 0 && max > 0) rp.setParty({ current: cur, max: Math.max(max, cur) })
+
+    const buttons = []
+    if (config.button1Text && isValidUrl(config.button1Url)) {
+      buttons.push({ name: config.button1Text, url: config.button1Url })
+    }
+    if (config.button2Text && isValidUrl(config.button2Url)) {
+      buttons.push({ name: config.button2Text, url: config.button2Url })
+    }
+    if (buttons.length) rp.setButtons(...buttons)
+
+    return rp
   }
 
   async apply(config) {
@@ -43,8 +129,18 @@ class PresenceDriver extends EventEmitter {
       ? config.status
       : 'online'
     try {
-      await this.client.user.setPresence({ status, activities: this.activities(config) })
-      this.log('ok', `présence appliquée : ${config.type} « ${config.name} »`)
+      let activities = []
+      if (this.hasRich(config)) {
+        activities = [await this.buildRich(this.client, config)]
+      } else {
+        const a = this.simpleActivity(config)
+        if (a) activities = [a]
+      }
+      await this.client.user.setPresence({ status, activities })
+      this.log(
+        'ok',
+        `présence appliquée : ${config.type} « ${config.name} »${this.hasRich(config) ? ' (riche)' : ''}`
+      )
     } catch (err) {
       this.log('warn', `présence échouée : ${err && err.message ? err.message : err}`)
     }

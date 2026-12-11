@@ -16,6 +16,13 @@ export interface ChangeEntry {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '0.53.0',
+    date: '2026-12-11',
+    items: [
+      { kind: 'feat', fr: 'Présence Darling : vraie Rich Presence complète. Ajoute une grande et une petite image (avec texte au survol), jusqu’à 2 boutons, un chrono (début/fin) et un compteur de groupe, comme la carte « Joue à Valorant ». Il suffit de coller un Application ID Discord (gratuit) pour tout débloquer.', en: 'Darling Presence: full Rich Presence. Add a large and a small image (with hover text), up to 2 buttons, a timer (start/end) and a party counter, like the "Playing Valorant" card. Just paste a (free) Discord Application ID to unlock everything.' }
+    ]
+  },
+  {
     version: '0.52.2',
     date: '2026-12-11',
     items: [

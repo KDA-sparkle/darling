@@ -1,11 +1,23 @@
 import type { ReactNode } from 'react'
 import { useEffect, useRef, useState } from 'react'
-import { Twitch, Power, Play, Square, Trash2, Circle } from 'lucide-react'
+import {
+  Twitch,
+  Power,
+  Play,
+  Square,
+  Trash2,
+  Circle,
+  Image as ImageIcon,
+  Clock,
+  Users,
+  SquareArrowOutUpRight
+} from 'lucide-react'
 import { useApp } from '../lib/store'
 import { cx } from '../lib/format'
 import { Card, SectionTitle, Segmented, Toggle, Field, ConsoleBox, EmptyState } from '../components/ui'
 import {
   PR_ACTIVITY_TYPES,
+  PR_APP_ID_RE,
   PR_DEFAULT_CONFIG,
   PR_STREAM_URL_RE,
   type PrActivityType,
@@ -38,6 +50,19 @@ const LINK_STYLE: Record<PrState['link'], string> = {
   error: 'bg-rose-500/15 text-rose-300 ring-rose-400/25'
 }
 
+// epoch ms <-> value of an <input type="datetime-local">
+function toLocalInput(ms: number | null): string {
+  if (!ms) return ''
+  const d = new Date(ms)
+  const p = (n: number): string => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`
+}
+function fromLocalInput(v: string): number | null {
+  if (!v) return null
+  const ms = new Date(v).getTime()
+  return Number.isNaN(ms) ? null : ms
+}
+
 export function Presence(): ReactNode {
   const { t, settings } = useApp()
   const lang = settings.lang
@@ -63,6 +88,8 @@ export function Presence(): ReactNode {
 
   const streaming = cfg.type === 'STREAMING'
   const urlOk = !streaming || !cfg.url || PR_STREAM_URL_RE.test(cfg.url)
+  const appIdOk = PR_APP_ID_RE.test(cfg.applicationId)
+  const appIdSet = cfg.applicationId.trim().length > 0
 
   return (
     <div className="mx-auto max-w-4xl space-y-6">
@@ -97,6 +124,7 @@ export function Presence(): ReactNode {
             <Toggle on={cfg.enabled} onChange={(v) => patch({ enabled: v })} label={t('pr.masterLabel')} />
           </Card>
 
+          {/* Base activity */}
           <Card className="space-y-5">
             <SectionTitle title={t('pr.configTitle')} hint={t('pr.configHint')} />
 
@@ -179,6 +207,178 @@ export function Presence(): ReactNode {
             </Field>
           </Card>
 
+          {/* Rich presence: images, timer, party, buttons */}
+          <Card className="space-y-5">
+            <SectionTitle title={t('pr.richTitle')} hint={t('pr.richHint')} />
+
+            <Field label={t('pr.appId')} hint={t('pr.appIdHint')}>
+              <input
+                className={cx('input', appIdSet && !appIdOk && 'ring-1 ring-rose-500/50')}
+                value={cfg.applicationId}
+                placeholder="1234567890123456789"
+                inputMode="numeric"
+                onChange={(e) => patch({ applicationId: e.target.value.trim() })}
+              />
+              {appIdSet && !appIdOk && (
+                <span className="mt-1 block text-[11.5px] text-rose-400">{t('pr.appIdBad')}</span>
+              )}
+              <a
+                href="https://discord.com/developers/applications"
+                target="_blank"
+                rel="noreferrer"
+                className="mt-1 inline-flex items-center gap-1 text-[11.5px] text-accent hover:underline"
+              >
+                <SquareArrowOutUpRight className="size-3" /> {t('pr.appIdLink')}
+              </a>
+            </Field>
+
+            {!appIdOk && (
+              <div className="rounded-lg bg-amber-500/10 px-3 py-2 text-[12px] text-amber-300 ring-1 ring-amber-400/20">
+                {t('pr.richLocked')}
+              </div>
+            )}
+
+            <div className={cx('space-y-5', !appIdOk && 'pointer-events-none opacity-50')}>
+              {/* Large image */}
+              <div className="grid gap-5 sm:grid-cols-2">
+                <Field label={t('pr.largeImage')} hint={t('pr.imageHint')}>
+                  <input
+                    className="input"
+                    value={cfg.largeImage}
+                    maxLength={511}
+                    placeholder="https://i.imgur.com/....png"
+                    onChange={(e) => patch({ largeImage: e.target.value.trim() })}
+                  />
+                </Field>
+                <Field label={t('pr.largeText')} hint={t('pr.optional')}>
+                  <input
+                    className="input"
+                    value={cfg.largeText}
+                    maxLength={128}
+                    onChange={(e) => patch({ largeText: e.target.value })}
+                  />
+                </Field>
+              </div>
+              {/* Small image */}
+              <div className="grid gap-5 sm:grid-cols-2">
+                <Field label={t('pr.smallImage')} hint={t('pr.imageHint')}>
+                  <input
+                    className="input"
+                    value={cfg.smallImage}
+                    maxLength={511}
+                    placeholder="https://i.imgur.com/....png"
+                    onChange={(e) => patch({ smallImage: e.target.value.trim() })}
+                  />
+                </Field>
+                <Field label={t('pr.smallText')} hint={t('pr.optional')}>
+                  <input
+                    className="input"
+                    value={cfg.smallText}
+                    maxLength={128}
+                    onChange={(e) => patch({ smallText: e.target.value })}
+                  />
+                </Field>
+              </div>
+
+              {/* Timer */}
+              <Field label={t('pr.timer')} hint={t('pr.timerHint')}>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div>
+                    <div className="mb-1 flex items-center justify-between">
+                      <span className="text-[11.5px] text-muted">{t('pr.timerStart')}</span>
+                      <button
+                        className="chip !px-2 !py-0.5 text-[10.5px]"
+                        onClick={() => patch({ timerStart: Date.now() })}
+                      >
+                        {t('pr.now')}
+                      </button>
+                    </div>
+                    <input
+                      type="datetime-local"
+                      className="input"
+                      value={toLocalInput(cfg.timerStart)}
+                      onChange={(e) => patch({ timerStart: fromLocalInput(e.target.value) })}
+                    />
+                  </div>
+                  <div>
+                    <div className="mb-1 flex items-center justify-between">
+                      <span className="text-[11.5px] text-muted">{t('pr.timerEnd')}</span>
+                      <button
+                        className="chip !px-2 !py-0.5 text-[10.5px]"
+                        onClick={() => patch({ timerStart: null, timerEnd: null })}
+                      >
+                        {t('pr.clear')}
+                      </button>
+                    </div>
+                    <input
+                      type="datetime-local"
+                      className="input"
+                      value={toLocalInput(cfg.timerEnd)}
+                      onChange={(e) => patch({ timerEnd: fromLocalInput(e.target.value) })}
+                    />
+                  </div>
+                </div>
+              </Field>
+
+              {/* Party */}
+              <Field label={t('pr.party')} hint={t('pr.partyHint')}>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="number"
+                    min={0}
+                    className="input w-24"
+                    value={cfg.partyCurrent || 0}
+                    onChange={(e) => patch({ partyCurrent: Math.max(0, Number(e.target.value) || 0) })}
+                  />
+                  <span className="text-[13px] text-muted">{t('pr.partyOf')}</span>
+                  <input
+                    type="number"
+                    min={0}
+                    className="input w-24"
+                    value={cfg.partyMax || 0}
+                    onChange={(e) => patch({ partyMax: Math.max(0, Number(e.target.value) || 0) })}
+                  />
+                </div>
+              </Field>
+
+              {/* Buttons */}
+              <div className="grid gap-5 sm:grid-cols-2">
+                <Field label={t('pr.button1')}>
+                  <input
+                    className="input mb-2"
+                    value={cfg.button1Text}
+                    maxLength={31}
+                    placeholder={t('pr.buttonTextPh')}
+                    onChange={(e) => patch({ button1Text: e.target.value })}
+                  />
+                  <input
+                    className="input"
+                    value={cfg.button1Url}
+                    maxLength={511}
+                    placeholder="https://..."
+                    onChange={(e) => patch({ button1Url: e.target.value.trim() })}
+                  />
+                </Field>
+                <Field label={t('pr.button2')}>
+                  <input
+                    className="input mb-2"
+                    value={cfg.button2Text}
+                    maxLength={31}
+                    placeholder={t('pr.buttonTextPh')}
+                    onChange={(e) => patch({ button2Text: e.target.value })}
+                  />
+                  <input
+                    className="input"
+                    value={cfg.button2Url}
+                    maxLength={511}
+                    placeholder="https://..."
+                    onChange={(e) => patch({ button2Url: e.target.value.trim() })}
+                  />
+                </Field>
+              </div>
+            </div>
+          </Card>
+
           {/* Live preview */}
           <Card>
             <SectionTitle title={t('pr.preview')} />
@@ -187,25 +387,64 @@ export function Presence(): ReactNode {
                 <Circle className={cx('size-2.5 fill-current', STATUS_DOT[cfg.status])} />
                 {verb(cfg.type)}
               </div>
-              <div className="flex items-center gap-3">
-                <span className="grid size-12 place-items-center rounded-lg bg-accent/15 text-accent">
-                  <Twitch className="size-6" />
+              <div className="flex items-start gap-3">
+                <span className="relative grid size-16 shrink-0 place-items-center overflow-hidden rounded-lg bg-accent/15 text-accent">
+                  {appIdOk && cfg.largeImage ? (
+                    <img src={cfg.largeImage} alt="" className="size-full object-cover" />
+                  ) : (
+                    <Twitch className="size-7" />
+                  )}
+                  {appIdOk && cfg.smallImage && (
+                    <img
+                      src={cfg.smallImage}
+                      alt=""
+                      className="absolute -bottom-1 -right-1 size-6 rounded-full border-2 border-black/60 object-cover"
+                    />
+                  )}
                 </span>
                 <div className="min-w-0">
                   <div className="truncate text-[14px] font-semibold text-ink">{cfg.name || 'Darling'}</div>
                   {cfg.details && <div className="truncate text-[12.5px] text-muted">{cfg.details}</div>}
                   {cfg.state && <div className="truncate text-[12.5px] text-muted">{cfg.state}</div>}
+                  {appIdOk && cfg.partyCurrent > 0 && cfg.partyMax > 0 && (
+                    <div className="mt-0.5 flex items-center gap-1 text-[11.5px] text-faint">
+                      <Users className="size-3" /> {cfg.partyCurrent} {t('pr.partyOf')} {cfg.partyMax}
+                    </div>
+                  )}
+                  {appIdOk && (cfg.timerStart || cfg.timerEnd) && (
+                    <div className="mt-0.5 flex items-center gap-1 text-[11.5px] text-faint">
+                      <Clock className="size-3" /> {t('pr.timerOn')}
+                    </div>
+                  )}
                 </div>
               </div>
-              {streaming && cfg.url && urlOk && (
-                <a
-                  href={cfg.url}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="mt-3 inline-block rounded-md bg-accent/15 px-3 py-1.5 text-[12px] font-medium text-accent hover:bg-accent/25"
-                >
-                  {t('pr.watch')}
-                </a>
+              {/* Buttons / watch */}
+              <div className="mt-3 flex flex-wrap gap-2">
+                {streaming && cfg.url && urlOk && (
+                  <a
+                    href={cfg.url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="rounded-md bg-accent/15 px-3 py-1.5 text-[12px] font-medium text-accent hover:bg-accent/25"
+                  >
+                    {t('pr.watch')}
+                  </a>
+                )}
+                {appIdOk && cfg.button1Text && (
+                  <span className="rounded-md bg-white/5 px-3 py-1.5 text-[12px] font-medium text-ink ring-1 ring-white/10">
+                    {cfg.button1Text}
+                  </span>
+                )}
+                {appIdOk && cfg.button2Text && (
+                  <span className="rounded-md bg-white/5 px-3 py-1.5 text-[12px] font-medium text-ink ring-1 ring-white/10">
+                    {cfg.button2Text}
+                  </span>
+                )}
+              </div>
+              {appIdOk && (cfg.largeImage || cfg.smallImage) && (
+                <p className="mt-2 flex items-center gap-1 text-[10.5px] text-faint">
+                  <ImageIcon className="size-3" /> {t('pr.imagesNote')}
+                </p>
               )}
             </div>
           </Card>

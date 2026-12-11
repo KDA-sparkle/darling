@@ -31,6 +31,34 @@ export interface PrConfig {
   state: string
   /** Presence dot. */
   status: PrStatus
+
+  // --- Rich Presence (a real app-style card, like the "Playing Valorant" one).
+  // These only render when applicationId is a valid Discord application id.
+
+  /** Discord application id. Needed for images, buttons, the timer and the party
+   *  counter. Create one (free) at discord.com/developers/applications. */
+  applicationId: string
+  /** Large image: a direct image URL (jpg/png/gif), a Discord asset id, or a
+   *  twitch:/youtube:/spotify: key. External URLs are proxied via the app id. */
+  largeImage: string
+  /** Hover text on the large image. */
+  largeText: string
+  /** Small overlay image, same accepted formats as largeImage. */
+  smallImage: string
+  /** Hover text on the small image. */
+  smallText: string
+  /** Timer start (epoch ms) or null. When set, the card shows an elapsed timer. */
+  timerStart: number | null
+  /** Timer end (epoch ms) or null. When set with a start, it shows a countdown. */
+  timerEnd: number | null
+  /** Party counter "current of max". Both > 0 to show it, 0 to hide. */
+  partyCurrent: number
+  partyMax: number
+  /** Up to two buttons (text + url). Empty text hides the button. */
+  button1Text: string
+  button1Url: string
+  button2Text: string
+  button2Url: string
 }
 
 export interface PrLog {
@@ -82,7 +110,28 @@ export const PR_DEFAULT_CONFIG: PrConfig = {
   url: 'https://www.twitch.tv/kda_sythra',
   details: '',
   state: '',
-  status: 'online'
+  status: 'online',
+  applicationId: '',
+  largeImage: '',
+  largeText: '',
+  smallImage: '',
+  smallText: '',
+  timerStart: null,
+  timerEnd: null,
+  partyCurrent: 0,
+  partyMax: 0,
+  button1Text: '',
+  button1Url: '',
+  button2Text: '',
+  button2Url: ''
+}
+
+/** A Discord application id is a 17 to 19 digit snowflake. */
+export const PR_APP_ID_RE = /^[0-9]{17,19}$/
+
+/** Rich features (images, buttons, timer, party) need a valid application id. */
+export function prHasRich(c: PrConfig): boolean {
+  return PR_APP_ID_RE.test(c.applicationId)
 }
 
 export const PR_ACTIVITY_TYPES: { value: PrActivityType; fr: string; en: string }[] = [
