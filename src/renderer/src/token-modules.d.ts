@@ -39,6 +39,13 @@ import type { GfApi } from '@shared/gifforward'
 import type { GtApi } from '@shared/guildtag'
 import type { UsApi } from '@shared/usersearch'
 import type { PfApi } from '@shared/getprofile'
+import type { IlApi } from '@shared/invitelookup'
+import type { NsApi } from '@shared/netstatus'
+import type { PayApi } from '@shared/payments'
+import type { SdApi } from '@shared/scamdetector'
+import type { StApi } from '@shared/statustracker'
+import type { PtApi } from '@shared/profiletracker'
+import type { MlApi } from '@shared/msglogger'
 import type { UpApi } from '@shared/updater'
 
 declare global {
@@ -84,6 +91,13 @@ declare global {
     guildtag: GtApi
     usersearch: UsApi
     getprofile: PfApi
+    invitelookup: IlApi
+    netstatus: NsApi
+    payments: PayApi
+    scamdetector: SdApi
+    statustracker: StApi
+    profiletracker: PtApi
+    msglogger: MlApi
     updater: UpApi
   }
 }

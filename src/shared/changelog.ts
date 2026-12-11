@@ -16,6 +16,19 @@ export interface ChangeEntry {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '0.66.0',
+    date: '2026-12-11',
+    items: [
+      { kind: 'feat', fr: 'Nouveau module Invite Lookup : affiche les détails d’une invitation Discord (membres, boosts, tag du serveur, créateur) via l’API publique. Sans compte.', en: 'New Invite Lookup module: shows the details of a Discord invite (members, boosts, server tag, creator) via the public API. No account.' },
+      { kind: 'feat', fr: 'Nouveau module Internet Status Checker : ping un domaine ou une IP pour savoir s’il répond, avec la latence. Sans compte.', en: 'New Internet Status Checker module: pings a domain or IP to see if it answers, with latency. No account.' },
+      { kind: 'feat', fr: 'Nouveau module Payment Info : garde tes identifiants de paiement et prépare un bloc d’instructions prêt à coller. Sans compte.', en: 'New Payment Info module: keeps your payment handles and builds a ready-to-paste instructions block. No account.' },
+      { kind: 'feat', fr: 'Nouveau module Scam Detector : repère les comptes compromis qui spamment des pièces jointes dans plusieurs salons (arnaques) et réagit (blocage, suppression, kick, ban selon tes permissions).', en: 'New Scam Detector module: spots compromised accounts spamming attachments across many channels (scams) and reacts (block, delete, kick, ban where you have permission).' },
+      { kind: 'feat', fr: 'Nouveau module Status Tracker : suit les changements de présence (en ligne, absent, ne pas déranger) des utilisateurs choisis, avec webhook en option.', en: 'New Status Tracker module: follows presence changes (online, idle, do-not-disturb) of chosen users, with an optional webhook.' },
+      { kind: 'feat', fr: 'Nouveau module Profile Tracker : enregistre les changements d’avatar des utilisateurs choisis (ancien et nouveau) sur le disque.', en: 'New Profile Tracker module: saves avatar changes of chosen users (old and new) to disk.' },
+      { kind: 'feat', fr: 'Nouveau module Server Message Logger : recopie les messages supprimés, édités et supprimés en masse des serveurs choisis vers un webhook.', en: 'New Server Message Logger module: mirrors deleted, edited and bulk-deleted messages from chosen servers to a webhook.' }
+    ]
+  },
+  {
     version: '0.65.0',
     date: '2026-12-11',
     items: [

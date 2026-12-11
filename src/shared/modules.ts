@@ -50,6 +50,13 @@ export type ModuleId =
   | 'guildtag'
   | 'usersearch'
   | 'getprofile'
+  | 'invitelookup'
+  | 'netstatus'
+  | 'payments'
+  | 'scamdetector'
+  | 'statustracker'
+  | 'profiletracker'
+  | 'msglogger'
 
 export type ModuleGroup =
   | 'presence'
@@ -527,6 +534,76 @@ export const MODULES: ModuleMeta[] = [
     group: 'tools',
     needsToken: true,
     origin: 'Get Profile',
+    status: 'ready'
+  },
+  {
+    id: 'invitelookup',
+    nameKey: 'mod.invitelookup.name',
+    descKey: 'mod.invitelookup.desc',
+    icon: 'Link2',
+    group: 'tools',
+    needsToken: false,
+    origin: 'Advanced Invite Lookup',
+    status: 'ready'
+  },
+  {
+    id: 'netstatus',
+    nameKey: 'mod.netstatus.name',
+    descKey: 'mod.netstatus.desc',
+    icon: 'Activity',
+    group: 'tools',
+    needsToken: false,
+    origin: 'Internet Status Checker',
+    status: 'ready'
+  },
+  {
+    id: 'payments',
+    nameKey: 'mod.payments.name',
+    descKey: 'mod.payments.desc',
+    icon: 'Wallet',
+    group: 'tools',
+    needsToken: false,
+    origin: 'Payment Settings V2',
+    status: 'ready'
+  },
+  {
+    id: 'scamdetector',
+    nameKey: 'mod.scamdetector.name',
+    descKey: 'mod.scamdetector.desc',
+    icon: 'ShieldAlert',
+    group: 'alerts',
+    needsToken: true,
+    origin: 'MrBeast Scam Detector',
+    status: 'ready'
+  },
+  {
+    id: 'statustracker',
+    nameKey: 'mod.statustracker.name',
+    descKey: 'mod.statustracker.desc',
+    icon: 'Radar',
+    group: 'alerts',
+    needsToken: true,
+    origin: 'Status Tracker',
+    status: 'ready'
+  },
+  {
+    id: 'profiletracker',
+    nameKey: 'mod.profiletracker.name',
+    descKey: 'mod.profiletracker.desc',
+    icon: 'Camera',
+    group: 'alerts',
+    needsToken: true,
+    origin: 'Profile Tracker',
+    status: 'ready'
+  },
+  {
+    id: 'msglogger',
+    nameKey: 'mod.msglogger.name',
+    descKey: 'mod.msglogger.desc',
+    icon: 'ScrollText',
+    group: 'comms',
+    needsToken: true,
+    origin: 'Message Logger',
     status: 'ready'
   },
   {

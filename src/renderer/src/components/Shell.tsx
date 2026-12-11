@@ -61,6 +61,13 @@ import { GifForwardPage } from '../pages/GifForwardPage'
 import { GuildTagPage } from '../pages/GuildTagPage'
 import { UserSearchPage } from '../pages/UserSearchPage'
 import { GetProfilePage } from '../pages/GetProfilePage'
+import { InviteLookupPage } from '../pages/InviteLookupPage'
+import { NetStatusPage } from '../pages/NetStatusPage'
+import { PaymentsPage } from '../pages/PaymentsPage'
+import { ScamDetectorPage } from '../pages/ScamDetectorPage'
+import { StatusTrackerPage } from '../pages/StatusTrackerPage'
+import { ProfileTrackerPage } from '../pages/ProfileTrackerPage'
+import { MsgLoggerPage } from '../pages/MsgLoggerPage'
 
 export function Shell(): ReactNode {
   const { route, settings, updateSettings } = useApp()
@@ -117,6 +124,13 @@ export function Shell(): ReactNode {
   else if (route === 'guildtag') page = <GuildTagPage />
   else if (route === 'usersearch') page = <UserSearchPage />
   else if (route === 'getprofile') page = <GetProfilePage />
+  else if (route === 'invitelookup') page = <InviteLookupPage />
+  else if (route === 'netstatus') page = <NetStatusPage />
+  else if (route === 'payments') page = <PaymentsPage />
+  else if (route === 'scamdetector') page = <ScamDetectorPage />
+  else if (route === 'statustracker') page = <StatusTrackerPage />
+  else if (route === 'profiletracker') page = <ProfileTrackerPage />
+  else if (route === 'msglogger') page = <MsgLoggerPage />
   else if (route === 'tickets') page = <Tickets />
   else if (route === 'notifications') page = <Notifications />
   else if (route === 'jsonstudio') page = <JsonStudio />

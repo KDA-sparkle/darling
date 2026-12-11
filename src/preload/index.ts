@@ -43,6 +43,13 @@ import { GF, type GfApi, type GfState } from '@shared/gifforward'
 import { GT, type GtApi, type GtState } from '@shared/guildtag'
 import { US, type UsApi, type UsState } from '@shared/usersearch'
 import { PF, type PfApi, type PfState } from '@shared/getprofile'
+import { IL, type IlApi, type IlState } from '@shared/invitelookup'
+import { NS, type NsApi, type NsState } from '@shared/netstatus'
+import { PAY, type PayApi, type PayState } from '@shared/payments'
+import { SD, type SdApi, type SdState } from '@shared/scamdetector'
+import { ST, type StApi, type StState } from '@shared/statustracker'
+import { PT, type PtApi, type PtState } from '@shared/profiletracker'
+import { ML, type MlApi, type MlState } from '@shared/msglogger'
 import { UP, type UpApi, type UpState } from '@shared/updater'
 import type { Api as TrackerApi, InvokeChannel, PushChannel } from '@tracker-shared/ipc'
 
@@ -776,6 +783,118 @@ const getprofile: PfApi = {
   }
 }
 safeExpose('getprofile', getprofile)
+
+// ------------------------------------------- Invite Lookup module bridge
+const invitelookup: IlApi = {
+  getState: () => ipcRenderer.invoke(IL.getState),
+  lookup: (code) => ipcRenderer.invoke(IL.lookup, code),
+  clearLog: () => ipcRenderer.invoke(IL.clearLog),
+  onEvent: (cb) => {
+    const handler = (_e: IpcRendererEvent, s: IlState): void => cb(s)
+    ipcRenderer.on(IL.event, handler)
+    return () => ipcRenderer.removeListener(IL.event, handler)
+  }
+}
+safeExpose('invitelookup', invitelookup)
+
+// ------------------------------------------- Internet Status Checker module bridge
+const netstatus: NsApi = {
+  getState: () => ipcRenderer.invoke(NS.getState),
+  ping: (target) => ipcRenderer.invoke(NS.ping, target),
+  clearLog: () => ipcRenderer.invoke(NS.clearLog),
+  onEvent: (cb) => {
+    const handler = (_e: IpcRendererEvent, s: NsState): void => cb(s)
+    ipcRenderer.on(NS.event, handler)
+    return () => ipcRenderer.removeListener(NS.event, handler)
+  }
+}
+safeExpose('netstatus', netstatus)
+
+// ------------------------------------------- Payment Info module bridge
+const payments: PayApi = {
+  getState: () => ipcRenderer.invoke(PAY.getState),
+  setConfig: (patch) => ipcRenderer.invoke(PAY.setConfig, patch),
+  onEvent: (cb) => {
+    const handler = (_e: IpcRendererEvent, s: PayState): void => cb(s)
+    ipcRenderer.on(PAY.event, handler)
+    return () => ipcRenderer.removeListener(PAY.event, handler)
+  }
+}
+safeExpose('payments', payments)
+
+// ------------------------------------------- Scam Detector module bridge
+const scamdetector: SdApi = {
+  getState: () => ipcRenderer.invoke(SD.getState),
+  setAccount: (id) => ipcRenderer.invoke(SD.setAccount, id),
+  setConfig: (patch) => ipcRenderer.invoke(SD.setConfig, patch),
+  connect: () => ipcRenderer.invoke(SD.connect),
+  disconnect: () => ipcRenderer.invoke(SD.disconnect),
+  clearIncidents: () => ipcRenderer.invoke(SD.clearIncidents),
+  clearLog: () => ipcRenderer.invoke(SD.clearLog),
+  onEvent: (cb) => {
+    const handler = (_e: IpcRendererEvent, s: SdState): void => cb(s)
+    ipcRenderer.on(SD.event, handler)
+    return () => ipcRenderer.removeListener(SD.event, handler)
+  }
+}
+safeExpose('scamdetector', scamdetector)
+
+// ------------------------------------------- Status Tracker module bridge
+const statustracker: StApi = {
+  getState: () => ipcRenderer.invoke(ST.getState),
+  setAccount: (id) => ipcRenderer.invoke(ST.setAccount, id),
+  setConfig: (patch) => ipcRenderer.invoke(ST.setConfig, patch),
+  connect: () => ipcRenderer.invoke(ST.connect),
+  disconnect: () => ipcRenderer.invoke(ST.disconnect),
+  addTarget: (userId) => ipcRenderer.invoke(ST.addTarget, userId),
+  removeTarget: (userId) => ipcRenderer.invoke(ST.removeTarget, userId),
+  test: () => ipcRenderer.invoke(ST.test),
+  clearLog: () => ipcRenderer.invoke(ST.clearLog),
+  onEvent: (cb) => {
+    const handler = (_e: IpcRendererEvent, s: StState): void => cb(s)
+    ipcRenderer.on(ST.event, handler)
+    return () => ipcRenderer.removeListener(ST.event, handler)
+  }
+}
+safeExpose('statustracker', statustracker)
+
+// ------------------------------------------- Profile Tracker module bridge
+const profiletracker: PtApi = {
+  getState: () => ipcRenderer.invoke(PT.getState),
+  setAccount: (id) => ipcRenderer.invoke(PT.setAccount, id),
+  setConfig: (patch) => ipcRenderer.invoke(PT.setConfig, patch),
+  connect: () => ipcRenderer.invoke(PT.connect),
+  disconnect: () => ipcRenderer.invoke(PT.disconnect),
+  addTarget: (userId) => ipcRenderer.invoke(PT.addTarget, userId),
+  removeTarget: (userId) => ipcRenderer.invoke(PT.removeTarget, userId),
+  reveal: () => ipcRenderer.invoke(PT.reveal),
+  clearLog: () => ipcRenderer.invoke(PT.clearLog),
+  onEvent: (cb) => {
+    const handler = (_e: IpcRendererEvent, s: PtState): void => cb(s)
+    ipcRenderer.on(PT.event, handler)
+    return () => ipcRenderer.removeListener(PT.event, handler)
+  }
+}
+safeExpose('profiletracker', profiletracker)
+
+// ------------------------------------------- Server Message Logger module bridge
+const msglogger: MlApi = {
+  getState: () => ipcRenderer.invoke(ML.getState),
+  setAccount: (id) => ipcRenderer.invoke(ML.setAccount, id),
+  setConfig: (patch) => ipcRenderer.invoke(ML.setConfig, patch),
+  connect: () => ipcRenderer.invoke(ML.connect),
+  disconnect: () => ipcRenderer.invoke(ML.disconnect),
+  addServer: (serverId) => ipcRenderer.invoke(ML.addServer, serverId),
+  removeServer: (serverId) => ipcRenderer.invoke(ML.removeServer, serverId),
+  test: () => ipcRenderer.invoke(ML.test),
+  clearLog: () => ipcRenderer.invoke(ML.clearLog),
+  onEvent: (cb) => {
+    const handler = (_e: IpcRendererEvent, s: MlState): void => cb(s)
+    ipcRenderer.on(ML.event, handler)
+    return () => ipcRenderer.removeListener(ML.event, handler)
+  }
+}
+safeExpose('msglogger', msglogger)
 
 // ------------------------------------------- Discord Checker module bridge
 const checker: CkApi = {

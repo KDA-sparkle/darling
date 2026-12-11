@@ -49,6 +49,13 @@ import { setupGifForward } from './modules/gifforward'
 import { setupGuildTag } from './modules/guildtag'
 import { setupUserSearch } from './modules/usersearch'
 import { setupGetProfile } from './modules/getprofile'
+import { setupInviteLookup } from './modules/invitelookup'
+import { setupNetStatus } from './modules/netstatus'
+import { setupPayments } from './modules/payments'
+import { setupScamDetector } from './modules/scamdetector'
+import { setupStatusTracker } from './modules/statustracker'
+import { setupProfileTracker } from './modules/profiletracker'
+import { setupMsgLogger } from './modules/msglogger'
 import { setupUpdater } from './updater'
 import { setupTokenLogin } from './token-login'
 
@@ -96,6 +103,13 @@ let stopGifForward: (() => void) | null = null
 let stopGuildTag: (() => void) | null = null
 let stopUserSearch: (() => void) | null = null
 let stopGetProfile: (() => void) | null = null
+let stopInviteLookup: (() => void) | null = null
+let stopNetStatus: (() => void) | null = null
+let stopPayments: (() => void) | null = null
+let stopScamDetector: (() => void) | null = null
+let stopStatusTracker: (() => void) | null = null
+let stopProfileTracker: (() => void) | null = null
+let stopMsgLogger: (() => void) | null = null
 let stopUpdater: (() => void) | null = null
 let stopTokenLogin: (() => void) | null = null
 
@@ -225,6 +239,13 @@ if (!gotLock) {
     stopGuildTag = guard('guildtag', () => setupGuildTag(() => mainWindow))
     stopUserSearch = guard('usersearch', () => setupUserSearch(() => mainWindow))
     stopGetProfile = guard('getprofile', () => setupGetProfile(() => mainWindow))
+    stopInviteLookup = guard('invitelookup', () => setupInviteLookup(() => mainWindow))
+    stopNetStatus = guard('netstatus', () => setupNetStatus(() => mainWindow))
+    stopPayments = guard('payments', () => setupPayments(() => mainWindow))
+    stopScamDetector = guard('scamdetector', () => setupScamDetector(() => mainWindow))
+    stopStatusTracker = guard('statustracker', () => setupStatusTracker(() => mainWindow))
+    stopProfileTracker = guard('profiletracker', () => setupProfileTracker(() => mainWindow))
+    stopMsgLogger = guard('msglogger', () => setupMsgLogger(() => mainWindow))
     stopUpdater = guard('updater', () => setupUpdater(() => mainWindow))
     stopTokenLogin = guard('tokenlogin', () => setupTokenLogin(() => mainWindow))
     logStep('modules ready, creating window')
@@ -280,6 +301,13 @@ if (!gotLock) {
     stopGuildTag?.()
     stopUserSearch?.()
     stopGetProfile?.()
+    stopInviteLookup?.()
+    stopNetStatus?.()
+    stopPayments?.()
+    stopScamDetector?.()
+    stopStatusTracker?.()
+    stopProfileTracker?.()
+    stopMsgLogger?.()
     stopUpdater?.()
     stopTokenLogin?.()
   })

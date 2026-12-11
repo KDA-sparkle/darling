@@ -45,6 +45,12 @@ import {
   Twitch,
   Users,
   UserSearch,
+  Activity,
+  Camera,
+  Link2,
+  Radar,
+  ScrollText,
+  Wallet,
   Webhook,
   type LucideIcon
 } from 'lucide-react'
@@ -94,6 +100,12 @@ const MAP: Record<string, LucideIcon> = {
   Trash2,
   Twitch,
   Users,
+  Activity,
+  Camera,
+  Link2,
+  Radar,
+  ScrollText,
+  Wallet,
   UserSearch,
   Webhook
 }

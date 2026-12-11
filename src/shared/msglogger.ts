@@ -1,0 +1,71 @@
+// Contract for the Server Message Logger module. Connects ONE selfbot account and
+// mirrors deleted / edited / bulk-deleted messages from chosen servers (and
+// optionally DMs) to a Discord webhook, with attachment names.
+//
+// Drives a Discord *user* token through discord.js-selfbot-v13 (ToS, ban risk)
+// → needsToken:true. Server-side counterpart of the DM Logger.
+
+export type MlLink = 'offline' | 'connecting' | 'online' | 'error'
+
+export interface MlLog {
+  text: string
+  at: number
+  level: string
+}
+
+export interface MlAccountRef {
+  id: string
+  label: string
+  username: string | null
+}
+
+export interface MlServer {
+  id: string
+  name: string
+}
+
+export interface MlConfig {
+  webhookUrl: string
+  logDeleted: boolean
+  logEdited: boolean
+  logBulk: boolean
+  includeDms: boolean
+}
+
+export interface MlState {
+  link: MlLink
+  tag: string | null
+  error: string | null
+  accountId: string | null
+  accounts: MlAccountRef[]
+  config: MlConfig
+  servers: MlServer[]
+  logged: number
+  logs: MlLog[]
+}
+
+export const ML = {
+  getState: 'ml:getState',
+  setAccount: 'ml:setAccount',
+  setConfig: 'ml:setConfig',
+  connect: 'ml:connect',
+  disconnect: 'ml:disconnect',
+  addServer: 'ml:addServer',
+  removeServer: 'ml:removeServer',
+  test: 'ml:test',
+  clearLog: 'ml:clearLog',
+  event: 'ml:event'
+} as const
+
+export interface MlApi {
+  getState(): Promise<MlState>
+  setAccount(id: string | null): Promise<MlState>
+  setConfig(patch: Partial<MlConfig>): Promise<MlState>
+  connect(): Promise<MlState>
+  disconnect(): Promise<MlState>
+  addServer(serverId: string): Promise<MlState>
+  removeServer(serverId: string): Promise<MlState>
+  test(): Promise<{ ok: boolean; error?: string }>
+  clearLog(): Promise<MlState>
+  onEvent(cb: (s: MlState) => void): () => void
+}
