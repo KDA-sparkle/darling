@@ -184,10 +184,15 @@ export function setupFakeGames(getWindow: () => BrowserWindow | null): () => voi
 
   // --- state push ----------------------------------------------------------
   function state(): FakeGamesState {
+    const favoriteGames = favorites
+      .map((id) => catalog.find((g) => g.id === id))
+      .filter((g): g is GameEntry => !!g)
+      .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }))
     return {
       catalog: info,
       running: [...running.values()].map((r) => r.meta).sort((a, b) => b.startedAt - a.startedAt),
       favorites,
+      favoriteGames,
       stubAvailable: stubAvailable()
     }
   }

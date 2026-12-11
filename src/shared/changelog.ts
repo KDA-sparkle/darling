@@ -16,6 +16,13 @@ export interface ChangeEntry {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '0.54.0',
+    date: '2026-12-11',
+    items: [
+      { kind: 'feat', fr: 'Faux jeux : catégorie Favoris. Épingle les jeux qui reviennent souvent (HSR, AKE…) et relance-les en un clic sans retaper le nom, avec un bouton quête rapide. Les favoris apparaissent aussi en premier dans le sélecteur du mode quête.', en: 'Fake games: Favorites category. Pin the games that come back often (HSR, AKE…) and relaunch them in one click without retyping the name, with a quick quest button. Favorites also show first in the quest mode picker.' }
+    ]
+  },
+  {
     version: '0.53.0',
     date: '2026-12-11',
     items: [

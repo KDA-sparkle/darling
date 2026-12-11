@@ -35,6 +35,8 @@ export interface FakeGamesState {
   catalog: CatalogInfo
   running: RunningGame[]
   favorites: string[]
+  /** Favorite games resolved from the catalog (name + icon), for quick launch. */
+  favoriteGames: GameEntry[]
   stubAvailable: boolean
 }
 

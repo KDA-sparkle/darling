@@ -41,13 +41,15 @@ function GameRow({
   running,
   fav,
   onLaunch,
-  onFav
+  onFav,
+  onQuest
 }: {
   g: GameEntry
   running: boolean
   fav: boolean
   onLaunch: () => void
   onFav: () => void
+  onQuest?: () => void
 }): ReactNode {
   const { t } = useApp()
   return (
@@ -64,6 +66,11 @@ function GameRow({
       >
         <Star className="size-4" fill={fav ? 'currentColor' : 'none'} />
       </button>
+      {onQuest && (
+        <button className="btn-ghost !px-2 !py-1.5 text-accent" title={t('fg.questQuick')} onClick={onQuest}>
+          <Timer className="size-4" />
+        </button>
+      )}
       <button className="btn-primary !py-1.5" disabled={running} onClick={onLaunch}>
         <Play className="size-3.5" /> {running ? '…' : t('fg.launch')}
       </button>
@@ -114,6 +121,10 @@ export function FakeGames(): ReactNode {
       ? t('fg.offline')
       : t('fg.count', { n: c.count })
 
+  const favGames = state.favoriteGames
+  // Quest picker lists favorites first (recurring quests), then search results.
+  const questOptions = [...favGames, ...results.filter((g) => !favSet.has(g.id))].slice(0, 60)
+
   return (
     <div className="space-y-6">
       <PageHeader
@@ -132,8 +143,27 @@ export function FakeGames(): ReactNode {
       )}
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
-        {/* catalogue + search */}
-        <Card className="flex flex-col">
+        {/* favorites + catalogue + search */}
+        <div className="space-y-6">
+          {favGames.length > 0 && (
+            <Card>
+              <SectionTitle title={t('fg.favorites', { n: favGames.length })} hint={t('fg.favoritesHint')} />
+              <div className="mt-3 space-y-1.5">
+                {favGames.map((g) => (
+                  <GameRow
+                    key={g.id}
+                    g={g}
+                    running={runningByPath.has(g.exePath)}
+                    fav
+                    onLaunch={() => window.fakegames.launch(g.id)}
+                    onFav={() => window.fakegames.toggleFav(g.id)}
+                    onQuest={() => window.fakegames.startQuest(g.id, questMin)}
+                  />
+                ))}
+              </div>
+            </Card>
+          )}
+          <Card className="flex flex-col">
           <div className="relative mb-3">
             <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-faint" />
             <input className="input pl-9" placeholder={t('fg.search')} value={query} onChange={(e) => setQuery(e.target.value)} />
@@ -155,6 +185,7 @@ export function FakeGames(): ReactNode {
             ))}
           </div>
         </Card>
+        </div>
 
         {/* running + quest */}
         <div className="space-y-6">
@@ -197,8 +228,9 @@ export function FakeGames(): ReactNode {
             <SectionTitle title={t('fg.quest')} hint={t('fg.questHint')} />
             <select className="input mb-2" value={questId} onChange={(e) => setQuestId(e.target.value)}>
               <option value="">-</option>
-              {results.slice(0, 50).map((g) => (
+              {questOptions.map((g) => (
                 <option key={g.id} value={g.id}>
+                  {favSet.has(g.id) ? '★ ' : ''}
                   {g.name}
                 </option>
               ))}
