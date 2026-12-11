@@ -1633,18 +1633,36 @@ function BlueprintTab(): ReactNode {
   }
 
   const doApply = async (): Promise<void> => {
-    let bp: SkBlueprint
+    // Tolerate a pasted markdown code fence or a leading BOM.
+    let src = text.trim().replace(/^﻿/, '')
+    if (src.startsWith('```')) {
+      src = src
+        .replace(/^```[a-zA-Z]*\s*/, '')
+        .replace(/```\s*$/, '')
+        .trim()
+    }
+    let parsed: unknown
     try {
-      bp = JSON.parse(text) as SkBlueprint
-      if (bp.version !== 1 || !Array.isArray(bp.channels)) throw new Error('format')
-    } catch {
-      setMsg('JSON invalide.')
+      parsed = JSON.parse(src)
+    } catch (e) {
+      setMsg(
+        `JSON invalide : ${(e as Error).message}. Colle bien le contenu du fichier .json (pas le code Python, et pas de None/True).`
+      )
+      return
+    }
+    const bp = parsed as Partial<SkBlueprint>
+    if (bp.version !== 1) {
+      setMsg('Format : le champ "version" doit valoir 1.')
+      return
+    }
+    if (!Array.isArray(bp.channels)) {
+      setMsg('Format : le champ "channels" est manquant ou n’est pas une liste.')
       return
     }
     if (!confirm('Appliquer ce blueprint ? Les rôles/salons manquants seront créés.')) return
     setBusy(true)
     setMsg('Application en cours…')
-    const r = await window.serverstudio.applyBlueprint(bp)
+    const r = await window.serverstudio.applyBlueprint(bp as SkBlueprint)
     setBusy(false)
     setMsg(
       `Créé : ${r.created.roles} rôles, ${r.created.categories} catégories, ${r.created.channels} salons.` +

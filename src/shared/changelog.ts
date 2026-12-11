@@ -16,6 +16,13 @@ export interface ChangeEntry {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '0.57.3',
+    date: '2026-12-11',
+    items: [
+      { kind: 'fix', fr: 'Server Studio : l’import de blueprint explique maintenant précisément ce qui cloche (erreur JSON exacte, ou champ version/channels manquant) au lieu d’un simple "JSON invalide", et tolère un collage avec des ``` ou un BOM.', en: 'Server Studio: blueprint import now explains exactly what is wrong (precise JSON error, or missing version/channels field) instead of a plain "Invalid JSON", and tolerates a paste with ``` fences or a BOM.' }
+    ]
+  },
+  {
     version: '0.57.2',
     date: '2026-12-11',
     items: [
