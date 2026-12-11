@@ -187,22 +187,28 @@ export function Segmented<T extends string>({
   return (
     <div
       className={cx(
-        'inline-flex max-w-full rounded-lg border border-line/10 bg-raised/50 p-0.5',
-        wrap && 'flex-wrap gap-0.5'
+        'inline-flex max-w-full items-center rounded-xl border border-line/15 bg-base/50 p-1 shadow-inner shadow-black/20',
+        wrap && 'flex-wrap gap-1'
       )}
     >
-      {options.map((o) => (
-        <button
-          key={o.value}
-          onClick={() => onChange(o.value)}
-          className={cx(
-            'rounded-md px-3 py-1 text-[12.5px] font-medium transition',
-            value === o.value ? 'bg-accent/85 text-white shadow' : 'text-muted hover:text-ink'
-          )}
-        >
-          {o.label}
-        </button>
-      ))}
+      {options.map((o) => {
+        const active = value === o.value
+        return (
+          <button
+            key={o.value}
+            onClick={() => onChange(o.value)}
+            aria-pressed={active}
+            className={cx(
+              'rounded-lg px-3.5 py-1.5 text-[12.5px] font-semibold leading-none transition-all duration-150 active:scale-[0.97]',
+              active
+                ? 'bg-accent text-white shadow-[0_3px_10px_-3px_rgb(var(--accent)/0.65)] ring-1 ring-inset ring-white/15'
+                : 'text-muted hover:bg-raised/70 hover:text-ink'
+            )}
+          >
+            {o.label}
+          </button>
+        )
+      })}
     </div>
   )
 }

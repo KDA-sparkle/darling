@@ -16,6 +16,14 @@ export interface ChangeEntry {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '0.61.1',
+    date: '2026-12-11',
+    items: [
+      { kind: 'fix', fr: 'Server Studio : l’édition (rôle, salon, membre) affiche maintenant l’erreur exacte si Discord refuse (permissions du compte, hiérarchie des rôles) au lieu de se fermer comme si c’était fait. Le blueprint explique quand il n’a rien créé parce que tout existe déjà (comparé par nom).', en: 'Server Studio: editing (role, channel, member) now shows the exact error when Discord refuses (account permissions, role hierarchy) instead of closing as if done. The blueprint now explains when it created nothing because everything already exists (matched by name).' },
+      { kind: 'fix', fr: 'Boutons sélecteurs (Segmented) retravaillés : pastilles plus nettes, état actif plus lisible avec une lueur d’accent, effet au survol et au clic.', en: 'Segmented selector buttons reworked: crisper pills, clearer active state with an accent glow, hover and press feedback.' }
+    ]
+  },
+  {
     version: '0.61.0',
     date: '2026-12-11',
     items: [

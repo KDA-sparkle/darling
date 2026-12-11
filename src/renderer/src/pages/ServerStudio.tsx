@@ -416,11 +416,13 @@ function RoleEditor({ role, onClose }: { role: SkRole; onClose: () => void }): R
   const [mentionable, setMentionable] = useState(role.mentionable)
   const [perms, setPerms] = useState(role.permissions || '0')
   const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState<string | null>(null)
   const everyone = role.name === '@everyone'
 
   const save = async (): Promise<void> => {
     setBusy(true)
-    await window.serverstudio.editRole(role.id, {
+    setErr(null)
+    const r = await window.serverstudio.editRole(role.id, {
       name: everyone ? undefined : name.trim(),
       color: everyone ? undefined : color,
       hoist: everyone ? undefined : hoist,
@@ -428,7 +430,8 @@ function RoleEditor({ role, onClose }: { role: SkRole; onClose: () => void }): R
       permissions: perms
     })
     setBusy(false)
-    onClose()
+    if (r.ok) onClose()
+    else setErr(r.error ?? 'Échec (permissions du compte ?)')
   }
 
   return (
@@ -479,6 +482,7 @@ function RoleEditor({ role, onClose }: { role: SkRole; onClose: () => void }): R
           })}
         </div>
       </Field>
+      {err && <p className="text-[12px] text-danger">{err}</p>}
       <div className="flex gap-2">
         <button className="btn-primary flex-1" disabled={busy} onClick={save}>
           {busy ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" />} Enregistrer
@@ -828,17 +832,20 @@ function ChannelEditor({ channel, onClose }: { channel: SkChannel; onClose: () =
   const [name, setName] = useState(channel.name)
   const [topic, setTopic] = useState(channel.topic ?? '')
   const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState<string | null>(null)
   const isText = channel.type === SK_CH.text
 
   const save = async (): Promise<void> => {
     if (!name.trim()) return
     setBusy(true)
-    await window.serverstudio.editChannel(channel.id, {
+    setErr(null)
+    const r = await window.serverstudio.editChannel(channel.id, {
       name: name.trim(),
       topic: isText ? topic : undefined
     })
     setBusy(false)
-    onClose()
+    if (r.ok) onClose()
+    else setErr(r.error ?? 'Échec (permissions du compte ?)')
   }
 
   return (
@@ -851,6 +858,7 @@ function ChannelEditor({ channel, onClose }: { channel: SkChannel; onClose: () =
           <input className="input" value={topic} onChange={(e) => setTopic(e.target.value)} />
         </Field>
       )}
+      {err && <p className="text-[12px] text-danger">{err}</p>}
       <div className="flex gap-2">
         <button className="btn-primary flex-1" disabled={busy || !name.trim()} onClick={save}>
           {busy ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" />} Enregistrer
@@ -1026,18 +1034,28 @@ function MemberEditor({
 }): ReactNode {
   const [nick, setNick] = useState(m.nick ?? '')
   const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState<string | null>(null)
+  const [ok, setOk] = useState<string | null>(null)
   const has = new Set(m.roles)
   const assignable = roles.filter((r) => r.name !== '@everyone' && !r.managed)
 
   const saveNick = async (): Promise<void> => {
     setBusy(true)
-    await window.serverstudio.setMemberNick(m.id, nick.trim())
+    setErr(null)
+    setOk(null)
+    const r = await window.serverstudio.setMemberNick(m.id, nick.trim())
     setBusy(false)
+    if (r.ok) setOk('Pseudo mis à jour.')
+    else setErr(r.error ?? 'Échec (permissions du compte ?)')
     onChanged()
   }
   const toggleRole = async (roleId: string, on: boolean): Promise<void> => {
-    if (on) await window.serverstudio.addMemberRole(m.id, roleId)
-    else await window.serverstudio.removeMemberRole(m.id, roleId)
+    setErr(null)
+    setOk(null)
+    const r = on
+      ? await window.serverstudio.addMemberRole(m.id, roleId)
+      : await window.serverstudio.removeMemberRole(m.id, roleId)
+    if (!r.ok) setErr(r.error ?? 'Échec (permissions / hiérarchie des rôles ?)')
     onChanged()
   }
 
@@ -1083,6 +1101,8 @@ function MemberEditor({
           </div>
         )}
       </div>
+      {err && <p className="text-[12px] text-danger">{err}</p>}
+      {ok && <p className="text-[12px] text-emerald-400">{ok}</p>}
       <button className="btn-quiet" onClick={onClose}>
         Fermer
       </button>
@@ -1939,10 +1959,18 @@ function BlueprintTab(): ReactNode {
     setMsg('Application en cours…')
     const r = await window.serverstudio.applyBlueprint(bp as SkBlueprint)
     setBusy(false)
-    setMsg(
-      `Créé : ${r.created.roles} rôles, ${r.created.categories} catégories, ${r.created.channels} salons.` +
-        (r.errors.length ? ` ${r.errors.length} erreur(s).` : ' ✓')
-    )
+    const total = r.created.roles + r.created.categories + r.created.channels
+    if (total === 0 && r.errors.length === 0) {
+      setMsg(
+        'Rien à créer : tout ce que contient le blueprint existe déjà sur ce serveur (comparé par nom). ' +
+          'Pour recréer, supprime d’abord les rôles/salons, ou renomme-les dans le blueprint.'
+      )
+    } else {
+      setMsg(
+        `Créé : ${r.created.roles} rôles, ${r.created.categories} catégories, ${r.created.channels} salons.` +
+          (r.errors.length ? ` ${r.errors.length} erreur(s) : ${r.errors.slice(0, 3).join(' | ')}` : ' ✓')
+      )
+    }
   }
 
   return (
