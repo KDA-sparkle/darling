@@ -287,7 +287,7 @@ export function Presence(): ReactNode {
                     <div className="mb-1 flex items-center justify-between">
                       <span className="text-[11.5px] text-muted">{t('pr.timerStart')}</span>
                       <button
-                        className="chip !px-2 !py-0.5 text-[10.5px]"
+                        className="btn-ghost !px-2 !py-0.5 text-[10.5px] text-accent"
                         onClick={() => patch({ timerStart: Date.now() })}
                       >
                         {t('pr.now')}
@@ -304,7 +304,7 @@ export function Presence(): ReactNode {
                     <div className="mb-1 flex items-center justify-between">
                       <span className="text-[11.5px] text-muted">{t('pr.timerEnd')}</span>
                       <button
-                        className="chip !px-2 !py-0.5 text-[10.5px]"
+                        className="btn-ghost !px-2 !py-0.5 text-[10.5px]"
                         onClick={() => patch({ timerStart: null, timerEnd: null })}
                       >
                         {t('pr.clear')}

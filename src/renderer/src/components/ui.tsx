@@ -176,19 +176,19 @@ export function Segmented<T extends string>({
   value,
   options,
   onChange,
-  wrap = false
+  wrap = true
 }: {
   value: T
   options: { value: T; label: string }[]
   onChange: (v: T) => void
-  /** Allow the pills to wrap onto several lines instead of overflowing. */
+  /** Let the pills wrap onto several lines instead of overflowing (default). */
   wrap?: boolean
 }): ReactNode {
   return (
     <div
       className={cx(
-        'rounded-lg border border-line/10 bg-raised/50 p-0.5',
-        wrap ? 'flex max-w-full flex-wrap gap-0.5' : 'inline-flex'
+        'inline-flex max-w-full rounded-lg border border-line/10 bg-raised/50 p-0.5',
+        wrap && 'flex-wrap gap-0.5'
       )}
     >
       {options.map((o) => (

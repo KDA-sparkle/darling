@@ -16,6 +16,13 @@ export interface ChangeEntry {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '0.57.2',
+    date: '2026-12-11',
+    items: [
+      { kind: 'fix', fr: 'Boutons de sélection (type d’activité RP, statut, etc.) qui débordaient quand il y avait beaucoup d’options ou des libellés longs : ils passent maintenant proprement à la ligne. Petits boutons du chrono retravaillés.', en: 'Segmented buttons (RP activity type, status, etc.) that overflowed with many options or long labels now wrap cleanly. Timer mini-buttons reworked.' }
+    ]
+  },
+  {
     version: '0.57.1',
     date: '2026-12-11',
     items: [
