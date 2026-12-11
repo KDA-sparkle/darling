@@ -26,6 +26,11 @@ import { BK, type BkApi } from '@shared/backup'
 import { PR, type PrApi, type PrState } from '@shared/richpresence'
 import { VM, type VmApi, type VmState } from '@shared/voicemanager'
 import { WG, type WgApi, type WgState } from '@shared/welcome'
+import { AFK, type AfkApi, type AfkState } from '@shared/afk'
+import { AF, type AfApi, type AfState } from '@shared/autofriend'
+import { DC, type DcApi, type DcState } from '@shared/dmcloser'
+import { FP, type FpApi, type FpState } from '@shared/fakepings'
+import { CL, type ClApi, type ClState } from '@shared/cleaner'
 import { UP, type UpApi, type UpState } from '@shared/updater'
 import type { Api as TrackerApi, InvokeChannel, PushChannel } from '@tracker-shared/ipc'
 
@@ -468,6 +473,93 @@ const welcome: WgApi = {
   }
 }
 safeExpose('welcome', welcome)
+
+// ------------------------------------------- AFK auto-reply module bridge
+const afk: AfkApi = {
+  getState: () => ipcRenderer.invoke(AFK.getState),
+  setAccount: (id) => ipcRenderer.invoke(AFK.setAccount, id),
+  connect: () => ipcRenderer.invoke(AFK.connect),
+  disconnect: () => ipcRenderer.invoke(AFK.disconnect),
+  setEnabled: (on) => ipcRenderer.invoke(AFK.setEnabled, on),
+  setConfig: (patch) => ipcRenderer.invoke(AFK.setConfig, patch),
+  clearLog: () => ipcRenderer.invoke(AFK.clearLog),
+  onEvent: (cb) => {
+    const handler = (_e: IpcRendererEvent, s: AfkState): void => cb(s)
+    ipcRenderer.on(AFK.event, handler)
+    return () => ipcRenderer.removeListener(AFK.event, handler)
+  }
+}
+safeExpose('afk', afk)
+
+// ------------------------------------------- Auto-accept friends module bridge
+const autofriend: AfApi = {
+  getState: () => ipcRenderer.invoke(AF.getState),
+  setAccount: (id) => ipcRenderer.invoke(AF.setAccount, id),
+  connect: () => ipcRenderer.invoke(AF.connect),
+  disconnect: () => ipcRenderer.invoke(AF.disconnect),
+  setEnabled: (on) => ipcRenderer.invoke(AF.setEnabled, on),
+  setMessage: (m) => ipcRenderer.invoke(AF.setMessage, m),
+  clearLog: () => ipcRenderer.invoke(AF.clearLog),
+  onEvent: (cb) => {
+    const handler = (_e: IpcRendererEvent, s: AfState): void => cb(s)
+    ipcRenderer.on(AF.event, handler)
+    return () => ipcRenderer.removeListener(AF.event, handler)
+  }
+}
+safeExpose('autofriend', autofriend)
+
+// ------------------------------------------- Auto DM Closer module bridge
+const dmcloser: DcApi = {
+  getState: () => ipcRenderer.invoke(DC.getState),
+  setAccount: (id) => ipcRenderer.invoke(DC.setAccount, id),
+  connect: () => ipcRenderer.invoke(DC.connect),
+  disconnect: () => ipcRenderer.invoke(DC.disconnect),
+  setEnabled: (on) => ipcRenderer.invoke(DC.setEnabled, on),
+  setAction: (action) => ipcRenderer.invoke(DC.setAction, action),
+  addEntry: (userId) => ipcRenderer.invoke(DC.addEntry, userId),
+  removeEntry: (userId) => ipcRenderer.invoke(DC.removeEntry, userId),
+  closeNow: (userId) => ipcRenderer.invoke(DC.closeNow, userId),
+  clearLog: () => ipcRenderer.invoke(DC.clearLog),
+  onEvent: (cb) => {
+    const handler = (_e: IpcRendererEvent, s: DcState): void => cb(s)
+    ipcRenderer.on(DC.event, handler)
+    return () => ipcRenderer.removeListener(DC.event, handler)
+  }
+}
+safeExpose('dmcloser', dmcloser)
+
+// ------------------------------------------- Fake Pings module bridge
+const fakepings: FpApi = {
+  getState: () => ipcRenderer.invoke(FP.getState),
+  setAccount: (id) => ipcRenderer.invoke(FP.setAccount, id),
+  connect: () => ipcRenderer.invoke(FP.connect),
+  disconnect: () => ipcRenderer.invoke(FP.disconnect),
+  send: (channelId, amount) => ipcRenderer.invoke(FP.send, channelId, amount),
+  clearLog: () => ipcRenderer.invoke(FP.clearLog),
+  onEvent: (cb) => {
+    const handler = (_e: IpcRendererEvent, s: FpState): void => cb(s)
+    ipcRenderer.on(FP.event, handler)
+    return () => ipcRenderer.removeListener(FP.event, handler)
+  }
+}
+safeExpose('fakepings', fakepings)
+
+// ------------------------------------------- Account Cleaner module bridge
+const cleaner: ClApi = {
+  getState: () => ipcRenderer.invoke(CL.getState),
+  setAccount: (id) => ipcRenderer.invoke(CL.setAccount, id),
+  connect: () => ipcRenderer.invoke(CL.connect),
+  disconnect: () => ipcRenderer.invoke(CL.disconnect),
+  run: (task) => ipcRenderer.invoke(CL.run, task),
+  stop: (task) => ipcRenderer.invoke(CL.stop, task),
+  clearLog: () => ipcRenderer.invoke(CL.clearLog),
+  onEvent: (cb) => {
+    const handler = (_e: IpcRendererEvent, s: ClState): void => cb(s)
+    ipcRenderer.on(CL.event, handler)
+    return () => ipcRenderer.removeListener(CL.event, handler)
+  }
+}
+safeExpose('cleaner', cleaner)
 
 // ------------------------------------------- Discord Checker module bridge
 const checker: CkApi = {

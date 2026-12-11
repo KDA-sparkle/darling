@@ -30,6 +30,7 @@ import {
   SlidersHorizontal,
   Swords,
   Ticket,
+  Trash2,
   Twitch,
   Users,
   Webhook,
@@ -67,6 +68,7 @@ const MAP: Record<string, LucideIcon> = {
   SlidersHorizontal,
   Swords,
   Ticket,
+  Trash2,
   Twitch,
   Users,
   Webhook

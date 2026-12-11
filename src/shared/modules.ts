@@ -33,6 +33,11 @@ export type ModuleId =
   | 'richpresence'
   | 'voicemanager'
   | 'welcome'
+  | 'afk'
+  | 'autofriend'
+  | 'dmcloser'
+  | 'fakepings'
+  | 'cleaner'
 
 export type ModuleGroup =
   | 'presence'
@@ -340,6 +345,56 @@ export const MODULES: ModuleMeta[] = [
     group: 'server',
     needsToken: true,
     origin: 'welcome & anti-raid',
+    status: 'ready'
+  },
+  {
+    id: 'afk',
+    nameKey: 'mod.afk.name',
+    descKey: 'mod.afk.desc',
+    icon: 'MessageSquareText',
+    group: 'automation',
+    needsToken: true,
+    origin: 'afk auto-reply',
+    status: 'ready'
+  },
+  {
+    id: 'autofriend',
+    nameKey: 'mod.autofriend.name',
+    descKey: 'mod.autofriend.desc',
+    icon: 'Contact',
+    group: 'automation',
+    needsToken: true,
+    origin: 'auto friend',
+    status: 'ready'
+  },
+  {
+    id: 'dmcloser',
+    nameKey: 'mod.dmcloser.name',
+    descKey: 'mod.dmcloser.desc',
+    icon: 'DoorOpen',
+    group: 'comms',
+    needsToken: true,
+    origin: 'auto dm closer',
+    status: 'ready'
+  },
+  {
+    id: 'fakepings',
+    nameKey: 'mod.fakepings.name',
+    descKey: 'mod.fakepings.desc',
+    icon: 'Bell',
+    group: 'tools',
+    needsToken: true,
+    origin: 'fake pings',
+    status: 'ready'
+  },
+  {
+    id: 'cleaner',
+    nameKey: 'mod.cleaner.name',
+    descKey: 'mod.cleaner.desc',
+    icon: 'Trash2',
+    group: 'tools',
+    needsToken: true,
+    origin: 'account cleaner',
     status: 'ready'
   },
   {

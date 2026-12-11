@@ -22,6 +22,11 @@ import type { BkApi } from '@shared/backup'
 import type { PrApi } from '@shared/richpresence'
 import type { VmApi } from '@shared/voicemanager'
 import type { WgApi } from '@shared/welcome'
+import type { AfkApi } from '@shared/afk'
+import type { AfApi } from '@shared/autofriend'
+import type { DcApi } from '@shared/dmcloser'
+import type { FpApi } from '@shared/fakepings'
+import type { ClApi } from '@shared/cleaner'
 import type { UpApi } from '@shared/updater'
 
 declare global {
@@ -50,6 +55,11 @@ declare global {
     richpresence: PrApi
     voicemanager: VmApi
     welcome: WgApi
+    afk: AfkApi
+    autofriend: AfApi
+    dmcloser: DcApi
+    fakepings: FpApi
+    cleaner: ClApi
     updater: UpApi
   }
 }

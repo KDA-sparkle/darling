@@ -16,6 +16,13 @@ export interface ChangeEntry {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '0.61.0',
+    date: '2026-12-11',
+    items: [
+      { kind: 'feat', fr: 'Cinq nouveaux modules portés depuis des scripts Nighty : AFK auto-réponse (répond en DM/mention quand tu es absent, pool de réponses, cooldown, statut), Auto-accept amis (accepte les demandes d’ami + DM de bienvenue), Auto DM Closer (ferme ou bloque auto les DM d’une liste), Fake Pings (faux compteur de mentions, risqué) et Account Cleaner (retirer amis, quitter serveurs/groupes, supprimer tes messages, destructif).', en: 'Five new modules ported from Nighty scripts: AFK auto-reply (replies in DM/mention while away, response pool, cooldown, status), Auto-accept friends (accepts friend requests + welcome DM), Auto DM Closer (auto-closes or blocks DMs from a list), Fake Pings (fake mention counter, risky) and Account Cleaner (remove friends, leave servers/groups, delete your messages, destructive).' }
+    ]
+  },
+  {
     version: '0.60.0',
     date: '2026-12-11',
     items: [

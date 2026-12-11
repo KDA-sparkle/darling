@@ -32,6 +32,11 @@ import { setupBackup } from './modules/backup'
 import { setupRichPresence } from './modules/richpresence'
 import { setupVoiceManager } from './modules/voicemanager'
 import { setupWelcome } from './modules/welcome'
+import { setupAfk } from './modules/afk'
+import { setupAutoFriend } from './modules/autofriend'
+import { setupDmCloser } from './modules/dmcloser'
+import { setupFakePings } from './modules/fakepings'
+import { setupCleaner } from './modules/cleaner'
 import { setupUpdater } from './updater'
 import { setupTokenLogin } from './token-login'
 
@@ -62,6 +67,11 @@ let stopBackup: (() => void) | null = null
 let stopRichPresence: (() => void) | null = null
 let stopVoiceManager: (() => void) | null = null
 let stopWelcome: (() => void) | null = null
+let stopAfk: (() => void) | null = null
+let stopAutoFriend: (() => void) | null = null
+let stopDmCloser: (() => void) | null = null
+let stopFakePings: (() => void) | null = null
+let stopCleaner: (() => void) | null = null
 let stopUpdater: (() => void) | null = null
 let stopTokenLogin: (() => void) | null = null
 
@@ -174,6 +184,11 @@ if (!gotLock) {
     stopRichPresence = guard('richpresence', () => setupRichPresence(() => mainWindow))
     stopVoiceManager = guard('voicemanager', () => setupVoiceManager(() => mainWindow))
     stopWelcome = guard('welcome', () => setupWelcome(() => mainWindow))
+    stopAfk = guard('afk', () => setupAfk(() => mainWindow))
+    stopAutoFriend = guard('autofriend', () => setupAutoFriend(() => mainWindow))
+    stopDmCloser = guard('dmcloser', () => setupDmCloser(() => mainWindow))
+    stopFakePings = guard('fakepings', () => setupFakePings(() => mainWindow))
+    stopCleaner = guard('cleaner', () => setupCleaner(() => mainWindow))
     stopUpdater = guard('updater', () => setupUpdater(() => mainWindow))
     stopTokenLogin = guard('tokenlogin', () => setupTokenLogin(() => mainWindow))
     logStep('modules ready, creating window')
@@ -212,6 +227,11 @@ if (!gotLock) {
     stopRichPresence?.()
     stopVoiceManager?.()
     stopWelcome?.()
+    stopAfk?.()
+    stopAutoFriend?.()
+    stopDmCloser?.()
+    stopFakePings?.()
+    stopCleaner?.()
     stopUpdater?.()
     stopTokenLogin?.()
   })

@@ -44,6 +44,11 @@ import { BackupCenter } from '../pages/BackupCenter'
 import { Presence } from '../pages/Presence'
 import { VoiceManager } from '../pages/VoiceManager'
 import { WelcomeGuard } from '../pages/WelcomeGuard'
+import { AfkPage } from '../pages/AfkPage'
+import { AutoFriendPage } from '../pages/AutoFriendPage'
+import { DmCloserPage } from '../pages/DmCloserPage'
+import { FakePingsPage } from '../pages/FakePingsPage'
+import { CleanerPage } from '../pages/CleanerPage'
 
 export function Shell(): ReactNode {
   const { route, settings, updateSettings } = useApp()
@@ -83,6 +88,11 @@ export function Shell(): ReactNode {
   else if (route === 'richpresence') page = <Presence />
   else if (route === 'voicemanager') page = <VoiceManager />
   else if (route === 'welcome') page = <WelcomeGuard />
+  else if (route === 'afk') page = <AfkPage />
+  else if (route === 'autofriend') page = <AutoFriendPage />
+  else if (route === 'dmcloser') page = <DmCloserPage />
+  else if (route === 'fakepings') page = <FakePingsPage />
+  else if (route === 'cleaner') page = <CleanerPage />
   else if (route === 'tickets') page = <Tickets />
   else if (route === 'notifications') page = <Notifications />
   else if (route === 'jsonstudio') page = <JsonStudio />
