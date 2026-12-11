@@ -552,6 +552,11 @@ safeExpose('archive', archive)
 const serverstudio: SkApi = {
   getState: () => ipcRenderer.invoke(SK.getState),
   connect: (mode, token) => ipcRenderer.invoke(SK.connect, mode, token),
+  editRole: (roleId, patch) => ipcRenderer.invoke(SK.editRole, roleId, patch),
+  editChannel: (channelId, patch) => ipcRenderer.invoke(SK.editChannel, channelId, patch),
+  setMemberNick: (userId, nick) => ipcRenderer.invoke(SK.setMemberNick, userId, nick),
+  addMemberRole: (userId, roleId) => ipcRenderer.invoke(SK.addMemberRole, userId, roleId),
+  removeMemberRole: (userId, roleId) => ipcRenderer.invoke(SK.removeMemberRole, userId, roleId),
   connectSaved: (id) => ipcRenderer.invoke(SK.connectSaved, id),
   saveToken: (label, mode, token) => ipcRenderer.invoke(SK.saveToken, label, mode, token),
   removeToken: (id) => ipcRenderer.invoke(SK.removeToken, id),

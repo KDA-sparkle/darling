@@ -13,6 +13,7 @@ import {
   Loader2,
   MapPin,
   Network,
+  Pencil,
   Plug,
   Plus,
   RefreshCw,
@@ -46,6 +47,7 @@ import {
   type SkEvent,
   type SkMember,
   type SkOnboarding,
+  type SkRole,
   type SkSavedToken,
   type SkState,
   type SkWebhook,
@@ -298,6 +300,7 @@ function RolesTab({ s }: { s: SkState }): ReactNode {
   const [mentionable, setMentionable] = useState(false)
   const [perms, setPerms] = useState('0')
   const [busy, setBusy] = useState(false)
+  const [editId, setEditId] = useState<string | null>(null)
 
   const create = async (): Promise<void> => {
     if (!name.trim()) return
@@ -370,21 +373,120 @@ function RolesTab({ s }: { s: SkState }): ReactNode {
         </div>
         <div className="space-y-1">
           {s.structure?.roles.map((r) => (
-            <div key={r.id} className="group flex items-center gap-2 py-1 text-[13px]">
-              <span className="size-3 shrink-0 rounded-full" style={{ background: r.color ? hex(r.color) : '#99aab5' }} />
-              <span className={cx('truncate', r.name === '@everyone' && 'text-faint')}>{r.name}</span>
-              {!r.managed && r.name !== '@everyone' && (
-                <button
-                  className="btn-ghost ml-auto !px-1.5 !py-0.5 opacity-0 transition hover:!text-danger group-hover:opacity-100"
-                  onClick={() => del(r.id, r.name)}
-                >
-                  <Trash2 className="size-3" />
-                </button>
-              )}
+            <div key={r.id}>
+              <div className="group flex items-center gap-2 py-1 text-[13px]">
+                <span className="size-3 shrink-0 rounded-full" style={{ background: r.color ? hex(r.color) : '#99aab5' }} />
+                <span className={cx('truncate', r.name === '@everyone' && 'text-faint')}>{r.name}</span>
+                {!r.managed && (
+                  <button
+                    className={cx(
+                      'btn-ghost ml-auto !px-1.5 !py-0.5 transition',
+                      editId === r.id ? '!text-accent' : 'opacity-0 group-hover:opacity-100'
+                    )}
+                    title="Modifier"
+                    onClick={() => setEditId((x) => (x === r.id ? null : r.id))}
+                  >
+                    <Pencil className="size-3" />
+                  </button>
+                )}
+                {!r.managed && r.name !== '@everyone' && (
+                  <button
+                    className="btn-ghost !px-1.5 !py-0.5 opacity-0 transition hover:!text-danger group-hover:opacity-100"
+                    title="Supprimer"
+                    onClick={() => del(r.id, r.name)}
+                  >
+                    <Trash2 className="size-3" />
+                  </button>
+                )}
+              </div>
+              {editId === r.id && <RoleEditor role={r} onClose={() => setEditId(null)} />}
             </div>
           ))}
         </div>
       </Card>
+    </div>
+  )
+}
+
+// Inline editor to modify an existing role (rename, recolor, flags, permissions).
+function RoleEditor({ role, onClose }: { role: SkRole; onClose: () => void }): ReactNode {
+  const [name, setName] = useState(role.name)
+  const [color, setColor] = useState(role.color || SK_COLORS[0])
+  const [hoist, setHoist] = useState(role.hoist)
+  const [mentionable, setMentionable] = useState(role.mentionable)
+  const [perms, setPerms] = useState(role.permissions || '0')
+  const [busy, setBusy] = useState(false)
+  const everyone = role.name === '@everyone'
+
+  const save = async (): Promise<void> => {
+    setBusy(true)
+    await window.serverstudio.editRole(role.id, {
+      name: everyone ? undefined : name.trim(),
+      color: everyone ? undefined : color,
+      hoist: everyone ? undefined : hoist,
+      mentionable: everyone ? undefined : mentionable,
+      permissions: perms
+    })
+    setBusy(false)
+    onClose()
+  }
+
+  return (
+    <div className="mb-2 mt-1 space-y-3 rounded-lg border border-line/10 bg-base/40 p-3">
+      {!everyone && (
+        <>
+          <Field label="Nom">
+            <input className="input" value={name} onChange={(e) => setName(e.target.value)} />
+          </Field>
+          <Field label="Couleur">
+            <div className="flex flex-wrap gap-2">
+              {SK_COLORS.map((c) => (
+                <button
+                  key={c}
+                  onClick={() => setColor(c)}
+                  className={cx('size-6 rounded-full ring-2 transition', color === c ? 'ring-ink' : 'ring-transparent')}
+                  style={{ background: hex(c) }}
+                />
+              ))}
+            </div>
+          </Field>
+          <div className="flex gap-6">
+            <label className="flex items-center gap-2 text-[12.5px] text-ink">
+              <Toggle on={hoist} onChange={setHoist} /> Afficher séparément
+            </label>
+            <label className="flex items-center gap-2 text-[12.5px] text-ink">
+              <Toggle on={mentionable} onChange={setMentionable} /> Mentionnable
+            </label>
+          </div>
+        </>
+      )}
+      <Field label="Permissions">
+        <div className="grid grid-cols-2 gap-1.5">
+          {SK_PERMS.map((p) => {
+            const on = permHas(perms, p.bit)
+            return (
+              <button
+                key={p.key}
+                onClick={() => setPerms(permToggle(perms, p.bit, !on))}
+                className={cx(
+                  'rounded-md border px-2 py-1 text-left text-[11.5px] transition',
+                  on ? 'border-accent/50 bg-accent/15 text-ink' : 'border-line/10 text-muted hover:text-ink'
+                )}
+              >
+                {p.label}
+              </button>
+            )
+          })}
+        </div>
+      </Field>
+      <div className="flex gap-2">
+        <button className="btn-primary flex-1" disabled={busy} onClick={save}>
+          {busy ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" />} Enregistrer
+        </button>
+        <button className="btn-quiet" onClick={onClose}>
+          Annuler
+        </button>
+      </div>
     </div>
   )
 }
@@ -624,6 +726,8 @@ function ChannelsTab({ s }: { s: SkState }): ReactNode {
   const [parentId, setParentId] = useState('')
   const [topic, setTopic] = useState('')
   const [busy, setBusy] = useState(false)
+  const [editId, setEditId] = useState<string | null>(null)
+  const channels = [...(s.structure?.channels ?? [])].sort((a, b) => a.position - b.position)
 
   const create = async (): Promise<void> => {
     if (!name.trim()) return
@@ -640,7 +744,8 @@ function ChannelsTab({ s }: { s: SkState }): ReactNode {
   }
 
   return (
-    <Card className="mx-auto max-w-lg">
+    <div className="mx-auto grid max-w-3xl gap-4 lg:grid-cols-2">
+    <Card>
       <div className="mb-4 flex items-center gap-2 text-[13px] font-semibold text-ink">
         <FolderPlus className="size-4 text-accent" /> Créer un salon
       </div>
@@ -681,6 +786,80 @@ function ChannelsTab({ s }: { s: SkState }): ReactNode {
         </button>
       </div>
     </Card>
+
+    <Card>
+      <div className="mb-3 text-[11px] font-semibold uppercase tracking-[0.1em] text-faint">
+        Salons existants
+      </div>
+      <div className="space-y-1">
+        {channels.map((c) => (
+          <div key={c.id}>
+            <div className="group flex items-center gap-2 py-1 text-[13px]">
+              {c.type === SK_CH.category ? (
+                <span className="text-[10px] font-semibold uppercase tracking-[0.1em] text-faint">{c.name}</span>
+              ) : (
+                <>
+                  <span className="shrink-0 text-faint">{c.type === SK_CH.voice ? '🔊' : '#'}</span>
+                  <span className="truncate">{c.name}</span>
+                </>
+              )}
+              <button
+                className={cx(
+                  'btn-ghost ml-auto !px-1.5 !py-0.5 transition',
+                  editId === c.id ? '!text-accent' : 'opacity-0 group-hover:opacity-100'
+                )}
+                title="Modifier"
+                onClick={() => setEditId((x) => (x === c.id ? null : c.id))}
+              >
+                <Pencil className="size-3" />
+              </button>
+            </div>
+            {editId === c.id && <ChannelEditor channel={c} onClose={() => setEditId(null)} />}
+          </div>
+        ))}
+      </div>
+    </Card>
+    </div>
+  )
+}
+
+// Inline editor to rename an existing channel and set its topic.
+function ChannelEditor({ channel, onClose }: { channel: SkChannel; onClose: () => void }): ReactNode {
+  const [name, setName] = useState(channel.name)
+  const [topic, setTopic] = useState(channel.topic ?? '')
+  const [busy, setBusy] = useState(false)
+  const isText = channel.type === SK_CH.text
+
+  const save = async (): Promise<void> => {
+    if (!name.trim()) return
+    setBusy(true)
+    await window.serverstudio.editChannel(channel.id, {
+      name: name.trim(),
+      topic: isText ? topic : undefined
+    })
+    setBusy(false)
+    onClose()
+  }
+
+  return (
+    <div className="mb-2 mt-1 space-y-3 rounded-lg border border-line/10 bg-base/40 p-3">
+      <Field label="Nom">
+        <input className="input" value={name} onChange={(e) => setName(e.target.value)} />
+      </Field>
+      {isText && (
+        <Field label="Sujet">
+          <input className="input" value={topic} onChange={(e) => setTopic(e.target.value)} />
+        </Field>
+      )}
+      <div className="flex gap-2">
+        <button className="btn-primary flex-1" disabled={busy || !name.trim()} onClick={save}>
+          {busy ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" />} Enregistrer
+        </button>
+        <button className="btn-quiet" onClick={onClose}>
+          Annuler
+        </button>
+      </div>
+    </div>
   )
 }
 
@@ -699,6 +878,7 @@ function MembersTab({ s }: { s: SkState }): ReactNode {
   const [reason, setReason] = useState('')
   const [to, setTo] = useState(60)
   const [msg, setMsg] = useState<string | null>(null)
+  const [editId, setEditId] = useState<string | null>(null)
 
   const load = async (): Promise<void> => {
     setLoading(true)
@@ -776,41 +956,136 @@ function MembersTab({ s }: { s: SkState }): ReactNode {
         ) : (
           <div className="max-h-[460px] space-y-1 overflow-y-auto">
             {members.map((m) => (
-              <div key={m.id} className="flex items-center gap-2 rounded-lg border border-line/10 p-2">
-                {m.avatar ? (
-                  <img src={m.avatar} alt="" className="size-7 rounded-full" />
-                ) : (
-                  <span className="grid size-7 place-items-center rounded-full bg-raised text-[11px] text-faint">
-                    {m.username.slice(0, 1).toUpperCase()}
-                  </span>
-                )}
-                <div className="min-w-0 flex-1">
-                  <div className="truncate text-[13px] text-ink">{nameOf(m)}</div>
-                  {m.nick && <div className="truncate text-[11px] text-faint">{m.username}</div>}
+              <div key={m.id}>
+                <div className="flex items-center gap-2 rounded-lg border border-line/10 p-2">
+                  {m.avatar ? (
+                    <img src={m.avatar} alt="" className="size-7 rounded-full" />
+                  ) : (
+                    <span className="grid size-7 place-items-center rounded-full bg-raised text-[11px] text-faint">
+                      {m.username.slice(0, 1).toUpperCase()}
+                    </span>
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate text-[13px] text-ink">{nameOf(m)}</div>
+                    {m.nick && <div className="truncate text-[11px] text-faint">{m.username}</div>}
+                  </div>
+                  {m.bot && <span className="chip text-faint">bot</span>}
+                  <button
+                    className={cx('btn-ghost !px-2 !py-1', editId === m.id && '!text-accent')}
+                    title="Modifier (pseudo, rôles)"
+                    onClick={() => setEditId((x) => (x === m.id ? null : m.id))}
+                  >
+                    <Pencil className="size-3.5" />
+                  </button>
+                  <button className="btn-ghost !px-2 !py-1" title="Timeout" onClick={() => void doTimeout(m)}>
+                    <Clock className="size-3.5" />
+                  </button>
+                  <button
+                    className="btn-ghost !px-2 !py-1 hover:!text-warn"
+                    title="Expulser"
+                    onClick={() => void doKick(m)}
+                  >
+                    <UserX className="size-3.5" />
+                  </button>
+                  <button
+                    className="btn-ghost !px-2 !py-1 hover:!text-danger"
+                    title="Bannir"
+                    onClick={() => void doBan(m)}
+                  >
+                    <Ban className="size-3.5" />
+                  </button>
                 </div>
-                {m.bot && <span className="chip text-faint">bot</span>}
-                <button className="btn-ghost !px-2 !py-1" title="Timeout" onClick={() => void doTimeout(m)}>
-                  <Clock className="size-3.5" />
-                </button>
-                <button
-                  className="btn-ghost !px-2 !py-1 hover:!text-warn"
-                  title="Expulser"
-                  onClick={() => void doKick(m)}
-                >
-                  <UserX className="size-3.5" />
-                </button>
-                <button
-                  className="btn-ghost !px-2 !py-1 hover:!text-danger"
-                  title="Bannir"
-                  onClick={() => void doBan(m)}
-                >
-                  <Ban className="size-3.5" />
-                </button>
+                {editId === m.id && (
+                  <MemberEditor
+                    m={m}
+                    roles={s.structure?.roles ?? []}
+                    onClose={() => setEditId(null)}
+                    onChanged={() => void load()}
+                  />
+                )}
               </div>
             ))}
           </div>
         )}
       </Card>
+    </div>
+  )
+}
+
+// Inline editor to rename a member (server nickname) and manage their roles.
+function MemberEditor({
+  m,
+  roles,
+  onClose,
+  onChanged
+}: {
+  m: SkMember
+  roles: SkRole[]
+  onClose: () => void
+  onChanged: () => void
+}): ReactNode {
+  const [nick, setNick] = useState(m.nick ?? '')
+  const [busy, setBusy] = useState(false)
+  const has = new Set(m.roles)
+  const assignable = roles.filter((r) => r.name !== '@everyone' && !r.managed)
+
+  const saveNick = async (): Promise<void> => {
+    setBusy(true)
+    await window.serverstudio.setMemberNick(m.id, nick.trim())
+    setBusy(false)
+    onChanged()
+  }
+  const toggleRole = async (roleId: string, on: boolean): Promise<void> => {
+    if (on) await window.serverstudio.addMemberRole(m.id, roleId)
+    else await window.serverstudio.removeMemberRole(m.id, roleId)
+    onChanged()
+  }
+
+  return (
+    <div className="mb-1 mt-1 space-y-3 rounded-lg border border-line/10 bg-base/40 p-3">
+      <Field label="Pseudo serveur (vide = réinitialiser)">
+        <div className="flex gap-2">
+          <input
+            className="input"
+            value={nick}
+            placeholder={m.username}
+            onChange={(e) => setNick(e.target.value)}
+          />
+          <button className="btn-primary shrink-0" disabled={busy} onClick={saveNick}>
+            {busy ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" />} Renommer
+          </button>
+        </div>
+      </Field>
+      <div>
+        <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-[0.1em] text-faint">
+          Rôles (clic pour ajouter / retirer)
+        </div>
+        {assignable.length === 0 ? (
+          <p className="text-[12px] text-faint">Aucun rôle assignable.</p>
+        ) : (
+          <div className="flex flex-wrap gap-1.5">
+            {assignable.map((r) => {
+              const on = has.has(r.id)
+              return (
+                <button
+                  key={r.id}
+                  onClick={() => void toggleRole(r.id, !on)}
+                  className={cx(
+                    'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11.5px] transition',
+                    on ? 'border-accent/50 bg-accent/15 text-ink' : 'border-line/10 text-muted hover:text-ink'
+                  )}
+                >
+                  <span className="size-2 rounded-full" style={{ background: r.color ? hex(r.color) : '#99aab5' }} />
+                  {r.name}
+                </button>
+              )
+            })}
+          </div>
+        )}
+      </div>
+      <button className="btn-quiet" onClick={onClose}>
+        Fermer
+      </button>
     </div>
   )
 }

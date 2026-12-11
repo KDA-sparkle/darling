@@ -16,6 +16,13 @@ export interface ChangeEntry {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '0.58.0',
+    date: '2026-12-11',
+    items: [
+      { kind: 'feat', fr: 'Server Studio : édition en direct. Tu peux maintenant modifier les rôles existants (nom, couleur, affichage séparé, mentionnable, permissions), renommer les salons et régler leur sujet, et gérer les membres (renommer leur pseudo sur le serveur, leur donner ou retirer des rôles). Tout se fait depuis les onglets Rôles, Channels et Membres via le petit crayon.', en: 'Server Studio: live editing. You can now modify existing roles (name, color, hoist, mentionable, permissions), rename channels and set their topic, and manage members (rename their server nickname, add or remove roles). All from the Roles, Channels and Members tabs via the pencil button.' }
+    ]
+  },
+  {
     version: '0.57.3',
     date: '2026-12-11',
     items: [

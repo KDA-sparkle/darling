@@ -13,6 +13,8 @@ import {
   type SkIdentity,
   type SkNewChannel,
   type SkNewRole,
+  type SkRolePatch,
+  type SkChannelPatch,
   type SkOverwrite,
   type SkRole,
   type SkState,
@@ -340,6 +342,84 @@ export function setupServerStudio(getWindow: () => BrowserWindow | null): () => 
     const e = errMsg(r)
     pushLog(`salon échoué : ${e}`)
     emit()
+    return { ok: false, error: e }
+  }
+
+  const editRole = async (
+    roleId: string,
+    patch: SkRolePatch
+  ): Promise<{ ok: boolean; error?: string }> => {
+    if (!guildId) return { ok: false, error: 'Aucun serveur' }
+    const body: Record<string, unknown> = {}
+    if (patch.name !== undefined) body.name = patch.name
+    if (patch.color !== undefined) body.color = toColorInt(patch.color)
+    if (patch.hoist !== undefined) body.hoist = !!patch.hoist
+    if (patch.mentionable !== undefined) body.mentionable = !!patch.mentionable
+    if (patch.permissions !== undefined) body.permissions = String(patch.permissions)
+    const r = await req(`/guilds/${guildId}/roles/${roleId}`, { method: 'PATCH', body })
+    if (r.status >= 200 && r.status < 300) {
+      pushLog(`rôle modifié : ${patch.name ?? roleId}`)
+      await loadStructure()
+      return { ok: true }
+    }
+    const e = errMsg(r)
+    pushLog(`édition rôle échouée : ${e}`)
+    emit()
+    return { ok: false, error: e }
+  }
+
+  const editChannel = async (
+    channelId: string,
+    patch: SkChannelPatch
+  ): Promise<{ ok: boolean; error?: string }> => {
+    const body: Record<string, unknown> = {}
+    if (patch.name !== undefined) body.name = patch.name
+    if (patch.topic !== undefined) body.topic = patch.topic
+    const r = await req(`/channels/${channelId}`, { method: 'PATCH', body })
+    if (r.status >= 200 && r.status < 300) {
+      pushLog(`salon modifié : ${patch.name ?? channelId}`)
+      await loadStructure()
+      return { ok: true }
+    }
+    const e = errMsg(r)
+    pushLog(`édition salon échouée : ${e}`)
+    emit()
+    return { ok: false, error: e }
+  }
+
+  const setMemberNick = async (
+    userId: string,
+    nick: string
+  ): Promise<{ ok: boolean; error?: string }> => {
+    if (!guildId) return { ok: false, error: 'Aucun serveur' }
+    const r = await req(`/guilds/${guildId}/members/${userId}`, {
+      method: 'PATCH',
+      body: { nick: nick || null }
+    })
+    if (r.status >= 200 && r.status < 300) {
+      pushLog(`pseudo modifié : ${nick || '(réinitialisé)'}`)
+      return { ok: true }
+    }
+    const e = errMsg(r)
+    pushLog(`pseudo échoué : ${e}`)
+    return { ok: false, error: e }
+  }
+
+  const setMemberRole = async (
+    userId: string,
+    roleId: string,
+    add: boolean
+  ): Promise<{ ok: boolean; error?: string }> => {
+    if (!guildId) return { ok: false, error: 'Aucun serveur' }
+    const r = await req(`/guilds/${guildId}/members/${userId}/roles/${roleId}`, {
+      method: add ? 'PUT' : 'DELETE'
+    })
+    if (r.status >= 200 && r.status < 300) {
+      pushLog(add ? 'rôle ajouté au membre' : 'rôle retiré du membre')
+      return { ok: true }
+    }
+    const e = errMsg(r)
+    pushLog(`rôle membre échoué : ${e}`)
     return { ok: false, error: e }
   }
 
@@ -921,6 +1001,17 @@ export function setupServerStudio(getWindow: () => BrowserWindow | null): () => 
 
   ipcMain.handle(SK.refresh, () => loadStructure())
   ipcMain.handle(SK.createRole, (_e, role: SkNewRole) => createRole(role))
+  ipcMain.handle(SK.editRole, (_e, roleId: string, patch: SkRolePatch) => editRole(roleId, patch))
+  ipcMain.handle(SK.editChannel, (_e, channelId: string, patch: SkChannelPatch) =>
+    editChannel(channelId, patch)
+  )
+  ipcMain.handle(SK.setMemberNick, (_e, userId: string, nick: string) => setMemberNick(userId, nick))
+  ipcMain.handle(SK.addMemberRole, (_e, userId: string, roleId: string) =>
+    setMemberRole(userId, roleId, true)
+  )
+  ipcMain.handle(SK.removeMemberRole, (_e, userId: string, roleId: string) =>
+    setMemberRole(userId, roleId, false)
+  )
   ipcMain.handle(SK.deleteRole, (_e, roleId: string) => deleteRole(roleId))
   ipcMain.handle(SK.createChannel, (_e, ch: SkNewChannel) => createChannel(ch))
   ipcMain.handle(SK.deleteChannel, (_e, channelId: string) => deleteChannel(channelId))

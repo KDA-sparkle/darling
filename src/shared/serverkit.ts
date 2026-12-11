@@ -93,6 +93,19 @@ export interface SkNewChannel {
   parentId: string | null
   topic?: string
 }
+/** Partial edit of an existing role (only the given fields change). */
+export interface SkRolePatch {
+  name?: string
+  color?: number
+  hoist?: boolean
+  mentionable?: boolean
+  permissions?: string
+}
+/** Partial edit of an existing channel. */
+export interface SkChannelPatch {
+  name?: string
+  topic?: string
+}
 export interface SkOverwrite {
   channelId: string
   targetId: string
@@ -220,6 +233,11 @@ export const SK = {
   selectGuild: 'sk:selectGuild',
   refresh: 'sk:refresh',
   createRole: 'sk:createRole',
+  editRole: 'sk:editRole',
+  editChannel: 'sk:editChannel',
+  setMemberNick: 'sk:setMemberNick',
+  addMemberRole: 'sk:addMemberRole',
+  removeMemberRole: 'sk:removeMemberRole',
   deleteRole: 'sk:deleteRole',
   createChannel: 'sk:createChannel',
   deleteChannel: 'sk:deleteChannel',
@@ -260,6 +278,16 @@ export interface SkApi {
   selectGuild(guildId: string): Promise<{ ok: boolean; error?: string }>
   refresh(): Promise<{ ok: boolean; error?: string }>
   createRole(role: SkNewRole): Promise<{ ok: boolean; error?: string }>
+  /** Edit an existing role (rename, recolor, hoist, mentionable, permissions). */
+  editRole(roleId: string, patch: SkRolePatch): Promise<{ ok: boolean; error?: string }>
+  /** Rename a channel and/or change its topic. */
+  editChannel(channelId: string, patch: SkChannelPatch): Promise<{ ok: boolean; error?: string }>
+  /** Set a member's server nickname ('' clears it). */
+  setMemberNick(userId: string, nick: string): Promise<{ ok: boolean; error?: string }>
+  /** Give a role to a member. */
+  addMemberRole(userId: string, roleId: string): Promise<{ ok: boolean; error?: string }>
+  /** Remove a role from a member. */
+  removeMemberRole(userId: string, roleId: string): Promise<{ ok: boolean; error?: string }>
   deleteRole(roleId: string): Promise<{ ok: boolean; error?: string }>
   createChannel(channel: SkNewChannel): Promise<{ ok: boolean; error?: string }>
   deleteChannel(channelId: string): Promise<{ ok: boolean; error?: string }>
