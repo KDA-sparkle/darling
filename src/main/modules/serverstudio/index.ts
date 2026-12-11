@@ -32,6 +32,19 @@ const API = 'https://discord.com/api/v10'
 const ADMIN = 1n << 3n
 const MANAGE_GUILD = 1n << 5n
 
+// Discord wants a role color as an integer. Accept a number, a "#8B1538" / "8B1538"
+// hex string, or a decimal string, so hand-written blueprints "just work".
+function toColorInt(c: unknown): number {
+  if (typeof c === 'number' && Number.isFinite(c)) return Math.max(0, Math.min(0xffffff, Math.round(c)))
+  if (typeof c === 'string') {
+    const h = c.trim().replace(/^#/, '')
+    if (/^[0-9a-fA-F]{6}$/.test(h)) return parseInt(h, 16)
+    const n = Number(c.trim())
+    if (Number.isFinite(n)) return Math.max(0, Math.min(0xffffff, Math.round(n)))
+  }
+  return 0
+}
+
 export function setupServerStudio(getWindow: () => BrowserWindow | null): () => void {
   let mode: SkAuthMode = 'bot'
   let token = '' // in-memory only, never persisted to disk
@@ -406,7 +419,13 @@ export function setupServerStudio(getWindow: () => BrowserWindow | null): () => 
         if (roleNames.has(lower(r.name))) continue
         const res = await req(`/guilds/${guildId}/roles`, {
           method: 'POST',
-          body: { name: r.name, color: r.color, hoist: r.hoist, mentionable: r.mentionable, permissions: r.permissions }
+          body: {
+            name: r.name,
+            color: toColorInt(r.color),
+            hoist: !!r.hoist,
+            mentionable: !!r.mentionable,
+            ...(r.permissions ? { permissions: String(r.permissions) } : {})
+          }
         })
         if (res.status >= 200 && res.status < 300) {
           result.created.roles++

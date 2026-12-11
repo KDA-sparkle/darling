@@ -16,6 +16,13 @@ export interface ChangeEntry {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '0.57.1',
+    date: '2026-12-11',
+    items: [
+      { kind: 'fix', fr: 'Server Studio : les blueprints avec des couleurs de rôle en hexadécimal (ex. "#8B1538") sont maintenant acceptés, plus besoin de les convertir en nombre. Les champs de rôle manquants prennent des valeurs par défaut.', en: 'Server Studio: blueprints with hex role colors (e.g. "#8B1538") are now accepted, no need to convert them to a number. Missing role fields fall back to defaults.' }
+    ]
+  },
+  {
     version: '0.57.0',
     date: '2026-12-11',
     items: [
