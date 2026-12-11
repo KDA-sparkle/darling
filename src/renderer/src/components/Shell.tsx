@@ -42,6 +42,7 @@ import { Scheduler } from '../pages/Scheduler'
 import { FriendManager } from '../pages/FriendManager'
 import { BackupCenter } from '../pages/BackupCenter'
 import { Presence } from '../pages/Presence'
+import { VoiceManager } from '../pages/VoiceManager'
 
 export function Shell(): ReactNode {
   const { route, settings, updateSettings } = useApp()
@@ -79,6 +80,7 @@ export function Shell(): ReactNode {
   else if (route === 'friendmgr') page = <FriendManager />
   else if (route === 'backup') page = <BackupCenter />
   else if (route === 'richpresence') page = <Presence />
+  else if (route === 'voicemanager') page = <VoiceManager />
   else if (route === 'tickets') page = <Tickets />
   else if (route === 'notifications') page = <Notifications />
   else if (route === 'jsonstudio') page = <JsonStudio />

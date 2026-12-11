@@ -31,6 +31,7 @@ export type ModuleId =
   | 'friendmgr'
   | 'backup'
   | 'richpresence'
+  | 'voicemanager'
 
 export type ModuleGroup =
   | 'presence'
@@ -318,6 +319,16 @@ export const MODULES: ModuleMeta[] = [
     group: 'presence',
     needsToken: true,
     origin: 'rich presence',
+    status: 'ready'
+  },
+  {
+    id: 'voicemanager',
+    nameKey: 'mod.voicemanager.name',
+    descKey: 'mod.voicemanager.desc',
+    icon: 'Mic',
+    group: 'presence',
+    needsToken: true,
+    origin: 'voice manager',
     status: 'ready'
   },
   {

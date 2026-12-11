@@ -24,6 +24,7 @@ import { SCH, type SchApi, type SchedState } from '@shared/scheduler'
 import { FR, type FrApi, type FrState } from '@shared/friendmgr'
 import { BK, type BkApi } from '@shared/backup'
 import { PR, type PrApi, type PrState } from '@shared/richpresence'
+import { VM, type VmApi, type VmState } from '@shared/voicemanager'
 import { UP, type UpApi, type UpState } from '@shared/updater'
 import type { Api as TrackerApi, InvokeChannel, PushChannel } from '@tracker-shared/ipc'
 
@@ -424,6 +425,24 @@ const richpresence: PrApi = {
   }
 }
 safeExpose('richpresence', richpresence)
+
+// ------------------------------------------- Voice Manager module bridge
+const voicemanager: VmApi = {
+  getState: () => ipcRenderer.invoke(VM.getState),
+  setAccount: (id) => ipcRenderer.invoke(VM.setAccount, id),
+  connect: () => ipcRenderer.invoke(VM.connect),
+  disconnect: () => ipcRenderer.invoke(VM.disconnect),
+  join: (channelId) => ipcRenderer.invoke(VM.join, channelId),
+  leave: () => ipcRenderer.invoke(VM.leave),
+  setFlag: (flag, on) => ipcRenderer.invoke(VM.setFlag, { flag, on }),
+  clearLogs: () => ipcRenderer.invoke(VM.clearLogs),
+  onEvent: (cb) => {
+    const handler = (_e: IpcRendererEvent, s: VmState): void => cb(s)
+    ipcRenderer.on(VM.event, handler)
+    return () => ipcRenderer.removeListener(VM.event, handler)
+  }
+}
+safeExpose('voicemanager', voicemanager)
 
 // ------------------------------------------- Discord Checker module bridge
 const checker: CkApi = {

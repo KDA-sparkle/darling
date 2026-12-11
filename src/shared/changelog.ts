@@ -16,6 +16,13 @@ export interface ChangeEntry {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '0.56.0',
+    date: '2026-12-11',
+    items: [
+      { kind: 'feat', fr: 'Nouveau module Voice Manager : connecte un compte, rejoins un salon vocal par son ID, et gère en direct micro, casque, stream (Go Live) et caméra avec des interrupteurs. Quitte le vocal en un clic.', en: 'New Voice Manager module: connect an account, join a voice channel by its ID, and live-manage mic, headset, stream (Go Live) and camera with toggles. Leave the channel in one click.' }
+    ]
+  },
+  {
     version: '0.55.0',
     date: '2026-12-11',
     items: [
