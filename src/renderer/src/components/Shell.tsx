@@ -54,6 +54,13 @@ import { BotCheckerPage } from '../pages/BotCheckerPage'
 import { AutoMsgPage } from '../pages/AutoMsgPage'
 import { CheckVcPage } from '../pages/CheckVcPage'
 import { CryptoTxPage } from '../pages/CryptoTxPage'
+import { DmLoggerPage } from '../pages/DmLoggerPage'
+import { EmojiCopierPage } from '../pages/EmojiCopierPage'
+import { GhostPingPage } from '../pages/GhostPingPage'
+import { GifForwardPage } from '../pages/GifForwardPage'
+import { GuildTagPage } from '../pages/GuildTagPage'
+import { UserSearchPage } from '../pages/UserSearchPage'
+import { GetProfilePage } from '../pages/GetProfilePage'
 
 export function Shell(): ReactNode {
   const { route, settings, updateSettings } = useApp()
@@ -103,6 +110,13 @@ export function Shell(): ReactNode {
   else if (route === 'automsg') page = <AutoMsgPage />
   else if (route === 'checkvc') page = <CheckVcPage />
   else if (route === 'cryptotx') page = <CryptoTxPage />
+  else if (route === 'dmlogger') page = <DmLoggerPage />
+  else if (route === 'emojicopier') page = <EmojiCopierPage />
+  else if (route === 'ghostping') page = <GhostPingPage />
+  else if (route === 'gifforward') page = <GifForwardPage />
+  else if (route === 'guildtag') page = <GuildTagPage />
+  else if (route === 'usersearch') page = <UserSearchPage />
+  else if (route === 'getprofile') page = <GetProfilePage />
   else if (route === 'tickets') page = <Tickets />
   else if (route === 'notifications') page = <Notifications />
   else if (route === 'jsonstudio') page = <JsonStudio />

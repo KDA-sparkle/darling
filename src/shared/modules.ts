@@ -43,6 +43,13 @@ export type ModuleId =
   | 'automsg'
   | 'checkvc'
   | 'cryptotx'
+  | 'dmlogger'
+  | 'emojicopier'
+  | 'ghostping'
+  | 'gifforward'
+  | 'guildtag'
+  | 'usersearch'
+  | 'getprofile'
 
 export type ModuleGroup =
   | 'presence'
@@ -450,6 +457,76 @@ export const MODULES: ModuleMeta[] = [
     group: 'tools',
     needsToken: false,
     origin: 'universal tx checker',
+    status: 'ready'
+  },
+  {
+    id: 'dmlogger',
+    nameKey: 'mod.dmlogger.name',
+    descKey: 'mod.dmlogger.desc',
+    icon: 'Inbox',
+    group: 'comms',
+    needsToken: true,
+    origin: 'DMLogger',
+    status: 'ready'
+  },
+  {
+    id: 'emojicopier',
+    nameKey: 'mod.emojicopier.name',
+    descKey: 'mod.emojicopier.desc',
+    icon: 'Copy',
+    group: 'server',
+    needsToken: true,
+    origin: 'emoji copier',
+    status: 'ready'
+  },
+  {
+    id: 'ghostping',
+    nameKey: 'mod.ghostping.name',
+    descKey: 'mod.ghostping.desc',
+    icon: 'Ghost',
+    group: 'alerts',
+    needsToken: true,
+    origin: 'GhostPingLogger',
+    status: 'ready'
+  },
+  {
+    id: 'gifforward',
+    nameKey: 'mod.gifforward.name',
+    descKey: 'mod.gifforward.desc',
+    icon: 'Film',
+    group: 'automation',
+    needsToken: true,
+    origin: 'GifForwarder',
+    status: 'ready'
+  },
+  {
+    id: 'guildtag',
+    nameKey: 'mod.guildtag.name',
+    descKey: 'mod.guildtag.desc',
+    icon: 'Tag',
+    group: 'presence',
+    needsToken: true,
+    origin: 'guildtagchanger',
+    status: 'ready'
+  },
+  {
+    id: 'usersearch',
+    nameKey: 'mod.usersearch.name',
+    descKey: 'mod.usersearch.desc',
+    icon: 'UserSearch',
+    group: 'tools',
+    needsToken: true,
+    origin: 'global user search',
+    status: 'ready'
+  },
+  {
+    id: 'getprofile',
+    nameKey: 'mod.getprofile.name',
+    descKey: 'mod.getprofile.desc',
+    icon: 'ImageDown',
+    group: 'tools',
+    needsToken: true,
+    origin: 'Get Profile',
     status: 'ready'
   },
   {

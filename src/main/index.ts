@@ -42,6 +42,13 @@ import { setupBotChecker } from './modules/botchecker'
 import { setupAutoMsg } from './modules/automsg'
 import { setupCheckVc } from './modules/checkvc'
 import { setupCryptoTx } from './modules/cryptotx'
+import { setupDmLogger } from './modules/dmlogger'
+import { setupEmojiCopier } from './modules/emojicopier'
+import { setupGhostPing } from './modules/ghostping'
+import { setupGifForward } from './modules/gifforward'
+import { setupGuildTag } from './modules/guildtag'
+import { setupUserSearch } from './modules/usersearch'
+import { setupGetProfile } from './modules/getprofile'
 import { setupUpdater } from './updater'
 import { setupTokenLogin } from './token-login'
 
@@ -82,6 +89,13 @@ let stopBotChecker: (() => void) | null = null
 let stopAutoMsg: (() => void) | null = null
 let stopCheckVc: (() => void) | null = null
 let stopCryptoTx: (() => void) | null = null
+let stopDmLogger: (() => void) | null = null
+let stopEmojiCopier: (() => void) | null = null
+let stopGhostPing: (() => void) | null = null
+let stopGifForward: (() => void) | null = null
+let stopGuildTag: (() => void) | null = null
+let stopUserSearch: (() => void) | null = null
+let stopGetProfile: (() => void) | null = null
 let stopUpdater: (() => void) | null = null
 let stopTokenLogin: (() => void) | null = null
 
@@ -204,6 +218,13 @@ if (!gotLock) {
     stopAutoMsg = guard('automsg', () => setupAutoMsg(() => mainWindow))
     stopCheckVc = guard('checkvc', () => setupCheckVc(() => mainWindow))
     stopCryptoTx = guard('cryptotx', () => setupCryptoTx(() => mainWindow))
+    stopDmLogger = guard('dmlogger', () => setupDmLogger(() => mainWindow))
+    stopEmojiCopier = guard('emojicopier', () => setupEmojiCopier(() => mainWindow))
+    stopGhostPing = guard('ghostping', () => setupGhostPing(() => mainWindow))
+    stopGifForward = guard('gifforward', () => setupGifForward(() => mainWindow))
+    stopGuildTag = guard('guildtag', () => setupGuildTag(() => mainWindow))
+    stopUserSearch = guard('usersearch', () => setupUserSearch(() => mainWindow))
+    stopGetProfile = guard('getprofile', () => setupGetProfile(() => mainWindow))
     stopUpdater = guard('updater', () => setupUpdater(() => mainWindow))
     stopTokenLogin = guard('tokenlogin', () => setupTokenLogin(() => mainWindow))
     logStep('modules ready, creating window')
@@ -252,6 +273,13 @@ if (!gotLock) {
     stopAutoMsg?.()
     stopCheckVc?.()
     stopCryptoTx?.()
+    stopDmLogger?.()
+    stopEmojiCopier?.()
+    stopGhostPing?.()
+    stopGifForward?.()
+    stopGuildTag?.()
+    stopUserSearch?.()
+    stopGetProfile?.()
     stopUpdater?.()
     stopTokenLogin?.()
   })

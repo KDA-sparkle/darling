@@ -32,6 +32,13 @@ import type { BcApi } from '@shared/botchecker'
 import type { AmApi } from '@shared/automsg'
 import type { CvApi } from '@shared/checkvc'
 import type { CxApi } from '@shared/cryptotx'
+import type { DlApi } from '@shared/dmlogger'
+import type { EcApi } from '@shared/emojicopier'
+import type { GpApi } from '@shared/ghostping'
+import type { GfApi } from '@shared/gifforward'
+import type { GtApi } from '@shared/guildtag'
+import type { UsApi } from '@shared/usersearch'
+import type { PfApi } from '@shared/getprofile'
 import type { UpApi } from '@shared/updater'
 
 declare global {
@@ -70,6 +77,13 @@ declare global {
     automsg: AmApi
     checkvc: CvApi
     cryptotx: CxApi
+    dmlogger: DlApi
+    emojicopier: EcApi
+    ghostping: GpApi
+    gifforward: GfApi
+    guildtag: GtApi
+    usersearch: UsApi
+    getprofile: PfApi
     updater: UpApi
   }
 }

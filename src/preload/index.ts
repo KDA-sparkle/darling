@@ -36,6 +36,13 @@ import { BC, type BcApi, type BcState } from '@shared/botchecker'
 import { AM, type AmApi, type AmState } from '@shared/automsg'
 import { CV, type CvApi, type CvState } from '@shared/checkvc'
 import { CX, type CxApi, type CxState } from '@shared/cryptotx'
+import { DL, type DlApi, type DlState } from '@shared/dmlogger'
+import { EC, type EcApi, type EcState } from '@shared/emojicopier'
+import { GP, type GpApi, type GpState } from '@shared/ghostping'
+import { GF, type GfApi, type GfState } from '@shared/gifforward'
+import { GT, type GtApi, type GtState } from '@shared/guildtag'
+import { US, type UsApi, type UsState } from '@shared/usersearch'
+import { PF, type PfApi, type PfState } from '@shared/getprofile'
 import { UP, type UpApi, type UpState } from '@shared/updater'
 import type { Api as TrackerApi, InvokeChannel, PushChannel } from '@tracker-shared/ipc'
 
@@ -647,6 +654,128 @@ const cryptotx: CxApi = {
   }
 }
 safeExpose('cryptotx', cryptotx)
+
+// ------------------------------------------- DM Logger module bridge
+const dmlogger: DlApi = {
+  getState: () => ipcRenderer.invoke(DL.getState),
+  setAccount: (id) => ipcRenderer.invoke(DL.setAccount, id),
+  setConfig: (patch) => ipcRenderer.invoke(DL.setConfig, patch),
+  connect: () => ipcRenderer.invoke(DL.connect),
+  disconnect: () => ipcRenderer.invoke(DL.disconnect),
+  test: () => ipcRenderer.invoke(DL.test),
+  clearLog: () => ipcRenderer.invoke(DL.clearLog),
+  onEvent: (cb) => {
+    const handler = (_e: IpcRendererEvent, s: DlState): void => cb(s)
+    ipcRenderer.on(DL.event, handler)
+    return () => ipcRenderer.removeListener(DL.event, handler)
+  }
+}
+safeExpose('dmlogger', dmlogger)
+
+// ------------------------------------------- Emoji Copier module bridge
+const emojicopier: EcApi = {
+  getState: () => ipcRenderer.invoke(EC.getState),
+  setAccount: (id) => ipcRenderer.invoke(EC.setAccount, id),
+  connect: () => ipcRenderer.invoke(EC.connect),
+  disconnect: () => ipcRenderer.invoke(EC.disconnect),
+  copy: (opts) => ipcRenderer.invoke(EC.copy, opts),
+  cancel: () => ipcRenderer.invoke(EC.cancel),
+  clearLog: () => ipcRenderer.invoke(EC.clearLog),
+  onEvent: (cb) => {
+    const handler = (_e: IpcRendererEvent, s: EcState): void => cb(s)
+    ipcRenderer.on(EC.event, handler)
+    return () => ipcRenderer.removeListener(EC.event, handler)
+  }
+}
+safeExpose('emojicopier', emojicopier)
+
+// ------------------------------------------- Ghost Ping Logger module bridge
+const ghostping: GpApi = {
+  getState: () => ipcRenderer.invoke(GP.getState),
+  setAccount: (id) => ipcRenderer.invoke(GP.setAccount, id),
+  setConfig: (patch) => ipcRenderer.invoke(GP.setConfig, patch),
+  connect: () => ipcRenderer.invoke(GP.connect),
+  disconnect: () => ipcRenderer.invoke(GP.disconnect),
+  test: () => ipcRenderer.invoke(GP.test),
+  clearLog: () => ipcRenderer.invoke(GP.clearLog),
+  onEvent: (cb) => {
+    const handler = (_e: IpcRendererEvent, s: GpState): void => cb(s)
+    ipcRenderer.on(GP.event, handler)
+    return () => ipcRenderer.removeListener(GP.event, handler)
+  }
+}
+safeExpose('ghostping', ghostping)
+
+// ------------------------------------------- GIF Forwarder module bridge
+const gifforward: GfApi = {
+  getState: () => ipcRenderer.invoke(GF.getState),
+  setAccount: (id) => ipcRenderer.invoke(GF.setAccount, id),
+  setConfig: (patch) => ipcRenderer.invoke(GF.setConfig, patch),
+  connect: () => ipcRenderer.invoke(GF.connect),
+  disconnect: () => ipcRenderer.invoke(GF.disconnect),
+  addIgnore: (channelId) => ipcRenderer.invoke(GF.addIgnore, channelId),
+  removeIgnore: (channelId) => ipcRenderer.invoke(GF.removeIgnore, channelId),
+  clearLog: () => ipcRenderer.invoke(GF.clearLog),
+  onEvent: (cb) => {
+    const handler = (_e: IpcRendererEvent, s: GfState): void => cb(s)
+    ipcRenderer.on(GF.event, handler)
+    return () => ipcRenderer.removeListener(GF.event, handler)
+  }
+}
+safeExpose('gifforward', gifforward)
+
+// ------------------------------------------- Guild Tag Changer module bridge
+const guildtag: GtApi = {
+  getState: () => ipcRenderer.invoke(GT.getState),
+  setAccount: (id) => ipcRenderer.invoke(GT.setAccount, id),
+  setConfig: (patch) => ipcRenderer.invoke(GT.setConfig, patch),
+  connect: () => ipcRenderer.invoke(GT.connect),
+  disconnect: () => ipcRenderer.invoke(GT.disconnect),
+  start: () => ipcRenderer.invoke(GT.start),
+  stop: () => ipcRenderer.invoke(GT.stop),
+  applyNow: (index) => ipcRenderer.invoke(GT.applyNow, index),
+  clearLog: () => ipcRenderer.invoke(GT.clearLog),
+  onEvent: (cb) => {
+    const handler = (_e: IpcRendererEvent, s: GtState): void => cb(s)
+    ipcRenderer.on(GT.event, handler)
+    return () => ipcRenderer.removeListener(GT.event, handler)
+  }
+}
+safeExpose('guildtag', guildtag)
+
+// ------------------------------------------- Global User Search module bridge
+const usersearch: UsApi = {
+  getState: () => ipcRenderer.invoke(US.getState),
+  setAccount: (id) => ipcRenderer.invoke(US.setAccount, id),
+  connect: () => ipcRenderer.invoke(US.connect),
+  disconnect: () => ipcRenderer.invoke(US.disconnect),
+  search: (userId) => ipcRenderer.invoke(US.search, userId),
+  clearLog: () => ipcRenderer.invoke(US.clearLog),
+  onEvent: (cb) => {
+    const handler = (_e: IpcRendererEvent, s: UsState): void => cb(s)
+    ipcRenderer.on(US.event, handler)
+    return () => ipcRenderer.removeListener(US.event, handler)
+  }
+}
+safeExpose('usersearch', usersearch)
+
+// ------------------------------------------- Get Profile module bridge
+const getprofile: PfApi = {
+  getState: () => ipcRenderer.invoke(PF.getState),
+  setAccount: (id) => ipcRenderer.invoke(PF.setAccount, id),
+  setConfig: (patch) => ipcRenderer.invoke(PF.setConfig, patch),
+  connect: () => ipcRenderer.invoke(PF.connect),
+  disconnect: () => ipcRenderer.invoke(PF.disconnect),
+  render: (userId) => ipcRenderer.invoke(PF.render, userId),
+  reveal: () => ipcRenderer.invoke(PF.reveal),
+  clearLog: () => ipcRenderer.invoke(PF.clearLog),
+  onEvent: (cb) => {
+    const handler = (_e: IpcRendererEvent, s: PfState): void => cb(s)
+    ipcRenderer.on(PF.event, handler)
+    return () => ipcRenderer.removeListener(PF.event, handler)
+  }
+}
+safeExpose('getprofile', getprofile)
 
 // ------------------------------------------- Discord Checker module bridge
 const checker: CkApi = {

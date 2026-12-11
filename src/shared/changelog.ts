@@ -16,6 +16,19 @@ export interface ChangeEntry {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '0.65.0',
+    date: '2026-12-11',
+    items: [
+      { kind: 'feat', fr: 'Nouveau module DM Logger : recopie tes MP reçus (et les messages supprimés ou édités) vers un webhook Discord.', en: 'New DM Logger module: mirrors your incoming DMs (plus deleted and edited messages) to a Discord webhook.' },
+      { kind: 'feat', fr: 'Nouveau module Emoji Copier : copie les emojis personnalisés d’un serveur vers un autre où tu peux les gérer, avec filtre statiques/animés et barre de progression.', en: 'New Emoji Copier module: copies custom emojis from one server to another where you can manage them, with a static/animated filter and a progress bar.' },
+      { kind: 'feat', fr: 'Nouveau module Ghost Ping Logger : quand une mention qui te concernait est supprimée, envoie une alerte vers un webhook.', en: 'New Ghost Ping Logger module: when a mention aimed at you is deleted, sends an alert to a webhook.' },
+      { kind: 'feat', fr: 'Nouveau module GIF Forwarder : transfère automatiquement les GIF (tenor, giphy, .gif) vers un salon choisi, avec liste de salons ignorés.', en: 'New GIF Forwarder module: auto-forwards GIFs (tenor, giphy, .gif) to a chosen channel, with an ignored-channels list.' },
+      { kind: 'feat', fr: 'Nouveau module Guild Tag Changer : fait tourner ton tag de serveur actif dans une liste, sur un minuteur, avec application manuelle.', en: 'New Guild Tag Changer module: rotates your active server tag through a list on a timer, with manual apply.' },
+      { kind: 'feat', fr: 'Nouveau module Global User Search : cherche n’importe quel utilisateur par ID et affiche son profil public (bannière, badges, couleurs, bio, âge du compte).', en: 'New Global User Search module: looks up any user by ID and shows their public profile (banner, badges, colors, bio, account age).' },
+      { kind: 'feat', fr: 'Nouveau module Get Profile : rend le profil d’un utilisateur en carte PNG (bannière, avatar, badges, bio, date). Image statique.', en: 'New Get Profile module: renders a user profile as a PNG card (banner, avatar, badges, bio, date). Static image.' }
+    ]
+  },
+  {
     version: '0.64.0',
     date: '2026-12-11',
     items: [
