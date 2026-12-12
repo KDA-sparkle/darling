@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '0.69.1',
+    date: '2026-12-12',
+    items: [
+      { kind: 'fix', fr: 'Le panneau Selfbot a maintenant son propre raccourci en haut du menu, juste sous Accueil, au lieu d’être rangé dans le groupe Outils.', en: 'The Selfbot panel now has its own shortcut at the top of the menu, right under Home, instead of being tucked inside the Tools group.' }
+    ]
+  },
+  {
     version: '0.69.0',
     date: '2026-12-12',
     items: [

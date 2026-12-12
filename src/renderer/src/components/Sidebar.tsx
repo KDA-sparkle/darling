@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { ChevronDown, Home, Settings as SettingsIcon, Star, BookOpen } from 'lucide-react'
+import { ChevronDown, Home, Settings as SettingsIcon, Star, BookOpen, PlugZap } from 'lucide-react'
 import { cx } from '../lib/format'
 import { useApp } from '../lib/store'
 import {
@@ -80,7 +80,9 @@ function Item({
 export function Sidebar({ collapsed }: { collapsed: boolean }): ReactNode {
   const { t, route, navigate, yandere, settings, updateSettings } = useApp()
 
-  const shown = visibleModules(settings.hiddenModules, settings.moduleOrder)
+  // The Selfbot hub is a top-level destination (like Home), not a module card
+  // inside a group, so it is excluded from the grouped list below.
+  const shown = visibleModules(settings.hiddenModules, settings.moduleOrder).filter((m) => m.id !== 'selfbot')
   const pinnedIds = settings.pinnedModules.filter((id) => shown.some((m) => m.id === id))
   const pinnedSet = new Set(pinnedIds)
 
@@ -139,6 +141,13 @@ export function Sidebar({ collapsed }: { collapsed: boolean }): ReactNode {
         icon={<Home className="size-[18px]" />}
         label={t('nav.dashboard')}
         onClick={() => navigate('dashboard')}
+      />
+      <Item
+        active={route === 'selfbot'}
+        collapsed={collapsed}
+        icon={<PlugZap className="size-[18px]" />}
+        label={t('mod.selfbot.name')}
+        onClick={() => navigate('selfbot')}
       />
 
       <div className="mt-1 flex-1 space-y-2 overflow-y-auto">
