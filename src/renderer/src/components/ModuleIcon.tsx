@@ -52,6 +52,14 @@ import {
   ScrollText,
   Wallet,
   Webhook,
+  Gauge,
+  Siren,
+  Gavel,
+  Footprints,
+  Rss,
+  SmilePlus,
+  Clock,
+  Keyboard,
   type LucideIcon
 } from 'lucide-react'
 
@@ -107,7 +115,15 @@ const MAP: Record<string, LucideIcon> = {
   ScrollText,
   Wallet,
   UserSearch,
-  Webhook
+  Webhook,
+  Gauge,
+  Siren,
+  Gavel,
+  Footprints,
+  Rss,
+  SmilePlus,
+  Clock,
+  Keyboard
 }
 
 export function ModuleIcon({

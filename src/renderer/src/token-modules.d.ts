@@ -46,6 +46,14 @@ import type { SdApi } from '@shared/scamdetector'
 import type { StApi } from '@shared/statustracker'
 import type { PtApi } from '@shared/profiletracker'
 import type { MlApi } from '@shared/msglogger'
+import type { SpdApi } from '@shared/speedtest'
+import type { HpApi } from '@shared/honeypot'
+import type { TbApi } from '@shared/transferbans'
+import type { UatApi } from '@shared/useractivity'
+import type { SavApi } from '@shared/serveractivity'
+import type { RlApi } from '@shared/reactlogger'
+import type { TstApi } from '@shared/timedstatus'
+import type { TypApi } from '@shared/typingsim'
 import type { UpApi } from '@shared/updater'
 
 declare global {
@@ -98,6 +106,14 @@ declare global {
     statustracker: StApi
     profiletracker: PtApi
     msglogger: MlApi
+    speedtest: SpdApi
+    honeypot: HpApi
+    transferbans: TbApi
+    useractivity: UatApi
+    serveractivity: SavApi
+    reactlogger: RlApi
+    timedstatus: TstApi
+    typingsim: TypApi
     updater: UpApi
   }
 }

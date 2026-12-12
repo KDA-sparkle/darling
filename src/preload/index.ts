@@ -50,6 +50,14 @@ import { SD, type SdApi, type SdState } from '@shared/scamdetector'
 import { ST, type StApi, type StState } from '@shared/statustracker'
 import { PT, type PtApi, type PtState } from '@shared/profiletracker'
 import { ML, type MlApi, type MlState } from '@shared/msglogger'
+import { SPD, type SpdApi, type SpdState } from '@shared/speedtest'
+import { HP, type HpApi, type HpState } from '@shared/honeypot'
+import { TB, type TbApi, type TbState } from '@shared/transferbans'
+import { UAT, type UatApi, type UatState } from '@shared/useractivity'
+import { SAV, type SavApi, type SavState } from '@shared/serveractivity'
+import { RL, type RlApi, type RlState } from '@shared/reactlogger'
+import { TST, type TstApi, type TstState } from '@shared/timedstatus'
+import { TYP, type TypApi, type TypState } from '@shared/typingsim'
 import { UP, type UpApi, type UpState } from '@shared/updater'
 import type { Api as TrackerApi, InvokeChannel, PushChannel } from '@tracker-shared/ipc'
 
@@ -895,6 +903,152 @@ const msglogger: MlApi = {
   }
 }
 safeExpose('msglogger', msglogger)
+
+// ------------------------------------------- Speedtest module bridge
+const speedtest: SpdApi = {
+  getState: () => ipcRenderer.invoke(SPD.getState),
+  run: () => ipcRenderer.invoke(SPD.run),
+  cancel: () => ipcRenderer.invoke(SPD.cancel),
+  clearLog: () => ipcRenderer.invoke(SPD.clearLog),
+  onEvent: (cb) => {
+    const handler = (_e: IpcRendererEvent, s: SpdState): void => cb(s)
+    ipcRenderer.on(SPD.event, handler)
+    return () => ipcRenderer.removeListener(SPD.event, handler)
+  }
+}
+safeExpose('speedtest', speedtest)
+
+// ------------------------------------------- Honeypot module bridge
+const honeypot: HpApi = {
+  getState: () => ipcRenderer.invoke(HP.getState),
+  setAccount: (id) => ipcRenderer.invoke(HP.setAccount, id),
+  setConfig: (patch) => ipcRenderer.invoke(HP.setConfig, patch),
+  connect: () => ipcRenderer.invoke(HP.connect),
+  disconnect: () => ipcRenderer.invoke(HP.disconnect),
+  addChannel: (channelId) => ipcRenderer.invoke(HP.addChannel, channelId),
+  removeChannel: (channelId) => ipcRenderer.invoke(HP.removeChannel, channelId),
+  test: () => ipcRenderer.invoke(HP.test),
+  clearIncidents: () => ipcRenderer.invoke(HP.clearIncidents),
+  clearLog: () => ipcRenderer.invoke(HP.clearLog),
+  onEvent: (cb) => {
+    const handler = (_e: IpcRendererEvent, s: HpState): void => cb(s)
+    ipcRenderer.on(HP.event, handler)
+    return () => ipcRenderer.removeListener(HP.event, handler)
+  }
+}
+safeExpose('honeypot', honeypot)
+
+// ------------------------------------------- Transfer Bans module bridge
+const transferbans: TbApi = {
+  getState: () => ipcRenderer.invoke(TB.getState),
+  setAccount: (id) => ipcRenderer.invoke(TB.setAccount, id),
+  connect: () => ipcRenderer.invoke(TB.connect),
+  disconnect: () => ipcRenderer.invoke(TB.disconnect),
+  refresh: () => ipcRenderer.invoke(TB.refresh),
+  transfer: (sourceId, targetId) => ipcRenderer.invoke(TB.transfer, sourceId, targetId),
+  cancel: () => ipcRenderer.invoke(TB.cancel),
+  clearLog: () => ipcRenderer.invoke(TB.clearLog),
+  onEvent: (cb) => {
+    const handler = (_e: IpcRendererEvent, s: TbState): void => cb(s)
+    ipcRenderer.on(TB.event, handler)
+    return () => ipcRenderer.removeListener(TB.event, handler)
+  }
+}
+safeExpose('transferbans', transferbans)
+
+// ------------------------------------------- User Activity Tracker module bridge
+const useractivity: UatApi = {
+  getState: () => ipcRenderer.invoke(UAT.getState),
+  setAccount: (id) => ipcRenderer.invoke(UAT.setAccount, id),
+  setConfig: (patch) => ipcRenderer.invoke(UAT.setConfig, patch),
+  connect: () => ipcRenderer.invoke(UAT.connect),
+  disconnect: () => ipcRenderer.invoke(UAT.disconnect),
+  addTarget: (userId) => ipcRenderer.invoke(UAT.addTarget, userId),
+  removeTarget: (userId) => ipcRenderer.invoke(UAT.removeTarget, userId),
+  test: () => ipcRenderer.invoke(UAT.test),
+  clearFeed: () => ipcRenderer.invoke(UAT.clearFeed),
+  clearLog: () => ipcRenderer.invoke(UAT.clearLog),
+  onEvent: (cb) => {
+    const handler = (_e: IpcRendererEvent, s: UatState): void => cb(s)
+    ipcRenderer.on(UAT.event, handler)
+    return () => ipcRenderer.removeListener(UAT.event, handler)
+  }
+}
+safeExpose('useractivity', useractivity)
+
+// ------------------------------------------- Server Activity Viewer module bridge
+const serveractivity: SavApi = {
+  getState: () => ipcRenderer.invoke(SAV.getState),
+  setAccount: (id) => ipcRenderer.invoke(SAV.setAccount, id),
+  setConfig: (patch) => ipcRenderer.invoke(SAV.setConfig, patch),
+  connect: () => ipcRenderer.invoke(SAV.connect),
+  disconnect: () => ipcRenderer.invoke(SAV.disconnect),
+  refresh: () => ipcRenderer.invoke(SAV.refresh),
+  test: () => ipcRenderer.invoke(SAV.test),
+  clearFeed: () => ipcRenderer.invoke(SAV.clearFeed),
+  clearLog: () => ipcRenderer.invoke(SAV.clearLog),
+  onEvent: (cb) => {
+    const handler = (_e: IpcRendererEvent, s: SavState): void => cb(s)
+    ipcRenderer.on(SAV.event, handler)
+    return () => ipcRenderer.removeListener(SAV.event, handler)
+  }
+}
+safeExpose('serveractivity', serveractivity)
+
+// ------------------------------------------- Reaction Logger module bridge
+const reactlogger: RlApi = {
+  getState: () => ipcRenderer.invoke(RL.getState),
+  setAccount: (id) => ipcRenderer.invoke(RL.setAccount, id),
+  setConfig: (patch) => ipcRenderer.invoke(RL.setConfig, patch),
+  connect: () => ipcRenderer.invoke(RL.connect),
+  disconnect: () => ipcRenderer.invoke(RL.disconnect),
+  addChannel: (channelId) => ipcRenderer.invoke(RL.addChannel, channelId),
+  removeChannel: (channelId) => ipcRenderer.invoke(RL.removeChannel, channelId),
+  test: () => ipcRenderer.invoke(RL.test),
+  clearFeed: () => ipcRenderer.invoke(RL.clearFeed),
+  clearLog: () => ipcRenderer.invoke(RL.clearLog),
+  onEvent: (cb) => {
+    const handler = (_e: IpcRendererEvent, s: RlState): void => cb(s)
+    ipcRenderer.on(RL.event, handler)
+    return () => ipcRenderer.removeListener(RL.event, handler)
+  }
+}
+safeExpose('reactlogger', reactlogger)
+
+// ------------------------------------------- Timed Status module bridge
+const timedstatus: TstApi = {
+  getState: () => ipcRenderer.invoke(TST.getState),
+  setAccount: (id) => ipcRenderer.invoke(TST.setAccount, id),
+  setConfig: (patch) => ipcRenderer.invoke(TST.setConfig, patch),
+  connect: () => ipcRenderer.invoke(TST.connect),
+  disconnect: () => ipcRenderer.invoke(TST.disconnect),
+  addRule: (rule) => ipcRenderer.invoke(TST.addRule, rule),
+  removeRule: (id) => ipcRenderer.invoke(TST.removeRule, id),
+  clearLog: () => ipcRenderer.invoke(TST.clearLog),
+  onEvent: (cb) => {
+    const handler = (_e: IpcRendererEvent, s: TstState): void => cb(s)
+    ipcRenderer.on(TST.event, handler)
+    return () => ipcRenderer.removeListener(TST.event, handler)
+  }
+}
+safeExpose('timedstatus', timedstatus)
+
+// ------------------------------------------- Typing Simulator module bridge
+const typingsim: TypApi = {
+  getState: () => ipcRenderer.invoke(TYP.getState),
+  setAccount: (id) => ipcRenderer.invoke(TYP.setAccount, id),
+  connect: () => ipcRenderer.invoke(TYP.connect),
+  disconnect: () => ipcRenderer.invoke(TYP.disconnect),
+  start: (channelId, seconds) => ipcRenderer.invoke(TYP.start, channelId, seconds),
+  stop: () => ipcRenderer.invoke(TYP.stop),
+  clearLog: () => ipcRenderer.invoke(TYP.clearLog),
+  onEvent: (cb) => {
+    const handler = (_e: IpcRendererEvent, s: TypState): void => cb(s)
+    ipcRenderer.on(TYP.event, handler)
+    return () => ipcRenderer.removeListener(TYP.event, handler)
+  }
+}
+safeExpose('typingsim', typingsim)
 
 // ------------------------------------------- Discord Checker module bridge
 const checker: CkApi = {

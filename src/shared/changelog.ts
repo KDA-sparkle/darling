@@ -16,6 +16,20 @@ export interface ChangeEntry {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '0.67.0',
+    date: '2026-12-12',
+    items: [
+      { kind: 'feat', fr: 'Nouveau module Speedtest : mesure ping, gigue, débit descendant et montant via les serveurs ouverts de Cloudflare. Sans compte.', en: 'New Speedtest module: measures ping, jitter, download and upload speed via Cloudflare’s open servers. No account.' },
+      { kind: 'feat', fr: 'Nouveau module Honeypot : surveille des salons appâts et sanctionne (journal, suppression, exclusion, expulsion, ban) les non-autorisés qui y écrivent, avec exemptions par rôle/utilisateur.', en: 'New Honeypot module: watches bait channels and punishes (log, delete, timeout, kick, ban) non-whitelisted members who post in them, with role/user exemptions.' },
+      { kind: 'feat', fr: 'Nouveau module Transfert de bans : recopie tous les bannissements d’un serveur source vers un serveur cible, avec barre de progression.', en: 'New Transfer Bans module: copies every ban from a source server to a target server, with a progress bar.' },
+      { kind: 'feat', fr: 'Nouveau module Suivi d’activité (utilisateur) : journalise messages, éditions, suppressions, réactions et vocal d’utilisateurs choisis, avec serveurs exclus et webhook en option.', en: 'New User Activity Tracker module: logs messages, edits, deletes, reactions and voice of chosen users, with excluded servers and an optional webhook.' },
+      { kind: 'feat', fr: 'Nouveau module Activité du serveur : flux en direct d’un serveur choisi (arrivées, départs, bans, messages, salons, rôles).', en: 'New Server Activity Viewer module: live feed of a chosen server (joins, leaves, bans, messages, channels, roles).' },
+      { kind: 'feat', fr: 'Nouveau module Journal des réactions : note qui réagit et avec quoi, partout ou dans des salons choisis, retraits inclus en option.', en: 'New Reaction Logger module: notes who reacts and with what, everywhere or in chosen channels, optionally including removals.' },
+      { kind: 'feat', fr: 'Nouveau module Statut programmé : fait tourner ta présence (en ligne, inactif, ne pas déranger, invisible) selon des plages horaires.', en: 'New Timed Status module: rotates your presence (online, idle, do-not-disturb, invisible) by time-of-day ranges.' },
+      { kind: 'feat', fr: 'Nouveau module Simulateur de frappe : maintient l’indicateur « écrit… » dans un salon, pour une durée ou sans limite.', en: 'New Typing Simulator module: keeps the "typing…" indicator alive in a channel, for a set time or without limit.' }
+    ]
+  },
+  {
     version: '0.66.0',
     date: '2026-12-11',
     items: [

@@ -57,6 +57,14 @@ export type ModuleId =
   | 'statustracker'
   | 'profiletracker'
   | 'msglogger'
+  | 'speedtest'
+  | 'honeypot'
+  | 'transferbans'
+  | 'useractivity'
+  | 'serveractivity'
+  | 'reactlogger'
+  | 'timedstatus'
+  | 'typingsim'
 
 export type ModuleGroup =
   | 'presence'
@@ -604,6 +612,86 @@ export const MODULES: ModuleMeta[] = [
     group: 'comms',
     needsToken: true,
     origin: 'Message Logger',
+    status: 'ready'
+  },
+  {
+    id: 'speedtest',
+    nameKey: 'mod.speedtest.name',
+    descKey: 'mod.speedtest.desc',
+    icon: 'Gauge',
+    group: 'tools',
+    needsToken: false,
+    origin: 'Speedtest',
+    status: 'ready'
+  },
+  {
+    id: 'honeypot',
+    nameKey: 'mod.honeypot.name',
+    descKey: 'mod.honeypot.desc',
+    icon: 'Siren',
+    group: 'alerts',
+    needsToken: true,
+    origin: 'Honeypot',
+    status: 'ready'
+  },
+  {
+    id: 'transferbans',
+    nameKey: 'mod.transferbans.name',
+    descKey: 'mod.transferbans.desc',
+    icon: 'Gavel',
+    group: 'server',
+    needsToken: true,
+    origin: 'Transfer Bans',
+    status: 'ready'
+  },
+  {
+    id: 'useractivity',
+    nameKey: 'mod.useractivity.name',
+    descKey: 'mod.useractivity.desc',
+    icon: 'Footprints',
+    group: 'alerts',
+    needsToken: true,
+    origin: 'User Activity Tracker',
+    status: 'ready'
+  },
+  {
+    id: 'serveractivity',
+    nameKey: 'mod.serveractivity.name',
+    descKey: 'mod.serveractivity.desc',
+    icon: 'Rss',
+    group: 'alerts',
+    needsToken: true,
+    origin: 'Server Activity Viewer',
+    status: 'ready'
+  },
+  {
+    id: 'reactlogger',
+    nameKey: 'mod.reactlogger.name',
+    descKey: 'mod.reactlogger.desc',
+    icon: 'SmilePlus',
+    group: 'alerts',
+    needsToken: true,
+    origin: 'Reaction Logger',
+    status: 'ready'
+  },
+  {
+    id: 'timedstatus',
+    nameKey: 'mod.timedstatus.name',
+    descKey: 'mod.timedstatus.desc',
+    icon: 'Clock',
+    group: 'presence',
+    needsToken: true,
+    origin: 'Timed Status',
+    status: 'ready'
+  },
+  {
+    id: 'typingsim',
+    nameKey: 'mod.typingsim.name',
+    descKey: 'mod.typingsim.desc',
+    icon: 'Keyboard',
+    group: 'tools',
+    needsToken: true,
+    origin: 'Typing Simulator',
     status: 'ready'
   },
   {

@@ -56,6 +56,14 @@ import { setupScamDetector } from './modules/scamdetector'
 import { setupStatusTracker } from './modules/statustracker'
 import { setupProfileTracker } from './modules/profiletracker'
 import { setupMsgLogger } from './modules/msglogger'
+import { setupSpeedtest } from './modules/speedtest'
+import { setupHoneypot } from './modules/honeypot'
+import { setupTransferBans } from './modules/transferbans'
+import { setupUserActivity } from './modules/useractivity'
+import { setupServerActivity } from './modules/serveractivity'
+import { setupReactLogger } from './modules/reactlogger'
+import { setupTimedStatus } from './modules/timedstatus'
+import { setupTypingSim } from './modules/typingsim'
 import { setupUpdater } from './updater'
 import { setupTokenLogin } from './token-login'
 
@@ -110,6 +118,14 @@ let stopScamDetector: (() => void) | null = null
 let stopStatusTracker: (() => void) | null = null
 let stopProfileTracker: (() => void) | null = null
 let stopMsgLogger: (() => void) | null = null
+let stopSpeedtest: (() => void) | null = null
+let stopHoneypot: (() => void) | null = null
+let stopTransferBans: (() => void) | null = null
+let stopUserActivity: (() => void) | null = null
+let stopServerActivity: (() => void) | null = null
+let stopReactLogger: (() => void) | null = null
+let stopTimedStatus: (() => void) | null = null
+let stopTypingSim: (() => void) | null = null
 let stopUpdater: (() => void) | null = null
 let stopTokenLogin: (() => void) | null = null
 
@@ -246,6 +262,14 @@ if (!gotLock) {
     stopStatusTracker = guard('statustracker', () => setupStatusTracker(() => mainWindow))
     stopProfileTracker = guard('profiletracker', () => setupProfileTracker(() => mainWindow))
     stopMsgLogger = guard('msglogger', () => setupMsgLogger(() => mainWindow))
+    stopSpeedtest = guard('speedtest', () => setupSpeedtest(() => mainWindow))
+    stopHoneypot = guard('honeypot', () => setupHoneypot(() => mainWindow))
+    stopTransferBans = guard('transferbans', () => setupTransferBans(() => mainWindow))
+    stopUserActivity = guard('useractivity', () => setupUserActivity(() => mainWindow))
+    stopServerActivity = guard('serveractivity', () => setupServerActivity(() => mainWindow))
+    stopReactLogger = guard('reactlogger', () => setupReactLogger(() => mainWindow))
+    stopTimedStatus = guard('timedstatus', () => setupTimedStatus(() => mainWindow))
+    stopTypingSim = guard('typingsim', () => setupTypingSim(() => mainWindow))
     stopUpdater = guard('updater', () => setupUpdater(() => mainWindow))
     stopTokenLogin = guard('tokenlogin', () => setupTokenLogin(() => mainWindow))
     logStep('modules ready, creating window')
@@ -308,6 +332,14 @@ if (!gotLock) {
     stopStatusTracker?.()
     stopProfileTracker?.()
     stopMsgLogger?.()
+    stopSpeedtest?.()
+    stopHoneypot?.()
+    stopTransferBans?.()
+    stopUserActivity?.()
+    stopServerActivity?.()
+    stopReactLogger?.()
+    stopTimedStatus?.()
+    stopTypingSim?.()
     stopUpdater?.()
     stopTokenLogin?.()
   })
