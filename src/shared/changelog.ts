@@ -33,8 +33,8 @@ export const UPCOMING: UpcomingItem[] = [
   },
   {
     status: 'wip',
-    fr: 'Nouveaux modules en cours de portage depuis les scripts Nighty.',
-    en: 'New modules being ported from the Nighty scripts.'
+    fr: 'Nouveaux modules en cours de portage.',
+    en: 'New modules being ported.'
   },
   {
     status: 'planned',
@@ -57,6 +57,14 @@ export function roadmapSignature(): string {
 }
 
 export const CHANGELOG: ChangeEntry[] = [
+  {
+    version: '0.69.0',
+    date: '2026-12-12',
+    items: [
+      { kind: 'feat', fr: 'Nouveau panneau Selfbot : une seule connexion par compte, partagée par tous les scripts que tu actives. Fini les connexions en double sur un même compte (moins de rate limits et de risques). Tu choisis le compte et tu allumes/éteins chaque script d’un clic ; la connexion se ferme toute seule quand plus aucun script ne l’utilise.', en: 'New Selfbot panel: a single connection per account, shared by every script you switch on. No more duplicate logins on the same account (fewer rate limits and risks). Pick the account and toggle each script on/off; the connection closes itself once no script uses it.' },
+      { kind: 'feat', fr: 'Premiers scripts branchés sur la connexion partagée : Ghost Ping, Journal des réactions et GIF Forwarder. Les autres seront ajoutés au panneau au fil des versions. Chaque script garde sa page pour les réglages détaillés.', en: 'First scripts wired to the shared connection: Ghost Ping, Reaction Logger and GIF Forwarder. The rest will be added to the panel over the coming versions. Each script keeps its own page for detailed settings.' }
+    ]
+  },
   {
     version: '0.68.0',
     date: '2026-12-12',
@@ -142,7 +150,7 @@ export const CHANGELOG: ChangeEntry[] = [
     version: '0.61.0',
     date: '2026-12-11',
     items: [
-      { kind: 'feat', fr: 'Cinq nouveaux modules portés depuis des scripts Nighty : AFK auto-réponse (répond en DM/mention quand tu es absent, pool de réponses, cooldown, statut), Auto-accept amis (accepte les demandes d’ami + DM de bienvenue), Auto DM Closer (ferme ou bloque auto les DM d’une liste), Fake Pings (faux compteur de mentions, risqué) et Account Cleaner (retirer amis, quitter serveurs/groupes, supprimer tes messages, destructif).', en: 'Five new modules ported from Nighty scripts: AFK auto-reply (replies in DM/mention while away, response pool, cooldown, status), Auto-accept friends (accepts friend requests + welcome DM), Auto DM Closer (auto-closes or blocks DMs from a list), Fake Pings (fake mention counter, risky) and Account Cleaner (remove friends, leave servers/groups, delete your messages, destructive).' }
+      { kind: 'feat', fr: 'Cinq nouveaux modules portés depuis des scripts selfbot : AFK auto-réponse (répond en DM/mention quand tu es absent, pool de réponses, cooldown, statut), Auto-accept amis (accepte les demandes d’ami + DM de bienvenue), Auto DM Closer (ferme ou bloque auto les DM d’une liste), Fake Pings (faux compteur de mentions, risqué) et Account Cleaner (retirer amis, quitter serveurs/groupes, supprimer tes messages, destructif).', en: 'Five new modules ported from selfbot scripts: AFK auto-reply (replies in DM/mention while away, response pool, cooldown, status), Auto-accept friends (accepts friend requests + welcome DM), Auto DM Closer (auto-closes or blocks DMs from a list), Fake Pings (fake mention counter, risky) and Account Cleaner (remove friends, leave servers/groups, delete your messages, destructive).' }
     ]
   },
   {

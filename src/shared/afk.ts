@@ -1,7 +1,7 @@
 // Contract for the AFK auto-reply module. Connects ONE selfbot account and,
 // while AFK is on, replies to DMs (and optionally mentions) with a random line
 // from a pool, with a per-user cooldown, an optional status change and an
-// optional webhook log. Merges the two Nighty AFK scripts.
+// optional webhook log. Merges the two source AFK scripts.
 //
 // Drives a Discord *user* token through discord.js-selfbot-v13 (ToS, ban risk)
 // → needsToken:true. Treated as the user's OWN account.

@@ -2,8 +2,9 @@ import { app, BrowserWindow, ipcMain } from 'electron'
 import { join } from 'node:path'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { RL, type RlAccountRef, type RlConfig, type RlEvent, type RlLink, type RlState } from '@shared/reactlogger'
-import { listEntries, revealEntry } from '../../vault'
+import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
+import { makeConsumer } from '../../selfbot/consumer'
 import ReactionLoggerDriver from './react.js'
 
 const flog = moduleLog('reactlogger')
@@ -12,22 +13,16 @@ const MAX_EVENTS = 80
 
 const DEFAULT_CONFIG: RlConfig = { webhookUrl: '', mode: 'all', channels: [], logRemove: false }
 
-interface StatusEvent {
-  link: RlLink
-  tag: string | null
-  error: string | null
-}
 interface LogEvent {
   level: string
   text: string
   at: number
 }
 interface DriverLike {
-  connect(token: string): Promise<{ ok: boolean; tag?: string | null; error?: string }>
-  disconnect(): void
+  useClient(client: unknown): void
+  dropClient(): void
   setConfig(patch: Partial<RlConfig>): void
   test(): Promise<{ ok: boolean; error?: string }>
-  on(event: 'status', cb: (s: StatusEvent) => void): void
   on(event: 'log', cb: (l: LogEvent) => void): void
   on(event: 'reaction', cb: (e: RlEvent) => void): void
 }
@@ -81,14 +76,6 @@ export function setupReactLogger(getWindow: () => BrowserWindow | null): () => v
     getWindow()?.webContents.send(RL.event, state())
   }
 
-  driver.on('status', (s) => {
-    link = s.link
-    tag = s.tag
-    error = s.error
-    if (s.link === 'online') flog.info(`compte connecté : ${s.tag ?? '?'}`)
-    else if (s.link === 'error') flog.error(`erreur : ${s.error ?? '?'}`)
-    push()
-  })
   driver.on('log', (l) => {
     logs = [{ level: l.level, text: l.text, at: l.at }, ...logs].slice(0, MAX_LOGS)
     push()
@@ -98,30 +85,30 @@ export function setupReactLogger(getWindow: () => BrowserWindow | null): () => v
     push()
   })
 
-  const connect = async (): Promise<void> => {
-    if (!accountId || !listEntries().some((e) => e.id === accountId)) {
-      error = 'aucun-compte'
-      link = 'error'
+  // Shared connection: this feature acquires / releases the account's single
+  // selfbot login through the hub instead of opening its own.
+  const consumer = makeConsumer({
+    id: 'reactlogger',
+    nameKey: 'mod.reactlogger.name',
+    driver,
+    getAccountId: () => accountId,
+    setAccountId: (id) => {
+      accountId = id
+      save()
+    },
+    onStatus: (l, tg, err) => {
+      link = l
+      tag = tg
+      error = err
+      if (l === 'online') flog.info(`compte connecté : ${tg ?? '?'}`)
+      else if (l === 'error') flog.error(`erreur : ${err ?? '?'}`)
       push()
-      return
     }
-    const token = revealEntry(accountId)
-    if (!token) {
-      error = 'token-introuvable'
-      link = 'error'
-      push()
-      return
-    }
-    link = 'connecting'
-    error = null
-    push()
-    await driver.connect(token)
-  }
+  })
 
   ipcMain.handle(RL.getState, (): RlState => state())
   ipcMain.handle(RL.setAccount, (_e, id: string | null): RlState => {
-    accountId = id || null
-    save()
+    consumer.setAccount(id || null)
     return state()
   })
   ipcMain.handle(RL.setConfig, (_e, patch: Partial<RlConfig>): RlState => {
@@ -132,11 +119,11 @@ export function setupReactLogger(getWindow: () => BrowserWindow | null): () => v
     return state()
   })
   ipcMain.handle(RL.connect, async (): Promise<RlState> => {
-    await connect()
+    await consumer.connect()
     return state()
   })
   ipcMain.handle(RL.disconnect, (): RlState => {
-    driver.disconnect()
+    consumer.disconnect()
     return state()
   })
   ipcMain.handle(RL.addChannel, (_e, channelId: string): RlState => {
@@ -169,7 +156,7 @@ export function setupReactLogger(getWindow: () => BrowserWindow | null): () => v
 
   return () => {
     try {
-      driver.disconnect()
+      consumer.dispose()
     } catch {
       /* noop */
     }

@@ -121,6 +121,18 @@ class ReactionLoggerDriver extends EventEmitter {
     this._remove = null
   }
 
+  // Hub mode: the shared client is handed in from outside, not created here.
+  useClient(client) {
+    this.dropClient()
+    this.client = client
+    this.attach()
+  }
+
+  dropClient() {
+    this.detach()
+    this.client = null
+  }
+
   async test() {
     if (!this.isOnline()) return { ok: false, error: 'Connecte d’abord le compte' }
     return this.postWebhook({

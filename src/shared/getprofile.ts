@@ -4,7 +4,7 @@
 //
 // Drives a Discord *user* token through discord.js-selfbot-v13 (ToS, ban risk)
 // → needsToken:true. The profile is fetched over REST with the account token.
-// Faithful note vs the Nighty original: static PNG only (no animated GIF/WebM).
+// Faithful note vs the original: static PNG only (no animated GIF/WebM).
 
 export type PfLink = 'offline' | 'connecting' | 'online' | 'error'
 

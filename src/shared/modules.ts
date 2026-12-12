@@ -65,6 +65,7 @@ export type ModuleId =
   | 'reactlogger'
   | 'timedstatus'
   | 'typingsim'
+  | 'selfbot'
 
 export type ModuleGroup =
   | 'presence'
@@ -692,6 +693,16 @@ export const MODULES: ModuleMeta[] = [
     group: 'tools',
     needsToken: true,
     origin: 'Typing Simulator',
+    status: 'ready'
+  },
+  {
+    id: 'selfbot',
+    nameKey: 'mod.selfbot.name',
+    descKey: 'mod.selfbot.desc',
+    icon: 'PlugZap',
+    group: 'tools',
+    needsToken: true,
+    origin: 'selfbot connection hub',
     status: 'ready'
   },
   {

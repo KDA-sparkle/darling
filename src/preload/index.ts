@@ -56,6 +56,7 @@ import { TB, type TbApi, type TbState } from '@shared/transferbans'
 import { UAT, type UatApi, type UatState } from '@shared/useractivity'
 import { SAV, type SavApi, type SavState } from '@shared/serveractivity'
 import { RL, type RlApi, type RlState } from '@shared/reactlogger'
+import { SB, type SbApi, type SbState } from '@shared/selfbot'
 import { TST, type TstApi, type TstState } from '@shared/timedstatus'
 import { TYP, type TypApi, type TypState } from '@shared/typingsim'
 import { UP, type UpApi, type UpState } from '@shared/updater'
@@ -1014,6 +1015,18 @@ const reactlogger: RlApi = {
   }
 }
 safeExpose('reactlogger', reactlogger)
+
+const selfbot: SbApi = {
+  getState: () => ipcRenderer.invoke(SB.getState),
+  setEnabled: (id, on) => ipcRenderer.invoke(SB.setEnabled, id, on),
+  setAccount: (id, accountId) => ipcRenderer.invoke(SB.setAccount, id, accountId),
+  onEvent: (cb) => {
+    const handler = (_e: IpcRendererEvent, s: SbState): void => cb(s)
+    ipcRenderer.on(SB.event, handler)
+    return () => ipcRenderer.removeListener(SB.event, handler)
+  }
+}
+safeExpose('selfbot', selfbot)
 
 // ------------------------------------------- Timed Status module bridge
 const timedstatus: TstApi = {

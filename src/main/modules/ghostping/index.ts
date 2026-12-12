@@ -2,8 +2,9 @@ import { app, BrowserWindow, ipcMain } from 'electron'
 import { join } from 'node:path'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { GP, type GpAccountRef, type GpConfig, type GpLink, type GpState } from '@shared/ghostping'
-import { listEntries, revealEntry } from '../../vault'
+import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
+import { makeConsumer } from '../../selfbot/consumer'
 import GhostPingDriver from './ghost.js'
 
 const flog = moduleLog('ghostping')
@@ -18,22 +19,16 @@ const DEFAULT_CONFIG: GpConfig = {
   mentionMe: true
 }
 
-interface StatusEvent {
-  link: GpLink
-  tag: string | null
-  error: string | null
-}
 interface LogEvent {
   level: string
   text: string
   at: number
 }
 interface DriverLike {
-  connect(token: string): Promise<{ ok: boolean; tag?: string | null; error?: string }>
-  disconnect(): void
+  useClient(client: unknown): void
+  dropClient(): void
   setConfig(patch: Partial<GpConfig>): void
   test(): Promise<{ ok: boolean; error?: string }>
-  on(event: 'status', cb: (s: StatusEvent) => void): void
   on(event: 'log', cb: (l: LogEvent) => void): void
   on(event: 'count', cb: () => void): void
 }
@@ -80,14 +75,6 @@ export function setupGhostPing(getWindow: () => BrowserWindow | null): () => voi
     getWindow()?.webContents.send(GP.event, state())
   }
 
-  driver.on('status', (s) => {
-    link = s.link
-    tag = s.tag
-    error = s.error
-    if (s.link === 'online') flog.info(`compte connecté : ${s.tag ?? '?'}`)
-    else if (s.link === 'error') flog.error(`erreur : ${s.error ?? '?'}`)
-    push()
-  })
   driver.on('log', (l) => {
     logs = [{ level: l.level, text: l.text, at: l.at }, ...logs].slice(0, MAX_LOGS)
     push()
@@ -97,30 +84,29 @@ export function setupGhostPing(getWindow: () => BrowserWindow | null): () => voi
     push()
   })
 
-  const connect = async (): Promise<void> => {
-    if (!accountId || !listEntries().some((e) => e.id === accountId)) {
-      error = 'aucun-compte'
-      link = 'error'
+  // Shared connection through the hub (one login per account for all features).
+  const consumer = makeConsumer({
+    id: 'ghostping',
+    nameKey: 'mod.ghostping.name',
+    driver,
+    getAccountId: () => accountId,
+    setAccountId: (id) => {
+      accountId = id
+      save()
+    },
+    onStatus: (l, tg, err) => {
+      link = l
+      tag = tg
+      error = err
+      if (l === 'online') flog.info(`compte connecté : ${tg ?? '?'}`)
+      else if (l === 'error') flog.error(`erreur : ${err ?? '?'}`)
       push()
-      return
     }
-    const token = revealEntry(accountId)
-    if (!token) {
-      error = 'token-introuvable'
-      link = 'error'
-      push()
-      return
-    }
-    link = 'connecting'
-    error = null
-    push()
-    await driver.connect(token)
-  }
+  })
 
   ipcMain.handle(GP.getState, (): GpState => state())
   ipcMain.handle(GP.setAccount, (_e, id: string | null): GpState => {
-    accountId = id || null
-    save()
+    consumer.setAccount(id || null)
     return state()
   })
   ipcMain.handle(GP.setConfig, (_e, patch: Partial<GpConfig>): GpState => {
@@ -130,11 +116,11 @@ export function setupGhostPing(getWindow: () => BrowserWindow | null): () => voi
     return state()
   })
   ipcMain.handle(GP.connect, async (): Promise<GpState> => {
-    await connect()
+    await consumer.connect()
     return state()
   })
   ipcMain.handle(GP.disconnect, (): GpState => {
-    driver.disconnect()
+    consumer.disconnect()
     return state()
   })
   ipcMain.handle(GP.test, async () => {
@@ -149,7 +135,7 @@ export function setupGhostPing(getWindow: () => BrowserWindow | null): () => voi
 
   return () => {
     try {
-      driver.disconnect()
+      consumer.dispose()
     } catch {
       /* noop */
     }

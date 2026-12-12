@@ -60,6 +60,7 @@ import {
   SmilePlus,
   Clock,
   Keyboard,
+  PlugZap,
   type LucideIcon
 } from 'lucide-react'
 
@@ -123,7 +124,8 @@ const MAP: Record<string, LucideIcon> = {
   Rss,
   SmilePlus,
   Clock,
-  Keyboard
+  Keyboard,
+  PlugZap
 }
 
 export function ModuleIcon({

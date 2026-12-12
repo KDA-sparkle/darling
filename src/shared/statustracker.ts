@@ -1,6 +1,6 @@
 // Contract for the Status Tracker module. Connects ONE selfbot account and logs
 // when chosen users change presence (online/idle/dnd/offline), optionally to a
-// webhook. Simplified vs the Nighty original: no auto channel creation.
+// webhook. Simplified vs the original: no auto channel creation.
 //
 // Drives a Discord *user* token through discord.js-selfbot-v13 (ToS, ban risk)
 // → needsToken:true. This watches other people's presence (surveillance).

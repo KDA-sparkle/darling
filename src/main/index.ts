@@ -62,6 +62,8 @@ import { setupTransferBans } from './modules/transferbans'
 import { setupUserActivity } from './modules/useractivity'
 import { setupServerActivity } from './modules/serveractivity'
 import { setupReactLogger } from './modules/reactlogger'
+import { setupSelfbot } from './modules/selfbot'
+import { hub } from './selfbot/hub'
 import { setupTimedStatus } from './modules/timedstatus'
 import { setupTypingSim } from './modules/typingsim'
 import { setupUpdater } from './updater'
@@ -124,6 +126,7 @@ let stopTransferBans: (() => void) | null = null
 let stopUserActivity: (() => void) | null = null
 let stopServerActivity: (() => void) | null = null
 let stopReactLogger: (() => void) | null = null
+let stopSelfbot: (() => void) | null = null
 let stopTimedStatus: (() => void) | null = null
 let stopTypingSim: (() => void) | null = null
 let stopUpdater: (() => void) | null = null
@@ -268,6 +271,7 @@ if (!gotLock) {
     stopUserActivity = guard('useractivity', () => setupUserActivity(() => mainWindow))
     stopServerActivity = guard('serveractivity', () => setupServerActivity(() => mainWindow))
     stopReactLogger = guard('reactlogger', () => setupReactLogger(() => mainWindow))
+    stopSelfbot = guard('selfbot', () => setupSelfbot(() => mainWindow))
     stopTimedStatus = guard('timedstatus', () => setupTimedStatus(() => mainWindow))
     stopTypingSim = guard('typingsim', () => setupTypingSim(() => mainWindow))
     stopUpdater = guard('updater', () => setupUpdater(() => mainWindow))
@@ -338,10 +342,16 @@ if (!gotLock) {
     stopUserActivity?.()
     stopServerActivity?.()
     stopReactLogger?.()
+    stopSelfbot?.()
     stopTimedStatus?.()
     stopTypingSim?.()
     stopUpdater?.()
     stopTokenLogin?.()
+    try {
+      hub.disconnectAll()
+    } catch {
+      /* noop */
+    }
   })
 
   app.on('window-all-closed', () => {
