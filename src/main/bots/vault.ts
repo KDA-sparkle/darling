@@ -87,6 +87,25 @@ export function removeBot(id: string): BhBotRef[] {
 }
 
 /**
+ * Patch a vault bot's display profile (label/name/avatar) after it was changed
+ * through the Discord API, so every script shows the up-to-date identity. The
+ * token is untouched. Returns the updated ref, or null if the id is unknown.
+ */
+export function updateBotProfile(
+  id: string,
+  patch: { label?: string; botName?: string | null; botAvatar?: string | null }
+): BhBotRef | null {
+  const bots = load()
+  const b = bots.find((x) => x.id === id)
+  if (!b) return null
+  if (patch.label !== undefined) b.label = patch.label
+  if (patch.botName !== undefined) b.botName = patch.botName
+  if (patch.botAvatar !== undefined) b.botAvatar = patch.botAvatar
+  persist(bots)
+  return meta(b)
+}
+
+/**
  * Validate a bot token against Discord (GET /users/@me) and, if it is a real
  * bot, store it encrypted with its profile. Rejects user tokens and bad tokens.
  */

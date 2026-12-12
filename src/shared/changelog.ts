@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '0.85.0',
+    date: '2026-12-13',
+    items: [
+      { kind: 'feat', fr: 'Twitch rejoint le Bot hub : interrupteur global (le "garder en ligne") dans le hub, et les bots sont pris dans le coffre partagé, communs à Greeter et Tickets. Le hub partagé sait maintenant afficher la présence/activité d\'un bot (statut, "regarde ...", etc.), donc plusieurs scripts sur le même bot partagent une seule connexion au lieu d\'une chacun. Le Bot hub est désormais complet.', en: 'Twitch now lives in the Bot hub: a global switch (its "keep online") there, and bots come from the shared vault, shared with Greeter and Tickets. The shared hub can now show a bot\'s presence/activity (status, "watching ...", etc.), so several scripts on the same bot share a single connection instead of one each. The Bot hub is now complete.' }
+    ]
+  },
+  {
     version: '0.84.0',
     date: '2026-12-13',
     items: [

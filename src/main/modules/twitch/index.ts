@@ -15,7 +15,17 @@ import {
   type TwState,
   type TwWatch
 } from '@shared/twitch'
-import BotGateway from './botgateway.js'
+import type { BhLink } from '@shared/bots'
+import { botHub, type BotLink, type BotPresence } from '../../bots/hub'
+import { botRegistry } from '../../bots/registry'
+import {
+  addBotValidated,
+  importBot,
+  listBots,
+  revealBot,
+  removeBot as vaultRemoveBot,
+  updateBotProfile
+} from '../../bots/vault'
 import { moduleLog } from '../../logging'
 
 const flog = moduleLog('twitch')
@@ -26,48 +36,58 @@ const MIN_INTERVAL = 30
 const DEFAULT_INTERVAL = 60
 
 // ----------------------------------------------------------------- disk shape
-interface StoredBot {
+// Bot tokens + base profile live in the shared vault now; only the per-bot
+// presence preferences (status/activity/banner) stay here, keyed by vault id.
+interface BotPrefs {
+  botBanner: string | null
+  status: TwBotStatus
+  activityType: TwBotActivityType
+  activityText: string
+  activityUrl: string
+}
+
+function prefsDefaults(): BotPrefs {
+  return { botBanner: null, status: 'online', activityType: 'WATCHING', activityText: '', activityUrl: '' }
+}
+
+// Old store.bots entries, imported into the vault once then dropped.
+interface LegacyBot {
   id: string
   label: string
   botName: string | null
   botAvatar: string | null
   botBanner: string | null
-  createdAt: number
   enc: string
-  status: TwBotStatus
-  activityType: TwBotActivityType
-  activityText: string
-  activityUrl: string
-}
-
-function botDefaults(): {
-  botBanner: null
-  status: TwBotStatus
-  activityType: TwBotActivityType
-  activityText: string
-  activityUrl: string
-} {
-  return { botBanner: null, status: 'online', activityType: 'WATCHING', activityText: '', activityUrl: '' }
+  status?: TwBotStatus
+  activityType?: TwBotActivityType
+  activityText?: string
+  activityUrl?: string
 }
 interface Store {
-  bots: StoredBot[]
+  botPrefs: Record<string, BotPrefs>
   twitch: { clientId: string; secretEnc: string | null }
   watches: TwWatch[]
   checkIntervalSec: number
   keepOnline: boolean
   presenceText: string
+  botsMigrated?: boolean
+  bots?: LegacyBot[]
 }
 
 function emptyStore(): Store {
   return {
-    bots: [],
+    botPrefs: {},
     twitch: { clientId: '', secretEnc: null },
     watches: [],
     checkIntervalSec: DEFAULT_INTERVAL,
     keepOnline: false,
-    presenceText: 'les lives Twitch 👀'
+    presenceText: 'les lives Twitch 👀',
+    botsMigrated: true
   }
 }
+
+// Hub link -> twitch's boolean "online".
+const isLive = (l: BotLink): boolean => l === 'live'
 
 const encOk = (): boolean => {
   try {
@@ -91,15 +111,13 @@ export function setupTwitch(getWindow: () => BrowserWindow | null): () => void {
 
   const load = (): Store => {
     try {
-      const raw = { ...emptyStore(), ...(JSON.parse(readFileSync(storePath, 'utf8')) as Store) }
-      // Back-fill fields added after a bot was first saved.
-      raw.bots = raw.bots.map((b) => ({ ...botDefaults(), ...b }))
-      return raw
+      return { ...emptyStore(), ...(JSON.parse(readFileSync(storePath, 'utf8')) as Store) }
     } catch {
       return emptyStore()
     }
   }
   let store = load()
+  if (!store.botPrefs) store.botPrefs = {}
 
   const persist = (): void => {
     try {
@@ -109,6 +127,40 @@ export function setupTwitch(getWindow: () => BrowserWindow | null): () => void {
       /* best-effort */
     }
   }
+
+  // One-time import of any bot stored by the old Twitch module into the shared
+  // vault, keeping the SAME id so watches keep pointing at it; its presence
+  // preferences move into botPrefs.
+  if (!store.botsMigrated && Array.isArray(store.bots)) {
+    for (const b of store.bots) {
+      let token: string | null = null
+      try {
+        token = safeStorage.decryptString(Buffer.from(b.enc, 'base64'))
+      } catch {
+        token = null
+      }
+      if (token) {
+        importBot({
+          id: b.id,
+          label: b.label,
+          token,
+          botName: b.botName,
+          botAvatar: b.botAvatar,
+          botUserId: null
+        })
+        store.botPrefs[b.id] = {
+          botBanner: b.botBanner ?? null,
+          status: b.status ?? 'online',
+          activityType: b.activityType ?? 'WATCHING',
+          activityText: b.activityText ?? '',
+          activityUrl: b.activityUrl ?? ''
+        }
+      }
+    }
+  }
+  store.botsMigrated = true
+  delete store.bots
+  persist()
 
   let logs: TwLog[] = []
   let timer: NodeJS.Timeout | null = null
@@ -120,81 +172,117 @@ export function setupTwitch(getWindow: () => BrowserWindow | null): () => void {
   // Twitch login → profile_image_url cache.
   const avatarCache = new Map<string, string>()
 
-  // ---- gateway keeper: makes bots show online (green dot) while app runs ----
-  type Presence = { text: string; type: string; status: string; url: string }
-  interface GatewayLike {
-    isOnline(id: string): boolean
-    connect(id: string, token: string, presence: Presence): void
-    updatePresence(id: string, presence: Presence): void
-    disconnect(id: string): void
-    disconnectAll(): void
-    on(ev: 'online', cb: (e: { id: string }) => void): void
-    on(ev: 'offline', cb: (e: { id: string; reason: string; fatal?: boolean }) => void): void
-    on(ev: 'log', cb: (e: { id: string; level: string; text: string }) => void): void
-  }
-  const gateway = new (BotGateway as unknown as { new (): GatewayLike })()
+  // ---- gateway keeper: makes bots show online (green dot) via the shared hub --
+  // botIds currently acquired through the hub by this module.
+  const connected = new Set<string>()
+
   const botLabel = (id: string): string =>
-    store.bots.find((b) => b.id === id)?.botName ?? id.slice(0, 6)
+    listBots().find((b) => b.id === id)?.botName ?? id.slice(0, 6)
+
+  const prefsOf = (id: string): BotPrefs => store.botPrefs[id] ?? prefsDefaults()
 
   /** Each bot shows its own activity; falls back to the shared default text. */
-  const presenceOf = (b: StoredBot): Presence => ({
-    text: b.activityText || store.presenceText,
-    type: b.activityType || 'WATCHING',
-    status: b.status || 'online',
-    url: b.activityUrl || ''
-  })
-
-  gateway.on('log', (e) => {
-    flog.write(e.level, `[${botLabel(e.id)}] ${e.text}`)
-  })
-  gateway.on('online', (e) => {
-    log('ok', `bot en ligne : ${botLabel(e.id)}`)
-    flog.info(`bot en ligne : ${botLabel(e.id)}`)
-    emit()
-  })
-  gateway.on('offline', (e) => {
-    if (e.fatal) {
-      log('error', `bot hors ligne (${botLabel(e.id)}) : ${e.reason}`)
-      flog.error(`bot hors ligne (${botLabel(e.id)}) : ${e.reason}`)
+  const presenceOf = (id: string): BotPresence => {
+    const p = prefsOf(id)
+    return {
+      status: p.status || 'online',
+      activityType: p.activityType || 'WATCHING',
+      activityText: p.activityText || store.presenceText,
+      activityUrl: p.activityUrl || ''
     }
-    emit()
-  })
+  }
+
+  const isOnline = (id: string): boolean => isLive(botHub.statusOf(id).link)
+
+  const acquireBot = (botId: string): void => {
+    const token = revealBot(botId)
+    if (!token) {
+      flog.error(`token illisible pour ${botLabel(botId)} (chiffrement ?)`)
+      return
+    }
+    connected.add(botId)
+    // intents 0: twitch only wants the bot ONLINE with an activity, no events.
+    botHub.acquire(botId, 'twitch', token, 0, {
+      onReady: () => {
+        log('ok', `bot en ligne : ${botLabel(botId)}`)
+        flog.info(`bot en ligne : ${botLabel(botId)}`)
+        emit()
+      },
+      onStatus: () => emit()
+    }, presenceOf(botId))
+  }
+
+  const releaseBot = (botId: string): void => {
+    if (connected.has(botId)) {
+      botHub.release(botId, 'twitch')
+      connected.delete(botId)
+    }
+  }
 
   /** Reconcile gateway connections with the keepOnline setting. */
   const syncGateway = (): void => {
     if (store.keepOnline) {
-      for (const b of store.bots) {
-        if (!gateway.isOnline(b.id)) {
-          const token = decStr(b.enc)
-          if (token) gateway.connect(b.id, token, presenceOf(b))
-          else flog.error(`token illisible pour ${botLabel(b.id)} (chiffrement ?)`)
-        } else {
-          gateway.updatePresence(b.id, presenceOf(b))
-        }
+      for (const b of listBots()) {
+        if (!connected.has(b.id)) acquireBot(b.id)
+        else botHub.setPresence(b.id, 'twitch', presenceOf(b.id))
       }
     } else {
-      gateway.disconnectAll()
+      for (const id of Array.from(connected)) releaseBot(id)
     }
   }
 
+  const setKeepOnlineState = (on: boolean): void => {
+    store.keepOnline = on
+    persist()
+    log('info', on ? 'bots : maintien en ligne activé' : 'bots : maintien en ligne désactivé')
+    syncGateway()
+    emit()
+  }
+
   // ----------------------------------------------------------------- state
-  const publicBot = (b: StoredBot): TwBot => ({
-    id: b.id,
-    label: b.label,
-    botName: b.botName,
-    botAvatar: b.botAvatar,
-    botBanner: b.botBanner,
-    createdAt: b.createdAt,
-    status: b.status,
-    activityType: b.activityType,
-    activityText: b.activityText,
-    activityUrl: b.activityUrl,
-    online: gateway.isOnline(b.id)
+  const publicBot = (b: { id: string; label: string; botName: string | null; botAvatar: string | null }): TwBot => {
+    const p = prefsOf(b.id)
+    return {
+      id: b.id,
+      label: b.label,
+      botName: b.botName,
+      botAvatar: b.botAvatar,
+      botBanner: p.botBanner,
+      createdAt: 0,
+      status: p.status,
+      activityType: p.activityType,
+      activityText: p.activityText,
+      activityUrl: p.activityUrl,
+      online: isOnline(b.id)
+    }
+  }
+
+  botRegistry.register({
+    id: 'twitch',
+    nameKey: 'mod.twitch.name',
+    get: () => {
+      const live = Array.from(connected).some((id) => isOnline(id))
+      const linkVal: BhLink = !store.keepOnline
+        ? 'offline'
+        : live
+          ? 'live'
+          : connected.size > 0
+            ? 'connecting'
+            : 'live'
+      return {
+        id: 'twitch',
+        nameKey: 'mod.twitch.name',
+        enabled: store.keepOnline,
+        link: linkVal,
+        detail: null
+      }
+    },
+    setEnabled: (on: boolean) => setKeepOnlineState(on)
   })
 
   const state = (): TwState => ({
     encryptionOk: encOk(),
-    bots: store.bots.map(publicBot),
+    bots: listBots().map(publicBot),
     twitch: { clientId: store.twitch.clientId, hasSecret: !!store.twitch.secretEnc },
     watches: store.watches,
     running: !!timer,
@@ -207,6 +295,7 @@ export function setupTwitch(getWindow: () => BrowserWindow | null): () => void {
   const emit = (): void => {
     const win = getWindow()
     if (win && !win.isDestroyed()) win.webContents.send(TW.event, state())
+    botRegistry.touch()
   }
   const log = (level: string, text: string, watch: string | null = null): void => {
     logs.push({ level, text, watch, at: Date.now() })
@@ -229,10 +318,7 @@ export function setupTwitch(getWindow: () => BrowserWindow | null): () => void {
       body: init?.body ? JSON.stringify(init.body) : undefined
     })
 
-  const botTokenOf = (botId: string): string | null => {
-    const b = store.bots.find((x) => x.id === botId)
-    return b ? decStr(b.enc) : null
-  }
+  const botTokenOf = (botId: string): string | null => revealBot(botId)
 
   // --------------------------------------------------------------- Twitch Helix
   const twitchAppToken = async (): Promise<string> => {
@@ -456,40 +542,25 @@ export function setupTwitch(getWindow: () => BrowserWindow | null): () => void {
   ipcMain.handle(TW.getState, () => state())
 
   ipcMain.handle(TW.addBot, async (_e, label: string, token: string) => {
-    if (!encOk()) return { ok: false, error: 'encryption-unavailable' }
-    const clean = (token ?? '').trim()
-    if (!clean) return { ok: false, error: 'empty-token' }
-    try {
-      const r = await discord(clean, '/users/@me')
-      if (!r.ok) return { ok: false, error: `invalid-token-${r.status}` }
-      const u = (await r.json()) as { id: string; username: string; avatar: string | null }
-      const bot: StoredBot = {
-        id: randomUUID(),
-        label: (label ?? '').trim() || u.username,
-        botName: u.username,
-        botAvatar: u.avatar
-          ? `https://cdn.discordapp.com/avatars/${u.id}/${u.avatar}.png?size=64`
-          : null,
-        createdAt: Date.now(),
-        enc: encStr(clean),
-        ...botDefaults()
-      }
-      store.bots.push(bot)
+    const r = await addBotValidated(String(label ?? ''), String(token ?? ''))
+    if (r.ok && r.bot) {
+      store.botPrefs[r.bot.id] = prefsDefaults()
       persist()
-      log('ok', `bot ajouté : ${bot.botName}`)
-      if (store.keepOnline) gateway.connect(bot.id, clean, presenceOf(bot))
+      log('ok', `bot ajouté : ${r.bot.botName ?? r.bot.label}`)
+      if (store.keepOnline) acquireBot(r.bot.id)
       emit()
-      return { ok: true, bot: publicBot(bot) }
-    } catch (e) {
-      return { ok: false, error: (e as Error).message }
+      return { ok: true, bot: publicBot(r.bot) }
     }
+    return { ok: false, error: r.error }
   })
 
   ipcMain.handle(TW.removeBot, (_e, id: string) => {
-    gateway.disconnect(id)
-    store.bots = store.bots.filter((b) => b.id !== id)
+    const botId = String(id)
+    releaseBot(botId)
+    delete store.botPrefs[botId]
     // Disable watches that referenced it.
-    for (const w of store.watches) if (w.botId === id) w.enabled = false
+    for (const w of store.watches) if (w.botId === botId) w.enabled = false
+    vaultRemoveBot(botId)
     persist()
     startLoop()
     emit()
@@ -658,17 +729,16 @@ export function setupTwitch(getWindow: () => BrowserWindow | null): () => void {
   })
 
   ipcMain.handle(TW.setKeepOnline, (_e, on: boolean, presenceText?: string) => {
-    store.keepOnline = !!on
     if (typeof presenceText === 'string') store.presenceText = presenceText.slice(0, 128)
-    persist()
-    log('info', on ? 'bots : maintien en ligne activé' : 'bots : maintien en ligne désactivé')
-    syncGateway()
-    emit()
+    setKeepOnlineState(!!on)
     return state()
   })
 
   // ---- per-bot customization: presence, profile, guilds --------------------
-  const botById = (id: string): StoredBot | undefined => store.bots.find((b) => b.id === id)
+  const botRef = (id: string): { id: string; label: string } | undefined => {
+    const b = listBots().find((x) => x.id === id)
+    return b ? { id: b.id, label: b.label } : undefined
+  }
 
   ipcMain.handle(
     TW.setBotPresence,
@@ -677,20 +747,21 @@ export function setupTwitch(getWindow: () => BrowserWindow | null): () => void {
       botId: string,
       presence: { status: TwBotStatus; activityType: TwBotActivityType; activityText: string; activityUrl: string }
     ) => {
-      const b = botById(botId)
+      const b = botRef(botId)
       if (b) {
-        b.status = presence.status
-        b.activityType = presence.activityType
-        b.activityText = (presence.activityText ?? '').slice(0, 128)
-        b.activityUrl = (presence.activityUrl ?? '').slice(0, 512)
+        const prefs = { ...prefsOf(botId) }
+        prefs.status = presence.status
+        prefs.activityType = presence.activityType
+        prefs.activityText = (presence.activityText ?? '').slice(0, 128)
+        prefs.activityUrl = (presence.activityUrl ?? '').slice(0, 512)
+        store.botPrefs[botId] = prefs
         persist()
         if (store.keepOnline) {
-          if (gateway.isOnline(b.id)) {
-            gateway.updatePresence(b.id, presenceOf(b))
-            flog.info(`présence mise à jour (${b.label}) : ${b.status} / ${b.activityType} ${b.activityText}`)
+          if (connected.has(botId)) {
+            botHub.setPresence(botId, 'twitch', presenceOf(botId))
+            flog.info(`présence mise à jour (${b.label}) : ${prefs.status} / ${prefs.activityType} ${prefs.activityText}`)
           } else {
-            const token = decStr(b.enc)
-            if (token) gateway.connect(b.id, token, presenceOf(b))
+            acquireBot(botId)
           }
         } else {
           flog.info(`présence enregistrée (${b.label}) mais "garder en ligne" est OFF, rien d'affiché`)
@@ -702,9 +773,9 @@ export function setupTwitch(getWindow: () => BrowserWindow | null): () => void {
   )
 
   ipcMain.handle(TW.setBotUsername, async (_e, botId: string, username: string) => {
-    const b = botById(botId)
+    const b = botRef(botId)
     if (!b) return { ok: false, error: 'not-found' }
-    const token = decStr(b.enc)
+    const token = revealBot(botId)
     if (!token) return { ok: false, error: 'token-unreadable' }
     const name = (username ?? '').trim()
     if (name.length < 2 || name.length > 32) return { ok: false, error: 'bad-length' }
@@ -717,7 +788,7 @@ export function setupTwitch(getWindow: () => BrowserWindow | null): () => void {
         return { ok: false, error: r.status === 429 ? 'rate-limited' : `http-${r.status}` }
       }
       const u = (await r.json()) as { username: string }
-      b.botName = u.username
+      updateBotProfile(botId, { botName: u.username })
       persist()
       log('ok', `pseudo changé : ${u.username}`)
       flog.info(`pseudo changé : ${u.username}`)
@@ -750,9 +821,9 @@ export function setupTwitch(getWindow: () => BrowserWindow | null): () => void {
     field: 'avatar' | 'banner',
     title: string
   ): Promise<{ ok: boolean; error?: string }> => {
-    const b = botById(botId)
+    const b = botRef(botId)
     if (!b) return { ok: false, error: 'not-found' }
-    const token = decStr(b.enc)
+    const token = revealBot(botId)
     if (!token) return { ok: false, error: 'token-unreadable' }
     try {
       const dataUri = await pickImageDataUri(title)
@@ -766,13 +837,17 @@ export function setupTwitch(getWindow: () => BrowserWindow | null): () => void {
       }
       const u = (await r.json()) as { id: string; avatar: string | null; banner: string | null }
       if (field === 'avatar') {
-        b.botAvatar = u.avatar
-          ? `https://cdn.discordapp.com/avatars/${u.id}/${u.avatar}.png?size=64`
-          : b.botAvatar
+        if (u.avatar) {
+          updateBotProfile(botId, {
+            botAvatar: `https://cdn.discordapp.com/avatars/${u.id}/${u.avatar}.png?size=64`
+          })
+        }
       } else {
-        b.botBanner = u.banner
+        const prefs = { ...prefsOf(botId) }
+        prefs.botBanner = u.banner
           ? `https://cdn.discordapp.com/banners/${u.id}/${u.banner}.png?size=480`
-          : b.botBanner
+          : prefs.botBanner
+        store.botPrefs[botId] = prefs
       }
       persist()
       log('ok', field === 'avatar' ? 'avatar mis à jour' : 'bannière mise à jour')
@@ -792,9 +867,7 @@ export function setupTwitch(getWindow: () => BrowserWindow | null): () => void {
   )
 
   ipcMain.handle(TW.listBotGuilds, async (_e, botId: string): Promise<TwBotGuild[]> => {
-    const b = botById(botId)
-    if (!b) return []
-    const token = decStr(b.enc)
+    const token = revealBot(botId)
     if (!token) return []
     try {
       const r = await discord(token, '/users/@me/guilds?with_counts=false')
@@ -812,9 +885,9 @@ export function setupTwitch(getWindow: () => BrowserWindow | null): () => void {
   })
 
   ipcMain.handle(TW.leaveBotGuild, async (_e, botId: string, guildId: string) => {
-    const b = botById(botId)
+    const b = botRef(botId)
     if (!b) return { ok: false, error: 'not-found' }
-    const token = decStr(b.enc)
+    const token = revealBot(botId)
     if (!token) return { ok: false, error: 'token-unreadable' }
     try {
       const r = await discord(token, `/users/@me/guilds/${guildId}`, { method: 'DELETE' })
@@ -842,11 +915,8 @@ export function setupTwitch(getWindow: () => BrowserWindow | null): () => void {
 
   return () => {
     stopLoop()
-    try {
-      gateway.disconnectAll()
-    } catch {
-      /* noop */
-    }
+    for (const id of Array.from(connected)) releaseBot(id)
+    botRegistry.unregister('twitch')
     ipcMain.removeHandler(TW.getState)
     ipcMain.removeHandler(TW.setKeepOnline)
     ipcMain.removeHandler(TW.addBot)

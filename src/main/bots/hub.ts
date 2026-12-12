@@ -39,6 +39,22 @@ export interface BotMemberAdd {
   memberCount: number | null
 }
 
+/** A presence a consumer wants its shared bot to show (op 2/op 3). */
+export interface BotPresence {
+  status: 'online' | 'idle' | 'dnd' | 'invisible'
+  activityType: 'PLAYING' | 'STREAMING' | 'LISTENING' | 'WATCHING' | 'COMPETING'
+  activityText: string
+  activityUrl: string
+}
+
+const ACTIVITY_TYPE: Record<BotPresence['activityType'], number> = {
+  PLAYING: 0,
+  STREAMING: 1,
+  LISTENING: 2,
+  WATCHING: 3,
+  COMPETING: 5
+}
+
 /** A message-component (button/select) interaction, op 0 INTERACTION_CREATE. */
 export interface BotInteraction {
   id: string
@@ -64,6 +80,7 @@ type Json = Record<string, unknown>
 interface Consumer {
   intents: number
   handlers: BotHandlers
+  presence: BotPresence | null
 }
 
 interface Conn {
@@ -122,6 +139,38 @@ class BotHub extends EventEmitter {
     return i
   }
 
+  /** The presence to show: the first consumer that asked for one, else neutral. */
+  private activePresence(c: Conn): BotPresence | null {
+    for (const cons of c.consumers.values()) if (cons.presence) return cons.presence
+    return null
+  }
+
+  /** Gateway presence payload (op 2 `d.presence` / op 3 `d`). */
+  private presencePayload(c: Conn): Json {
+    const p = this.activePresence(c)
+    if (!p) return { status: 'online', since: 0, activities: [], afk: false }
+    const activities: Json[] = []
+    if (p.activityText) {
+      const act: Json = { name: p.activityText, type: ACTIVITY_TYPE[p.activityType] ?? 3 }
+      if ((ACTIVITY_TYPE[p.activityType] ?? 3) === 1 && p.activityUrl) act['url'] = p.activityUrl
+      activities.push(act)
+    }
+    return { status: p.status || 'online', since: 0, activities, afk: false }
+  }
+
+  /**
+   * Update one consumer's desired presence. If the shared socket is live, the
+   * new presence is pushed immediately (op 3) without reconnecting.
+   */
+  setPresence(botId: string, consumerId: string, presence: BotPresence | null): void {
+    const c = this.conns.get(botId)
+    if (!c) return
+    const cons = c.consumers.get(consumerId)
+    if (!cons) return
+    cons.presence = presence
+    if (c.ws && c.link === 'live') this.send(c, { op: 3, d: this.presencePayload(c) })
+  }
+
   /**
    * Register `consumerId` as a user of `botId`, keeping the shared gateway
    * connected with at least `intents`. Safe to call repeatedly: it refreshes the
@@ -133,7 +182,8 @@ class BotHub extends EventEmitter {
     consumerId: string,
     token: string,
     intents: number,
-    handlers: BotHandlers
+    handlers: BotHandlers,
+    presence: BotPresence | null = null
   ): void {
     if (!botId || !token) return
     let c = this.conns.get(botId)
@@ -160,7 +210,7 @@ class BotHub extends EventEmitter {
     }
     c.token = token
     c.stopped = false
-    c.consumers.set(consumerId, { intents, handlers })
+    c.consumers.set(consumerId, { intents, handlers, presence })
 
     const needed = this.unionIntents(c)
     if (!c.ws && c.link !== 'connecting') {
@@ -252,7 +302,7 @@ class BotHub extends EventEmitter {
         properties: { os: 'linux', browser: 'darling', device: 'darling' },
         compress: false,
         large_threshold: 50,
-        presence: { status: 'online', since: 0, activities: [], afk: false }
+        presence: this.presencePayload(c)
       }
     })
   }
