@@ -692,6 +692,42 @@ body {
   }
 }
 
+/* ============================================= crimson noir theme ambience */
+/* A quiet, cinematic identity (film-noir): deep vignette, a slow cold-to-crimson
+   light sweep, and crimson-edged panels. Far more restrained than yandere, in
+   line with the premium direction. Only renders under [data-theme='crimson'].
+   Crimson puts no filter on #root, so these position:fixed layers anchor to the
+   viewport correctly (unlike yandere, which needs the .yan-layer wrapper). */
+[data-theme='crimson'] #root::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background: radial-gradient(125% 115% at 50% 30%, transparent 50%, rgb(0 0 0 / 0.76) 100%);
+}
+[data-theme='crimson'] body::after {
+  content: '';
+  position: fixed;
+  inset: -40%;
+  z-index: 0;
+  pointer-events: none;
+  background: linear-gradient(115deg, transparent 44%, rgb(220 40 60 / 0.06) 50%, transparent 56%);
+  animation: crimsonSweep 15s ease-in-out infinite;
+}
+@keyframes crimsonSweep {
+  0%, 100% { transform: translateX(-10%); opacity: 0.45; }
+  50% { transform: translateX(10%); opacity: 1; }
+}
+/* Dim the generic "gaming grid" under crimson so the noir vignette reads clean. */
+[data-theme='crimson'] #root::before { opacity: 0.4; }
+/* Crimson-edged panels: a sober red rim instead of the neutral hairline. */
+[data-theme='crimson'] .panel {
+  border-color: rgb(220 40 60 / 0.16);
+  box-shadow: 0 1px 0 0 rgb(255 255 255 / 0.04) inset, 0 24px 56px -32px rgb(0 0 0 / 0.96),
+    0 0 26px -16px rgb(220 40 60 / 0.45);
+}
+
 /* ============================================================== components */
 @layer components {
   .panel {

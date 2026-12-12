@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '0.81.0',
+    date: '2026-12-12',
+    items: [
+      { kind: 'feat', fr: 'Crimson devient un vrai thème à part entière : ambiance film noir (vignette profonde, lent balayage de lumière rouge, cartes aux filets crimson), sobre et cinématographique. Les autres thèmes recevront aussi leur identité propre ensuite.', en: 'Crimson becomes a true theme of its own: film-noir ambience (deep vignette, slow red light sweep, crimson-edged cards), sober and cinematic. The other themes will get their own identity next too.' }
+    ]
+  },
+  {
     version: '0.80.0',
     date: '2026-12-12',
     items: [
