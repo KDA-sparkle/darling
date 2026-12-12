@@ -31,6 +31,7 @@ interface LogEvent {
 interface DriverLike {
   useClient(client: unknown): void
   dropClient(): void
+  setConfig(config: PrConfig): void
   apply(config: PrConfig): Promise<void>
   disconnect(): void
   isOnline(): boolean
@@ -61,6 +62,9 @@ export function setupRichPresence(getWindow: () => BrowserWindow | null): () => 
   }
 
   const driver = new (PresenceDriver as unknown as { new (): DriverLike })()
+  // Seed the driver with the saved config so the hub can apply the presence the
+  // moment the shared client is acquired (useClient applies this.config).
+  driver.setConfig(config)
 
   let link: PrLink = 'offline'
   let tag: string | null = null
@@ -146,6 +150,7 @@ export function setupRichPresence(getWindow: () => BrowserWindow | null): () => 
     const wasAccount = config.accountId
     config = { ...config, ...patch }
     save()
+    driver.setConfig(config)
     // The "activé" toggle is a real on/off switch, not just an auto-start flag.
     if ('enabled' in patch && patch.enabled !== wasEnabled) {
       if (config.enabled) {

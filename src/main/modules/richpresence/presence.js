@@ -72,6 +72,12 @@ class PresenceDriver extends EventEmitter {
     return !!(this.client && this.client.user)
   }
 
+  // Keep the latest config without touching Discord, so that when the shared
+  // client is handed in (useClient), we have something to apply right away.
+  setConfig(config) {
+    this.config = config
+  }
+
   hasRich(config) {
     return !!(config && APP_ID_RE.test(config.applicationId || ''))
   }

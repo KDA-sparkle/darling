@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '0.79.1',
+    date: '2026-12-12',
+    items: [
+      { kind: 'fix', fr: 'Rich Presence réparé : depuis le passage au hub, le compte se connectait mais l’activité n’était plus posée (la config n’était pas transmise au moment de la connexion). La présence s’applique de nouveau dès la connexion.', en: 'Rich Presence fixed: since the move to the hub, the account connected but the activity was no longer set (the config was not handed over at connect time). The presence applies again as soon as it connects.' }
+    ]
+  },
+  {
     version: '0.79.0',
     date: '2026-12-12',
     items: [
