@@ -58,38 +58,30 @@ class Bumper extends EventEmitter {
         for (const task of tasks) this.tasks.set(task.id, { ...TASK_DEFAULTS, ...task });
     }
 
-    // ---- Discord account ----
+    // ---- Discord account (shared hub connection) ----
 
-    async login(token) {
-        await this.logout();
-        const client = new Client();
-
-        await new Promise((resolve, reject) => {
-            const timeout = setTimeout(() => reject(new Error('Discord ne répond pas (timeout).')), 30000);
-            client.once('ready', () => {
-                clearTimeout(timeout);
-                resolve();
-            });
-            client.login(token).catch(err => {
-                clearTimeout(timeout);
-                reject(new Error(err.code === 'TOKEN_INVALID' ? 'Token invalide.' : err.message));
-            });
-        });
-
+    // Hub mode: the shared selfbot client is handed in from outside, not created
+    // here. The ticker keeps running; tick() no-ops while there is no client.
+    useClient(client) {
+        this.dropClient();
         this.client = client;
         this.user = {
             tag: client.user.tag,
             avatar: client.user.displayAvatarURL({ size: 128, format: 'png' }),
         };
-        client.on('error', err => this.log('error', `Erreur Discord : ${err.message}`));
+        this._onErr = err => this.log('error', `Erreur Discord : ${err.message}`);
+        client.on('error', this._onErr);
         this.log('love', `Connectée en tant que ${this.user.tag} ♥`);
         this.resume();
+        this.changed();
         return this.user;
     }
 
-    async logout() {
-        if (!this.client) return;
-        this.client.destroy();
+    dropClient() {
+        if (this.client && this._onErr) {
+            try { this.client.off('error', this._onErr); } catch { /* noop */ }
+        }
+        this._onErr = null;
         this.client = null;
         this.user = null;
         this.changed();

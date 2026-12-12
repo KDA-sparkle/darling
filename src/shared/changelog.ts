@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '0.78.0',
+    date: '2026-12-12',
+    items: [
+      { kind: 'feat', fr: 'Auto-Bump passe dans le hub : il partage la connexion du compte actif au lieu d’ouvrir la sienne, et apparaît comme interrupteur dans le Selfbot Hub. Le compte se choisit maintenant dans le Coffre (le collage de token brut est retiré, comme pour les autres modules). Tes bumps et leurs réglages ne bougent pas.', en: 'Auto-Bump moves into the hub: it shares the active account connection instead of opening its own, and shows up as a toggle in the Selfbot Hub. The account is now picked from the Vault (raw token paste removed, like the other modules). Your bumps and their settings are unchanged.' }
+    ]
+  },
+  {
     version: '0.77.0',
     date: '2026-12-12',
     items: [

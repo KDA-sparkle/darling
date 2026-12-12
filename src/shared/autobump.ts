@@ -24,6 +24,12 @@ export interface AbTask {
   lastResult: string
 }
 
+export type AbLink = 'offline' | 'connecting' | 'online' | 'error'
+export interface AbAccountRef {
+  id: string
+  label: string
+  username: string | null
+}
 export interface AbUser {
   tag: string
   avatar: string | null
@@ -52,6 +58,11 @@ export interface AbLog {
 }
 
 export interface AbState {
+  link: AbLink
+  tag: string | null
+  error: string | null
+  accountId: string | null
+  accounts: AbAccountRef[]
   user: AbUser | null
   connected: boolean
   tasks: AbTask[]
@@ -60,8 +71,9 @@ export interface AbState {
 
 export const AB = {
   getState: 'ab:getState',
-  login: 'ab:login',
-  logout: 'ab:logout',
+  setAccount: 'ab:setAccount',
+  connect: 'ab:connect',
+  disconnect: 'ab:disconnect',
   guilds: 'ab:guilds',
   channels: 'ab:channels',
   commands: 'ab:commands',
@@ -71,13 +83,15 @@ export const AB = {
   stopTask: 'ab:stopTask',
   bumpNow: 'ab:bumpNow',
   log: 'ab:log',
-  tasks: 'ab:tasks'
+  tasks: 'ab:tasks',
+  event: 'ab:event'
 } as const
 
 export interface AutoBumpApi {
   getState(): Promise<AbState>
-  login(opts: { vaultId?: string; token?: string }): Promise<{ ok: boolean; user?: AbUser; error?: string }>
-  logout(): Promise<void>
+  setAccount(id: string | null): Promise<AbState>
+  connect(): Promise<AbState>
+  disconnect(): Promise<AbState>
   guilds(): Promise<AbGuild[]>
   channels(guildId: string): Promise<AbChannel[]>
   commands(channelId: string): Promise<AbCommand[]>
@@ -88,4 +102,5 @@ export interface AutoBumpApi {
   bumpNow(id: string): Promise<void>
   onLog(cb: (log: AbLog) => void): () => void
   onTasks(cb: (tasks: AbTask[]) => void): () => void
+  onEvent(cb: (state: AbState) => void): () => void
 }

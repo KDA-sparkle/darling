@@ -3,7 +3,7 @@ import { Megaphone, Play, Plus, RefreshCw, Square, Trash2, Zap } from 'lucide-re
 import { useApp } from '../lib/store'
 import { cx } from '../lib/format'
 import { Card, ConsoleBox, PageHeader, SectionTitle } from '../components/ui'
-import { TokenPicker, TokenWarning } from '../components/TokenPicker'
+import { TokenWarning } from '../components/TokenPicker'
 import type { AbChannel, AbCommand, AbGuild, AbLog, AbState, AbTask } from '@shared/autobump'
 
 function TaskForm({ onDone }: { onDone: () => void }): ReactNode {
@@ -229,7 +229,11 @@ export function AutoBump(): ReactNode {
   }
   useEffect(() => {
     refresh()
-    const offs = [window.autobump.onTasks(() => refresh()), window.autobump.onLog(() => refresh())]
+    const offs = [
+      window.autobump.onTasks(() => refresh()),
+      window.autobump.onLog(() => refresh()),
+      window.autobump.onEvent((st) => setS(st))
+    ]
     const tick = window.setInterval(refresh, 30000)
     return () => {
       offs.forEach((o) => o())
@@ -240,16 +244,7 @@ export function AutoBump(): ReactNode {
     if (logRef.current) logRef.current.scrollTop = logRef.current.scrollHeight
   }, [s?.logs.length])
 
-  const connect = async (opts: { vaultId?: string; token?: string }): Promise<void> => {
-    setBusy(true)
-    try {
-      const r = await window.autobump.login(opts)
-      if (r.ok) refresh()
-      else alert(r.error)
-    } finally {
-      setBusy(false)
-    }
-  }
+  const online = s?.link === 'online'
 
   return (
     <div className="space-y-6">
@@ -257,13 +252,51 @@ export function AutoBump(): ReactNode {
 
       <TokenWarning />
 
-      <TokenPicker
-        connected={!!s?.connected}
-        connectedLabel={s?.user ? t('tok.connected', { user: s.user.tag }) : ''}
-        busy={busy}
-        onConnect={connect}
-        onDisconnect={() => window.autobump.logout().then(refresh)}
-      />
+      {(s?.accounts.length ?? 0) === 0 ? (
+        <Card>
+          <p className="py-6 text-center text-[13px] text-faint">{t('ab.noAccounts')}</p>
+        </Card>
+      ) : (
+        <Card className="space-y-4">
+          <SectionTitle title={t('ab.connTitle')} />
+          <select
+            className="input"
+            value={s?.accountId ?? ''}
+            disabled={online || busy}
+            onChange={(e) => void window.autobump.setAccount(e.target.value || null).then(setS)}
+          >
+            <option value="">{t('ab.accountPlaceholder')}</option>
+            {(s?.accounts ?? []).map((a) => (
+              <option key={a.id} value={a.id}>
+                {a.label}
+                {a.username ? ` (${a.username})` : ''}
+              </option>
+            ))}
+          </select>
+          <div className="flex items-center gap-3">
+            {online ? (
+              <button className="btn-quiet" onClick={() => void window.autobump.disconnect().then(setS)}>
+                {t('ab.disconnect')}
+              </button>
+            ) : (
+              <button
+                className="btn-primary"
+                disabled={!s?.accountId || busy}
+                onClick={() => {
+                  setBusy(true)
+                  void window.autobump.connect().then((st) => {
+                    setS(st)
+                    setBusy(false)
+                  })
+                }}
+              >
+                {busy ? t('ab.connecting') : t('ab.connect')}
+              </button>
+            )}
+            {s?.error && <span className="text-[12px] text-rose-400">{s.error}</span>}
+          </div>
+        </Card>
+      )}
 
       {s?.connected && (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">

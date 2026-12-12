@@ -3,7 +3,7 @@ import { IPC, type SuiteApi } from '@shared/ipc'
 import { TOKEN } from '@shared/token'
 import { FG, type FakeGamesApi, type FakeGamesState } from '@shared/fakegames'
 import { QF2, type QuestFarmApi, type QfEvent } from '@shared/questfarm'
-import { AB, type AutoBumpApi, type AbLog, type AbTask } from '@shared/autobump'
+import { AB, type AutoBumpApi, type AbLog, type AbState, type AbTask } from '@shared/autobump'
 import { BG, type BadgesApi, type BgState } from '@shared/badges'
 import { TW, type TwApi, type TwState } from '@shared/twitch'
 import { DS, type DsApi, type DsProgress } from '@shared/dbsearch'
@@ -214,8 +214,9 @@ safeExpose('questfarm', questfarm)
 // ---------------------------------------- Auto-Bump module bridge (token)
 const autobump: AutoBumpApi = {
   getState: () => ipcRenderer.invoke(AB.getState),
-  login: (opts) => ipcRenderer.invoke(AB.login, opts),
-  logout: () => ipcRenderer.invoke(AB.logout),
+  setAccount: (id) => ipcRenderer.invoke(AB.setAccount, id),
+  connect: () => ipcRenderer.invoke(AB.connect),
+  disconnect: () => ipcRenderer.invoke(AB.disconnect),
   guilds: () => ipcRenderer.invoke(AB.guilds),
   channels: (guildId) => ipcRenderer.invoke(AB.channels, guildId),
   commands: (channelId) => ipcRenderer.invoke(AB.commands, channelId),
@@ -233,6 +234,11 @@ const autobump: AutoBumpApi = {
     const handler = (_e: IpcRendererEvent, tasks: AbTask[]): void => cb(tasks)
     ipcRenderer.on(AB.tasks, handler)
     return () => ipcRenderer.removeListener(AB.tasks, handler)
+  },
+  onEvent: (cb) => {
+    const handler = (_e: IpcRendererEvent, s: AbState): void => cb(s)
+    ipcRenderer.on(AB.event, handler)
+    return () => ipcRenderer.removeListener(AB.event, handler)
   }
 }
 safeExpose('autobump', autobump)
