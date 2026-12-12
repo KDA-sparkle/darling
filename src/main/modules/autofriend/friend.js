@@ -17,6 +17,33 @@ class AutoFriendDriver extends EventEmitter {
     this.client = null
     this.enabled = false
     this.message = ''
+    this._rel = null
+  }
+
+  attach() {
+    this.detach()
+    if (!this.client) return
+    this._rel = (id) => {
+      this.handle(id).catch(() => {})
+    }
+    this.client.on('relationshipAdd', this._rel)
+  }
+
+  detach() {
+    if (this.client && this._rel) this.client.off('relationshipAdd', this._rel)
+    this._rel = null
+  }
+
+  // Hub mode: the shared client is handed in from outside, not created here.
+  useClient(client) {
+    this.dropClient()
+    this.client = client
+    this.attach()
+  }
+
+  dropClient() {
+    this.detach()
+    this.client = null
   }
 
   log(level, text) {
@@ -88,11 +115,9 @@ class AutoFriendDriver extends EventEmitter {
         })
       })
       const tag = client.user ? client.user.tag : null
+      this.attach()
       this.emit('status', { link: 'online', tag, error: null })
       this.log('love', `en ligne : ${tag} ♥`)
-      client.on('relationshipAdd', (id) => {
-        this.handle(id).catch(() => {})
-      })
       return { ok: true, tag }
     } catch (err) {
       const msg = err && err.message ? err.message : String(err)
@@ -109,6 +134,7 @@ class AutoFriendDriver extends EventEmitter {
   }
 
   disconnect() {
+    this.detach()
     if (this.client) {
       try {
         this.client.destroy()

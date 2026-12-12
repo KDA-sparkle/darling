@@ -19,6 +19,13 @@ interface ConsumerOpts {
   setAccountId: (id: string | null) => void
   /** Pushed whenever this feature's link/tag/error changes. */
   onStatus: (link: HubLink, tag: string | null, error: string | null) => void
+  /**
+   * Called when the PANEL toggle flips this feature on/off (not when the
+   * feature's own page connects/disconnects). Lets a feature with an internal
+   * "running" flag or a start()/stop() step turn itself fully on when the hub
+   * switches it on, and off when switched off. Optional.
+   */
+  onActiveChange?: (on: boolean) => void
 }
 
 export interface SelfbotConsumer {
@@ -138,8 +145,13 @@ export function makeConsumer(opts: ConsumerOpts): SelfbotConsumer {
       error
     }),
     setEnabled: async (on: boolean) => {
-      if (on) await connect()
-      else disconnect()
+      if (on) {
+        await connect()
+        if (active) opts.onActiveChange?.(true)
+      } else {
+        opts.onActiveChange?.(false)
+        disconnect()
+      }
     },
     setAccount
   })

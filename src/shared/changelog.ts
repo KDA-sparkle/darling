@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '0.75.0',
+    date: '2026-12-12',
+    items: [
+      { kind: 'feat', fr: 'Lot 1 des scripts selfbot passés en vrais interrupteurs dans le Selfbot Hub : AFK, Auto-accept amis, Auto-réactions, Rich Presence, Statut programmé et Tag de serveur. Tu les actives/coupes d’un clic sur le compte actif ; ils partagent la connexion au lieu d’en ouvrir chacun une.', en: 'Batch 1 of the selfbot scripts turned into real toggles in the Selfbot Hub: AFK, Auto-accept friends, Auto-react, Rich Presence, Timed Status and Guild Tag. Switch them on/off in one click on the active account; they share its connection instead of each opening their own.' }
+    ]
+  },
+  {
     version: '0.74.1',
     date: '2026-12-12',
     items: [

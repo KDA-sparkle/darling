@@ -35,6 +35,33 @@ class PresenceDriver extends EventEmitter {
     this.client = null
     this.id = null
     this.config = null
+    this._ready = null
+  }
+
+  attach() {
+    this.detach()
+    if (!this.client) return
+    // Re-apply the presence whenever the gateway resumes, so it survives drops.
+    this._ready = () => void this.apply(this.config)
+    this.client.on('ready', this._ready)
+  }
+
+  detach() {
+    if (this.client && this._ready) this.client.off('ready', this._ready)
+    this._ready = null
+  }
+
+  // Hub mode: the shared client is handed in from outside, not created here.
+  useClient(client) {
+    this.dropClient()
+    this.client = client
+    this.attach()
+    if (this.config) void this.apply(this.config)
+  }
+
+  dropClient() {
+    this.detach()
+    this.client = null
   }
 
   log(level, text) {
@@ -197,8 +224,7 @@ class PresenceDriver extends EventEmitter {
       this.emit('status', { link: 'online', tag, error: null })
       this.log('love', `en ligne : ${tag} ♥`)
 
-      // Re-apply the presence whenever the gateway resumes, so it survives drops.
-      client.on('ready', () => void this.apply(this.config))
+      this.attach()
       await this.apply(config)
       return { ok: true, tag }
     } catch (err) {
@@ -216,6 +242,7 @@ class PresenceDriver extends EventEmitter {
   }
 
   disconnect() {
+    this.detach()
     if (this.client) {
       try {
         this.client.destroy()

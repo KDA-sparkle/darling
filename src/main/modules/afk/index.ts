@@ -2,8 +2,9 @@ import { app, BrowserWindow, ipcMain } from 'electron'
 import { join } from 'node:path'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { AFK, AFK_DEFAULT_CONFIG, type AfkAccountRef, type AfkConfig, type AfkLink, type AfkLog, type AfkState } from '@shared/afk'
-import { listEntries, revealEntry } from '../../vault'
+import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
+import { makeConsumer } from '../../selfbot/consumer'
 import AfkDriver from './afk.js'
 
 const flog = moduleLog('afk')
@@ -26,7 +27,8 @@ interface LogEvent {
   at: number
 }
 interface DriverLike {
-  connect(token: string): Promise<{ ok: boolean; tag?: string | null; error?: string }>
+  useClient(client: unknown): void
+  dropClient(): void
   setConfig(config: AfkConfig): void
   setEnabled(on: boolean): void
   disconnect(): void
@@ -108,40 +110,47 @@ export function setupAfk(getWindow: () => BrowserWindow | null): () => void {
     else flog.info(l.text)
   })
 
-  const connect = async (): Promise<void> => {
-    if (!accountId || !listEntries().some((e) => e.id === accountId)) {
-      error = 'aucun-compte'
-      link = 'error'
+  // Shared connection: acquire / release the account's single selfbot login
+  // through the hub, and appear as an on/off script in the Selfbot panel.
+  const consumer = makeConsumer({
+    id: 'afk',
+    nameKey: 'mod.afk.name',
+    driver,
+    getAccountId: () => accountId,
+    setAccountId: (id) => {
+      accountId = id
+      save()
+    },
+    onStatus: (l, tg, err) => {
+      link = l
+      tag = tg
+      error = err
+      if (l === 'online') flog.info(`compte connecté : ${tg ?? '?'}`)
+      else if (l === 'error') flog.error(`erreur : ${err ?? '?'}`)
       push()
-      return
-    }
-    const token = revealEntry(accountId)
-    if (!token) {
-      error = 'token-introuvable'
-      link = 'error'
+    },
+    // Panel toggle on = connect AND start replying; off = stop + disconnect.
+    onActiveChange: (on) => {
+      enabled = on
+      save()
+      driver.setEnabled(on)
       push()
-      return
     }
-    link = 'connecting'
-    error = null
-    push()
-    await driver.connect(token)
-    driver.setEnabled(enabled)
-  }
+  })
 
   // ---- IPC ------------------------------------------------------------------
   ipcMain.handle(AFK.getState, (): AfkState => state())
   ipcMain.handle(AFK.setAccount, (_e, id: string | null): AfkState => {
-    accountId = id || null
-    save()
+    consumer.setAccount(id || null)
     return state()
   })
   ipcMain.handle(AFK.connect, async (): Promise<AfkState> => {
-    await connect()
+    await consumer.connect()
+    driver.setEnabled(enabled)
     return state()
   })
   ipcMain.handle(AFK.disconnect, (): AfkState => {
-    driver.disconnect()
+    consumer.disconnect()
     return state()
   })
   ipcMain.handle(AFK.setEnabled, (_e, on: boolean): AfkState => {
@@ -168,7 +177,7 @@ export function setupAfk(getWindow: () => BrowserWindow | null): () => void {
 
   return () => {
     try {
-      driver.disconnect()
+      consumer.dispose()
     } catch {
       /* noop */
     }

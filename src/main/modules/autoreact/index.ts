@@ -2,8 +2,9 @@ import { app, BrowserWindow, ipcMain } from 'electron'
 import { join } from 'node:path'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { AR, type ArAccountRef, type ArConfig, type ArLink, type ArState } from '@shared/autoreact'
-import { listEntries, revealEntry } from '../../vault'
+import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
+import { makeConsumer } from '../../selfbot/consumer'
 import AutoReactDriver from './react.js'
 
 const flog = moduleLog('autoreact')
@@ -31,7 +32,8 @@ interface LogEvent {
   at: number
 }
 interface DriverLike {
-  connect(token: string): Promise<{ ok: boolean; tag?: string | null; error?: string }>
+  useClient(client: unknown): void
+  dropClient(): void
   disconnect(): void
   setConfig(config: ArConfig): void
   on(event: 'status', cb: (s: StatusEvent) => void): void
@@ -98,31 +100,37 @@ export function setupAutoReact(getWindow: () => BrowserWindow | null): () => voi
     push()
   })
 
-  const connect = async (): Promise<void> => {
-    if (!accountId || !listEntries().some((e) => e.id === accountId)) {
-      error = 'aucun-compte'
-      link = 'error'
+  // Shared connection: acquire / release the account's single selfbot login
+  // through the hub, and appear as an on/off script in the Selfbot panel.
+  const consumer = makeConsumer({
+    id: 'autoreact',
+    nameKey: 'mod.autoreact.name',
+    driver,
+    getAccountId: () => accountId,
+    setAccountId: (id) => {
+      accountId = id
+      save()
+    },
+    onStatus: (l, tg, err) => {
+      link = l
+      tag = tg
+      error = err
+      if (l === 'online') flog.info(`compte connecté : ${tg ?? '?'}`)
+      else if (l === 'error') flog.error(`erreur : ${err ?? '?'}`)
       push()
-      return
-    }
-    const token = revealEntry(accountId)
-    if (!token) {
-      error = 'token-introuvable'
-      link = 'error'
+    },
+    // Panel toggle on = connect AND start reacting; off = stop + disconnect.
+    onActiveChange: (on) => {
+      config = { ...config, enabled: on }
+      driver.setConfig(config)
+      save()
       push()
-      return
     }
-    link = 'connecting'
-    error = null
-    push()
-    driver.setConfig(config)
-    await driver.connect(token)
-  }
+  })
 
   ipcMain.handle(AR.getState, (): ArState => state())
   ipcMain.handle(AR.setAccount, (_e, id: string | null): ArState => {
-    accountId = id || null
-    save()
+    consumer.setAccount(id || null)
     return state()
   })
   ipcMain.handle(AR.setConfig, (_e, patch: Partial<ArConfig>): ArState => {
@@ -133,11 +141,12 @@ export function setupAutoReact(getWindow: () => BrowserWindow | null): () => voi
     return state()
   })
   ipcMain.handle(AR.connect, async (): Promise<ArState> => {
-    await connect()
+    driver.setConfig(config)
+    await consumer.connect()
     return state()
   })
   ipcMain.handle(AR.disconnect, (): ArState => {
-    driver.disconnect()
+    consumer.disconnect()
     return state()
   })
   ipcMain.handle(AR.clearLog, (): ArState => {
@@ -149,7 +158,7 @@ export function setupAutoReact(getWindow: () => BrowserWindow | null): () => voi
 
   return () => {
     try {
-      driver.disconnect()
+      consumer.dispose()
     } catch {
       /* noop */
     }

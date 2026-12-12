@@ -2,8 +2,9 @@ import { app, BrowserWindow, ipcMain } from 'electron'
 import { join } from 'node:path'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { GT, type GtAccountRef, type GtConfig, type GtLink, type GtState } from '@shared/guildtag'
-import { listEntries, revealEntry } from '../../vault'
+import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
+import { makeConsumer } from '../../selfbot/consumer'
 import GuildTagDriver from './tag.js'
 
 const flog = moduleLog('guildtag')
@@ -26,7 +27,8 @@ interface LogEvent {
   at: number
 }
 interface DriverLike {
-  connect(token: string): Promise<{ ok: boolean; tag?: string | null; error?: string }>
+  useClient(client: unknown): void
+  dropClient(): void
   disconnect(): void
   setConfig(patch: Partial<GtConfig>): void
   start(): void
@@ -115,30 +117,40 @@ export function setupGuildTag(getWindow: () => BrowserWindow | null): () => void
     push()
   })
 
-  const connect = async (): Promise<void> => {
-    if (!accountId || !listEntries().some((e) => e.id === accountId)) {
-      error = 'aucun-compte'
-      link = 'error'
+  // Shared connection: acquire / release the account's single selfbot login
+  // through the hub, and appear as an on/off script in the Selfbot panel.
+  const consumer = makeConsumer({
+    id: 'guildtag',
+    nameKey: 'mod.guildtag.name',
+    driver,
+    getAccountId: () => accountId,
+    setAccountId: (id) => {
+      accountId = id
+      save()
+    },
+    onStatus: (l, tg, err) => {
+      link = l
+      tag = tg
+      error = err
+      if (l === 'offline') running = false
+      if (l === 'online') flog.info(`compte connecté : ${tg ?? '?'}`)
+      else if (l === 'error') flog.error(`erreur : ${err ?? '?'}`)
       push()
-      return
-    }
-    const token = revealEntry(accountId)
-    if (!token) {
-      error = 'token-introuvable'
-      link = 'error'
+    },
+    // Panel toggle on = connect AND rotate the tag; off = stop + disconnect.
+    onActiveChange: (on) => {
+      config = { ...config, enabled: on }
+      driver.setConfig(config)
+      save()
+      if (on) driver.start()
+      else driver.stop()
       push()
-      return
     }
-    link = 'connecting'
-    error = null
-    push()
-    await driver.connect(token)
-  }
+  })
 
   ipcMain.handle(GT.getState, (): GtState => state())
   ipcMain.handle(GT.setAccount, (_e, id: string | null): GtState => {
-    accountId = id || null
-    save()
+    consumer.setAccount(id || null)
     return state()
   })
   ipcMain.handle(GT.setConfig, (_e, patch: Partial<GtConfig>): GtState => {
@@ -149,11 +161,11 @@ export function setupGuildTag(getWindow: () => BrowserWindow | null): () => void
     return state()
   })
   ipcMain.handle(GT.connect, async (): Promise<GtState> => {
-    await connect()
+    await consumer.connect()
     return state()
   })
   ipcMain.handle(GT.disconnect, (): GtState => {
-    driver.disconnect()
+    consumer.disconnect()
     running = false
     return state()
   })
@@ -177,7 +189,7 @@ export function setupGuildTag(getWindow: () => BrowserWindow | null): () => void
 
   return () => {
     try {
-      driver.disconnect()
+      consumer.dispose()
     } catch {
       /* noop */
     }

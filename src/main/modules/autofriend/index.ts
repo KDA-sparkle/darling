@@ -2,8 +2,9 @@ import { app, BrowserWindow, ipcMain } from 'electron'
 import { join } from 'node:path'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { AF, type AfAccountRef, type AfLink, type AfLog, type AfState } from '@shared/autofriend'
-import { listEntries, revealEntry } from '../../vault'
+import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
+import { makeConsumer } from '../../selfbot/consumer'
 import AutoFriendDriver from './friend.js'
 
 const flog = moduleLog('autofriend')
@@ -20,7 +21,8 @@ interface LogEvent {
   at: number
 }
 interface DriverLike {
-  connect(token: string): Promise<{ ok: boolean; tag?: string | null; error?: string }>
+  useClient(client: unknown): void
+  dropClient(): void
   setEnabled(on: boolean): void
   setMessage(m: string): void
   disconnect(): void
@@ -103,40 +105,47 @@ export function setupAutoFriend(getWindow: () => BrowserWindow | null): () => vo
     push()
   })
 
-  const connect = async (): Promise<void> => {
-    if (!accountId || !listEntries().some((e) => e.id === accountId)) {
-      error = 'aucun-compte'
-      link = 'error'
+  // Shared connection: acquire / release the account's single selfbot login
+  // through the hub, and appear as an on/off script in the Selfbot panel.
+  const consumer = makeConsumer({
+    id: 'autofriend',
+    nameKey: 'mod.autofriend.name',
+    driver,
+    getAccountId: () => accountId,
+    setAccountId: (id) => {
+      accountId = id
+      save()
+    },
+    onStatus: (l, tg, err) => {
+      link = l
+      tag = tg
+      error = err
+      if (l === 'online') flog.info(`compte connecté : ${tg ?? '?'}`)
+      else if (l === 'error') flog.error(`erreur : ${err ?? '?'}`)
       push()
-      return
-    }
-    const token = revealEntry(accountId)
-    if (!token) {
-      error = 'token-introuvable'
-      link = 'error'
+    },
+    // Panel toggle on = connect AND start accepting; off = stop + disconnect.
+    onActiveChange: (on) => {
+      enabled = on
+      save()
+      driver.setEnabled(on)
       push()
-      return
     }
-    link = 'connecting'
-    error = null
-    push()
-    await driver.connect(token)
-    driver.setEnabled(enabled)
-  }
+  })
 
   // ---- IPC ------------------------------------------------------------------
   ipcMain.handle(AF.getState, (): AfState => state())
   ipcMain.handle(AF.setAccount, (_e, id: string | null): AfState => {
-    accountId = id || null
-    save()
+    consumer.setAccount(id || null)
     return state()
   })
   ipcMain.handle(AF.connect, async (): Promise<AfState> => {
-    await connect()
+    await consumer.connect()
+    driver.setEnabled(enabled)
     return state()
   })
   ipcMain.handle(AF.disconnect, (): AfState => {
-    driver.disconnect()
+    consumer.disconnect()
     return state()
   })
   ipcMain.handle(AF.setEnabled, (_e, on: boolean): AfState => {
@@ -163,7 +172,7 @@ export function setupAutoFriend(getWindow: () => BrowserWindow | null): () => vo
 
   return () => {
     try {
-      driver.disconnect()
+      consumer.dispose()
     } catch {
       /* noop */
     }

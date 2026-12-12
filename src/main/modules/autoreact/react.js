@@ -35,6 +35,8 @@ class AutoReactDriver extends EventEmitter {
     super()
     this.client = null
     this.config = null
+    this._msg = null
+    this._react = null
   }
 
   log(level, text) {
@@ -72,10 +74,12 @@ class AutoReactDriver extends EventEmitter {
     }
   }
 
-  attachListeners() {
+  attach() {
+    this.detach()
     const client = this.client
+    if (!client) return
 
-    client.on('messageCreate', async (message) => {
+    this._msg = async (message) => {
       try {
         const c = this.config
         if (!c || !c.enabled || c.mode !== 'target') return
@@ -90,9 +94,9 @@ class AutoReactDriver extends EventEmitter {
       } catch {
         /* noop */
       }
-    })
+    }
 
-    client.on('messageReactionAdd', async (reaction, user) => {
+    this._react = async (reaction, user) => {
       try {
         const c = this.config
         if (!c || !c.enabled || c.mode !== 'mirror') return
@@ -108,7 +112,31 @@ class AutoReactDriver extends EventEmitter {
       } catch {
         /* noop */
       }
-    })
+    }
+
+    client.on('messageCreate', this._msg)
+    client.on('messageReactionAdd', this._react)
+  }
+
+  detach() {
+    if (this.client) {
+      if (this._msg) this.client.off('messageCreate', this._msg)
+      if (this._react) this.client.off('messageReactionAdd', this._react)
+    }
+    this._msg = null
+    this._react = null
+  }
+
+  // Hub mode: the shared client is handed in from outside, not created here.
+  useClient(client) {
+    this.dropClient()
+    this.client = client
+    this.attach()
+  }
+
+  dropClient() {
+    this.detach()
+    this.client = null
   }
 
   async connect(token) {
@@ -139,7 +167,7 @@ class AutoReactDriver extends EventEmitter {
           reject(new Error(lastDiag && !/invalide/i.test(base) ? `${base}, ${lastDiag}` : base))
         })
       })
-      this.attachListeners()
+      this.attach()
       const tag = client.user ? client.user.tag : null
       this.emit('status', { link: 'online', tag, error: null })
       this.log('love', `en ligne : ${tag} ♥`)
@@ -159,6 +187,7 @@ class AutoReactDriver extends EventEmitter {
   }
 
   disconnect() {
+    this.detach()
     if (this.client) {
       try {
         this.client.destroy()

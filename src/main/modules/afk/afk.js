@@ -15,6 +15,33 @@ class AfkDriver extends EventEmitter {
     this.enabled = false
     this.config = null
     this.cooldowns = new Map() // `${channelId}:${userId}` -> epoch ms
+    this._msg = null
+  }
+
+  attach() {
+    this.detach()
+    if (!this.client) return
+    this._msg = (m) => this.onMessage(m)
+    this.client.on('messageCreate', this._msg)
+    this.applyStatus()
+  }
+
+  detach() {
+    if (this.client && this._msg) this.client.off('messageCreate', this._msg)
+    this._msg = null
+  }
+
+  // Hub mode: the shared client is handed in from outside, not created here.
+  useClient(client) {
+    this.dropClient()
+    this.client = client
+    this.attach()
+  }
+
+  dropClient() {
+    this.detach()
+    this.client = null
+    this.cooldowns.clear()
   }
 
   log(level, text) {
@@ -160,10 +187,9 @@ class AfkDriver extends EventEmitter {
         })
       })
       const tag = client.user ? client.user.tag : null
+      this.attach()
       this.emit('status', { link: 'online', tag, error: null })
       this.log('love', `en ligne : ${tag} ♥`)
-      this.applyStatus()
-      client.on('messageCreate', (m) => this.onMessage(m))
       return { ok: true, tag }
     } catch (err) {
       const msg = err && err.message ? err.message : String(err)
@@ -180,6 +206,7 @@ class AfkDriver extends EventEmitter {
   }
 
   disconnect() {
+    this.detach()
     if (this.client) {
       try {
         this.client.destroy()

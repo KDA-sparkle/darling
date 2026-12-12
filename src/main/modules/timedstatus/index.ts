@@ -3,8 +3,9 @@ import { join } from 'node:path'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { TST, type TstAccountRef, type TstConfig, type TstLink, type TstRule, type TstState, type TstStatus } from '@shared/timedstatus'
-import { listEntries, revealEntry } from '../../vault'
+import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
+import { makeConsumer } from '../../selfbot/consumer'
 import TimedStatusDriver from './rotate.js'
 
 const flog = moduleLog('timedstatus')
@@ -25,7 +26,8 @@ interface LogEvent {
   at: number
 }
 interface DriverLike {
-  connect(token: string): Promise<{ ok: boolean; tag?: string | null; error?: string }>
+  useClient(client: unknown): void
+  dropClient(): void
   disconnect(): void
   setConfig(patch: Partial<TstConfig>): void
   on(event: 'status', cb: (s: StatusEvent) => void): void
@@ -101,30 +103,38 @@ export function setupTimedStatus(getWindow: () => BrowserWindow | null): () => v
     push()
   })
 
-  const connect = async (): Promise<void> => {
-    if (!accountId || !listEntries().some((e) => e.id === accountId)) {
-      error = 'aucun-compte'
-      link = 'error'
+  // Shared connection: acquire / release the account's single selfbot login
+  // through the hub, and appear as an on/off script in the Selfbot panel.
+  const consumer = makeConsumer({
+    id: 'timedstatus',
+    nameKey: 'mod.timedstatus.name',
+    driver,
+    getAccountId: () => accountId,
+    setAccountId: (id) => {
+      accountId = id
+      save()
+    },
+    onStatus: (l, tg, err) => {
+      link = l
+      tag = tg
+      error = err
+      if (l === 'offline') currentStatus = null
+      if (l === 'online') flog.info(`compte connecté : ${tg ?? '?'}`)
+      else if (l === 'error') flog.error(`erreur : ${err ?? '?'}`)
       push()
-      return
-    }
-    const token = revealEntry(accountId)
-    if (!token) {
-      error = 'token-introuvable'
-      link = 'error'
+    },
+    // Panel toggle on = connect AND rotate; off = stop + disconnect.
+    onActiveChange: (on) => {
+      config = { ...config, enabled: on }
+      driver.setConfig(config)
+      save()
       push()
-      return
     }
-    link = 'connecting'
-    error = null
-    push()
-    await driver.connect(token)
-  }
+  })
 
   ipcMain.handle(TST.getState, (): TstState => state())
   ipcMain.handle(TST.setAccount, (_e, id: string | null): TstState => {
-    accountId = id || null
-    save()
+    consumer.setAccount(id || null)
     return state()
   })
   ipcMain.handle(TST.setConfig, (_e, patch: Partial<TstConfig>): TstState => {
@@ -136,11 +146,11 @@ export function setupTimedStatus(getWindow: () => BrowserWindow | null): () => v
     return state()
   })
   ipcMain.handle(TST.connect, async (): Promise<TstState> => {
-    await connect()
+    await consumer.connect()
     return state()
   })
   ipcMain.handle(TST.disconnect, (): TstState => {
-    driver.disconnect()
+    consumer.disconnect()
     return state()
   })
   ipcMain.handle(TST.addRule, (_e, rule: Omit<TstRule, 'id'>): TstState => {
@@ -170,7 +180,7 @@ export function setupTimedStatus(getWindow: () => BrowserWindow | null): () => v
 
   return () => {
     try {
-      driver.disconnect()
+      consumer.dispose()
     } catch {
       /* noop */
     }

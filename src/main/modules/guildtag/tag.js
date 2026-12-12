@@ -108,6 +108,20 @@ class GuildTagDriver extends EventEmitter {
     }
   }
 
+  // Hub mode: the shared client is handed in from outside, not created here. The
+  // tag change is a REST call with the raw user token, read off the client.
+  useClient(client) {
+    this.dropClient()
+    this.client = client
+    this.token = client && client.token ? client.token : null
+  }
+
+  dropClient() {
+    this.stop()
+    this.token = null
+    this.client = null
+  }
+
   async connect(token) {
     this.disconnect()
     this.emit('status', { link: 'connecting', tag: null, error: null })
