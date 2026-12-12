@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { useMemo, useState } from 'react'
 import { useEffect } from 'react'
-import { ArrowRight, PlugZap, Search, Users, X } from 'lucide-react'
+import { ArrowRight, PlugZap, Search, Server, Users, X } from 'lucide-react'
 import { useApp } from '../lib/store'
 import { cx } from '../lib/format'
 import { Card, SectionTitle, Row, Toggle, EmptyState } from '../components/ui'
@@ -32,6 +32,28 @@ function StatTile({ value, label }: { value: number | string; label: string }): 
       <div className="mt-1.5 text-[10px] uppercase tracking-[0.12em] text-faint">{label}</div>
     </div>
   )
+}
+
+/** A circular counter in the spirit of the profile rings. */
+function Ring({ value, label, icon }: { value: number; label: string; icon: ReactNode }): ReactNode {
+  return (
+    <div className="flex flex-col items-center gap-1">
+      <div className="grid size-16 place-items-center rounded-full border-2 border-accent/30 bg-accent/5 shadow-[inset_0_0_14px_-6px_rgb(var(--accent))]">
+        <div className="text-[17px] font-bold leading-none text-ink">{value}</div>
+      </div>
+      <span className="flex items-center gap-1 text-[10px] uppercase tracking-[0.1em] text-faint">
+        {icon}
+        {label}
+      </span>
+    </div>
+  )
+}
+
+const NITRO: Record<number, string> = {
+  0: 'sb.nitro.none',
+  1: 'sb.nitro.classic',
+  2: 'sb.nitro.full',
+  3: 'sb.nitro.basic'
 }
 
 export function SelfbotPage(): ReactNode {
@@ -119,34 +141,84 @@ export function SelfbotPage(): ReactNode {
         {state.connections.length === 0 ? (
           <EmptyState icon={<PlugZap className="size-6" />} text={t('sb.noConnection')} />
         ) : (
-          <ul className="space-y-2">
-            {state.connections.map((c) => (
-              <li
-                key={c.accountId}
-                className="flex items-center gap-3 rounded-xl border border-line/10 bg-black/10 px-3.5 py-2.5"
-              >
-                <span className={cx('size-2.5 shrink-0 rounded-full', DOT[c.link])} />
-                <div className="min-w-0 flex-1">
-                  <div className="truncate text-[13px] font-medium text-ink">
-                    {c.label}
-                    {c.tag ? <span className="text-faint"> · {c.tag}</span> : ''}
+          <div className="space-y-3">
+            {state.connections.map((c) => {
+              const p = c.profile
+              return (
+                <div
+                  key={c.accountId}
+                  className="overflow-hidden rounded-2xl border border-line/10 bg-black/15"
+                >
+                  <div className="flex flex-wrap items-center gap-4 p-4">
+                    {/* avatar + presence dot */}
+                    <div className="relative shrink-0">
+                      {p && p.avatarUrl ? (
+                        <img
+                          src={p.avatarUrl}
+                          alt=""
+                          className="size-16 rounded-full border-2 border-accent/30 object-cover"
+                        />
+                      ) : (
+                        <div className="grid size-16 place-items-center rounded-full border-2 border-accent/30 bg-raised text-faint">
+                          <PlugZap className="size-6" />
+                        </div>
+                      )}
+                      <span
+                        className={cx(
+                          'absolute bottom-0.5 right-0.5 size-4 rounded-full border-2 border-surface',
+                          DOT[c.link]
+                        )}
+                      />
+                    </div>
+
+                    {/* identity */}
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate text-[16px] font-bold text-ink">
+                        {(p && p.username) || c.tag || c.label}
+                      </div>
+                      <div className="truncate text-[12px] text-faint">
+                        {c.label}
+                        {p && p.tag ? ` · ${p.tag}` : c.tag ? ` · ${c.tag}` : ''}
+                      </div>
+                      {p && p.id && (
+                        <div className="mt-1 truncate text-[11px] text-faint">
+                          {t('sb.userId')}: <span className="text-muted">{p.id}</span>
+                        </div>
+                      )}
+                      <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                        <span className={cx('rounded-full px-2.5 py-0.5 text-[11px] font-medium ring-1', LINK_STYLE[c.link])}>
+                          {t(`sb.link.${c.link}`)}
+                        </span>
+                        {p && (
+                          <span className="chip text-[11px]">
+                            {t('sb.nitro')}: {t(NITRO[p.nitro] ?? 'sb.nitro.none')}
+                          </span>
+                        )}
+                        <span className="flex items-center gap-1 text-[11px] text-faint" title={c.users.join(', ')}>
+                          <Users className="size-3.5" />
+                          {t('sb.usedBy', { n: c.users.length })}
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* rings */}
+                    {p && (
+                      <div className="flex gap-4">
+                        <Ring value={p.guilds} label={t('sb.servers')} icon={<Server className="size-3" />} />
+                        <Ring value={p.friends} label={t('sb.friends')} icon={<Users className="size-3" />} />
+                      </div>
+                    )}
                   </div>
+
                   {c.link === 'error' && c.error && (
-                    <div className="truncate text-[11px] text-rose-300/80" title={c.error}>
+                    <div className="border-t border-line/10 bg-rose-500/5 px-4 py-2 text-[11px] text-rose-300/80">
                       {c.error}
                     </div>
                   )}
                 </div>
-                <span className="flex items-center gap-1 text-[11px] text-faint" title={c.users.join(', ')}>
-                  <Users className="size-3.5" />
-                  {t('sb.usedBy', { n: c.users.length })}
-                </span>
-                <span className={cx('rounded-full px-2.5 py-0.5 text-[11px] font-medium ring-1', LINK_STYLE[c.link])}>
-                  {t(`sb.link.${c.link}`)}
-                </span>
-              </li>
-            ))}
-          </ul>
+              )
+            })}
+          </div>
         )}
       </Card>
 

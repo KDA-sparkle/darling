@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '0.72.0',
+    date: '2026-12-12',
+    items: [
+      { kind: 'feat', fr: 'Hub Selfbot : chaque compte connecté affiche maintenant une carte profil, avatar, pseudo, ID, statut Nitro, et deux anneaux Serveurs / Amis, lus en direct sur la connexion partagée.', en: 'Selfbot hub: each connected account now shows a profile card, avatar, username, ID, Nitro status, and two rings for Servers / Friends, read live from the shared connection.' }
+    ]
+  },
+  {
     version: '0.71.0',
     date: '2026-12-12',
     items: [

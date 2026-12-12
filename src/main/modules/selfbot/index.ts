@@ -33,7 +33,8 @@ export function setupSelfbot(getWindow: () => BrowserWindow | null): () => void 
       tag: c.tag,
       link: c.link,
       error: c.error,
-      users: c.users
+      users: c.users,
+      profile: hub.profile(c.accountId)
     }))
   }
 

@@ -44,6 +44,41 @@ class SelfbotHub extends EventEmitter {
     return c && c.link === 'online' && c.client ? c.client : null
   }
 
+  /**
+   * Best-effort live profile of a connected account (avatar, counts, nitro),
+   * read straight off the shared client. Every field is guarded: whatever the
+   * selfbot library does not expose simply comes back null/0 instead of
+   * throwing. Returns null when the account is not online.
+   */
+  profile(accountId) {
+    const client = this.get(accountId)
+    if (!client) return null
+    const u = client.user || null
+    const out = { tag: null, username: null, id: null, avatarUrl: null, nitro: 0, guilds: 0, friends: 0 }
+    try { out.tag = u && u.tag ? u.tag : null } catch { /* noop */ }
+    try { out.username = u && u.username ? u.username : null } catch { /* noop */ }
+    try { out.id = u && u.id ? u.id : null } catch { /* noop */ }
+    try {
+      if (u && typeof u.displayAvatarURL === 'function') out.avatarUrl = u.displayAvatarURL({ size: 128 })
+      else if (u && typeof u.avatarURL === 'function') out.avatarUrl = u.avatarURL({ size: 128 })
+    } catch { /* noop */ }
+    try { out.nitro = u && typeof u.premiumType === 'number' ? u.premiumType : 0 } catch { /* noop */ }
+    try { out.guilds = client.guilds && client.guilds.cache ? client.guilds.cache.size : 0 } catch { /* noop */ }
+    try {
+      const rel = client.relationships
+      if (rel && rel.friendCache && typeof rel.friendCache.size === 'number') {
+        out.friends = rel.friendCache.size
+      } else if (rel && rel.cache && typeof rel.cache.forEach === 'function') {
+        let n = 0
+        rel.cache.forEach((v) => {
+          if (v === 'FRIEND' || v === 1) n++
+        })
+        out.friends = n
+      }
+    } catch { /* noop */ }
+    return out
+  }
+
   _emitChange() {
     this.emit('change', this.snapshot())
   }

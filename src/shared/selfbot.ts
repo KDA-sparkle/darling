@@ -11,6 +11,18 @@ export interface SbAccountRef {
   username: string | null
 }
 
+/** Best-effort live profile of a connected account. */
+export interface SbProfile {
+  tag: string | null
+  username: string | null
+  id: string | null
+  avatarUrl: string | null
+  /** Discord premiumType: 0 none, 1 classic, 2 nitro, 3 basic. */
+  nitro: number
+  guilds: number
+  friends: number
+}
+
 /** A live shared connection, as the hub reports it. */
 export interface SbConnection {
   accountId: string
@@ -20,6 +32,8 @@ export interface SbConnection {
   error: string | null
   /** Feature ids currently holding this connection open. */
   users: string[]
+  /** Live profile, present once online. */
+  profile: SbProfile | null
 }
 
 /** A switchable feature wired to the hub. */
