@@ -2,8 +2,9 @@ import { app, BrowserWindow, ipcMain } from 'electron'
 import { join } from 'node:path'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { ML, type MlAccountRef, type MlConfig, type MlLink, type MlServer, type MlState } from '@shared/msglogger'
-import { listEntries, revealEntry } from '../../vault'
+import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
+import { makeConsumer } from '../../selfbot/consumer'
 import MsgLoggerDriver from './srvlog.js'
 
 const flog = moduleLog('msglogger')
@@ -17,23 +18,17 @@ const DEFAULT_CONFIG: MlConfig = {
   includeDms: false
 }
 
-interface StatusEvent {
-  link: MlLink
-  tag: string | null
-  error: string | null
-}
 interface LogEvent {
   level: string
   text: string
   at: number
 }
 interface DriverLike {
-  connect(token: string): Promise<{ ok: boolean; tag?: string | null; error?: string }>
-  disconnect(): void
+  useClient(client: unknown): void
+  dropClient(): void
   setConfig(patch: Partial<MlConfig>): void
   setServers(ids: string[]): void
   resolveGuild(id: string): { id: string; name: string } | null
-  on(event: 'status', cb: (s: StatusEvent) => void): void
   on(event: 'log', cb: (l: LogEvent) => void): void
   on(event: 'count', cb: () => void): void
 }
@@ -83,14 +78,6 @@ export function setupMsgLogger(getWindow: () => BrowserWindow | null): () => voi
     getWindow()?.webContents.send(ML.event, state())
   }
 
-  driver.on('status', (s) => {
-    link = s.link
-    tag = s.tag
-    error = s.error
-    if (s.link === 'online') flog.info(`compte connecté : ${s.tag ?? '?'}`)
-    else if (s.link === 'error') flog.error(`erreur : ${s.error ?? '?'}`)
-    push()
-  })
   driver.on('log', (l) => {
     logs = [{ level: l.level, text: l.text, at: l.at }, ...logs].slice(0, MAX_LOGS)
     push()
@@ -100,30 +87,28 @@ export function setupMsgLogger(getWindow: () => BrowserWindow | null): () => voi
     push()
   })
 
-  const connect = async (): Promise<void> => {
-    if (!accountId || !listEntries().some((e) => e.id === accountId)) {
-      error = 'aucun-compte'
-      link = 'error'
+  const consumer = makeConsumer({
+    id: 'msglogger',
+    nameKey: 'mod.msglogger.name',
+    driver,
+    getAccountId: () => accountId,
+    setAccountId: (id) => {
+      accountId = id
+      save()
+    },
+    onStatus: (l, tg, err) => {
+      link = l
+      tag = tg
+      error = err
+      if (l === 'online') flog.info(`compte connecté : ${tg ?? '?'}`)
+      else if (l === 'error') flog.error(`erreur : ${err ?? '?'}`)
       push()
-      return
     }
-    const token = revealEntry(accountId)
-    if (!token) {
-      error = 'token-introuvable'
-      link = 'error'
-      push()
-      return
-    }
-    link = 'connecting'
-    error = null
-    push()
-    await driver.connect(token)
-  }
+  })
 
   ipcMain.handle(ML.getState, (): MlState => state())
   ipcMain.handle(ML.setAccount, (_e, id: string | null): MlState => {
-    accountId = id || null
-    save()
+    consumer.setAccount(id || null)
     return state()
   })
   ipcMain.handle(ML.setConfig, (_e, patch: Partial<MlConfig>): MlState => {
@@ -133,11 +118,11 @@ export function setupMsgLogger(getWindow: () => BrowserWindow | null): () => voi
     return state()
   })
   ipcMain.handle(ML.connect, async (): Promise<MlState> => {
-    await connect()
+    await consumer.connect()
     return state()
   })
   ipcMain.handle(ML.disconnect, (): MlState => {
-    driver.disconnect()
+    consumer.disconnect()
     return state()
   })
   ipcMain.handle(ML.addServer, (_e, serverId: string): MlState => {
@@ -173,7 +158,7 @@ export function setupMsgLogger(getWindow: () => BrowserWindow | null): () => voi
 
   return () => {
     try {
-      driver.disconnect()
+      consumer.dispose()
     } catch {
       /* noop */
     }

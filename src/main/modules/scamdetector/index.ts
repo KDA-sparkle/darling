@@ -10,8 +10,9 @@ import {
   type SdState,
   type SdStats
 } from '@shared/scamdetector'
-import { listEntries, revealEntry } from '../../vault'
+import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
+import { makeConsumer } from '../../selfbot/consumer'
 import ScamDetectorDriver from './scam.js'
 
 const flog = moduleLog('scamdetector')
@@ -30,21 +31,15 @@ const DEFAULT_CONFIG: SdConfig = {
 }
 const ZERO_STATS: SdStats = { scanned: 0, caught: 0, deleted: 0, blocked: 0, kicked: 0, banned: 0 }
 
-interface StatusEvent {
-  link: SdLink
-  tag: string | null
-  error: string | null
-}
 interface LogEvent {
   level: string
   text: string
   at: number
 }
 interface DriverLike {
-  connect(token: string): Promise<{ ok: boolean; tag?: string | null; error?: string }>
-  disconnect(): void
+  useClient(client: unknown): void
+  dropClient(): void
   setConfig(patch: Partial<SdConfig>): void
-  on(event: 'status', cb: (s: StatusEvent) => void): void
   on(event: 'log', cb: (l: LogEvent) => void): void
   on(event: 'stats', cb: (s: SdStats) => void): void
   on(event: 'incident', cb: (i: SdIncident) => void): void
@@ -103,14 +98,6 @@ export function setupScamDetector(getWindow: () => BrowserWindow | null): () => 
     getWindow()?.webContents.send(SD.event, state())
   }
 
-  driver.on('status', (s) => {
-    link = s.link
-    tag = s.tag
-    error = s.error
-    if (s.link === 'online') flog.info(`compte connecté : ${s.tag ?? '?'}`)
-    else if (s.link === 'error') flog.error(`erreur : ${s.error ?? '?'}`)
-    push()
-  })
   driver.on('log', (l) => {
     logs = [{ level: l.level, text: l.text, at: l.at }, ...logs].slice(0, MAX_LOGS)
     push()
@@ -124,30 +111,28 @@ export function setupScamDetector(getWindow: () => BrowserWindow | null): () => 
     push()
   })
 
-  const connect = async (): Promise<void> => {
-    if (!accountId || !listEntries().some((e) => e.id === accountId)) {
-      error = 'aucun-compte'
-      link = 'error'
+  const consumer = makeConsumer({
+    id: 'scamdetector',
+    nameKey: 'mod.scamdetector.name',
+    driver,
+    getAccountId: () => accountId,
+    setAccountId: (id) => {
+      accountId = id
+      save()
+    },
+    onStatus: (l, tg, err) => {
+      link = l
+      tag = tg
+      error = err
+      if (l === 'online') flog.info(`compte connecté : ${tg ?? '?'}`)
+      else if (l === 'error') flog.error(`erreur : ${err ?? '?'}`)
       push()
-      return
     }
-    const token = revealEntry(accountId)
-    if (!token) {
-      error = 'token-introuvable'
-      link = 'error'
-      push()
-      return
-    }
-    link = 'connecting'
-    error = null
-    push()
-    await driver.connect(token)
-  }
+  })
 
   ipcMain.handle(SD.getState, (): SdState => state())
   ipcMain.handle(SD.setAccount, (_e, id: string | null): SdState => {
-    accountId = id || null
-    save()
+    consumer.setAccount(id || null)
     return state()
   })
   ipcMain.handle(SD.setConfig, (_e, patch: Partial<SdConfig>): SdState => {
@@ -157,11 +142,11 @@ export function setupScamDetector(getWindow: () => BrowserWindow | null): () => 
     return state()
   })
   ipcMain.handle(SD.connect, async (): Promise<SdState> => {
-    await connect()
+    await consumer.connect()
     return state()
   })
   ipcMain.handle(SD.disconnect, (): SdState => {
-    driver.disconnect()
+    consumer.disconnect()
     return state()
   })
   ipcMain.handle(SD.clearIncidents, (): SdState => {
@@ -177,7 +162,7 @@ export function setupScamDetector(getWindow: () => BrowserWindow | null): () => 
 
   return () => {
     try {
-      driver.disconnect()
+      consumer.dispose()
     } catch {
       /* noop */
     }

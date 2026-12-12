@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '0.71.0',
+    date: '2026-12-12',
+    items: [
+      { kind: 'feat', fr: 'Hub Selfbot : 8 scripts de plus passent en vrais interrupteurs on/off sur la connexion partagée (DM Logger, Honeypot, Server Message Logger, Profile Tracker, Scam Detector, Activité du serveur, Status Tracker, Suivi d’activité). Avec les 3 précédents, 11 scripts partagent maintenant une seule connexion par compte.', en: 'Selfbot hub: 8 more scripts become real on/off switches on the shared connection (DM Logger, Honeypot, Server Message Logger, Profile Tracker, Scam Detector, Server Activity, Status Tracker, User Activity). With the earlier 3, 11 scripts now share a single connection per account.' }
+    ]
+  },
+  {
     version: '0.70.0',
     date: '2026-12-12',
     items: [

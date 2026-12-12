@@ -2,8 +2,9 @@ import { app, BrowserWindow, ipcMain, shell } from 'electron'
 import { join } from 'node:path'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { PT, type PtAccountRef, type PtChange, type PtConfig, type PtLink, type PtState } from '@shared/profiletracker'
-import { listEntries, revealEntry } from '../../vault'
+import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
+import { makeConsumer } from '../../selfbot/consumer'
 import ProfileTrackerDriver from './watch.js'
 
 const flog = moduleLog('profiletracker')
@@ -12,11 +13,6 @@ const MAX_CHANGES = 50
 
 const DEFAULT_CONFIG: PtConfig = { targets: [] }
 
-interface StatusEvent {
-  link: PtLink
-  tag: string | null
-  error: string | null
-}
 interface LogEvent {
   level: string
   text: string
@@ -29,10 +25,9 @@ interface ChangeEvent {
   newUrl: string | null
 }
 interface DriverLike {
-  connect(token: string): Promise<{ ok: boolean; tag?: string | null; error?: string }>
-  disconnect(): void
+  useClient(client: unknown): void
+  dropClient(): void
   setConfig(patch: Partial<PtConfig>): void
-  on(event: 'status', cb: (s: StatusEvent) => void): void
   on(event: 'log', cb: (l: LogEvent) => void): void
   on(event: 'change', cb: (c: ChangeEvent) => void): void
 }
@@ -102,14 +97,6 @@ export function setupProfileTracker(getWindow: () => BrowserWindow | null): () =
     }
   }
 
-  driver.on('status', (s) => {
-    link = s.link
-    tag = s.tag
-    error = s.error
-    if (s.link === 'online') flog.info(`compte connecté : ${s.tag ?? '?'}`)
-    else if (s.link === 'error') flog.error(`erreur : ${s.error ?? '?'}`)
-    push()
-  })
   driver.on('log', (l) => {
     logs = [{ level: l.level, text: l.text, at: l.at }, ...logs].slice(0, MAX_LOGS)
     push()
@@ -129,30 +116,28 @@ export function setupProfileTracker(getWindow: () => BrowserWindow | null): () =
     void saveImage(c.newUrl, c.userId, 'nouveau')
   })
 
-  const connect = async (): Promise<void> => {
-    if (!accountId || !listEntries().some((e) => e.id === accountId)) {
-      error = 'aucun-compte'
-      link = 'error'
+  const consumer = makeConsumer({
+    id: 'profiletracker',
+    nameKey: 'mod.profiletracker.name',
+    driver,
+    getAccountId: () => accountId,
+    setAccountId: (id) => {
+      accountId = id
+      save()
+    },
+    onStatus: (l, tg, err) => {
+      link = l
+      tag = tg
+      error = err
+      if (l === 'online') flog.info(`compte connecté : ${tg ?? '?'}`)
+      else if (l === 'error') flog.error(`erreur : ${err ?? '?'}`)
       push()
-      return
     }
-    const token = revealEntry(accountId)
-    if (!token) {
-      error = 'token-introuvable'
-      link = 'error'
-      push()
-      return
-    }
-    link = 'connecting'
-    error = null
-    push()
-    await driver.connect(token)
-  }
+  })
 
   ipcMain.handle(PT.getState, (): PtState => state())
   ipcMain.handle(PT.setAccount, (_e, id: string | null): PtState => {
-    accountId = id || null
-    save()
+    consumer.setAccount(id || null)
     return state()
   })
   ipcMain.handle(PT.setConfig, (_e, patch: Partial<PtConfig>): PtState => {
@@ -163,11 +148,11 @@ export function setupProfileTracker(getWindow: () => BrowserWindow | null): () =
     return state()
   })
   ipcMain.handle(PT.connect, async (): Promise<PtState> => {
-    await connect()
+    await consumer.connect()
     return state()
   })
   ipcMain.handle(PT.disconnect, (): PtState => {
-    driver.disconnect()
+    consumer.disconnect()
     return state()
   })
   ipcMain.handle(PT.addTarget, (_e, userId: string): PtState => {
@@ -202,7 +187,7 @@ export function setupProfileTracker(getWindow: () => BrowserWindow | null): () =
 
   return () => {
     try {
-      driver.disconnect()
+      consumer.dispose()
     } catch {
       /* noop */
     }

@@ -170,6 +170,18 @@ class HoneypotDriver extends EventEmitter {
     })
   }
 
+  // Hub mode: the shared client is handed in from outside, not created here.
+  useClient(client) {
+    this.dropClient()
+    this.client = client
+    this.attach()
+  }
+
+  dropClient() {
+    this.detach()
+    this.client = null
+  }
+
   async connect(token) {
     this.disconnect()
     this.emit('status', { link: 'connecting', tag: null, error: null })

@@ -2,8 +2,9 @@ import { app, BrowserWindow, ipcMain } from 'electron'
 import { join } from 'node:path'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { DL, type DlAccountRef, type DlConfig, type DlLink, type DlState } from '@shared/dmlogger'
-import { listEntries, revealEntry } from '../../vault'
+import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
+import { makeConsumer } from '../../selfbot/consumer'
 import DmLoggerDriver from './log.js'
 
 const flog = moduleLog('dmlogger')
@@ -17,22 +18,16 @@ const DEFAULT_CONFIG: DlConfig = {
   logSelf: false
 }
 
-interface StatusEvent {
-  link: DlLink
-  tag: string | null
-  error: string | null
-}
 interface LogEvent {
   level: string
   text: string
   at: number
 }
 interface DriverLike {
-  connect(token: string): Promise<{ ok: boolean; tag?: string | null; error?: string }>
-  disconnect(): void
+  useClient(client: unknown): void
+  dropClient(): void
   setConfig(patch: Partial<DlConfig>): void
   test(): Promise<{ ok: boolean; error?: string }>
-  on(event: 'status', cb: (s: StatusEvent) => void): void
   on(event: 'log', cb: (l: LogEvent) => void): void
   on(event: 'count', cb: () => void): void
 }
@@ -79,14 +74,6 @@ export function setupDmLogger(getWindow: () => BrowserWindow | null): () => void
     getWindow()?.webContents.send(DL.event, state())
   }
 
-  driver.on('status', (s) => {
-    link = s.link
-    tag = s.tag
-    error = s.error
-    if (s.link === 'online') flog.info(`compte connecté : ${s.tag ?? '?'}`)
-    else if (s.link === 'error') flog.error(`erreur : ${s.error ?? '?'}`)
-    push()
-  })
   driver.on('log', (l) => {
     logs = [{ level: l.level, text: l.text, at: l.at }, ...logs].slice(0, MAX_LOGS)
     push()
@@ -96,30 +83,28 @@ export function setupDmLogger(getWindow: () => BrowserWindow | null): () => void
     push()
   })
 
-  const connect = async (): Promise<void> => {
-    if (!accountId || !listEntries().some((e) => e.id === accountId)) {
-      error = 'aucun-compte'
-      link = 'error'
+  const consumer = makeConsumer({
+    id: 'dmlogger',
+    nameKey: 'mod.dmlogger.name',
+    driver,
+    getAccountId: () => accountId,
+    setAccountId: (id) => {
+      accountId = id
+      save()
+    },
+    onStatus: (l, tg, err) => {
+      link = l
+      tag = tg
+      error = err
+      if (l === 'online') flog.info(`compte connecté : ${tg ?? '?'}`)
+      else if (l === 'error') flog.error(`erreur : ${err ?? '?'}`)
       push()
-      return
     }
-    const token = revealEntry(accountId)
-    if (!token) {
-      error = 'token-introuvable'
-      link = 'error'
-      push()
-      return
-    }
-    link = 'connecting'
-    error = null
-    push()
-    await driver.connect(token)
-  }
+  })
 
   ipcMain.handle(DL.getState, (): DlState => state())
   ipcMain.handle(DL.setAccount, (_e, id: string | null): DlState => {
-    accountId = id || null
-    save()
+    consumer.setAccount(id || null)
     return state()
   })
   ipcMain.handle(DL.setConfig, (_e, patch: Partial<DlConfig>): DlState => {
@@ -129,11 +114,11 @@ export function setupDmLogger(getWindow: () => BrowserWindow | null): () => void
     return state()
   })
   ipcMain.handle(DL.connect, async (): Promise<DlState> => {
-    await connect()
+    await consumer.connect()
     return state()
   })
   ipcMain.handle(DL.disconnect, (): DlState => {
-    driver.disconnect()
+    consumer.disconnect()
     return state()
   })
   ipcMain.handle(DL.test, async () => {
@@ -148,7 +133,7 @@ export function setupDmLogger(getWindow: () => BrowserWindow | null): () => void
 
   return () => {
     try {
-      driver.disconnect()
+      consumer.dispose()
     } catch {
       /* noop */
     }

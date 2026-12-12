@@ -2,8 +2,9 @@ import { app, BrowserWindow, ipcMain } from 'electron'
 import { join } from 'node:path'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { SAV, type SavAccountRef, type SavConfig, type SavEvent, type SavGuild, type SavLink, type SavState } from '@shared/serveractivity'
-import { listEntries, revealEntry } from '../../vault'
+import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
+import { makeConsumer } from '../../selfbot/consumer'
 import ServerActivityDriver from './watch.js'
 
 const flog = moduleLog('serveractivity')
@@ -21,23 +22,17 @@ const DEFAULT_CONFIG: SavConfig = {
   trackRoles: true
 }
 
-interface StatusEvent {
-  link: SavLink
-  tag: string | null
-  error: string | null
-}
 interface LogEvent {
   level: string
   text: string
   at: number
 }
 interface DriverLike {
-  connect(token: string): Promise<{ ok: boolean; tag?: string | null; error?: string }>
-  disconnect(): void
+  useClient(client: unknown): void
+  dropClient(): void
   setConfig(patch: Partial<SavConfig>): void
   listGuilds(): SavGuild[]
   test(): Promise<{ ok: boolean; error?: string }>
-  on(event: 'status', cb: (s: StatusEvent) => void): void
   on(event: 'log', cb: (l: LogEvent) => void): void
   on(event: 'guilds', cb: (g: SavGuild[]) => void): void
   on(event: 'activity', cb: (e: SavEvent) => void): void
@@ -86,15 +81,6 @@ export function setupServerActivity(getWindow: () => BrowserWindow | null): () =
     getWindow()?.webContents.send(SAV.event, state())
   }
 
-  driver.on('status', (s) => {
-    link = s.link
-    tag = s.tag
-    error = s.error
-    if (s.link === 'offline') guilds = []
-    if (s.link === 'online') flog.info(`compte connecté : ${s.tag ?? '?'}`)
-    else if (s.link === 'error') flog.error(`erreur : ${s.error ?? '?'}`)
-    push()
-  })
   driver.on('log', (l) => {
     logs = [{ level: l.level, text: l.text, at: l.at }, ...logs].slice(0, MAX_LOGS)
     push()
@@ -108,30 +94,29 @@ export function setupServerActivity(getWindow: () => BrowserWindow | null): () =
     push()
   })
 
-  const connect = async (): Promise<void> => {
-    if (!accountId || !listEntries().some((e) => e.id === accountId)) {
-      error = 'aucun-compte'
-      link = 'error'
+  const consumer = makeConsumer({
+    id: 'serveractivity',
+    nameKey: 'mod.serveractivity.name',
+    driver,
+    getAccountId: () => accountId,
+    setAccountId: (id) => {
+      accountId = id
+      save()
+    },
+    onStatus: (l, tg, err) => {
+      link = l
+      tag = tg
+      error = err
+      if (l !== 'online') guilds = []
+      if (l === 'online') flog.info(`compte connecté : ${tg ?? '?'}`)
+      else if (l === 'error') flog.error(`erreur : ${err ?? '?'}`)
       push()
-      return
     }
-    const token = revealEntry(accountId)
-    if (!token) {
-      error = 'token-introuvable'
-      link = 'error'
-      push()
-      return
-    }
-    link = 'connecting'
-    error = null
-    push()
-    await driver.connect(token)
-  }
+  })
 
   ipcMain.handle(SAV.getState, (): SavState => state())
   ipcMain.handle(SAV.setAccount, (_e, id: string | null): SavState => {
-    accountId = id || null
-    save()
+    consumer.setAccount(id || null)
     return state()
   })
   ipcMain.handle(SAV.setConfig, (_e, patch: Partial<SavConfig>): SavState => {
@@ -141,11 +126,11 @@ export function setupServerActivity(getWindow: () => BrowserWindow | null): () =
     return state()
   })
   ipcMain.handle(SAV.connect, async (): Promise<SavState> => {
-    await connect()
+    await consumer.connect()
     return state()
   })
   ipcMain.handle(SAV.disconnect, (): SavState => {
-    driver.disconnect()
+    consumer.disconnect()
     return state()
   })
   ipcMain.handle(SAV.refresh, (): SavState => {
@@ -166,7 +151,7 @@ export function setupServerActivity(getWindow: () => BrowserWindow | null): () =
 
   return () => {
     try {
-      driver.disconnect()
+      consumer.dispose()
     } catch {
       /* noop */
     }
