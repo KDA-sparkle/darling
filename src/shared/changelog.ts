@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '0.80.0',
+    date: '2026-12-12',
+    items: [
+      { kind: 'feat', fr: 'Refonte visuelle (passe 1) : look plus épuré et premium. Cartes aux filets neutres (l’accent est gardé pour les moments forts : bouton principal, nav active), en-têtes de page mieux hiérarchisés avec une ligne de séparation, glow adouci, et séparateurs dans la barre latérale pour un rangement plus clair.', en: 'Visual overhaul (pass 1): cleaner, more premium look. Cards use neutral hairlines (the accent is kept for the moments that matter: primary button, active nav), page headers with clearer hierarchy and a divider, softer glow, and separators in the sidebar for tidier grouping.' }
+    ]
+  },
+  {
     version: '0.79.3',
     date: '2026-12-12',
     items: [

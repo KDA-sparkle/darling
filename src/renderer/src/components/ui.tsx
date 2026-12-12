@@ -18,13 +18,13 @@ export function PageHeader({
   actions?: ReactNode
 }): ReactNode {
   return (
-    <header className="flex items-center gap-4">
-      <span className="glyph-tile size-14 shrink-0">{icon}</span>
+    <header className="flex items-center gap-4 border-b border-line/[0.07] pb-5">
+      <span className="glyph-tile size-12 shrink-0">{icon}</span>
       <div className="min-w-0 flex-1">
-        <h1 className="neon-text text-[26px] font-bold leading-tight">
+        <h1 className="neon-text text-[23px] font-bold leading-tight tracking-tight">
           <GlitchText>{title}</GlitchText>
         </h1>
-        {subtitle && <p className="mt-1 text-[13.5px] leading-relaxed text-muted">{subtitle}</p>}
+        {subtitle && <p className="mt-1 text-[13px] leading-relaxed text-muted">{subtitle}</p>}
       </div>
       {actions && <div className="flex shrink-0 items-center gap-2">{actions}</div>}
     </header>

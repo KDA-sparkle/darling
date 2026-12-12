@@ -159,7 +159,9 @@ export function Sidebar({ collapsed }: { collapsed: boolean }): ReactNode {
         onClick={() => navigate('bothub')}
       />
 
-      <div className="mt-1 flex-1 space-y-2 overflow-y-auto">
+      <div className={cx('my-1.5 h-px shrink-0 bg-line/[0.07]', collapsed ? 'mx-2' : 'mx-1')} />
+
+      <div className="flex-1 space-y-2 overflow-y-auto">
         {sections.map(({ key, label, items }) => {
           const isCollapsed = !collapsed && settings.collapsedGroups.includes(key)
           return (
@@ -179,6 +181,8 @@ export function Sidebar({ collapsed }: { collapsed: boolean }): ReactNode {
           )
         })}
       </div>
+
+      <div className={cx('my-1.5 h-px shrink-0 bg-line/[0.07]', collapsed ? 'mx-2' : 'mx-1')} />
 
       <Item
         active={route === 'docs'}
