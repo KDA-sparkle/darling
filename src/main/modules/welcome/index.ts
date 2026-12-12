@@ -10,8 +10,9 @@ import {
   type WgLog,
   type WgState
 } from '@shared/welcome'
-import { listEntries, revealEntry } from '../../vault'
+import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
+import { makeConsumer } from '../../selfbot/consumer'
 import GuardDriver from './guard.js'
 
 const flog = moduleLog('welcome')
@@ -35,7 +36,8 @@ interface LogEvent {
   at: number
 }
 interface DriverLike {
-  connect(token: string): Promise<{ ok: boolean; tag?: string | null; error?: string }>
+  useClient(client: unknown): void
+  dropClient(): void
   setConfig(config: WgConfig): void
   testWelcome(): Promise<void>
   resetRaid(): void
@@ -133,48 +135,42 @@ export function setupWelcome(getWindow: () => BrowserWindow | null): () => void 
   // Apply the loaded config to the driver up front (guild name resolves on connect).
   driver.setConfig(config)
 
-  const connect = async (): Promise<void> => {
-    if (!accountId) {
-      error = 'aucun-compte'
-      link = 'error'
+  // Shared connection: acquire / release the account's single selfbot login
+  // through the hub, and appear as an on/off script in the Selfbot panel.
+  const consumer = makeConsumer({
+    id: 'welcome',
+    nameKey: 'mod.welcome.name',
+    driver,
+    getAccountId: () => accountId,
+    setAccountId: (id) => {
+      accountId = id
+      save()
+    },
+    onStatus: (l, tg, err) => {
+      link = l
+      tag = tg
+      error = err
+      if (l === 'online') flog.info(`compte connecté : ${tg ?? '?'}`)
+      else if (l === 'error') flog.error(`erreur : ${err ?? '?'}`)
       push()
-      return
     }
-    if (!listEntries().some((e) => e.id === accountId)) {
-      error = 'compte-introuvable'
-      link = 'error'
-      push()
-      return
-    }
-    const token = revealEntry(accountId)
-    if (!token) {
-      error = 'token-introuvable'
-      link = 'error'
-      push()
-      return
-    }
-    link = 'connecting'
-    error = null
-    push()
-    await driver.connect(token)
-  }
+  })
 
   // ---- IPC ------------------------------------------------------------------
   ipcMain.handle(WG.getState, (): WgState => state())
 
   ipcMain.handle(WG.setAccount, (_e, id: string | null): WgState => {
-    accountId = id || null
-    save()
+    consumer.setAccount(id || null)
     return state()
   })
 
   ipcMain.handle(WG.connect, async (): Promise<WgState> => {
-    await connect()
+    await consumer.connect()
     return state()
   })
 
   ipcMain.handle(WG.disconnect, (): WgState => {
-    driver.disconnect()
+    consumer.disconnect()
     return state()
   })
 
@@ -210,7 +206,7 @@ export function setupWelcome(getWindow: () => BrowserWindow | null): () => void 
 
   return () => {
     try {
-      driver.disconnect()
+      consumer.dispose()
     } catch {
       /* noop */
     }

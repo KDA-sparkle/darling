@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '0.76.0',
+    date: '2026-12-12',
+    items: [
+      { kind: 'feat', fr: 'Lot 2 des scripts selfbot en interrupteurs dans le hub : Auto DM Closer et Accueil & anti-raid. Ils partagent eux aussi la connexion du compte actif. (Leurs listes/réglages restent sur leur page.)', en: 'Batch 2 of the selfbot scripts as hub toggles: Auto DM Closer and Welcome & anti-raid. They also share the active account connection. (Their lists/settings stay on their own page.)' }
+    ]
+  },
+  {
     version: '0.75.0',
     date: '2026-12-12',
     items: [

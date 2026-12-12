@@ -22,6 +22,41 @@ class GuardDriver extends EventEmitter {
     this.guildName = null
     this.greeted = 0
     this.actioned = 0
+    this._add = null
+  }
+
+  attach() {
+    this.detach()
+    if (!this.client) return
+    if (this.config && this.config.guildId) {
+      const g = this.client.guilds.cache.get(String(this.config.guildId))
+      this.guildName = g ? g.name : null
+      if (!g) this.log('warn', 'le compte ne semble pas membre du serveur choisi')
+    }
+    this._add = (member) => {
+      this.onMemberAdd(member).catch((err) => this.log('error', err && err.message ? err.message : String(err)))
+    }
+    this.client.on('guildMemberAdd', this._add)
+    this.emitStats()
+  }
+
+  detach() {
+    if (this.client && this._add) this.client.off('guildMemberAdd', this._add)
+    this._add = null
+  }
+
+  // Hub mode: the shared client is handed in from outside, not created here.
+  useClient(client) {
+    this.dropClient()
+    this.client = client
+    this.attach()
+  }
+
+  dropClient() {
+    this.detach()
+    this.resetRaid()
+    this.guildName = null
+    this.client = null
   }
 
   log(level, text) {
@@ -234,17 +269,7 @@ class GuardDriver extends EventEmitter {
       this.emit('status', { link: 'online', tag, error: null })
       this.log('love', `en ligne : ${tag} ♥`)
 
-      if (this.config && this.config.guildId) {
-        const g = client.guilds.cache.get(String(this.config.guildId))
-        this.guildName = g ? g.name : null
-        if (!g) this.log('warn', 'le compte ne semble pas membre du serveur choisi')
-      }
-
-      client.on('guildMemberAdd', (member) => {
-        this.onMemberAdd(member).catch((err) => this.log('error', err && err.message ? err.message : String(err)))
-      })
-
-      this.emitStats()
+      this.attach()
       return { ok: true, tag }
     } catch (err) {
       const msg = err && err.message ? err.message : String(err)
@@ -261,6 +286,7 @@ class GuardDriver extends EventEmitter {
   }
 
   disconnect() {
+    this.detach()
     if (this.client) {
       try {
         this.client.destroy()

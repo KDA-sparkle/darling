@@ -14,6 +14,31 @@ class DmCloserDriver extends EventEmitter {
     this.enabled = false
     this.action = 'close'
     this.ids = new Set()
+    this._msg = null
+  }
+
+  attach() {
+    this.detach()
+    if (!this.client) return
+    this._msg = (m) => this.onMessage(m)
+    this.client.on('messageCreate', this._msg)
+  }
+
+  detach() {
+    if (this.client && this._msg) this.client.off('messageCreate', this._msg)
+    this._msg = null
+  }
+
+  // Hub mode: the shared client is handed in from outside, not created here.
+  useClient(client) {
+    this.dropClient()
+    this.client = client
+    this.attach()
+  }
+
+  dropClient() {
+    this.detach()
+    this.client = null
   }
 
   log(level, text) {
@@ -111,9 +136,9 @@ class DmCloserDriver extends EventEmitter {
         })
       })
       const tag = client.user ? client.user.tag : null
+      this.attach()
       this.emit('status', { link: 'online', tag, error: null })
       this.log('love', `en ligne : ${tag} ♥`)
-      client.on('messageCreate', (m) => this.onMessage(m))
       return { ok: true, tag }
     } catch (err) {
       const msg = err && err.message ? err.message : String(err)
@@ -130,6 +155,7 @@ class DmCloserDriver extends EventEmitter {
   }
 
   disconnect() {
+    this.detach()
     if (this.client) {
       try {
         this.client.destroy()
