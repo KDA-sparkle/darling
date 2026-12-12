@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '0.79.2',
+    date: '2026-12-12',
+    items: [
+      { kind: 'fix', fr: 'Aperçu Rich Presence : les images hébergées ailleurs que sur Discord (imgur, pinimg...) s’affichent de nouveau dans l’aperçu intégré. Sur ton vrai profil Discord elles passaient déjà par le proxy, c’était seulement l’aperçu qui les bloquait.', en: 'Rich Presence preview: images hosted outside Discord (imgur, pinimg...) show again in the in-app preview. On your actual Discord profile they already went through the proxy; only the preview was blocking them.' }
+    ]
+  },
+  {
     version: '0.79.1',
     date: '2026-12-12',
     items: [
