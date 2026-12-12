@@ -13,15 +13,24 @@ import {
   type TkPanel,
   type TkState
 } from '@shared/tickets'
+import type { BhLink } from '@shared/bots'
 import {
-  startTicketGateway,
-  type GuildInfo,
-  type TicketGateway,
-  type TicketInteraction
-} from './gateway'
+  botHub,
+  type BotGuildInfo,
+  type BotInteraction,
+  type BotLink
+} from '../../bots/hub'
+import { botRegistry } from '../../bots/registry'
+import { addBotValidated, importBot, listBots, revealBot, removeBot as vaultRemoveBot } from '../../bots/vault'
 import { moduleLog } from '../../logging'
 
 const DISCORD_API = 'https://discord.com/api/v10'
+
+// GUILDS (1<<0): enough to learn guild names and receive component interactions.
+const INTENTS = 1 << 0
+
+// Hub link (offline|connecting|live|error) -> the Ticket row's 3-state link.
+const tkLink = (l: BotLink): TkBot['link'] => (l === 'error' ? 'offline' : l)
 
 // Permission bits (decimal strings for channel overwrites).
 const VIEW = 1n << 10n
@@ -30,22 +39,25 @@ const HISTORY = 1n << 16n
 const USER_ALLOW = (VIEW | SEND | HISTORY).toString() // 68608
 
 // ----------------------------------------------------------------- disk shape
-interface StoredBot {
+// Bot tokens live in the shared vault now (shared with the Bot Hub and the other
+// bot scripts). `bots` may still appear in an older store.json: it is imported
+// into the vault once, then dropped.
+interface LegacyBot {
   id: string
   label: string
   botName: string | null
   botAvatar: string | null
-  createdAt: number
   enc: string
 }
 interface Store {
-  bots: StoredBot[]
   panels: TkPanel[]
   open: TkOpenTicket[]
   running: boolean
+  botsMigrated?: boolean
+  bots?: LegacyBot[]
 }
 function emptyStore(): Store {
-  return { bots: [], panels: [], open: [], running: false }
+  return { panels: [], open: [], running: false, botsMigrated: true }
 }
 
 const encOk = (): boolean => {
@@ -53,14 +65,6 @@ const encOk = (): boolean => {
     return safeStorage.isEncryptionAvailable()
   } catch {
     return false
-  }
-}
-const encStr = (s: string): string => safeStorage.encryptString(s).toString('base64')
-const decStr = (b64: string): string | null => {
-  try {
-    return safeStorage.decryptString(Buffer.from(b64, 'base64'))
-  } catch {
-    return null
   }
 }
 const iconUrl = (guildId: string, icon: string | null): string | null =>
@@ -88,28 +92,56 @@ export function setupTickets(getWindow: () => BrowserWindow | null): () => void 
     }
   }
 
+  // One-time import of any bot stored by the old Ticket module into the shared
+  // vault, keeping the SAME id so existing panels keep pointing at it.
+  if (!store.botsMigrated && Array.isArray(store.bots)) {
+    for (const b of store.bots) {
+      let token: string | null = null
+      try {
+        token = safeStorage.decryptString(Buffer.from(b.enc, 'base64'))
+      } catch {
+        token = null
+      }
+      if (token) {
+        importBot({
+          id: b.id,
+          label: b.label,
+          token,
+          botName: b.botName,
+          botAvatar: b.botAvatar,
+          botUserId: null
+        })
+      }
+    }
+  }
+  store.botsMigrated = true
+  delete store.bots
+  persist()
+
   let logs: TkLog[] = []
-  const gateways = new Map<string, TicketGateway>()
+  // botId → live link + detail, fed by the shared gateway hub's handlers.
   const linkState = new Map<string, { link: TkBot['link']; detail: string | null }>()
-  const botGuilds = new Map<string, GuildInfo[]>()
+  const botGuilds = new Map<string, BotGuildInfo[]>()
   const botSelfId = new Map<string, string>()
+  // botId currently acquired through the hub by this module.
+  const connected = new Set<string>()
 
   // ----------------------------------------------------------------- state
-  const publicBot = (b: StoredBot): TkBot => {
+  const publicBot = (b: { id: string; label: string; botName: string | null; botAvatar: string | null }): TkBot => {
     const ls = linkState.get(b.id)
     return {
       id: b.id,
       label: b.label,
       botName: b.botName,
       botAvatar: b.botAvatar,
-      createdAt: b.createdAt,
+      createdAt: 0,
       link: store.running ? ls?.link ?? 'connecting' : 'offline',
       detail: ls?.detail ?? null
     }
   }
   const state = (): TkState => ({
     encryptionOk: encOk(),
-    bots: store.bots.map(publicBot),
+    bots: listBots().map(publicBot),
     panels: store.panels,
     open: store.open,
     running: store.running,
@@ -118,6 +150,7 @@ export function setupTickets(getWindow: () => BrowserWindow | null): () => void 
   const emit = (): void => {
     const win = getWindow()
     if (win && !win.isDestroyed()) win.webContents.send(TK.event, state())
+    botRegistry.touch()
   }
   const flog = moduleLog('tickets')
   const log = (level: string, text: string, guild: string | null = null): void => {
@@ -140,7 +173,7 @@ export function setupTickets(getWindow: () => BrowserWindow | null): () => void 
     })
 
   // Interaction callbacks are authenticated by the interaction token, not the bot.
-  const respond = async (i: TicketInteraction, body: unknown): Promise<void> => {
+  const respond = async (i: BotInteraction, body: unknown): Promise<void> => {
     try {
       await fetch(`${DISCORD_API}/interactions/${i.id}/${i.token}/callback`, {
         method: 'POST',
@@ -152,10 +185,7 @@ export function setupTickets(getWindow: () => BrowserWindow | null): () => void 
     }
   }
 
-  const botTokenOf = (botId: string): string | null => {
-    const b = store.bots.find((x) => x.id === botId)
-    return b ? decStr(b.enc) : null
-  }
+  const botTokenOf = (botId: string): string | null => revealBot(botId)
 
   const openButton = (panel: TkPanel): unknown => ({
     type: 1,
@@ -167,7 +197,7 @@ export function setupTickets(getWindow: () => BrowserWindow | null): () => void 
   })
 
   // --------------------------------------------------------------- interactions
-  const onOpen = async (i: TicketInteraction, panelId: string): Promise<void> => {
+  const onOpen = async (i: BotInteraction, panelId: string): Promise<void> => {
     const panel = store.panels.find((p) => p.id === panelId)
     if (!panel || !panel.enabled) {
       await respond(i, { type: 4, data: { content: 'Ce panneau est désactivé.', flags: 64 } })
@@ -254,7 +284,7 @@ export function setupTickets(getWindow: () => BrowserWindow | null): () => void 
     }
   }
 
-  const onClose = async (i: TicketInteraction): Promise<void> => {
+  const onClose = async (i: BotInteraction): Promise<void> => {
     const ticket = store.open.find((o) => o.channelId === i.channelId)
     // ack the button so Discord does not show "interaction failed"
     await respond(i, { type: 6 })
@@ -274,7 +304,7 @@ export function setupTickets(getWindow: () => BrowserWindow | null): () => void 
     emit()
   }
 
-  const onInteraction = (i: TicketInteraction): void => {
+  const onInteraction = (i: BotInteraction): void => {
     if (i.customId.startsWith('ticket_open:')) {
       void onOpen(i, i.customId.slice('ticket_open:'.length))
     } else if (i.customId === 'ticket_close') {
@@ -282,19 +312,29 @@ export function setupTickets(getWindow: () => BrowserWindow | null): () => void 
     }
   }
 
-  // --------------------------------------------------------------- gateways
+  // --------------------------------------------------------------- gateways (hub)
   const stopGateways = (): void => {
-    for (const g of gateways.values()) g.stop()
-    gateways.clear()
+    for (const botId of connected) botHub.release(botId, 'tickets')
+    connected.clear()
+    linkState.clear()
   }
+
   const startGateways = (): void => {
-    stopGateways()
+    // Release bots no longer needed, then connect every bot with an enabled panel.
     const needed = new Set(store.panels.filter((p) => p.enabled).map((p) => p.botId))
+    for (const botId of Array.from(connected)) {
+      if (!needed.has(botId)) {
+        botHub.release(botId, 'tickets')
+        connected.delete(botId)
+        linkState.delete(botId)
+      }
+    }
     for (const botId of needed) {
       const token = botTokenOf(botId)
       if (!token) continue
-      linkState.set(botId, { link: 'connecting', detail: null })
-      const gw = startTicketGateway(token, {
+      if (!linkState.has(botId)) linkState.set(botId, { link: 'connecting', detail: null })
+      connected.add(botId)
+      botHub.acquire(botId, 'tickets', token, INTENTS, {
         onReady: (self) => {
           botSelfId.set(botId, self.id)
           log('ok', `bot connecté : ${self.username}`)
@@ -302,53 +342,77 @@ export function setupTickets(getWindow: () => BrowserWindow | null): () => void 
         onGuilds: (guilds) => botGuilds.set(botId, guilds),
         onInteraction,
         onStatus: (link, detail) => {
-          linkState.set(botId, { link, detail: detail ?? null })
+          linkState.set(botId, { link: tkLink(link), detail: detail ?? null })
           emit()
         }
       })
-      gateways.set(botId, gw)
     }
   }
+
+  // --------------------------------------------------------------- feature toggle
+  const featureLink = (): BhLink => {
+    if (!store.running) return 'offline'
+    const vals = Array.from(linkState.values())
+    if (vals.some((v) => v.link === 'live')) return 'live'
+    if (vals.some((v) => v.link === 'connecting')) return 'connecting'
+    return 'live'
+  }
+
+  const startRunning = (): void => {
+    store.running = true
+    persist()
+    startGateways()
+    log('info', 'système de tickets démarré')
+    emit()
+  }
+  const stopRunning = (): void => {
+    store.running = false
+    persist()
+    stopGateways()
+    log('info', 'système de tickets arrêté')
+    emit()
+  }
+
+  botRegistry.register({
+    id: 'tickets',
+    nameKey: 'mod.tickets.name',
+    get: () => ({
+      id: 'tickets',
+      nameKey: 'mod.tickets.name',
+      enabled: store.running,
+      link: featureLink(),
+      detail: null
+    }),
+    setEnabled: (on: boolean) => {
+      if (on) startRunning()
+      else stopRunning()
+    }
+  })
 
   // --------------------------------------------------------------- handlers
   ipcMain.handle(TK.getState, () => state())
 
   ipcMain.handle(TK.addBot, async (_e, label: string, token: string) => {
-    if (!encOk()) return { ok: false, error: 'encryption-unavailable' }
-    const clean = (token ?? '').trim()
-    if (!clean) return { ok: false, error: 'empty-token' }
-    try {
-      const r = await discord(clean, '/users/@me')
-      if (!r.ok) return { ok: false, error: `invalid-token-${r.status}` }
-      const u = (await r.json()) as { id: string; username: string; avatar: string | null }
-      const bot: StoredBot = {
-        id: randomUUID(),
-        label: (label ?? '').trim() || u.username,
-        botName: u.username,
-        botAvatar: u.avatar
-          ? `https://cdn.discordapp.com/avatars/${u.id}/${u.avatar}.png?size=64`
-          : null,
-        createdAt: Date.now(),
-        enc: encStr(clean)
-      }
-      store.bots.push(bot)
-      persist()
-      log('ok', `bot ajouté : ${bot.botName}`)
+    const r = await addBotValidated(String(label ?? ''), String(token ?? ''))
+    if (r.ok && r.bot) {
+      log('ok', `bot ajouté : ${r.bot.botName ?? r.bot.label}`)
       emit()
-      return { ok: true, bot: publicBot(bot) }
-    } catch (e) {
-      return { ok: false, error: (e as Error).message }
+      return { ok: true, bot: publicBot(r.bot) }
     }
+    return { ok: false, error: r.error }
   })
 
   ipcMain.handle(TK.removeBot, (_e, id: string) => {
-    store.bots = store.bots.filter((b) => b.id !== id)
-    store.panels = store.panels.filter((p) => p.botId !== id)
-    gateways.get(id)?.stop()
-    gateways.delete(id)
-    linkState.delete(id)
-    botGuilds.delete(id)
-    botSelfId.delete(id)
+    const botId = String(id)
+    store.panels = store.panels.filter((p) => p.botId !== botId)
+    if (connected.has(botId)) {
+      botHub.release(botId, 'tickets')
+      connected.delete(botId)
+    }
+    linkState.delete(botId)
+    botGuilds.delete(botId)
+    botSelfId.delete(botId)
+    vaultRemoveBot(botId)
     persist()
     if (store.running) startGateways()
     emit()
@@ -501,21 +565,12 @@ export function setupTickets(getWindow: () => BrowserWindow | null): () => void 
   })
 
   ipcMain.handle(TK.start, () => {
-    store.running = true
-    persist()
-    startGateways()
-    log('info', 'système de tickets démarré')
-    emit()
+    startRunning()
     return state()
   })
 
   ipcMain.handle(TK.stop, () => {
-    store.running = false
-    persist()
-    stopGateways()
-    linkState.clear()
-    log('info', 'système de tickets arrêté')
-    emit()
+    stopRunning()
     return state()
   })
 
@@ -525,10 +580,12 @@ export function setupTickets(getWindow: () => BrowserWindow | null): () => void 
     return state()
   })
 
+  // Resume the ticket system if it was running in a previous session.
   if (store.running) startGateways()
 
   return () => {
     stopGateways()
+    botRegistry.unregister('tickets')
     for (const ch of Object.values(TK)) {
       if (ch !== TK.event) ipcMain.removeHandler(ch)
     }

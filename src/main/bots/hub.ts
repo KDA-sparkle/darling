@@ -39,10 +39,23 @@ export interface BotMemberAdd {
   memberCount: number | null
 }
 
+/** A message-component (button/select) interaction, op 0 INTERACTION_CREATE. */
+export interface BotInteraction {
+  id: string
+  token: string
+  appId: string
+  guildId: string | null
+  channelId: string | null
+  customId: string
+  userId: string
+  username: string
+}
+
 export interface BotHandlers {
   onReady?: (self: BotSelf) => void
   onGuilds?: (guilds: BotGuildInfo[]) => void
   onMemberAdd?: (m: BotMemberAdd) => void
+  onInteraction?: (i: BotInteraction) => void
   onStatus?: (link: BotLink, detail: string | null) => void
 }
 
@@ -327,6 +340,27 @@ class BotHub extends EventEmitter {
         memberCount: next
       }
       for (const cons of c.consumers.values()) cons.handlers.onMemberAdd?.(m)
+    } else if (name === 'INTERACTION_CREATE') {
+      // Only message-component interactions (type 3 = buttons/selects); these
+      // are not gated by a privileged intent.
+      if (Number(d['type']) !== 3) return
+      const data2 = d['data'] as Json | undefined
+      const customId = typeof data2?.['custom_id'] === 'string' ? (data2['custom_id'] as string) : ''
+      if (!customId) return
+      const member = d['member'] as Json | undefined
+      const user = (member?.['user'] as Json | undefined) ?? (d['user'] as Json | undefined)
+      if (!user || typeof user['id'] !== 'string') return
+      const inter: BotInteraction = {
+        id: String(d['id']),
+        token: String(d['token']),
+        appId: String(d['application_id']),
+        guildId: typeof d['guild_id'] === 'string' ? (d['guild_id'] as string) : null,
+        channelId: typeof d['channel_id'] === 'string' ? (d['channel_id'] as string) : null,
+        customId,
+        userId: user['id'] as string,
+        username: String(user['username'] ?? 'membre')
+      }
+      for (const cons of c.consumers.values()) cons.handlers.onInteraction?.(inter)
     }
   }
 

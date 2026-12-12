@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '0.84.0',
+    date: '2026-12-13',
+    items: [
+      { kind: 'feat', fr: 'Tickets rejoint le Bot hub : interrupteur global on/off dans le hub, et les bots sont pris dans le coffre partagé (ajoute un bot une fois, Greeter et Tickets le partagent). Plusieurs scripts sur le même bot partagent désormais une seule connexion gateway au lieu d\'une chacun.', en: 'Tickets now lives in the Bot hub: a global on/off switch there, and bots come from the shared vault (add a bot once, Greeter and Tickets share it). Several scripts on the same bot now share a single gateway connection instead of one each.' }
+    ]
+  },
+  {
     version: '0.83.0',
     date: '2026-12-13',
     items: [
