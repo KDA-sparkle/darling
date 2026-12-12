@@ -153,21 +153,14 @@ export function Toggle({
 }): ReactNode {
   return (
     <button
+      type="button"
       role="switch"
       aria-checked={on}
       aria-label={label}
       onClick={() => onChange(!on)}
-      className={cx(
-        'relative h-6 w-11 shrink-0 rounded-full border transition-colors',
-        on ? 'border-accent/50 bg-accent/80' : 'border-line/15 bg-raised'
-      )}
+      className={cx('switch', on ? 'switch-on' : 'switch-off')}
     >
-      <span
-        className={cx(
-          'absolute top-1 size-4 rounded-full bg-white shadow transition-all',
-          on ? 'left-6' : 'left-1'
-        )}
-      />
+      <span className="switch-knob" />
     </button>
   )
 }

@@ -127,13 +127,13 @@ export function Switch({
         disabled={disabled}
         onClick={() => onChange(!checked)}
         className={cx(
-          "relative mt-0.5 h-5.5 w-10 shrink-0 rounded-full border transition-colors duration-200 disabled:cursor-not-allowed",
+          "relative mt-0.5 h-6 w-10 shrink-0 rounded-full border transition-colors duration-200 disabled:cursor-not-allowed",
           checked ? "border-accent bg-accent-strong" : "border-white/15 bg-white/5"
         )}
       >
         <span
           className={cx(
-            "absolute top-0.5 left-0.5 size-4 rounded-full bg-white shadow transition-transform duration-200",
+            "absolute top-1 left-0.5 size-4 rounded-full bg-white shadow transition-transform duration-200",
             checked ? "translate-x-[18px]" : "bg-white/70",
             yandere && "flex items-center justify-center"
           )}

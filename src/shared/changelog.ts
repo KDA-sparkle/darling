@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '0.69.2',
+    date: '2026-12-12',
+    items: [
+      { kind: 'fix', fr: 'Interrupteurs (toggles) cassés qui s’affichaient comme un simple trait avec une boule : ils ont maintenant une taille fixe en dur, impossible à écraser, et retrouvent leur forme de pastille partout (Réglages, modules, module Activité).', en: 'Broken toggles that showed up as a bare line with a ball: they now have a hard, fixed size that cannot collapse, and are proper pill switches again everywhere (Settings, modules, Activity module).' }
+    ]
+  },
+  {
     version: '0.69.1',
     date: '2026-12-12',
     items: [

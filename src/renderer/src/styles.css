@@ -754,6 +754,38 @@ body {
   .chip {
     @apply inline-flex items-center gap-1.5 rounded-full bg-white/[0.05] px-2.5 py-0.5 text-[11px] font-medium;
   }
+  /* On/off switch. Explicit pixel sizes so the track can NEVER collapse to a
+     bare line (which happened when a size utility got purged or overridden):
+     this control no longer depends on Tailwind h-/w-/size- utilities. */
+  .switch {
+    @apply relative inline-flex shrink-0 cursor-pointer items-center rounded-full border transition-colors disabled:cursor-not-allowed disabled:opacity-50;
+    width: 44px;
+    height: 24px;
+    min-width: 44px;
+    padding: 0;
+  }
+  .switch-off {
+    border-color: rgb(var(--line) / 0.25);
+    background: rgb(var(--raised));
+  }
+  .switch-on {
+    border-color: rgb(var(--accent) / 0.5);
+    background: rgb(var(--accent) / 0.85);
+  }
+  .switch-knob {
+    position: absolute;
+    top: 3px;
+    left: 3px;
+    width: 18px;
+    height: 18px;
+    border-radius: 9999px;
+    background: #fff;
+    box-shadow: 0 1px 3px rgb(0 0 0 / 0.4);
+    transition: left 0.16s ease;
+  }
+  .switch-on .switch-knob {
+    left: 23px;
+  }
   /* A discreet status indicator: a soft colored dot + natural-case label. */
   .status {
     @apply inline-flex items-center gap-1.5 text-[12px] font-medium whitespace-nowrap;
