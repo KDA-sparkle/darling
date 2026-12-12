@@ -754,38 +754,6 @@ body {
   .chip {
     @apply inline-flex items-center gap-1.5 rounded-full bg-white/[0.05] px-2.5 py-0.5 text-[11px] font-medium;
   }
-  /* On/off switch. Explicit pixel sizes so the track can NEVER collapse to a
-     bare line (which happened when a size utility got purged or overridden):
-     this control no longer depends on Tailwind h-/w-/size- utilities. */
-  .switch {
-    @apply relative inline-flex shrink-0 cursor-pointer items-center rounded-full border transition-colors disabled:cursor-not-allowed disabled:opacity-50;
-    width: 44px;
-    height: 24px;
-    min-width: 44px;
-    padding: 0;
-  }
-  .switch-off {
-    border-color: rgb(var(--line) / 0.25);
-    background: rgb(var(--raised));
-  }
-  .switch-on {
-    border-color: rgb(var(--accent) / 0.5);
-    background: rgb(var(--accent) / 0.85);
-  }
-  .switch-knob {
-    position: absolute;
-    top: 3px;
-    left: 3px;
-    width: 18px;
-    height: 18px;
-    border-radius: 9999px;
-    background: #fff;
-    box-shadow: 0 1px 3px rgb(0 0 0 / 0.4);
-    transition: left 0.16s ease;
-  }
-  .switch-on .switch-knob {
-    left: 23px;
-  }
   /* A discreet status indicator: a soft colored dot + natural-case label. */
   .status {
     @apply inline-flex items-center gap-1.5 text-[12px] font-medium whitespace-nowrap;
@@ -799,4 +767,50 @@ body {
     box-shadow: 0 0 8px currentColor;
     flex: none;
   }
+}
+
+/* ------------------------------------------------------------------ switch
+   On/off pill switch, kept OUTSIDE @layer so Tailwind never tree-shakes it and
+   its box can never collapse to "a line + a ball". Dimensions are forced and
+   the knob slides with transform. Used by the shared <Toggle> everywhere. */
+button.switch {
+  position: relative;
+  display: inline-block;
+  box-sizing: border-box;
+  vertical-align: middle;
+  flex: none;
+  width: 44px !important;
+  height: 24px !important;
+  min-width: 44px !important;
+  padding: 0 !important;
+  border: 1px solid rgb(var(--line) / 0.25);
+  border-radius: 9999px;
+  cursor: pointer;
+  transition: background-color 0.16s ease, border-color 0.16s ease;
+}
+button.switch:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+button.switch.switch-off {
+  border-color: rgb(var(--line) / 0.25);
+  background: rgb(var(--raised));
+}
+button.switch.switch-on {
+  border-color: rgb(var(--accent) / 0.5);
+  background: rgb(var(--accent) / 0.85);
+}
+button.switch .switch-knob {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 18px;
+  height: 18px;
+  border-radius: 9999px;
+  background: #fff;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.4);
+  transition: transform 0.16s ease;
+}
+button.switch.switch-on .switch-knob {
+  transform: translateX(20px);
 }

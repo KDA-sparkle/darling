@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '0.74.1',
+    date: '2026-12-12',
+    items: [
+      { kind: 'fix', fr: 'Interrupteurs (marche/arrêt) réparés pour de bon : le rail ne s’affiche plus comme un simple trait avec une boule. Les styles du bouton ne peuvent plus être supprimés ni écrasés par le reste du CSS.', en: 'On/off switches fixed for good: the track no longer shows as a bare line with a ball. The switch styles can no longer be stripped out or overridden by the rest of the CSS.' }
+    ]
+  },
+  {
     version: '0.74.0',
     date: '2026-12-12',
     items: [
