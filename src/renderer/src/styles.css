@@ -33,7 +33,14 @@
   --panel-blur: 16px;          /* panel backdrop blur */
   --panel-border: rgb(var(--line) / 0.08);
   --panel-shadow: 0 1px 0 0 rgb(255 255 255 / 0.04) inset, 0 24px 56px -32px rgb(0 0 0 / 0.95);
-  --grid-opacity: 1;           /* ambient grid strength */
+  --grid-opacity: 1;           /* ambient substrate strength */
+
+  /* ---- ambient background substrate (the "fond"): each theme swaps the whole
+     pattern, not just its colour, so the backdrop reads as a different world ---- */
+  --substrate: linear-gradient(rgb(var(--line) / 0.04) 1px, transparent 1px),
+    linear-gradient(90deg, rgb(var(--line) / 0.04) 1px, transparent 1px);
+  --substrate-size: 46px 46px;
+  --substrate-mask: radial-gradient(120% 100% at 50% 0%, #000 0%, transparent 78%);
 }
 
 /* accent-soft follows the chosen accent (a translucent tint used for fills). */
@@ -161,18 +168,17 @@ body {
   overflow: hidden;
 }
 
-/* Ambient animated grid, the "gaming" substrate behind everything. */
+/* Ambient substrate behind everything: the pattern comes from the theme. */
 #root::before {
   content: '';
   position: fixed;
   inset: 0;
   z-index: 0;
   pointer-events: none;
-  background-image: linear-gradient(rgb(var(--line) / 0.04) 1px, transparent 1px),
-    linear-gradient(90deg, rgb(var(--line) / 0.04) 1px, transparent 1px);
-  background-size: 46px 46px;
-  mask-image: radial-gradient(120% 100% at 50% 0%, #000 0%, transparent 78%);
-  -webkit-mask-image: radial-gradient(120% 100% at 50% 0%, #000 0%, transparent 78%);
+  background-image: var(--substrate);
+  background-size: var(--substrate-size);
+  mask-image: var(--substrate-mask);
+  -webkit-mask-image: var(--substrate-mask);
   opacity: var(--grid-opacity);
 }
 #root > * {
@@ -724,7 +730,12 @@ body {
   --panel-blur: 0px;
   --panel-border: rgb(var(--line) / 0.1);
   --panel-shadow: 0 1px 0 0 rgb(255 255 255 / 0.03) inset, 0 10px 26px -20px rgb(0 0 0 / 0.9);
-  --grid-opacity: 0.3;
+  --grid-opacity: 0.55;
+  /* brushed-carbon weave instead of a grid: fine crosshatch, matte */
+  --substrate: repeating-linear-gradient(45deg, rgb(var(--line) / 0.035) 0 1px, transparent 1px 8px),
+    repeating-linear-gradient(-45deg, rgb(var(--line) / 0.025) 0 1px, transparent 1px 8px);
+  --substrate-size: auto;
+  --substrate-mask: linear-gradient(180deg, #000 0%, #000 100%);
 }
 [data-theme='obsidian'] .neon-text { filter: none; }
 
@@ -739,7 +750,16 @@ body {
   --panel-border: rgb(150 180 255 / 0.14);
   --panel-shadow: 0 1px 0 0 rgb(180 200 255 / 0.06) inset, 0 28px 60px -34px rgb(0 0 0 / 0.9),
     0 0 40px -26px rgb(96 130 255 / 0.5);
-  --grid-opacity: 0;
+  --grid-opacity: 1;
+  /* a quiet night sky: scattered faint stars, no grid */
+  --substrate: radial-gradient(1px 1px at 18% 24%, rgb(210 224 255 / 0.55), transparent 60%),
+    radial-gradient(1px 1px at 68% 58%, rgb(200 216 255 / 0.4), transparent 60%),
+    radial-gradient(1.4px 1.4px at 42% 82%, rgb(224 232 255 / 0.4), transparent 60%),
+    radial-gradient(1px 1px at 86% 20%, rgb(200 216 255 / 0.45), transparent 60%),
+    radial-gradient(1px 1px at 32% 52%, rgb(200 216 255 / 0.32), transparent 60%),
+    radial-gradient(1.2px 1.2px at 78% 88%, rgb(220 230 255 / 0.4), transparent 60%);
+  --substrate-size: 320px 320px;
+  --substrate-mask: linear-gradient(180deg, #000 0%, #000 100%);
 }
 [data-theme='midnight'] body::after {
   content: '';
@@ -769,6 +789,11 @@ body {
   --panel-shadow: 0 0 0 1px rgb(72 206 240 / 0.12) inset, 0 20px 50px -30px rgb(0 0 0 / 0.95),
     0 0 26px -14px rgb(72 206 240 / 0.6);
   --grid-opacity: 1;
+  /* tight glowing tech grid in neon cyan, brighter on the crossings */
+  --substrate: linear-gradient(rgb(72 206 240 / 0.09) 1px, transparent 1px),
+    linear-gradient(90deg, rgb(72 206 240 / 0.09) 1px, transparent 1px);
+  --substrate-size: 30px 30px;
+  --substrate-mask: radial-gradient(135% 115% at 50% 0%, #000 0%, transparent 82%);
 }
 [data-theme='cyber'] #root::after {
   content: '';
@@ -792,7 +817,12 @@ body {
   --panel-border: rgb(220 40 60 / 0.16);
   --panel-shadow: 0 1px 0 0 rgb(255 255 255 / 0.04) inset, 0 24px 56px -32px rgb(0 0 0 / 0.96),
     0 0 26px -16px rgb(220 40 60 / 0.45);
-  --grid-opacity: 0.4;
+  --grid-opacity: 0.5;
+  /* sparse diagonal noir hatching, faint oxblood red */
+  --substrate: repeating-linear-gradient(45deg, rgb(220 40 60 / 0.05) 0 1px, transparent 1px 15px),
+    repeating-linear-gradient(-45deg, rgb(0 0 0 / 0.14) 0 1px, transparent 1px 15px);
+  --substrate-size: auto;
+  --substrate-mask: linear-gradient(180deg, #000 0%, #000 100%);
 }
 [data-theme='crimson'] #root::after {
   content: '';
@@ -822,6 +852,11 @@ body {
   --radius-sm: 10px;
   --font-display: "MedievalSharp", "Segoe UI", serif;
   --display-spacing: 0.01em;
+  --grid-opacity: 0.6;
+  /* tall cathedral pinstripes in bruised violet-pink, not a flat grid */
+  --substrate: repeating-linear-gradient(90deg, rgb(var(--accent) / 0.05) 0 1px, transparent 1px 64px);
+  --substrate-size: auto;
+  --substrate-mask: radial-gradient(130% 120% at 50% 10%, #000 0%, transparent 85%);
 }
 
 /* ============================================================== components */

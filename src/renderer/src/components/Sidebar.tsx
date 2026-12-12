@@ -1,5 +1,5 @@
-import type { ReactNode } from 'react'
-import { ChevronDown, Home, Settings as SettingsIcon, Star, BookOpen, PlugZap, Bot } from 'lucide-react'
+import { useState, type ReactNode } from 'react'
+import { ChevronDown, Home, Settings as SettingsIcon, Star, BookOpen, PlugZap, Bot, Search, X } from 'lucide-react'
 import { cx } from '../lib/format'
 import { useApp } from '../lib/store'
 import {
@@ -79,6 +79,8 @@ function Item({
 
 export function Sidebar({ collapsed }: { collapsed: boolean }): ReactNode {
   const { t, route, navigate, yandere, settings, updateSettings } = useApp()
+  const [query, setQuery] = useState('')
+  const q = query.trim().toLowerCase()
 
   // The Selfbot hub and the Bot hub are top-level destinations (like Home), not
   // module cards inside a group, so they are excluded from the grouped list below.
@@ -159,27 +161,60 @@ export function Sidebar({ collapsed }: { collapsed: boolean }): ReactNode {
         onClick={() => navigate('bothub')}
       />
 
-      <div className={cx('my-1.5 h-px shrink-0 bg-line/[0.07]', collapsed ? 'mx-2' : 'mx-1')} />
+      {!collapsed && (
+        <div className="relative my-2 shrink-0">
+          <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-faint" />
+          <input
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder={t('nav.filter')}
+            spellCheck={false}
+            className="h-8 w-full rounded-lg border border-line/[0.08] bg-white/[0.03] pl-8 pr-7 text-[12px] text-ink placeholder:text-faint outline-none transition focus:border-accent/40 focus:bg-white/[0.05]"
+          />
+          {query && (
+            <button
+              onClick={() => setQuery('')}
+              className="absolute right-1.5 top-1/2 grid size-5 -translate-y-1/2 place-items-center rounded text-faint transition hover:text-ink hover:bg-white/[0.06]"
+            >
+              <X className="size-3.5" />
+            </button>
+          )}
+        </div>
+      )}
+
+      {collapsed && <div className="my-1.5 mx-2 h-px shrink-0 bg-line/[0.07]" />}
 
       <div className="flex-1 space-y-2 overflow-y-auto">
-        {sections.map(({ key, label, items }) => {
-          const isCollapsed = !collapsed && settings.collapsedGroups.includes(key)
-          return (
-            <div key={key}>
-              {!collapsed && (
-                <button
-                  onClick={() => toggleGroup(key)}
-                  className="flex w-full items-center gap-1 px-2.5 pb-1 pt-1 text-[10px] font-semibold uppercase tracking-[0.12em] text-faint transition-colors hover:text-muted"
-                >
-                  <ChevronDown className={cx('size-3 transition-transform', isCollapsed && '-rotate-90')} />
-                  <span className="flex-1 text-left">{t(label)}</span>
-                  <span className="text-[9px] opacity-60">{items.length}</span>
-                </button>
-              )}
-              {!isCollapsed && <div className="space-y-0.5">{renderItems(items)}</div>}
-            </div>
-          )
-        })}
+        {q ? (
+          (() => {
+            const hits = shown.filter((m) => t(m.nameKey).toLowerCase().includes(q))
+            return hits.length > 0 ? (
+              <div className="space-y-0.5">{renderItems(hits)}</div>
+            ) : (
+              <p className="px-2.5 pt-2 text-[12px] text-faint">{t('nav.filter.empty')}</p>
+            )
+          })()
+        ) : (
+          sections.map(({ key, label, items }) => {
+            const isCollapsed = !collapsed && settings.collapsedGroups.includes(key)
+            return (
+              <div key={key}>
+                {!collapsed && (
+                  <button
+                    onClick={() => toggleGroup(key)}
+                    className="flex w-full items-center gap-1.5 px-2.5 pb-1 pt-1 text-[10px] font-semibold uppercase tracking-[0.12em] text-faint transition-colors hover:text-muted"
+                  >
+                    <ChevronDown className={cx('size-3 transition-transform', isCollapsed && '-rotate-90')} />
+                    <span className="shrink-0 text-left">{t(label)}</span>
+                    <span className="h-px flex-1 bg-line/[0.07]" />
+                    <span className="text-[9px] tabular-nums opacity-60">{items.length}</span>
+                  </button>
+                )}
+                {!isCollapsed && <div className="space-y-0.5">{renderItems(items)}</div>}
+              </div>
+            )
+          })
+        )}
       </div>
 
       <div className={cx('my-1.5 h-px shrink-0 bg-line/[0.07]', collapsed ? 'mx-2' : 'mx-1')} />

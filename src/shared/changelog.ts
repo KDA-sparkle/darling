@@ -58,6 +58,14 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '0.83.0',
+    date: '2026-12-13',
+    items: [
+      { kind: 'feat', fr: 'Le fond change vraiment selon le thème, pas que les couleurs : Obsidian a un tissage carbone mat, Midnight un ciel étoilé, Cyber une grille néon serrée, Crimson des hachures noir, Yandere des colonnes de cathédrale. Chaque thème est un décor différent.', en: 'The background itself now changes with the theme, not just the colors: Obsidian has a matte carbon weave, Midnight a starfield, Cyber a tight neon grid, Crimson noir hatching, Yandere cathedral columns. Each theme is a different set.' },
+      { kind: 'feat', fr: 'Sidebar revue : un champ de filtre en haut de la liste pour retrouver un module en tapant son nom, et des en-têtes de groupe plus propres (filet + compteur).', en: 'Sidebar reworked: a filter field above the list to find a module by typing its name, and cleaner group headers (hairline + count).' }
+    ]
+  },
+  {
     version: '0.82.0',
     date: '2026-12-13',
     items: [
