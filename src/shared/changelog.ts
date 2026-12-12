@@ -58,6 +58,15 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '0.70.0',
+    date: '2026-12-12',
+    items: [
+      { kind: 'feat', fr: 'Recherche sur l’Accueil : une barre pour retrouver un module par nom ou description, avec résultats instantanés.', en: 'Search on the Home page: a bar to find a module by name or description, with instant results.' },
+      { kind: 'feat', fr: 'Le panneau Selfbot liste maintenant TOUS les scripts token : ceux branchés sur la connexion partagée (interrupteur on/off) et tous les autres, avec un raccourci pour ouvrir leur page. Ils rejoindront le hub au fil des versions.', en: 'The Selfbot panel now lists ALL token scripts: the ones wired to the shared connection (on/off switch) and every other one, with a shortcut to open its page. They will join the hub over the coming versions.' },
+      { kind: 'feat', fr: 'Panneau Selfbot : recherche interne + tuiles d’aperçu (connexions, scripts actifs, comptes).', en: 'Selfbot panel: built-in search + at-a-glance tiles (connections, active scripts, accounts).' }
+    ]
+  },
+  {
     version: '0.69.2',
     date: '2026-12-12',
     items: [

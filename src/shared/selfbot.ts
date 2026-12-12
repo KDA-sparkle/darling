@@ -34,10 +34,20 @@ export interface SbFeature {
   error: string | null
 }
 
+/** A token script not yet wired into the hub: listed so every token script is
+ *  visible here, with a link to open its own page. */
+export interface SbCatalogItem {
+  id: string
+  nameKey: string
+  descKey: string
+  icon: string
+}
+
 export interface SbState {
   accounts: SbAccountRef[]
   connections: SbConnection[]
   features: SbFeature[]
+  catalog: SbCatalogItem[]
 }
 
 export const SB = {

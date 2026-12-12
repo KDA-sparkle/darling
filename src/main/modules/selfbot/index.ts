@@ -1,5 +1,13 @@
 import { BrowserWindow, ipcMain } from 'electron'
-import { SB, type SbAccountRef, type SbConnection, type SbFeature, type SbState } from '@shared/selfbot'
+import {
+  SB,
+  type SbAccountRef,
+  type SbCatalogItem,
+  type SbConnection,
+  type SbFeature,
+  type SbState
+} from '@shared/selfbot'
+import { MODULES } from '@shared/modules'
 import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
 import { hub } from '../../selfbot/hub'
@@ -40,7 +48,24 @@ export function setupSelfbot(getWindow: () => BrowserWindow | null): () => void 
       error: f.error
     }))
 
-  const state = (): SbState => ({ accounts: accounts(), connections: connections(), features: features() })
+  // Every token script that isn't wired into the hub yet, so the panel can list
+  // them all with a link to their own page (migration is progressive).
+  const catalog = (): SbCatalogItem[] => {
+    const wired = new Set(registry.list().map((f) => f.id))
+    return MODULES.filter((m) => m.needsToken && m.id !== 'selfbot' && !wired.has(m.id)).map((m) => ({
+      id: m.id,
+      nameKey: m.nameKey,
+      descKey: m.descKey,
+      icon: m.icon
+    }))
+  }
+
+  const state = (): SbState => ({
+    accounts: accounts(),
+    connections: connections(),
+    features: features(),
+    catalog: catalog()
+  })
 
   const push = (): void => {
     getWindow()?.webContents.send(SB.event, state())

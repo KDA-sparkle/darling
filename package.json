@@ -1,7 +1,7 @@
 {
   "name": "darling",
   "productName": "Darling",
-  "version": "0.69.2",
+  "version": "0.70.0",
   "description": "All-in-one desktop suite bundling the Discord quest, badge, activity and bump tools behind one unified, themeable shell.",
   "author": "kaddourdylan",
   "license": "MIT",

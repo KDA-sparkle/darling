@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
-import { ArrowRight, HeartCrack, ShieldCheck, Sparkles, WifiOff, Zap } from 'lucide-react'
+import { useMemo, useState } from 'react'
+import { ArrowRight, HeartCrack, Search, ShieldCheck, Sparkles, WifiOff, X, Zap } from 'lucide-react'
 import { useApp } from '../lib/store'
 import { cx } from '../lib/format'
 import { GROUP_LABEL, GROUP_ORDER, MODULE_BY_ID, MODULES, visibleModules, type ModuleId, type ModuleMeta } from '@shared/modules'
@@ -106,6 +107,7 @@ function ModuleCard({ m }: { m: ModuleMeta }): ReactNode {
 
 export function Dashboard(): ReactNode {
   const { t, settings } = useApp()
+  const [query, setQuery] = useState('')
   const shown = visibleModules(settings.hiddenModules, settings.moduleOrder)
   const groups = GROUP_ORDER.map((g) => ({ group: g, items: shown.filter((m) => m.group === g) })).filter(
     (g) => g.items.length > 0
@@ -116,9 +118,64 @@ export function Dashboard(): ReactNode {
     .map((id) => MODULE_BY_ID[id as ModuleId])
     .filter(Boolean) as ModuleMeta[]
 
+  const q = query.trim().toLowerCase()
+  const results = useMemo(() => {
+    if (!q) return []
+    return shown.filter(
+      (m) => t(m.nameKey).toLowerCase().includes(q) || t(m.descKey).toLowerCase().includes(q)
+    )
+  }, [q, shown, t])
+
+  const searchBar = (
+    <div className="relative">
+      <Search className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-faint" />
+      <input
+        className="input !pl-10 !pr-9"
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+        placeholder={t('dash.search')}
+        aria-label={t('dash.search')}
+      />
+      {query && (
+        <button
+          className="btn-ghost absolute right-1.5 top-1/2 grid size-7 -translate-y-1/2 place-items-center !px-0"
+          onClick={() => setQuery('')}
+          aria-label={t('dash.search.clear')}
+        >
+          <X className="size-4" />
+        </button>
+      )}
+    </div>
+  )
+
+  if (q) {
+    return (
+      <div className="space-y-6">
+        {searchBar}
+        <section>
+          <h2 className="mb-4 flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.14em] text-faint">
+            <span className="h-px w-5 bg-gradient-to-r from-accent/70 to-transparent" />
+            {t('dash.search.results', { n: results.length })}
+          </h2>
+          {results.length === 0 ? (
+            <p className="py-10 text-center text-[13px] text-faint">{t('dash.search.empty')}</p>
+          ) : (
+            <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
+              {results.map((m) => (
+                <ModuleCard key={m.id} m={m} />
+              ))}
+            </div>
+          )}
+        </section>
+      </div>
+    )
+  }
+
   return (
     <div className="space-y-8">
       <Hero />
+
+      {searchBar}
 
       {favItems.length > 0 && (
         <section>

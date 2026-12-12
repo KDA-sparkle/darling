@@ -1,12 +1,15 @@
 import type { ReactNode } from 'react'
-import { useEffect, useState } from 'react'
-import { PlugZap, Users } from 'lucide-react'
+import { useMemo, useState } from 'react'
+import { useEffect } from 'react'
+import { ArrowRight, PlugZap, Search, Users, X } from 'lucide-react'
 import { useApp } from '../lib/store'
 import { cx } from '../lib/format'
 import { Card, SectionTitle, Row, Toggle, EmptyState } from '../components/ui'
+import { ModuleIcon } from '../components/ModuleIcon'
+import type { ModuleId } from '@shared/modules'
 import type { SbLink, SbState } from '@shared/selfbot'
 
-const EMPTY: SbState = { accounts: [], connections: [], features: [] }
+const EMPTY: SbState = { accounts: [], connections: [], features: [], catalog: [] }
 
 const LINK_STYLE: Record<SbLink, string> = {
   offline: 'bg-zinc-500/15 text-zinc-300 ring-zinc-400/20',
@@ -22,9 +25,19 @@ const DOT: Record<SbLink, string> = {
   error: 'bg-rose-400'
 }
 
+function StatTile({ value, label }: { value: number | string; label: string }): ReactNode {
+  return (
+    <div className="flex-1 rounded-xl border border-line/10 bg-black/15 px-4 py-3 text-center">
+      <div className="text-[22px] font-bold leading-none text-ink">{value}</div>
+      <div className="mt-1.5 text-[10px] uppercase tracking-[0.12em] text-faint">{label}</div>
+    </div>
+  )
+}
+
 export function SelfbotPage(): ReactNode {
-  const { t } = useApp()
+  const { t, navigate } = useApp()
   const [state, setState] = useState<SbState>(EMPTY)
+  const [query, setQuery] = useState('')
 
   useEffect(() => {
     void window.selfbot.getState().then(setState)
@@ -44,6 +57,22 @@ export function SelfbotPage(): ReactNode {
     return a ? a.label : id
   }
 
+  const q = query.trim().toLowerCase()
+  const features = useMemo(
+    () => state.features.filter((f) => !q || t(f.nameKey).toLowerCase().includes(q)),
+    [state.features, q, t]
+  )
+  const catalog = useMemo(
+    () =>
+      state.catalog.filter(
+        (c) => !q || t(c.nameKey).toLowerCase().includes(q) || t(c.descKey).toLowerCase().includes(q)
+      ),
+    [state.catalog, q, t]
+  )
+
+  const online = state.connections.filter((c) => c.link === 'online').length
+  const activeScripts = state.features.filter((f) => f.enabled).length
+
   return (
     <div className="mx-auto max-w-3xl space-y-6">
       <header className="flex items-center gap-4">
@@ -55,6 +84,34 @@ export function SelfbotPage(): ReactNode {
           <p className="mt-1 text-[13px] text-muted">{t('sb.subtitle')}</p>
         </div>
       </header>
+
+      {/* At-a-glance tiles (connections / active scripts / accounts). */}
+      <div className="flex gap-3">
+        <StatTile value={online} label={t('sb.stat.connections')} />
+        <StatTile value={activeScripts} label={t('sb.stat.active')} />
+        <StatTile value={state.accounts.length} label={t('sb.stat.accounts')} />
+      </div>
+
+      {/* Search across every script. */}
+      <div className="relative">
+        <Search className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-faint" />
+        <input
+          className="input !pl-10 !pr-9"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder={t('sb.search')}
+          aria-label={t('sb.search')}
+        />
+        {query && (
+          <button
+            className="btn-ghost absolute right-1.5 top-1/2 grid size-7 -translate-y-1/2 place-items-center !px-0"
+            onClick={() => setQuery('')}
+            aria-label={t('sb.search.clear')}
+          >
+            <X className="size-4" />
+          </button>
+        )}
+      </div>
 
       {/* Live shared connections */}
       <Card>
@@ -93,14 +150,14 @@ export function SelfbotPage(): ReactNode {
         )}
       </Card>
 
-      {/* Switchable features */}
+      {/* Scripts wired into the hub (on/off) */}
       <Card>
         <SectionTitle title={t('sb.features')} hint={t('sb.features.hint')} />
-        {state.features.length === 0 ? (
-          <EmptyState icon={<PlugZap className="size-6" />} text={t('sb.noFeature')} />
+        {features.length === 0 ? (
+          <EmptyState icon={<PlugZap className="size-6" />} text={q ? t('sb.search.empty') : t('sb.noFeature')} />
         ) : (
           <div className="space-y-1">
-            {state.features.map((f) => (
+            {features.map((f) => (
               <Row
                 key={f.id}
                 label={t(f.nameKey)}
@@ -121,13 +178,33 @@ export function SelfbotPage(): ReactNode {
                       </option>
                     ))}
                   </select>
-                  <Toggle
-                    on={f.enabled}
-                    onChange={(v) => setEnabled(f.id, v)}
-                    label={t('sb.enable')}
-                  />
+                  <Toggle on={f.enabled} onChange={(v) => setEnabled(f.id, v)} label={t('sb.enable')} />
                 </div>
               </Row>
+            ))}
+          </div>
+        )}
+      </Card>
+
+      {/* Every other token script, with a shortcut to its own page */}
+      <Card>
+        <SectionTitle title={t('sb.catalog')} hint={t('sb.catalog.hint')} />
+        {catalog.length === 0 ? (
+          <EmptyState icon={<PlugZap className="size-6" />} text={q ? t('sb.search.empty') : t('sb.catalog.empty')} />
+        ) : (
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            {catalog.map((c) => (
+              <button
+                key={c.id}
+                onClick={() => navigate(c.id as ModuleId)}
+                className="group flex items-center gap-3 rounded-xl border border-line/10 bg-black/10 px-3.5 py-2.5 text-left transition hover:border-accent/40 hover:bg-white/[0.04]"
+              >
+                <span className="glyph-tile size-9 shrink-0">
+                  <ModuleIcon name={c.icon} className="size-[18px]" />
+                </span>
+                <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-ink">{t(c.nameKey)}</span>
+                <ArrowRight className="size-4 shrink-0 text-faint transition group-hover:translate-x-0.5 group-hover:text-accent" />
+              </button>
             ))}
           </div>
         )}
