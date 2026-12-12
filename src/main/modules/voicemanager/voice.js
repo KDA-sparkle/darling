@@ -173,6 +173,7 @@ class VoiceDriver extends EventEmitter {
     this.intentionalLeave = false
     this.disconnectTimer = null
     this.secondaries = new Map()
+    this._vsu = null
   }
 
   log(level, text) {
@@ -378,6 +379,72 @@ class VoiceDriver extends EventEmitter {
       this.log('ok', `suivi de ${member.user ? member.user.username : member.id} vers ${ns.channel.name}`)
       this.join(ns.channel.id).catch((err) => this.log('error', err && err.message ? err.message : String(err)))
     }
+  }
+
+  // ---- hub mode ------------------------------------------------------------
+  // The primary account's voiceStateUpdate listener, attachable to a shared
+  // client that the hub owns (so we never create or destroy the login here).
+  attach() {
+    this.detach()
+    if (!this.client) return
+    this._vsu = (oldState, newState) => {
+      try {
+        const client = this.client
+        if (!client || !client.user) return
+        const member = (newState && newState.member) || (oldState && oldState.member)
+        if (newState && newState.id === client.user.id) {
+          if (newState.channel) this.handleOwnJoin(newState)
+          else this.handleOwnLeave()
+          return
+        }
+        // others: only care while we are in a channel
+        if (!this.inVoice()) return
+        if (member) this.checkAutoFollow(member, newState)
+        const touchesOurs =
+          (oldState && oldState.channelId === this.active.channelId) ||
+          (newState && newState.channelId === this.active.channelId)
+        if (touchesOurs) {
+          this.emitParticipants()
+          this.checkLeaveWhenAlone()
+        }
+      } catch (err) {
+        this.log('warn', `vsu: ${err && err.message ? err.message : err}`)
+      }
+    }
+    this.client.on('voiceStateUpdate', this._vsu)
+  }
+
+  detach() {
+    if (this.client && this._vsu) {
+      try {
+        this.client.off('voiceStateUpdate', this._vsu)
+      } catch {
+        /* noop */
+      }
+    }
+    this._vsu = null
+  }
+
+  // Hub mode: the shared client is handed in from outside, not created here.
+  useClient(client) {
+    this.dropClient()
+    this.client = client
+    this.attach()
+  }
+
+  dropClient() {
+    this.detach()
+    for (const sec of this.secondaries.values()) sec.destroy()
+    this.secondaries.clear()
+    this.endSession()
+    this.clearDisconnectTimer()
+    this.client = null
+    this.active = { guildId: null, channelId: null, channelName: null, guildName: null }
+    this.flags.stream = false
+    this.flags.video = false
+    this.emitVoice()
+    this.emitParticipants()
+    this.emitSecondaries()
   }
 
   // ---- lifecycle -----------------------------------------------------------

@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '0.79.0',
+    date: '2026-12-12',
+    items: [
+      { kind: 'feat', fr: 'Voice Manager passe dans le hub : le compte principal partage la connexion du compte actif et devient un interrupteur du Selfbot Hub. Tes salons, automatisations et compteurs ne changent pas. Les comptes secondaires 24/7 restent gérés à part (ils ont chacun leur propre connexion, par nature).', en: 'Voice Manager moves into the hub: the main account shares the active account connection and becomes a Selfbot Hub toggle. Your channels, automations and counters are unchanged. The 24/7 secondary accounts stay managed separately (each has its own connection by design).' }
+    ]
+  },
+  {
     version: '0.78.0',
     date: '2026-12-12',
     items: [

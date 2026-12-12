@@ -16,6 +16,7 @@ import {
 } from '@shared/voicemanager'
 import { listEntries, revealEntry } from '../../vault'
 import { moduleLog } from '../../logging'
+import { makeConsumer } from '../../selfbot/consumer'
 import VoiceDriver from './voice.js'
 
 const flog = moduleLog('voicemanager')
@@ -58,7 +59,8 @@ interface LogEvent {
   at: number
 }
 interface DriverLike {
-  connect(token: string): Promise<{ ok: boolean; tag?: string | null; error?: string }>
+  useClient(client: unknown): void
+  dropClient(): void
   join(channelId: string): Promise<void>
   leave(): void
   setFlag(flag: VmFlag, on: boolean): void
@@ -67,7 +69,6 @@ interface DriverLike {
   joinAll(channelId?: string): Promise<void>
   leaveAll(): void
   leaveSecondary(id: string): void
-  disconnect(): void
   isOnline(): boolean
   voiceState(): VoiceEvent
   on(event: 'status', cb: (s: StatusEvent) => void): void
@@ -236,49 +237,48 @@ export function setupVoiceManager(getWindow: () => BrowserWindow | null): () => 
     driver.syncSecondaries(list)
   }
 
-  const connect = async (): Promise<void> => {
-    if (!accountId) {
-      error = 'aucun-compte'
-      link = 'error'
+  // Shared connection: acquire / release the active account's single selfbot
+  // login through the hub, and appear as an on/off script in the Selfbot panel.
+  // The secondary 24/7 accounts stay a separate multi-login pool (each is a
+  // different account), re-synced whenever the primary comes online.
+  const consumer = makeConsumer({
+    id: 'voicemanager',
+    nameKey: 'mod.voicemanager.name',
+    driver,
+    getAccountId: () => accountId,
+    setAccountId: (id) => {
+      accountId = id
+      saveConfig()
+    },
+    onStatus: (l, tg, err) => {
+      link = l
+      tag = tg
+      error = err
+      if (l === 'online') {
+        flog.info(`compte connecté : ${tg ?? '?'}`)
+        applySecondaries()
+      } else if (l === 'error') {
+        flog.error(`erreur : ${err ?? '?'}`)
+      }
       push()
-      return
     }
-    if (!listEntries().some((e) => e.id === accountId)) {
-      error = 'compte-introuvable'
-      link = 'error'
-      push()
-      return
-    }
-    const token = revealEntry(accountId)
-    if (!token) {
-      error = 'token-introuvable'
-      link = 'error'
-      push()
-      return
-    }
-    link = 'connecting'
-    error = null
-    push()
-    await driver.connect(token)
-    applySecondaries()
-  }
+  })
 
   // ---- IPC ------------------------------------------------------------------
   ipcMain.handle(VM.getState, (): VmState => state())
 
   ipcMain.handle(VM.setAccount, (_e, id: string | null): VmState => {
-    accountId = id || null
-    saveConfig()
+    consumer.setAccount(id || null)
     return state()
   })
 
   ipcMain.handle(VM.connect, async (): Promise<VmState> => {
-    await connect()
+    await consumer.connect()
     return state()
   })
 
   ipcMain.handle(VM.disconnect, (): VmState => {
-    driver.disconnect()
+    consumer.disconnect()
     return state()
   })
 
@@ -348,7 +348,7 @@ export function setupVoiceManager(getWindow: () => BrowserWindow | null): () => 
 
   return () => {
     try {
-      driver.disconnect()
+      consumer.dispose()
     } catch {
       /* noop */
     }
