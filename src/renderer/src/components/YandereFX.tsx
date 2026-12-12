@@ -226,7 +226,7 @@ export function YandereFX(): ReactNode {
   const motes = ['♥', '🔪', '💔', '♥', '🩸', '♥']
 
   return (
-    <>
+    <div className="yan-layer" aria-hidden>
       {/* possession flash on theme switch */}
       {!settings.reduceMotion && <div className="yan-flash" aria-hidden />}
 
@@ -304,7 +304,7 @@ export function YandereFX(): ReactNode {
 
       {/* mouse trail + click bursts get appended here */}
       <div ref={fxRef} className="yan-fx" aria-hidden />
-    </>
+    </div>
   )
 }
 

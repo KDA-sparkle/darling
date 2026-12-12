@@ -215,6 +215,21 @@ body {
 /* Everything here only renders under [data-theme='yandere']; the sober theme
    never pays for it. Toggled from Settings. */
 
+/* Single viewport-locked stage that holds every decorative FX layer. The
+   `transform` makes it the containing block for its `position: fixed` children,
+   so they anchor to THIS box (always exactly the viewport) instead of #root -
+   which the mood `filter` would otherwise turn into their containing block,
+   letting an oversized layer (the cracks) stretch the page and spawn a second
+   scrollbar. `overflow: hidden` then clips anything that still overshoots. */
+.yan-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+  transform: translateZ(0);
+}
+
 /* Glitch text: RGB-split copies via data-text, jittered on a loop. */
 .glitch-on {
   position: relative;

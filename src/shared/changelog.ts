@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '0.79.3',
+    date: '2026-12-12',
+    items: [
+      { kind: 'fix', fr: 'Thème yandere : plus de double barre de défilement qui descendait dans le vide. Les effets (fissures, sang, yeux...) sont désormais verrouillés sur l’écran et ne débordent plus la page.', en: 'Yandere theme: no more second scrollbar running off into empty space. The effects (cracks, blood, eyes...) are now locked to the viewport and can no longer stretch the page.' }
+    ]
+  },
+  {
     version: '0.79.2',
     date: '2026-12-12',
     items: [
