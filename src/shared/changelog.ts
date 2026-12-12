@@ -14,7 +14,57 @@ export interface ChangeEntry {
   items: ChangeItem[]
 }
 
+// Sneak peek at what's being worked on or lined up next, shown by the "Coming
+// soon" teaser (auto-popped when this list changes) and from Settings. Keep it
+// honest: 'wip' = actively in progress, 'planned' = lined up but not started.
+export type UpcomingStatus = 'wip' | 'planned'
+
+export interface UpcomingItem {
+  status: UpcomingStatus
+  fr: string
+  en: string
+}
+
+export const UPCOMING: UpcomingItem[] = [
+  {
+    status: 'wip',
+    fr: 'Aperçu « À venir » : voir en avance ce qui se prépare, sans attendre la mise à jour (cette fenêtre).',
+    en: 'A "Coming soon" preview: see what\'s being built ahead of time, without waiting for the update (this window).'
+  },
+  {
+    status: 'wip',
+    fr: 'Nouveaux modules en cours de portage depuis les scripts Nighty.',
+    en: 'New modules being ported from the Nighty scripts.'
+  },
+  {
+    status: 'planned',
+    fr: 'Fetcher Valorant : agents, armes, maps et sprays, sans compte.',
+    en: 'Valorant fetcher: agents, weapons, maps and sprays, no account.'
+  },
+  {
+    status: 'planned',
+    fr: 'Gestionnaire de paroles : paroles défilantes dans la Rich Presence.',
+    en: 'Lyrics manager: scrolling lyrics in your Rich Presence.'
+  }
+]
+
+/**
+ * A stable fingerprint of the roadmap, so the teaser can tell when the list
+ * changed (new item, reworded, status flipped) and re-surface itself once.
+ */
+export function roadmapSignature(): string {
+  return UPCOMING.map((u) => `${u.status}:${u.en}`).join('|')
+}
+
 export const CHANGELOG: ChangeEntry[] = [
+  {
+    version: '0.68.0',
+    date: '2026-12-12',
+    items: [
+      { kind: 'feat', fr: 'Nouvelle fenêtre « À venir » : un aperçu de ce qui est en cours ou prévu, pour voir les prochaines nouveautés en avance sans attendre la mise à jour. Elle apparaît toute seule quand la feuille de route change, et se rouvre depuis Réglages → Diagnostic.', en: 'New "Coming soon" window: a preview of what\'s in progress or planned, so you see upcoming features ahead of time without waiting for the update. It pops up on its own when the roadmap changes, and reopens from Settings → Diagnostics.' },
+      { kind: 'fix', fr: 'Thème yandere : le grand message plein écran (whisper) se ferme maintenant au premier clic (ou à la première touche) au lieu d’attendre quelques secondes.', en: 'Yandere theme: the big full-screen whisper now closes on the first click (or key press) instead of waiting a few seconds.' }
+    ]
+  },
   {
     version: '0.67.0',
     date: '2026-12-12',

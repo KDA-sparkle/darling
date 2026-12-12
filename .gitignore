@@ -17,3 +17,6 @@ token-local-import.cjs
 .claude/
 CLAUDE.md
 .claude.json
+
+# Dossier de travail: scripts que le user veut que j'ajoute. Jamais dans le repo ni les releases.
+a ajouter/

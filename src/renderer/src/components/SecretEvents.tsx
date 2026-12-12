@@ -20,6 +20,16 @@ export function SecretEvents(): ReactNode {
   const busy = useRef(false)
   const konamiPos = useRef(0)
   const typed = useRef('')
+  const timer = useRef<number | null>(null)
+
+  const dismiss = useCallback((): void => {
+    if (timer.current) {
+      window.clearTimeout(timer.current)
+      timer.current = null
+    }
+    setActive(null)
+    busy.current = false
+  }, [])
 
   const fire = useCallback(
     (line: string, secretId?: string): void => {
@@ -27,13 +37,33 @@ export function SecretEvents(): ReactNode {
       busy.current = true
       if (secretId) unlockSecret(secretId)
       setActive({ line, secret: !!secretId })
-      window.setTimeout(() => {
-        setActive(null)
-        busy.current = false
-      }, 5000)
+      // Still auto-fades on its own, but a single click/keypress closes it now.
+      if (timer.current) window.clearTimeout(timer.current)
+      timer.current = window.setTimeout(dismiss, 5000)
     },
-    [unlockSecret]
+    [unlockSecret, dismiss]
   )
+
+  // Dismiss on the first click or keypress anywhere. Armed after a short beat so
+  // the very interaction that triggered it (a click, a typed letter) can't close
+  // it on the same tick.
+  useEffect(() => {
+    if (!active) return
+    let armed = false
+    const arm = window.setTimeout(() => {
+      armed = true
+    }, 180)
+    const onInteract = (): void => {
+      if (armed) dismiss()
+    }
+    window.addEventListener('pointerdown', onInteract)
+    window.addEventListener('keydown', onInteract)
+    return () => {
+      window.clearTimeout(arm)
+      window.removeEventListener('pointerdown', onInteract)
+      window.removeEventListener('keydown', onInteract)
+    }
+  }, [active, dismiss])
 
   // keyboard combos: Konami code + typing her name
   useEffect(() => {
@@ -98,6 +128,7 @@ export function SecretEvents(): ReactNode {
         <div className="yan-secret-tag">♡ {t('yan.secret.title')} ♡</div>
         <p className="yan-secret-line">{active.line}</p>
         {active.secret && <div className="yan-secret-found">{t('yan.secret.found')}</div>}
+        <div className="yan-secret-hint">{t('yan.secret.dismiss')}</div>
       </div>
     </div>
   )

@@ -577,6 +577,13 @@ body {
   font-size: 13px;
   color: rgb(255 139 166 / 0.9);
 }
+.yan-secret-hint {
+  margin-top: 18px;
+  font-size: 10px;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: rgb(255 219 228 / 0.4);
+}
 
 /* Occasional horizontal glitch slices. */
 .yan-slices { position: fixed; inset: 0; z-index: 0; pointer-events: none; overflow: hidden; }

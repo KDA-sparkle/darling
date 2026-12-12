@@ -1,12 +1,13 @@
 import type { ReactNode } from 'react'
 import { useEffect, useState } from 'react'
-import { Eye, EyeOff, KeyRound, Plus, Trash2, ShieldAlert, FolderOpen, Copy, RefreshCw, FileText, Cookie, HelpCircle, Check, Sparkles, Download, CheckCircle2, AlertTriangle } from 'lucide-react'
+import { Eye, EyeOff, KeyRound, Plus, Trash2, ShieldAlert, FolderOpen, Copy, RefreshCw, FileText, Cookie, HelpCircle, Check, Sparkles, Download, CheckCircle2, AlertTriangle, Rocket } from 'lucide-react'
 import { useApp } from '../lib/store'
 import { cx } from '../lib/format'
 import { Card, Row, SectionTitle, Segmented, Toggle } from '../components/ui'
 import { ACCENTS, LANGS, THEMES, type Accent } from '@shared/settings'
 import type { UpState, UpStatus } from '@shared/updater'
 import { openWhatsNew } from '../components/WhatsNew'
+import { openRoadmap } from '../components/ComingSoon'
 
 function AccentPicker(): ReactNode {
   const { settings, updateSettings } = useApp()
@@ -337,6 +338,9 @@ function Diagnostics(): ReactNode {
           </button>
           <button className="btn-quiet" onClick={openWhatsNew}>
             <Sparkles className="size-4" /> {t('set.diag.whatsnew')}
+          </button>
+          <button className="btn-quiet" onClick={openRoadmap}>
+            <Rocket className="size-4" /> {t('set.diag.roadmap')}
           </button>
           {isDev && <span className="text-[12px] text-faint">{t('set.diag.dev')}</span>}
         </div>
