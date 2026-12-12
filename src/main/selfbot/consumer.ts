@@ -119,7 +119,10 @@ export function makeConsumer(opts: ConsumerOpts): SelfbotConsumer {
     const wasActive = active
     if (wasActive) disconnect()
     opts.setAccountId(id)
-    mirror()
+    // Keep a running script running: move it onto the new account instead of
+    // just switching it off. (Used when the hub switches the active account.)
+    if (wasActive) void connect()
+    else mirror()
   }
 
   registry.register({

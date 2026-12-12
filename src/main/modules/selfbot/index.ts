@@ -1,41 +1,77 @@
-import { BrowserWindow, ipcMain } from 'electron'
+import { app, BrowserWindow, ipcMain } from 'electron'
+import { join } from 'node:path'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import {
   SB,
   type SbAccountRef,
+  type SbActive,
   type SbCatalogItem,
-  type SbConnection,
   type SbFeature,
   type SbState
 } from '@shared/selfbot'
 import { MODULES } from '@shared/modules'
-import { listEntries } from '../../vault'
+import { listEntries, revealEntry } from '../../vault'
 import { moduleLog } from '../../logging'
 import { hub } from '../../selfbot/hub'
 import { registry } from '../../selfbot/registry'
 
 const flog = moduleLog('selfbot')
+const PREVIEW = 'panel:preview'
 
 /**
- * Backend for the Selfbot panel. It owns no connection of its own: it reads the
- * shared hub (live logins) and the feature registry (switchable scripts), and
- * relays on/off and account changes. One place to see every active login and
- * decide which scripts run on it.
+ * Backend for the Selfbot panel. The hub is pointed at ONE active account at a
+ * time (login / switch / add), and every script runs on that account. Switching
+ * the active account moves the running scripts onto it. The panel can also hold
+ * the account connected on its own (login) just to show the profile card.
  */
 export function setupSelfbot(getWindow: () => BrowserWindow | null): () => void {
-  const accounts = (): SbAccountRef[] =>
-    listEntries().map((e) => ({ id: e.id, label: e.label, username: e.username }))
+  const dir = join(app.getPath('userData'), 'selfbot')
+  const file = join(dir, 'config.json')
 
-  const connections = (): SbConnection[] => {
-    const byId = new Map(listEntries().map((e) => [e.id, e.label]))
-    return hub.snapshot().map((c) => ({
-      accountId: c.accountId,
-      label: byId.get(c.accountId) ?? c.accountId,
-      tag: c.tag,
-      link: c.link,
-      error: c.error,
-      users: c.users,
-      profile: hub.profile(c.accountId)
-    }))
+  let activeAccountId: string | null = null
+  let previewHeld = false
+  try {
+    if (existsSync(file)) {
+      const raw = JSON.parse(readFileSync(file, 'utf8'))
+      if (typeof raw.activeAccountId === 'string') activeAccountId = raw.activeAccountId
+    }
+  } catch (err) {
+    flog.warn(`config illisible : ${(err as Error).message}`)
+  }
+
+  // Default the active account to the first vault entry if none chosen yet.
+  const accountsList = (): SbAccountRef[] =>
+    listEntries().map((e) => ({ id: e.id, label: e.label, username: e.username }))
+  if (!activeAccountId) {
+    const first = listEntries()[0]
+    if (first) activeAccountId = first.id
+  }
+
+  const save = (): void => {
+    try {
+      if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
+      writeFileSync(file, JSON.stringify({ activeAccountId }, null, 2), 'utf8')
+    } catch (err) {
+      flog.error(`sauvegarde échouée : ${(err as Error).message}`)
+    }
+  }
+
+  const active = (): SbActive | null => {
+    if (!activeAccountId) return null
+    const label = listEntries().find((e) => e.id === activeAccountId)?.label ?? activeAccountId
+    const snap = hub.snapshot().find((s) => s.accountId === activeAccountId)
+    if (!snap) {
+      return { accountId: activeAccountId, label, tag: null, link: 'offline', error: null, users: [], profile: null }
+    }
+    return {
+      accountId: activeAccountId,
+      label,
+      tag: snap.tag,
+      link: snap.link,
+      error: snap.error,
+      users: snap.users,
+      profile: hub.profile(activeAccountId)
+    }
   }
 
   const features = (): SbFeature[] =>
@@ -49,8 +85,7 @@ export function setupSelfbot(getWindow: () => BrowserWindow | null): () => void 
       error: f.error
     }))
 
-  // Every token script that isn't wired into the hub yet, so the panel can list
-  // them all with a link to their own page (migration is progressive).
+  // Every token script not wired into the hub yet, listed with a link to its page.
   const catalog = (): SbCatalogItem[] => {
     const wired = new Set(registry.list().map((f) => f.id))
     return MODULES.filter((m) => m.needsToken && m.id !== 'selfbot' && !wired.has(m.id)).map((m) => ({
@@ -62,8 +97,10 @@ export function setupSelfbot(getWindow: () => BrowserWindow | null): () => void 
   }
 
   const state = (): SbState => ({
-    accounts: accounts(),
-    connections: connections(),
+    accounts: accountsList(),
+    activeAccountId,
+    active: active(),
+    loggedIn: previewHeld,
     features: features(),
     catalog: catalog()
   })
@@ -77,13 +114,50 @@ export function setupSelfbot(getWindow: () => BrowserWindow | null): () => void 
   hub.on('change', onHubChange)
   registry.on('change', onRegistryChange)
 
+  const loginActive = async (): Promise<void> => {
+    if (!activeAccountId) return
+    const token = revealEntry(activeAccountId)
+    if (!token) return
+    previewHeld = true
+    await hub.acquire(activeAccountId, PREVIEW, token)
+    push()
+  }
+
+  const logoutActive = (): void => {
+    if (activeAccountId) hub.release(activeAccountId, PREVIEW)
+    previewHeld = false
+    push()
+  }
+
   ipcMain.handle(SB.getState, (): SbState => state())
+
   ipcMain.handle(SB.setEnabled, async (_e, id: string, on: boolean): Promise<SbState> => {
+    // Enabling binds the script to the active account first.
+    if (on) registry.setAccount(String(id), activeAccountId)
     await registry.setEnabled(String(id), !!on)
     return state()
   })
-  ipcMain.handle(SB.setAccount, (_e, id: string, accountId: string | null): SbState => {
-    registry.setAccount(String(id), accountId || null)
+
+  ipcMain.handle(SB.setActive, async (_e, accountId: string | null): Promise<SbState> => {
+    const next = accountId || null
+    if (next === activeAccountId) return state()
+    // Release the old preview hold; move every script onto the new account.
+    if (previewHeld && activeAccountId) hub.release(activeAccountId, PREVIEW)
+    activeAccountId = next
+    save()
+    for (const f of registry.list()) registry.setAccount(f.id, activeAccountId)
+    if (previewHeld) await loginActive()
+    push()
+    return state()
+  })
+
+  ipcMain.handle(SB.login, async (): Promise<SbState> => {
+    await loginActive()
+    return state()
+  })
+
+  ipcMain.handle(SB.logout, (): SbState => {
+    logoutActive()
     return state()
   })
 
@@ -92,8 +166,11 @@ export function setupSelfbot(getWindow: () => BrowserWindow | null): () => void 
   return () => {
     hub.off('change', onHubChange)
     registry.off('change', onRegistryChange)
+    if (previewHeld && activeAccountId) hub.release(activeAccountId, PREVIEW)
     ipcMain.removeHandler(SB.getState)
     ipcMain.removeHandler(SB.setEnabled)
-    ipcMain.removeHandler(SB.setAccount)
+    ipcMain.removeHandler(SB.setActive)
+    ipcMain.removeHandler(SB.login)
+    ipcMain.removeHandler(SB.logout)
   }
 }

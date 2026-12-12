@@ -23,14 +23,14 @@ export interface SbProfile {
   friends: number
 }
 
-/** A live shared connection, as the hub reports it. */
-export interface SbConnection {
+/** The active account's live connection (the hub shows one account at a time). */
+export interface SbActive {
   accountId: string
   label: string
   tag: string | null
   link: SbLink
   error: string | null
-  /** Feature ids currently holding this connection open. */
+  /** Feature ids currently holding this connection open (plus the panel). */
   users: string[]
   /** Live profile, present once online. */
   profile: SbProfile | null
@@ -59,7 +59,12 @@ export interface SbCatalogItem {
 
 export interface SbState {
   accounts: SbAccountRef[]
-  connections: SbConnection[]
+  /** The single account the hub is pointed at. */
+  activeAccountId: string | null
+  /** Live connection for the active account (null when none yet). */
+  active: SbActive | null
+  /** The panel is holding the active account connected (for the profile card). */
+  loggedIn: boolean
   features: SbFeature[]
   catalog: SbCatalogItem[]
 }
@@ -67,13 +72,20 @@ export interface SbState {
 export const SB = {
   getState: 'sb:getState',
   setEnabled: 'sb:setEnabled',
-  setAccount: 'sb:setAccount',
+  setActive: 'sb:setActive',
+  login: 'sb:login',
+  logout: 'sb:logout',
   event: 'sb:event'
 } as const
 
 export interface SbApi {
   getState(): Promise<SbState>
   setEnabled(id: string, on: boolean): Promise<SbState>
-  setAccount(id: string, accountId: string | null): Promise<SbState>
+  /** Point the hub at another vault account (moves running scripts to it). */
+  setActive(accountId: string | null): Promise<SbState>
+  /** Connect the active account now (shows its profile card). */
+  login(): Promise<SbState>
+  /** Release the panel's hold on the active account. */
+  logout(): Promise<SbState>
   onEvent(cb: (state: SbState) => void): () => void
 }

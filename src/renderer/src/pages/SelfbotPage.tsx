@@ -1,7 +1,6 @@
 import type { ReactNode } from 'react'
-import { useMemo, useState } from 'react'
-import { useEffect } from 'react'
-import { ArrowRight, PlugZap, Search, Server, Users, X } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
+import { ArrowRight, LogIn, LogOut, PlugZap, Plus, Search, Server, Users, X } from 'lucide-react'
 import { useApp } from '../lib/store'
 import { cx } from '../lib/format'
 import { Card, SectionTitle, Row, Toggle, EmptyState } from '../components/ui'
@@ -9,7 +8,14 @@ import { ModuleIcon } from '../components/ModuleIcon'
 import type { ModuleId } from '@shared/modules'
 import type { SbLink, SbState } from '@shared/selfbot'
 
-const EMPTY: SbState = { accounts: [], connections: [], features: [], catalog: [] }
+const EMPTY: SbState = {
+  accounts: [],
+  activeAccountId: null,
+  active: null,
+  loggedIn: false,
+  features: [],
+  catalog: []
+}
 
 const LINK_STYLE: Record<SbLink, string> = {
   offline: 'bg-zinc-500/15 text-zinc-300 ring-zinc-400/20',
@@ -25,16 +31,13 @@ const DOT: Record<SbLink, string> = {
   error: 'bg-rose-400'
 }
 
-function StatTile({ value, label }: { value: number | string; label: string }): ReactNode {
-  return (
-    <div className="flex-1 rounded-xl border border-line/10 bg-black/15 px-4 py-3 text-center">
-      <div className="text-[22px] font-bold leading-none text-ink">{value}</div>
-      <div className="mt-1.5 text-[10px] uppercase tracking-[0.12em] text-faint">{label}</div>
-    </div>
-  )
+const NITRO: Record<number, string> = {
+  0: 'sb.nitro.none',
+  1: 'sb.nitro.classic',
+  2: 'sb.nitro.full',
+  3: 'sb.nitro.basic'
 }
 
-/** A circular counter in the spirit of the profile rings. */
 function Ring({ value, label, icon }: { value: number; label: string; icon: ReactNode }): ReactNode {
   return (
     <div className="flex flex-col items-center gap-1">
@@ -47,13 +50,6 @@ function Ring({ value, label, icon }: { value: number; label: string; icon: Reac
       </span>
     </div>
   )
-}
-
-const NITRO: Record<number, string> = {
-  0: 'sb.nitro.none',
-  1: 'sb.nitro.classic',
-  2: 'sb.nitro.full',
-  3: 'sb.nitro.basic'
 }
 
 export function SelfbotPage(): ReactNode {
@@ -69,15 +65,11 @@ export function SelfbotPage(): ReactNode {
   const setEnabled = (id: string, on: boolean): void => {
     void window.selfbot.setEnabled(id, on).then(setState)
   }
-  const setAccount = (id: string, accountId: string | null): void => {
-    void window.selfbot.setAccount(id, accountId).then(setState)
+  const setActive = (accountId: string | null): void => {
+    void window.selfbot.setActive(accountId).then(setState)
   }
-
-  const accountLabel = (id: string | null): string => {
-    if (!id) return t('sb.noAccount')
-    const a = state.accounts.find((x) => x.id === id)
-    return a ? a.label : id
-  }
+  const login = (): void => void window.selfbot.login().then(setState)
+  const logout = (): void => void window.selfbot.logout().then(setState)
 
   const q = query.trim().toLowerCase()
   const features = useMemo(
@@ -92,8 +84,12 @@ export function SelfbotPage(): ReactNode {
     [state.catalog, q, t]
   )
 
-  const online = state.connections.filter((c) => c.link === 'online').length
+  const a = state.active
+  const p = a?.profile ?? null
+  const link: SbLink = a?.link ?? 'offline'
+  const online = link === 'online'
   const activeScripts = state.features.filter((f) => f.enabled).length
+  const hasAccounts = state.accounts.length > 0
 
   return (
     <div className="mx-auto max-w-3xl space-y-6">
@@ -107,14 +103,108 @@ export function SelfbotPage(): ReactNode {
         </div>
       </header>
 
-      {/* At-a-glance tiles (connections / active scripts / accounts). */}
-      <div className="flex gap-3">
-        <StatTile value={online} label={t('sb.stat.connections')} />
-        <StatTile value={activeScripts} label={t('sb.stat.active')} />
-        <StatTile value={state.accounts.length} label={t('sb.stat.accounts')} />
-      </div>
+      {/* Active account card: profile + login / switch / add */}
+      <Card className="!p-0 overflow-hidden">
+        {!hasAccounts ? (
+          <div className="flex flex-col items-center gap-3 px-5 py-8 text-center">
+            <PlugZap className="size-7 text-faint" />
+            <p className="text-[13px] text-muted">{t('sb.noAccounts')}</p>
+            <button className="btn-primary" onClick={() => navigate('settings')}>
+              <Plus className="size-4" /> {t('sb.addAccount')}
+            </button>
+          </div>
+        ) : (
+          <>
+            <div className="flex flex-wrap items-center gap-4 p-4">
+              <div className="relative shrink-0">
+                {p && p.avatarUrl ? (
+                  <img src={p.avatarUrl} alt="" className="size-16 rounded-full border-2 border-accent/30 object-cover" />
+                ) : (
+                  <div className="grid size-16 place-items-center rounded-full border-2 border-accent/30 bg-raised text-faint">
+                    <PlugZap className="size-6" />
+                  </div>
+                )}
+                <span className={cx('absolute bottom-0.5 right-0.5 size-4 rounded-full border-2 border-surface', DOT[link])} />
+              </div>
 
-      {/* Search across every script. */}
+              <div className="min-w-0 flex-1">
+                <div className="truncate text-[16px] font-bold text-ink">
+                  {(p && p.username) || a?.tag || a?.label || t('sb.noAccount')}
+                </div>
+                <div className="truncate text-[12px] text-faint">
+                  {a?.label}
+                  {p && p.tag ? ` · ${p.tag}` : a?.tag ? ` · ${a.tag}` : ''}
+                </div>
+                {p && p.id && (
+                  <div className="mt-1 truncate text-[11px] text-faint">
+                    {t('sb.userId')}: <span className="text-muted">{p.id}</span>
+                  </div>
+                )}
+                <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                  <span className={cx('rounded-full px-2.5 py-0.5 text-[11px] font-medium ring-1', LINK_STYLE[link])}>
+                    {t(`sb.link.${link}`)}
+                  </span>
+                  {p && (
+                    <span className="chip text-[11px]">
+                      {t('sb.nitro')}: {t(NITRO[p.nitro] ?? 'sb.nitro.none')}
+                    </span>
+                  )}
+                  {a && a.users.length > 0 && (
+                    <span className="flex items-center gap-1 text-[11px] text-faint">
+                      <Users className="size-3.5" />
+                      {t('sb.usedBy', { n: a.users.length })}
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              {p && (
+                <div className="flex gap-4">
+                  <Ring value={p.guilds} label={t('sb.servers')} icon={<Server className="size-3" />} />
+                  <Ring value={p.friends} label={t('sb.friends')} icon={<Users className="size-3" />} />
+                </div>
+              )}
+            </div>
+
+            {/* controls */}
+            <div className="flex flex-wrap items-center gap-2 border-t border-line/10 bg-black/15 px-4 py-3">
+              <label className="flex items-center gap-2 text-[12px] text-faint">
+                {t('sb.account')}
+                <select
+                  className="input !h-8 !w-auto !py-0 text-[12px]"
+                  value={state.activeAccountId ?? ''}
+                  onChange={(e) => setActive(e.target.value || null)}
+                >
+                  {state.accounts.map((acc) => (
+                    <option key={acc.id} value={acc.id}>
+                      {acc.label}
+                      {acc.username ? ` (${acc.username})` : ''}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <button className="btn-quiet !py-1.5 text-[12px]" onClick={() => navigate('settings')}>
+                <Plus className="size-4" /> {t('sb.addAccount')}
+              </button>
+              <div className="flex-1" />
+              {state.loggedIn || online ? (
+                <button className="btn-quiet !py-1.5 text-[12px]" onClick={logout}>
+                  <LogOut className="size-4" /> {t('sb.logout')}
+                </button>
+              ) : (
+                <button className="btn-primary !py-1.5 text-[12px]" disabled={link === 'connecting'} onClick={login}>
+                  <LogIn className="size-4" /> {link === 'connecting' ? t('sb.connecting') : t('sb.login')}
+                </button>
+              )}
+            </div>
+            {link === 'error' && a?.error && (
+              <div className="border-t border-line/10 bg-rose-500/5 px-4 py-2 text-[11px] text-rose-300/80">{a.error}</div>
+            )}
+          </>
+        )}
+      </Card>
+
+      {/* Search */}
       <div className="relative">
         <Search className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-faint" />
         <input
@@ -135,121 +225,17 @@ export function SelfbotPage(): ReactNode {
         )}
       </div>
 
-      {/* Live shared connections */}
+      {/* Scripts wired into the hub (on/off, run on the active account) */}
       <Card>
-        <SectionTitle title={t('sb.connections')} hint={t('sb.connections.hint')} />
-        {state.connections.length === 0 ? (
-          <EmptyState icon={<PlugZap className="size-6" />} text={t('sb.noConnection')} />
-        ) : (
-          <div className="space-y-3">
-            {state.connections.map((c) => {
-              const p = c.profile
-              return (
-                <div
-                  key={c.accountId}
-                  className="overflow-hidden rounded-2xl border border-line/10 bg-black/15"
-                >
-                  <div className="flex flex-wrap items-center gap-4 p-4">
-                    {/* avatar + presence dot */}
-                    <div className="relative shrink-0">
-                      {p && p.avatarUrl ? (
-                        <img
-                          src={p.avatarUrl}
-                          alt=""
-                          className="size-16 rounded-full border-2 border-accent/30 object-cover"
-                        />
-                      ) : (
-                        <div className="grid size-16 place-items-center rounded-full border-2 border-accent/30 bg-raised text-faint">
-                          <PlugZap className="size-6" />
-                        </div>
-                      )}
-                      <span
-                        className={cx(
-                          'absolute bottom-0.5 right-0.5 size-4 rounded-full border-2 border-surface',
-                          DOT[c.link]
-                        )}
-                      />
-                    </div>
-
-                    {/* identity */}
-                    <div className="min-w-0 flex-1">
-                      <div className="truncate text-[16px] font-bold text-ink">
-                        {(p && p.username) || c.tag || c.label}
-                      </div>
-                      <div className="truncate text-[12px] text-faint">
-                        {c.label}
-                        {p && p.tag ? ` · ${p.tag}` : c.tag ? ` · ${c.tag}` : ''}
-                      </div>
-                      {p && p.id && (
-                        <div className="mt-1 truncate text-[11px] text-faint">
-                          {t('sb.userId')}: <span className="text-muted">{p.id}</span>
-                        </div>
-                      )}
-                      <div className="mt-1.5 flex flex-wrap items-center gap-2">
-                        <span className={cx('rounded-full px-2.5 py-0.5 text-[11px] font-medium ring-1', LINK_STYLE[c.link])}>
-                          {t(`sb.link.${c.link}`)}
-                        </span>
-                        {p && (
-                          <span className="chip text-[11px]">
-                            {t('sb.nitro')}: {t(NITRO[p.nitro] ?? 'sb.nitro.none')}
-                          </span>
-                        )}
-                        <span className="flex items-center gap-1 text-[11px] text-faint" title={c.users.join(', ')}>
-                          <Users className="size-3.5" />
-                          {t('sb.usedBy', { n: c.users.length })}
-                        </span>
-                      </div>
-                    </div>
-
-                    {/* rings */}
-                    {p && (
-                      <div className="flex gap-4">
-                        <Ring value={p.guilds} label={t('sb.servers')} icon={<Server className="size-3" />} />
-                        <Ring value={p.friends} label={t('sb.friends')} icon={<Users className="size-3" />} />
-                      </div>
-                    )}
-                  </div>
-
-                  {c.link === 'error' && c.error && (
-                    <div className="border-t border-line/10 bg-rose-500/5 px-4 py-2 text-[11px] text-rose-300/80">
-                      {c.error}
-                    </div>
-                  )}
-                </div>
-              )
-            })}
-          </div>
-        )}
-      </Card>
-
-      {/* Scripts wired into the hub (on/off) */}
-      <Card>
-        <SectionTitle title={t('sb.features')} hint={t('sb.features.hint')} />
+        <SectionTitle title={t('sb.features')} hint={t('sb.features.active', { n: activeScripts })} />
         {features.length === 0 ? (
           <EmptyState icon={<PlugZap className="size-6" />} text={q ? t('sb.search.empty') : t('sb.noFeature')} />
         ) : (
           <div className="space-y-1">
             {features.map((f) => (
-              <Row
-                key={f.id}
-                label={t(f.nameKey)}
-                hint={f.link === 'error' && f.error ? f.error : accountLabel(f.accountId)}
-              >
+              <Row key={f.id} label={t(f.nameKey)} hint={f.link === 'error' && f.error ? f.error : t(`sb.link.${f.link}`)}>
                 <div className="flex items-center gap-2.5">
                   <span className={cx('size-2.5 shrink-0 rounded-full', DOT[f.link])} title={t(`sb.link.${f.link}`)} />
-                  <select
-                    className="input !h-8 !py-0 text-[12px]"
-                    value={f.accountId ?? ''}
-                    onChange={(e) => setAccount(f.id, e.target.value || null)}
-                  >
-                    <option value="">{t('sb.noAccount')}</option>
-                    {state.accounts.map((a) => (
-                      <option key={a.id} value={a.id}>
-                        {a.label}
-                        {a.username ? ` (${a.username})` : ''}
-                      </option>
-                    ))}
-                  </select>
                   <Toggle on={f.enabled} onChange={(v) => setEnabled(f.id, v)} label={t('sb.enable')} />
                 </div>
               </Row>

@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '0.73.0',
+    date: '2026-12-12',
+    items: [
+      { kind: 'feat', fr: 'Hub Selfbot repensé : un seul compte actif à la fois, avec Se connecter, Changer de compte et Ajouter, au lieu d’un sélecteur de compte par script. Tous les scripts activés tournent sur le compte affiché ; changer de compte y déplace automatiquement les scripts en cours. La carte profil (avatar, ID, Nitro, anneaux Serveurs / Amis) est toujours en haut.', en: 'Selfbot hub reworked: one active account at a time, with Log in, Switch account and Add, instead of a per-script account picker. Every enabled script runs on the shown account; switching accounts moves the running scripts over automatically. The profile card (avatar, ID, Nitro, Servers / Friends rings) stays on top.' }
+    ]
+  },
+  {
     version: '0.72.0',
     date: '2026-12-12',
     items: [
