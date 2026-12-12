@@ -21,6 +21,19 @@
   --backdrop: radial-gradient(1100px 560px at 88% -12%, rgb(var(--accent) / 0.10), transparent 60%),
     radial-gradient(760px 460px at -8% 108%, rgb(var(--accent-2) / 0.08), transparent 60%);
   color-scheme: dark;
+
+  /* ---- structural design tokens (each theme overrides these to get its own
+     shape language, typography and surface treatment, not just colours) ---- */
+  --radius: 16px;              /* panels */
+  --radius-sm: 10px;           /* buttons, inputs, chips */
+  --font-display: "Segoe UI", Inter, system-ui, sans-serif; /* headings */
+  --display-spacing: -0.01em;  /* heading letter-spacing */
+  --display-transform: none;   /* heading text-transform */
+  --panel-bg: 0.80;            /* surface alpha behind panels */
+  --panel-blur: 16px;          /* panel backdrop blur */
+  --panel-border: rgb(var(--line) / 0.08);
+  --panel-shadow: 0 1px 0 0 rgb(255 255 255 / 0.04) inset, 0 24px 56px -32px rgb(0 0 0 / 0.95);
+  --grid-opacity: 1;           /* ambient grid strength */
 }
 
 /* accent-soft follows the chosen accent (a translucent tint used for fills). */
@@ -160,6 +173,7 @@ body {
   background-size: 46px 46px;
   mask-image: radial-gradient(120% 100% at 50% 0%, #000 0%, transparent 78%);
   -webkit-mask-image: radial-gradient(120% 100% at 50% 0%, #000 0%, transparent 78%);
+  opacity: var(--grid-opacity);
 }
 #root > * {
   position: relative;
@@ -692,12 +706,94 @@ body {
   }
 }
 
-/* ============================================= crimson noir theme ambience */
-/* A quiet, cinematic identity (film-noir): deep vignette, a slow cold-to-crimson
-   light sweep, and crimson-edged panels. Far more restrained than yandere, in
-   line with the premium direction. Only renders under [data-theme='crimson'].
-   Crimson puts no filter on #root, so these position:fixed layers anchor to the
-   viewport correctly (unlike yandere, which needs the .yan-layer wrapper). */
+/* ===================================================== per-theme design language
+   Each theme redefines its SHAPE (radius), TYPOGRAPHY (display font/case),
+   SURFACE treatment (panel glass/flat/glow) and AMBIENCE, so switching theme
+   feels like a different app, not a recoloured one. Colour tokens live in each
+   theme's block far above; the structural tokens and ambience live here. */
+
+/* --- Sober: calm, rounded, neutral premium (the baseline, uses defaults). --- */
+
+/* --- Obsidian: graphite studio. Tight, matte, flat, zero glow, all business. */
+[data-theme='obsidian'] {
+  --radius: 9px;
+  --radius-sm: 7px;
+  --font-display: "Segoe UI", Inter, system-ui, sans-serif;
+  --display-spacing: 0.01em;
+  --panel-bg: 0.94;
+  --panel-blur: 0px;
+  --panel-border: rgb(var(--line) / 0.1);
+  --panel-shadow: 0 1px 0 0 rgb(255 255 255 / 0.03) inset, 0 10px 26px -20px rgb(0 0 0 / 0.9);
+  --grid-opacity: 0.3;
+}
+[data-theme='obsidian'] .neon-text { filter: none; }
+
+/* --- Midnight Paper: soft, pillowy, serif-less handwritten warmth, night bokeh. */
+[data-theme='midnight'] {
+  --radius: 22px;
+  --radius-sm: 14px;
+  --font-display: "Playpen Sans", "Segoe UI", system-ui, sans-serif;
+  --display-spacing: -0.01em;
+  --panel-bg: 0.72;
+  --panel-blur: 22px;
+  --panel-border: rgb(150 180 255 / 0.14);
+  --panel-shadow: 0 1px 0 0 rgb(180 200 255 / 0.06) inset, 0 28px 60px -34px rgb(0 0 0 / 0.9),
+    0 0 40px -26px rgb(96 130 255 / 0.5);
+  --grid-opacity: 0;
+}
+[data-theme='midnight'] body::after {
+  content: '';
+  position: fixed;
+  inset: -30%;
+  z-index: 0;
+  pointer-events: none;
+  background: radial-gradient(42% 42% at 24% 30%, rgb(96 130 255 / 0.1), transparent 70%),
+    radial-gradient(38% 38% at 78% 72%, rgb(60 90 200 / 0.1), transparent 70%);
+  animation: midnightDrift 22s ease-in-out infinite alternate;
+}
+@keyframes midnightDrift {
+  0% { transform: translate(0, 0) scale(1); }
+  100% { transform: translate(3%, -3%) scale(1.06); }
+}
+
+/* --- Cyber Atelier: sharp HUD, Orbitron caps, glassy neon panels, scanlines. */
+[data-theme='cyber'] {
+  --radius: 4px;
+  --radius-sm: 3px;
+  --font-display: "Orbitron", "Segoe UI", sans-serif;
+  --display-spacing: 0.06em;
+  --display-transform: uppercase;
+  --panel-bg: 0.6;
+  --panel-blur: 14px;
+  --panel-border: rgb(72 206 240 / 0.28);
+  --panel-shadow: 0 0 0 1px rgb(72 206 240 / 0.12) inset, 0 20px 50px -30px rgb(0 0 0 / 0.95),
+    0 0 26px -14px rgb(72 206 240 / 0.6);
+  --grid-opacity: 1;
+}
+[data-theme='cyber'] #root::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background: repeating-linear-gradient(0deg, rgb(72 206 240 / 0.05) 0 1px, transparent 1px 3px);
+  mix-blend-mode: screen;
+  opacity: 0.6;
+}
+
+/* --- Crimson Noir: dramatic sharp slab, deep vignette + slow red light sweep. */
+[data-theme='crimson'] {
+  --radius: 6px;
+  --radius-sm: 5px;
+  --font-display: "Zilla Slab", Georgia, serif;
+  --display-spacing: 0.005em;
+  --panel-bg: 0.86;
+  --panel-blur: 8px;
+  --panel-border: rgb(220 40 60 / 0.16);
+  --panel-shadow: 0 1px 0 0 rgb(255 255 255 / 0.04) inset, 0 24px 56px -32px rgb(0 0 0 / 0.96),
+    0 0 26px -16px rgb(220 40 60 / 0.45);
+  --grid-opacity: 0.4;
+}
 [data-theme='crimson'] #root::after {
   content: '';
   position: fixed;
@@ -719,24 +815,33 @@ body {
   0%, 100% { transform: translateX(-10%); opacity: 0.45; }
   50% { transform: translateX(10%); opacity: 1; }
 }
-/* Dim the generic "gaming grid" under crimson so the noir vignette reads clean. */
-[data-theme='crimson'] #root::before { opacity: 0.4; }
-/* Crimson-edged panels: a sober red rim instead of the neutral hairline. */
-[data-theme='crimson'] .panel {
-  border-color: rgb(220 40 60 / 0.16);
-  box-shadow: 0 1px 0 0 rgb(255 255 255 / 0.04) inset, 0 24px 56px -32px rgb(0 0 0 / 0.96),
-    0 0 26px -16px rgb(220 40 60 / 0.45);
+
+/* --- Yandere: keeps its heavy FX (above); just its shape + gothic display. --- */
+[data-theme='yandere'] {
+  --radius: 14px;
+  --radius-sm: 10px;
+  --font-display: "MedievalSharp", "Segoe UI", serif;
+  --display-spacing: 0.01em;
 }
 
 /* ============================================================== components */
 @layer components {
   .panel {
-    @apply relative rounded-2xl border bg-surface/80 backdrop-blur-xl;
-    /* Neutral hairline, not an accent tint: the accent is saved for the few
-       moments that matter (primary button, active nav), which reads as
-       "designed" rather than "everything glows". */
-    border-color: rgb(var(--line) / 0.08);
-    box-shadow: 0 1px 0 0 rgb(255 255 255 / 0.04) inset, 0 24px 56px -32px rgb(0 0 0 / 0.95);
+    @apply relative border;
+    /* Everything structural comes from per-theme tokens so each theme has its
+       own shape, depth and glass, not just a palette. */
+    border-radius: var(--radius);
+    background-color: rgb(var(--surface) / var(--panel-bg));
+    backdrop-filter: blur(var(--panel-blur));
+    -webkit-backdrop-filter: blur(var(--panel-blur));
+    border-color: var(--panel-border);
+    box-shadow: var(--panel-shadow);
+  }
+  /* Heading face: each theme picks its own display font / case / tracking. */
+  .display {
+    font-family: var(--font-display);
+    letter-spacing: var(--display-spacing);
+    text-transform: var(--display-transform);
   }
   /* Neon corner brackets, a lightweight HUD frame drawn with layered gradients. */
   .hud {
@@ -772,13 +877,15 @@ body {
   }
   /* Gradient-ring tile used for module/logo glyphs. */
   .glyph-tile {
-    @apply relative grid place-items-center rounded-xl text-white;
+    @apply relative grid place-items-center text-white;
+    border-radius: var(--radius-sm);
     background: linear-gradient(135deg, rgb(var(--accent)), rgb(var(--accent-2)));
     box-shadow: 0 0 0 1px rgb(var(--accent) / 0.28), 0 10px 24px -12px rgb(var(--accent) / 0.55),
       0 1px 0 0 rgb(255 255 255 / 0.18) inset;
   }
   .btn {
-    @apply inline-flex items-center justify-center gap-2 rounded-lg px-3.5 py-2 text-[13px] font-semibold transition disabled:cursor-not-allowed disabled:opacity-50;
+    @apply inline-flex items-center justify-center gap-2 px-3.5 py-2 text-[13px] font-semibold transition disabled:cursor-not-allowed disabled:opacity-50;
+    border-radius: var(--radius-sm);
   }
   .btn-primary {
     @apply btn relative overflow-hidden text-white;
@@ -804,7 +911,8 @@ body {
     @apply btn text-muted hover:bg-white/[0.05] hover:text-ink;
   }
   .input {
-    @apply w-full rounded-lg border border-line/10 bg-raised/60 px-3 py-2 text-[13px] text-ink placeholder:text-faint outline-none transition focus:border-accent/60 focus:ring-2 focus:ring-accent/25;
+    @apply w-full border border-line/10 bg-raised/60 px-3 py-2 text-[13px] text-ink placeholder:text-faint outline-none transition focus:border-accent/60 focus:ring-2 focus:ring-accent/25;
+    border-radius: var(--radius-sm);
   }
   .chip {
     @apply inline-flex items-center gap-1.5 rounded-full bg-white/[0.05] px-2.5 py-0.5 text-[11px] font-medium;

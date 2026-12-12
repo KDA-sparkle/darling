@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '0.82.0',
+    date: '2026-12-13',
+    items: [
+      { kind: 'feat', fr: 'Chaque thème est maintenant un vrai design à part, pas juste des couleurs : forme des coins, police de titre, style des cartes et ambiance propres. Obsidian = studio graphite mat et carré ; Midnight = nuit papier toute douce et arrondie (titres manuscrits) ; Cyber = HUD néon anguleux (titres Orbitron, scanlines) ; Crimson = film noir slab ; Yandere = gothique. Change de thème dans les Réglages pour voir.', en: 'Each theme is now a design of its own, not just colors: corner shape, heading font, card style and ambience are all distinct. Obsidian = flat matte graphite studio; Midnight = soft rounded "paper at night" (handwritten headings); Cyber = angular neon HUD (Orbitron headings, scanlines); Crimson = film-noir slab; Yandere = gothic. Switch theme in Settings to see.' }
+    ]
+  },
+  {
     version: '0.81.0',
     date: '2026-12-12',
     items: [

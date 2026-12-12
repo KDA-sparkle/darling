@@ -21,7 +21,7 @@ export function PageHeader({
     <header className="flex items-center gap-4 border-b border-line/[0.07] pb-5">
       <span className="glyph-tile size-12 shrink-0">{icon}</span>
       <div className="min-w-0 flex-1">
-        <h1 className="neon-text text-[23px] font-bold leading-tight tracking-tight">
+        <h1 className="neon-text display text-[23px] font-bold leading-tight">
           <GlitchText>{title}</GlitchText>
         </h1>
         {subtitle && <p className="mt-1 text-[13px] leading-relaxed text-muted">{subtitle}</p>}
@@ -116,7 +116,7 @@ export function SectionTitle({
 }): ReactNode {
   return (
     <div className="mb-4">
-      <h2 className="text-[15.5px] font-semibold text-ink">{title}</h2>
+      <h2 className="display text-[15.5px] font-semibold text-ink">{title}</h2>
       {hint && <p className="mt-1 text-[12.5px] leading-relaxed text-muted">{hint}</p>}
     </div>
   )
