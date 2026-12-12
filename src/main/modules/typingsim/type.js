@@ -133,6 +133,16 @@ class TypingSimDriver extends EventEmitter {
     }
   }
 
+  // Hub mode: the shared client is handed in from outside, not created here.
+  useClient(client) {
+    this.client = client
+  }
+
+  dropClient() {
+    this.stop(true)
+    this.client = null
+  }
+
   disconnect() {
     this.stop(true)
     if (this.client) {

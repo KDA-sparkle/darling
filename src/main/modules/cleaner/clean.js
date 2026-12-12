@@ -206,6 +206,17 @@ class CleanerDriver extends EventEmitter {
     }
   }
 
+  // Hub mode: the shared client is handed in from outside, not created here.
+  useClient(client) {
+    this.stopFlags = { friends: false, servers: false, groups: false, messages: false }
+    this.client = client
+  }
+
+  dropClient() {
+    this.stopFlags = { friends: true, servers: true, groups: true, messages: true }
+    this.client = null
+  }
+
   disconnect() {
     for (const k of Object.keys(this.stopFlags)) this.stopFlags[k] = true
     if (this.client) {

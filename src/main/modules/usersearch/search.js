@@ -159,6 +159,17 @@ class UserSearchDriver extends EventEmitter {
     }
   }
 
+  // Hub mode: the shared client is handed in from outside, not created here.
+  useClient(client) {
+    this.client = client
+    this.token = client && client.token ? client.token : null
+  }
+
+  dropClient() {
+    this.client = null
+    this.token = null
+  }
+
   disconnect() {
     this.token = null
     if (this.client) {

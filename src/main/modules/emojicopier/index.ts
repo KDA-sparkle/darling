@@ -10,8 +10,9 @@ import {
   type EcProgress,
   type EcState
 } from '@shared/emojicopier'
-import { listEntries, revealEntry } from '../../vault'
+import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
+import { makeConsumer } from '../../selfbot/consumer'
 import EmojiCopierDriver from './emoji.js'
 
 const flog = moduleLog('emojicopier')
@@ -28,8 +29,8 @@ interface LogEvent {
   at: number
 }
 interface DriverLike {
-  connect(token: string): Promise<{ ok: boolean; tag?: string | null; error?: string }>
-  disconnect(): void
+  useClient(client: unknown): void
+  dropClient(): void
   copy(sourceId: string, targetId: string, mode: EcMode): Promise<{ ok: boolean; error?: string }>
   cancel(): void
   on(event: 'status', cb: (s: StatusEvent) => void): void
@@ -110,38 +111,36 @@ export function setupEmojiCopier(getWindow: () => BrowserWindow | null): () => v
     push()
   })
 
-  const connect = async (): Promise<void> => {
-    if (!accountId || !listEntries().some((e) => e.id === accountId)) {
-      error = 'aucun-compte'
-      link = 'error'
+  const consumer = makeConsumer({
+    id: 'emojicopier',
+    nameKey: 'mod.emojicopier.name',
+    driver,
+    getAccountId: () => accountId,
+    setAccountId: (id) => {
+      accountId = id
+      save()
+    },
+    onStatus: (l, tg, err) => {
+      link = l
+      tag = tg
+      error = err
+      if (l === 'online') flog.info(`compte connecté : ${tg ?? '?'}`)
+      else if (l === 'error') flog.error(`erreur : ${err ?? '?'}`)
       push()
-      return
     }
-    const token = revealEntry(accountId)
-    if (!token) {
-      error = 'token-introuvable'
-      link = 'error'
-      push()
-      return
-    }
-    link = 'connecting'
-    error = null
-    push()
-    await driver.connect(token)
-  }
+  })
 
   ipcMain.handle(EC.getState, (): EcState => state())
   ipcMain.handle(EC.setAccount, (_e, id: string | null): EcState => {
-    accountId = id || null
-    save()
+    consumer.setAccount(id || null)
     return state()
   })
   ipcMain.handle(EC.connect, async (): Promise<EcState> => {
-    await connect()
+    await consumer.connect()
     return state()
   })
   ipcMain.handle(EC.disconnect, (): EcState => {
-    driver.disconnect()
+    consumer.disconnect()
     guilds = []
     progress = null
     return state()
@@ -172,7 +171,7 @@ export function setupEmojiCopier(getWindow: () => BrowserWindow | null): () => v
 
   return () => {
     try {
-      driver.disconnect()
+      consumer.dispose()
     } catch {
       /* noop */
     }

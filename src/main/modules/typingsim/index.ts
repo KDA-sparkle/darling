@@ -2,8 +2,9 @@ import { app, BrowserWindow, ipcMain } from 'electron'
 import { join } from 'node:path'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { TYP, type TypAccountRef, type TypLink, type TypRun, type TypState } from '@shared/typingsim'
-import { listEntries, revealEntry } from '../../vault'
+import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
+import { makeConsumer } from '../../selfbot/consumer'
 import TypingSimDriver from './type.js'
 
 const flog = moduleLog('typingsim')
@@ -22,8 +23,8 @@ interface LogEvent {
   at: number
 }
 interface DriverLike {
-  connect(token: string): Promise<{ ok: boolean; tag?: string | null; error?: string }>
-  disconnect(): void
+  useClient(client: unknown): void
+  dropClient(): void
   start(channelId: string, seconds: number): Promise<{ ok: boolean; error?: string }>
   stop(silent?: boolean): void
   on(event: 'status', cb: (s: StatusEvent) => void): void
@@ -88,38 +89,36 @@ export function setupTypingSim(getWindow: () => BrowserWindow | null): () => voi
     push()
   })
 
-  const connect = async (): Promise<void> => {
-    if (!accountId || !listEntries().some((e) => e.id === accountId)) {
-      error = 'aucun-compte'
-      link = 'error'
+  const consumer = makeConsumer({
+    id: 'typingsim',
+    nameKey: 'mod.typingsim.name',
+    driver,
+    getAccountId: () => accountId,
+    setAccountId: (id) => {
+      accountId = id
+      save()
+    },
+    onStatus: (l, tg, err) => {
+      link = l
+      tag = tg
+      error = err
+      if (l === 'online') flog.info(`compte connecté : ${tg ?? '?'}`)
+      else if (l === 'error') flog.error(`erreur : ${err ?? '?'}`)
       push()
-      return
     }
-    const token = revealEntry(accountId)
-    if (!token) {
-      error = 'token-introuvable'
-      link = 'error'
-      push()
-      return
-    }
-    link = 'connecting'
-    error = null
-    push()
-    await driver.connect(token)
-  }
+  })
 
   ipcMain.handle(TYP.getState, (): TypState => state())
   ipcMain.handle(TYP.setAccount, (_e, id: string | null): TypState => {
-    accountId = id || null
-    save()
+    consumer.setAccount(id || null)
     return state()
   })
   ipcMain.handle(TYP.connect, async (): Promise<TypState> => {
-    await connect()
+    await consumer.connect()
     return state()
   })
   ipcMain.handle(TYP.disconnect, (): TypState => {
-    driver.disconnect()
+    consumer.disconnect()
     return state()
   })
   ipcMain.handle(TYP.start, async (_e, channelId: string, seconds: number) =>
@@ -138,7 +137,7 @@ export function setupTypingSim(getWindow: () => BrowserWindow | null): () => voi
 
   return () => {
     try {
-      driver.disconnect()
+      consumer.dispose()
     } catch {
       /* noop */
     }

@@ -163,6 +163,18 @@ class EmojiCopierDriver extends EventEmitter {
     }
   }
 
+  // Hub mode: the shared client is handed in from outside, not created here.
+  useClient(client) {
+    this.cancelRequested = false
+    this.client = client
+    this.emitGuilds()
+  }
+
+  dropClient() {
+    this.cancelRequested = true
+    this.client = null
+  }
+
   disconnect() {
     this.cancelRequested = true
     if (this.client) {

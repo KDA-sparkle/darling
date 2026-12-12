@@ -2,8 +2,9 @@ import { app, BrowserWindow, ipcMain } from 'electron'
 import { join } from 'node:path'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { FP, type FpAccountRef, type FpLink, type FpLog, type FpState } from '@shared/fakepings'
-import { listEntries, revealEntry } from '../../vault'
+import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
+import { makeConsumer } from '../../selfbot/consumer'
 import FakePingsDriver from './fake.js'
 
 const flog = moduleLog('fakepings')
@@ -20,9 +21,9 @@ interface LogEvent {
   at: number
 }
 interface DriverLike {
-  connect(token: string): Promise<{ ok: boolean; tag?: string | null; error?: string }>
+  useClient(client: unknown): void
+  dropClient(): void
   send(channelId: string, amount: number): Promise<{ ok: boolean; error?: string }>
-  disconnect(): void
   on(event: 'status', cb: (s: StatusEvent) => void): void
   on(event: 'log', cb: (l: LogEvent) => void): void
 }
@@ -81,39 +82,37 @@ export function setupFakePings(getWindow: () => BrowserWindow | null): () => voi
     push()
   })
 
-  const connect = async (): Promise<void> => {
-    if (!accountId || !listEntries().some((e) => e.id === accountId)) {
-      error = 'aucun-compte'
-      link = 'error'
+  const consumer = makeConsumer({
+    id: 'fakepings',
+    nameKey: 'mod.fakepings.name',
+    driver,
+    getAccountId: () => accountId,
+    setAccountId: (id) => {
+      accountId = id
+      save()
+    },
+    onStatus: (l, tg, err) => {
+      link = l
+      tag = tg
+      error = err
+      if (l === 'online') flog.info(`compte connecté : ${tg ?? '?'}`)
+      else if (l === 'error') flog.error(`erreur : ${err ?? '?'}`)
       push()
-      return
     }
-    const token = revealEntry(accountId)
-    if (!token) {
-      error = 'token-introuvable'
-      link = 'error'
-      push()
-      return
-    }
-    link = 'connecting'
-    error = null
-    push()
-    await driver.connect(token)
-  }
+  })
 
   // ---- IPC ------------------------------------------------------------------
   ipcMain.handle(FP.getState, (): FpState => state())
   ipcMain.handle(FP.setAccount, (_e, id: string | null): FpState => {
-    accountId = id || null
-    save()
+    consumer.setAccount(id || null)
     return state()
   })
   ipcMain.handle(FP.connect, async (): Promise<FpState> => {
-    await connect()
+    await consumer.connect()
     return state()
   })
   ipcMain.handle(FP.disconnect, (): FpState => {
-    driver.disconnect()
+    consumer.disconnect()
     return state()
   })
   ipcMain.handle(FP.send, (_e, channelId: string, amount: number) => driver.send(String(channelId), amount))
@@ -126,7 +125,7 @@ export function setupFakePings(getWindow: () => BrowserWindow | null): () => voi
 
   return () => {
     try {
-      driver.disconnect()
+      consumer.dispose()
     } catch {
       /* noop */
     }

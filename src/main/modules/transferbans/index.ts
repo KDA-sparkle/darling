@@ -2,8 +2,9 @@ import { app, BrowserWindow, ipcMain } from 'electron'
 import { join } from 'node:path'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { TB, type TbAccountRef, type TbGuild, type TbLink, type TbProgress, type TbState } from '@shared/transferbans'
-import { listEntries, revealEntry } from '../../vault'
+import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
+import { makeConsumer } from '../../selfbot/consumer'
 import TransferBansDriver from './transfer.js'
 
 const flog = moduleLog('transferbans')
@@ -30,8 +31,8 @@ interface LogEvent {
   at: number
 }
 interface DriverLike {
-  connect(token: string): Promise<{ ok: boolean; tag?: string | null; error?: string }>
-  disconnect(): void
+  useClient(client: unknown): void
+  dropClient(): void
   listGuilds(): TbGuild[]
   transfer(sourceId: string, targetId: string): Promise<{ ok: boolean; error?: string }>
   cancel(): void
@@ -103,38 +104,36 @@ export function setupTransferBans(getWindow: () => BrowserWindow | null): () => 
     push()
   })
 
-  const connect = async (): Promise<void> => {
-    if (!accountId || !listEntries().some((e) => e.id === accountId)) {
-      error = 'aucun-compte'
-      link = 'error'
+  const consumer = makeConsumer({
+    id: 'transferbans',
+    nameKey: 'mod.transferbans.name',
+    driver,
+    getAccountId: () => accountId,
+    setAccountId: (id) => {
+      accountId = id
+      save()
+    },
+    onStatus: (l, tg, err) => {
+      link = l
+      tag = tg
+      error = err
+      if (l === 'online') flog.info(`compte connecté : ${tg ?? '?'}`)
+      else if (l === 'error') flog.error(`erreur : ${err ?? '?'}`)
       push()
-      return
     }
-    const token = revealEntry(accountId)
-    if (!token) {
-      error = 'token-introuvable'
-      link = 'error'
-      push()
-      return
-    }
-    link = 'connecting'
-    error = null
-    push()
-    await driver.connect(token)
-  }
+  })
 
   ipcMain.handle(TB.getState, (): TbState => state())
   ipcMain.handle(TB.setAccount, (_e, id: string | null): TbState => {
-    accountId = id || null
-    save()
+    consumer.setAccount(id || null)
     return state()
   })
   ipcMain.handle(TB.connect, async (): Promise<TbState> => {
-    await connect()
+    await consumer.connect()
     return state()
   })
   ipcMain.handle(TB.disconnect, (): TbState => {
-    driver.disconnect()
+    consumer.disconnect()
     progress = { ...IDLE_PROGRESS }
     return state()
   })
@@ -158,7 +157,7 @@ export function setupTransferBans(getWindow: () => BrowserWindow | null): () => 
 
   return () => {
     try {
-      driver.disconnect()
+      consumer.dispose()
     } catch {
       /* noop */
     }

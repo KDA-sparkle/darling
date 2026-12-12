@@ -2,8 +2,9 @@ import { app, BrowserWindow, ipcMain } from 'electron'
 import { join } from 'node:path'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { CL, clEmptyProgress, type ClAccountRef, type ClLink, type ClLog, type ClProgress, type ClState, type ClTask } from '@shared/cleaner'
-import { listEntries, revealEntry } from '../../vault'
+import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
+import { makeConsumer } from '../../selfbot/consumer'
 import CleanerDriver from './clean.js'
 
 const flog = moduleLog('cleaner')
@@ -28,10 +29,10 @@ interface LogEvent {
   at: number
 }
 interface DriverLike {
-  connect(token: string): Promise<{ ok: boolean; tag?: string | null; error?: string }>
+  useClient(client: unknown): void
+  dropClient(): void
   run(task: ClTask): Promise<void>
   stop(task: ClTask): void
-  disconnect(): void
   on(event: 'status', cb: (s: StatusEvent) => void): void
   on(event: 'progress', cb: (p: ProgressEvent) => void): void
   on(event: 'log', cb: (l: LogEvent) => void): void
@@ -99,39 +100,37 @@ export function setupCleaner(getWindow: () => BrowserWindow | null): () => void 
     push()
   })
 
-  const connect = async (): Promise<void> => {
-    if (!accountId || !listEntries().some((e) => e.id === accountId)) {
-      error = 'aucun-compte'
-      link = 'error'
+  const consumer = makeConsumer({
+    id: 'cleaner',
+    nameKey: 'mod.cleaner.name',
+    driver,
+    getAccountId: () => accountId,
+    setAccountId: (id) => {
+      accountId = id
+      save()
+    },
+    onStatus: (l, tg, err) => {
+      link = l
+      tag = tg
+      error = err
+      if (l === 'online') flog.info(`compte connecté : ${tg ?? '?'}`)
+      else if (l === 'error') flog.error(`erreur : ${err ?? '?'}`)
       push()
-      return
     }
-    const token = revealEntry(accountId)
-    if (!token) {
-      error = 'token-introuvable'
-      link = 'error'
-      push()
-      return
-    }
-    link = 'connecting'
-    error = null
-    push()
-    await driver.connect(token)
-  }
+  })
 
   // ---- IPC ------------------------------------------------------------------
   ipcMain.handle(CL.getState, (): ClState => state())
   ipcMain.handle(CL.setAccount, (_e, id: string | null): ClState => {
-    accountId = id || null
-    save()
+    consumer.setAccount(id || null)
     return state()
   })
   ipcMain.handle(CL.connect, async (): Promise<ClState> => {
-    await connect()
+    await consumer.connect()
     return state()
   })
   ipcMain.handle(CL.disconnect, (): ClState => {
-    driver.disconnect()
+    consumer.disconnect()
     progress = clEmptyProgress()
     return state()
   })
@@ -152,7 +151,7 @@ export function setupCleaner(getWindow: () => BrowserWindow | null): () => void 
 
   return () => {
     try {
-      driver.disconnect()
+      consumer.dispose()
     } catch {
       /* noop */
     }

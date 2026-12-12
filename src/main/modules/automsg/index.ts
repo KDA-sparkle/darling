@@ -3,8 +3,9 @@ import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { AM, type AmAccountRef, type AmLink, type AmNewTask, type AmState, type AmTask } from '@shared/automsg'
-import { listEntries, revealEntry } from '../../vault'
+import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
+import { makeConsumer } from '../../selfbot/consumer'
 import AutoMsgDriver from './send.js'
 
 const flog = moduleLog('automsg')
@@ -22,8 +23,8 @@ interface LogEvent {
   at: number
 }
 interface DriverLike {
-  connect(token: string): Promise<{ ok: boolean; tag?: string | null; error?: string }>
-  disconnect(): void
+  useClient(client: unknown): void
+  dropClient(): void
   send(channelId: string, message: string): Promise<{ ok: boolean; error?: string }>
   on(event: 'status', cb: (s: StatusEvent) => void): void
   on(event: 'log', cb: (l: LogEvent) => void): void
@@ -139,39 +140,37 @@ export function setupAutoMsg(getWindow: () => BrowserWindow | null): () => void 
     push()
   })
 
-  const connect = async (): Promise<void> => {
-    if (!accountId || !listEntries().some((e) => e.id === accountId)) {
-      error = 'aucun-compte'
-      link = 'error'
+  const consumer = makeConsumer({
+    id: 'automsg',
+    nameKey: 'mod.automsg.name',
+    driver,
+    getAccountId: () => accountId,
+    setAccountId: (id) => {
+      accountId = id
+      save()
+    },
+    onStatus: (l, tg, err) => {
+      link = l
+      tag = tg
+      error = err
+      if (l === 'online') flog.info(`compte connecté : ${tg ?? '?'}`)
+      else if (l === 'error') flog.error(`erreur : ${err ?? '?'}`)
       push()
-      return
     }
-    const token = revealEntry(accountId)
-    if (!token) {
-      error = 'token-introuvable'
-      link = 'error'
-      push()
-      return
-    }
-    link = 'connecting'
-    error = null
-    push()
-    await driver.connect(token)
-  }
+  })
 
   ipcMain.handle(AM.getState, (): AmState => state())
   ipcMain.handle(AM.setAccount, (_e, id: string | null): AmState => {
-    accountId = id || null
-    save()
+    consumer.setAccount(id || null)
     return state()
   })
   ipcMain.handle(AM.connect, async (): Promise<AmState> => {
-    await connect()
+    await consumer.connect()
     return state()
   })
   ipcMain.handle(AM.disconnect, (): AmState => {
     stopAllTimers()
-    driver.disconnect()
+    consumer.disconnect()
     return state()
   })
   ipcMain.handle(AM.addTask, (_e, task: AmNewTask): AmState => {
@@ -219,7 +218,7 @@ export function setupAutoMsg(getWindow: () => BrowserWindow | null): () => void 
   return () => {
     stopAllTimers()
     try {
-      driver.disconnect()
+      consumer.dispose()
     } catch {
       /* noop */
     }

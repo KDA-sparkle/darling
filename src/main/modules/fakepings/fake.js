@@ -95,6 +95,15 @@ class FakePingsDriver extends EventEmitter {
     }
   }
 
+  // Hub mode: the shared client is handed in from outside, not created here.
+  useClient(client) {
+    this.client = client
+  }
+
+  dropClient() {
+    this.client = null
+  }
+
   disconnect() {
     if (this.client) {
       try {

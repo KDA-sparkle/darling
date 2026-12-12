@@ -2,8 +2,9 @@ import { app, BrowserWindow, ipcMain, shell } from 'electron'
 import { join } from 'node:path'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { PF, type PfAccountRef, type PfConfig, type PfLink, type PfResult, type PfState } from '@shared/getprofile'
-import { listEntries, revealEntry } from '../../vault'
+import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
+import { makeConsumer } from '../../selfbot/consumer'
 import GetProfileDriver from './profile.js'
 
 const flog = moduleLog('getprofile')
@@ -42,8 +43,8 @@ interface ProfileData {
   bot: boolean
 }
 interface DriverLike {
-  connect(token: string): Promise<{ ok: boolean; tag?: string | null; error?: string }>
-  disconnect(): void
+  useClient(client: unknown): void
+  dropClient(): void
   fetchProfile(userId: string): Promise<{ ok: boolean; error?: string; profile?: ProfileData }>
   on(event: 'status', cb: (s: StatusEvent) => void): void
   on(event: 'log', cb: (l: LogEvent) => void): void
@@ -238,30 +239,28 @@ export function setupGetProfile(getWindow: () => BrowserWindow | null): () => vo
     }
   }
 
-  const connect = async (): Promise<void> => {
-    if (!accountId || !listEntries().some((e) => e.id === accountId)) {
-      error = 'aucun-compte'
-      link = 'error'
+  const consumer = makeConsumer({
+    id: 'getprofile',
+    nameKey: 'mod.getprofile.name',
+    driver,
+    getAccountId: () => accountId,
+    setAccountId: (id) => {
+      accountId = id
+      save()
+    },
+    onStatus: (l, tg, err) => {
+      link = l
+      tag = tg
+      error = err
+      if (l === 'online') flog.info(`compte connecté : ${tg ?? '?'}`)
+      else if (l === 'error') flog.error(`erreur : ${err ?? '?'}`)
       push()
-      return
     }
-    const token = revealEntry(accountId)
-    if (!token) {
-      error = 'token-introuvable'
-      link = 'error'
-      push()
-      return
-    }
-    link = 'connecting'
-    error = null
-    push()
-    await driver.connect(token)
-  }
+  })
 
   ipcMain.handle(PF.getState, (): PfState => state())
   ipcMain.handle(PF.setAccount, (_e, id: string | null): PfState => {
-    accountId = id || null
-    save()
+    consumer.setAccount(id || null)
     return state()
   })
   ipcMain.handle(PF.setConfig, (_e, patch: Partial<PfConfig>): PfState => {
@@ -270,11 +269,11 @@ export function setupGetProfile(getWindow: () => BrowserWindow | null): () => vo
     return state()
   })
   ipcMain.handle(PF.connect, async (): Promise<PfState> => {
-    await connect()
+    await consumer.connect()
     return state()
   })
   ipcMain.handle(PF.disconnect, (): PfState => {
-    driver.disconnect()
+    consumer.disconnect()
     return state()
   })
   ipcMain.handle(PF.render, async (_e, userId: string) => {
@@ -308,7 +307,7 @@ export function setupGetProfile(getWindow: () => BrowserWindow | null): () => vo
 
   return () => {
     try {
-      driver.disconnect()
+      consumer.dispose()
     } catch {
       /* noop */
     }

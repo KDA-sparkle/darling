@@ -152,6 +152,18 @@ class TransferBansDriver extends EventEmitter {
     }
   }
 
+  // Hub mode: the shared client is handed in from outside, not created here.
+  useClient(client) {
+    this._cancel = false
+    this.client = client
+    this.listGuilds()
+  }
+
+  dropClient() {
+    this._cancel = true
+    this.client = null
+  }
+
   disconnect() {
     this._cancel = true
     if (this.client) {

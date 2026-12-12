@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '0.77.0',
+    date: '2026-12-12',
+    items: [
+      { kind: 'feat', fr: 'Lot 3 des scripts selfbot dans le hub : Transfert de bans, Profil, Recherche d’utilisateur, Bot checker, Check vocal, Copieur d’emojis, Nettoyeur, Faux pings, Auto-message, Simulateur de frappe. L’interrupteur connecte le compte actif et partage sa connexion ; l’action se lance depuis la page du script.', en: 'Batch 3 of the selfbot scripts in the hub: Transfer Bans, Profile, User Search, Bot Checker, Voice Check, Emoji Copier, Cleaner, Fake Pings, Auto Message and Typing Simulator. The toggle connects the active account and shares its connection; the action itself runs from the script\'s page.' }
+    ]
+  },
+  {
     version: '0.76.0',
     date: '2026-12-12',
     items: [
