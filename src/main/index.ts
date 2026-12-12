@@ -64,6 +64,8 @@ import { setupServerActivity } from './modules/serveractivity'
 import { setupReactLogger } from './modules/reactlogger'
 import { setupSelfbot } from './modules/selfbot'
 import { hub } from './selfbot/hub'
+import { setupBotHub } from './modules/bothub'
+import { botHub } from './bots/hub'
 import { setupTimedStatus } from './modules/timedstatus'
 import { setupTypingSim } from './modules/typingsim'
 import { setupUpdater } from './updater'
@@ -127,6 +129,7 @@ let stopUserActivity: (() => void) | null = null
 let stopServerActivity: (() => void) | null = null
 let stopReactLogger: (() => void) | null = null
 let stopSelfbot: (() => void) | null = null
+let stopBotHub: (() => void) | null = null
 let stopTimedStatus: (() => void) | null = null
 let stopTypingSim: (() => void) | null = null
 let stopUpdater: (() => void) | null = null
@@ -272,6 +275,7 @@ if (!gotLock) {
     stopServerActivity = guard('serveractivity', () => setupServerActivity(() => mainWindow))
     stopReactLogger = guard('reactlogger', () => setupReactLogger(() => mainWindow))
     stopSelfbot = guard('selfbot', () => setupSelfbot(() => mainWindow))
+    stopBotHub = guard('bothub', () => setupBotHub(() => mainWindow))
     stopTimedStatus = guard('timedstatus', () => setupTimedStatus(() => mainWindow))
     stopTypingSim = guard('typingsim', () => setupTypingSim(() => mainWindow))
     stopUpdater = guard('updater', () => setupUpdater(() => mainWindow))
@@ -343,12 +347,18 @@ if (!gotLock) {
     stopServerActivity?.()
     stopReactLogger?.()
     stopSelfbot?.()
+    stopBotHub?.()
     stopTimedStatus?.()
     stopTypingSim?.()
     stopUpdater?.()
     stopTokenLogin?.()
     try {
       hub.disconnectAll()
+    } catch {
+      /* noop */
+    }
+    try {
+      botHub.disconnectAll()
     } catch {
       /* noop */
     }

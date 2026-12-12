@@ -12,28 +12,37 @@ import {
   type GrState,
   type GrWelcome
 } from '@shared/greeter'
-import { startBotGateway, type BotGateway, type GuildInfo, type MemberAdd } from './gateway'
+import type { BhLink } from '@shared/bots'
+import { botHub, type BotGuildInfo, type BotLink, type BotMemberAdd } from '../../bots/hub'
+import { botRegistry } from '../../bots/registry'
+import { addBotValidated, importBot, listBots, revealBot, removeBot as vaultRemoveBot } from '../../bots/vault'
 import { moduleLog } from '../../logging'
 
 const DISCORD_API = 'https://discord.com/api/v10'
 
-// ----------------------------------------------------------------- disk shape
-interface StoredBot {
+// GUILDS (1<<0) | GUILD_MEMBERS (1<<1). GUILD_MEMBERS is privileged and must be
+// enabled in the application's settings on the Discord developer portal.
+const INTENTS = (1 << 0) | (1 << 1)
+
+// Greeter owns only its welcome rules now; bot tokens live in the shared vault,
+// shared with the Bot Hub and any other bot script. `bots` may still appear in
+// an older store.json: it is imported into the vault once, then dropped.
+interface LegacyBot {
   id: string
   label: string
   botName: string | null
   botAvatar: string | null
-  createdAt: number
   enc: string
 }
 interface Store {
-  bots: StoredBot[]
   welcomes: GrWelcome[]
   running: boolean
+  botsMigrated?: boolean
+  bots?: LegacyBot[]
 }
 
 function emptyStore(): Store {
-  return { bots: [], welcomes: [], running: false }
+  return { welcomes: [], running: false, botsMigrated: true }
 }
 
 const encOk = (): boolean => {
@@ -43,14 +52,9 @@ const encOk = (): boolean => {
     return false
   }
 }
-const encStr = (s: string): string => safeStorage.encryptString(s).toString('base64')
-const decStr = (b64: string): string | null => {
-  try {
-    return safeStorage.decryptString(Buffer.from(b64, 'base64'))
-  } catch {
-    return null
-  }
-}
+
+// Hub link (offline|connecting|live|error) -> the Greeter row's 3-state link.
+const grLink = (l: BotLink): GrBot['link'] => (l === 'error' ? 'offline' : l)
 
 const iconUrl = (guildId: string, icon: string | null): string | null =>
   icon ? `https://cdn.discordapp.com/icons/${guildId}/${icon}.png?size=32` : null
@@ -77,22 +81,48 @@ export function setupGreeter(getWindow: () => BrowserWindow | null): () => void 
     }
   }
 
+  // One-time import of any bot stored by the old Greeter into the shared vault,
+  // keeping the SAME id so existing welcome rules keep pointing at it.
+  if (!store.botsMigrated && Array.isArray(store.bots)) {
+    for (const b of store.bots) {
+      let token: string | null = null
+      try {
+        token = safeStorage.decryptString(Buffer.from(b.enc, 'base64'))
+      } catch {
+        token = null
+      }
+      if (token) {
+        importBot({
+          id: b.id,
+          label: b.label,
+          token,
+          botName: b.botName,
+          botAvatar: b.botAvatar,
+          botUserId: null
+        })
+      }
+    }
+  }
+  store.botsMigrated = true
+  delete store.bots
+  persist()
+
   let logs: GrLog[] = []
-  // botId → live gateway connection (only while running).
-  const gateways = new Map<string, BotGateway>()
-  // botId → link state + guild list from its gateway.
+  // botId → live link + detail, fed by the shared gateway hub's handlers.
   const linkState = new Map<string, { link: GrBot['link']; detail: string | null }>()
-  const botGuilds = new Map<string, GuildInfo[]>()
+  const botGuilds = new Map<string, BotGuildInfo[]>()
+  // botId currently acquired through the hub by this module.
+  const connected = new Set<string>()
 
   // ----------------------------------------------------------------- state
-  const publicBot = (b: StoredBot): GrBot => {
+  const publicBot = (b: { id: string; label: string; botName: string | null; botAvatar: string | null }): GrBot => {
     const ls = linkState.get(b.id)
     return {
       id: b.id,
       label: b.label,
       botName: b.botName,
       botAvatar: b.botAvatar,
-      createdAt: b.createdAt,
+      createdAt: 0,
       link: store.running ? ls?.link ?? 'connecting' : 'offline',
       detail: ls?.detail ?? null
     }
@@ -100,7 +130,7 @@ export function setupGreeter(getWindow: () => BrowserWindow | null): () => void 
 
   const state = (): GrState => ({
     encryptionOk: encOk(),
-    bots: store.bots.map(publicBot),
+    bots: listBots().map(publicBot),
     welcomes: store.welcomes,
     running: store.running,
     logs: logs.slice(-300)
@@ -109,6 +139,7 @@ export function setupGreeter(getWindow: () => BrowserWindow | null): () => void 
   const emit = (): void => {
     const win = getWindow()
     if (win && !win.isDestroyed()) win.webContents.send(GR.event, state())
+    botRegistry.touch()
   }
   const flog = moduleLog('greeter')
   const log = (level: string, text: string, guild: string | null = null): void => {
@@ -130,13 +161,10 @@ export function setupGreeter(getWindow: () => BrowserWindow | null): () => void 
       body: init?.body ? JSON.stringify(init.body) : undefined
     })
 
-  const botTokenOf = (botId: string): string | null => {
-    const b = store.bots.find((x) => x.id === botId)
-    return b ? decStr(b.enc) : null
-  }
+  const botTokenOf = (botId: string): string | null => revealBot(botId)
 
   // --------------------------------------------------------------- greeting
-  const greet = async (w: GrWelcome, m: MemberAdd): Promise<void> => {
+  const greet = async (w: GrWelcome, m: BotMemberAdd): Promise<void> => {
     if (!w.enabled) return
     const token = botTokenOf(w.botId)
     if (!token) {
@@ -191,35 +219,43 @@ export function setupGreeter(getWindow: () => BrowserWindow | null): () => void 
     emit()
   }
 
-  const onMemberAdd = (botId: string) => (m: MemberAdd): void => {
+  const onMemberAdd = (botId: string) => (m: BotMemberAdd): void => {
     const matches = store.welcomes.filter(
       (w) => w.enabled && w.botId === botId && w.guildId === m.guildId
     )
     for (const w of matches) void greet(w, m)
   }
 
-  // --------------------------------------------------------------- gateways
+  // --------------------------------------------------------------- gateways (hub)
   const stopGateways = (): void => {
-    for (const g of gateways.values()) g.stop()
-    gateways.clear()
+    for (const botId of connected) botHub.release(botId, 'greeter')
+    connected.clear()
+    linkState.clear()
   }
 
   const startGateways = (): void => {
-    stopGateways()
-    // Only connect bots that have at least one enabled welcome rule.
+    // Release bots no longer needed, then connect every bot with an enabled rule.
     const needed = new Set(store.welcomes.filter((w) => w.enabled).map((w) => w.botId))
+    for (const botId of Array.from(connected)) {
+      if (!needed.has(botId)) {
+        botHub.release(botId, 'greeter')
+        connected.delete(botId)
+        linkState.delete(botId)
+      }
+    }
     for (const botId of needed) {
       const token = botTokenOf(botId)
       if (!token) continue
-      linkState.set(botId, { link: 'connecting', detail: null })
-      const gw = startBotGateway(token, {
+      if (!linkState.has(botId)) linkState.set(botId, { link: 'connecting', detail: null })
+      connected.add(botId)
+      botHub.acquire(botId, 'greeter', token, INTENTS, {
         onReady: (self) => log('ok', `bot connecté : ${self.username}`),
         onGuilds: (guilds) => {
           botGuilds.set(botId, guilds)
         },
         onMemberAdd: onMemberAdd(botId),
         onStatus: (link, detail) => {
-          linkState.set(botId, { link, detail: detail ?? null })
+          linkState.set(botId, { link: grLink(link), detail: detail ?? null })
           if (detail === 'intents-privilegies-desactives') {
             log(
               'error',
@@ -230,48 +266,72 @@ export function setupGreeter(getWindow: () => BrowserWindow | null): () => void 
           emit()
         }
       })
-      gateways.set(botId, gw)
     }
   }
+
+  // --------------------------------------------------------------- feature toggle
+  const featureLink = (): BhLink => {
+    if (!store.running) return 'offline'
+    const vals = Array.from(linkState.values())
+    if (vals.some((v) => v.link === 'live')) return 'live'
+    if (vals.some((v) => v.link === 'connecting')) return 'connecting'
+    return 'live'
+  }
+
+  const startRunning = (): void => {
+    store.running = true
+    persist()
+    startGateways()
+    log('info', 'surveillance des arrivées démarrée')
+    emit()
+  }
+  const stopRunning = (): void => {
+    store.running = false
+    persist()
+    stopGateways()
+    log('info', 'surveillance arrêtée')
+    emit()
+  }
+
+  botRegistry.register({
+    id: 'greeter',
+    nameKey: 'mod.greeter.name',
+    get: () => ({
+      id: 'greeter',
+      nameKey: 'mod.greeter.name',
+      enabled: store.running,
+      link: featureLink(),
+      detail: null
+    }),
+    setEnabled: (on: boolean) => {
+      if (on) startRunning()
+      else stopRunning()
+    }
+  })
 
   // --------------------------------------------------------------- handlers
   ipcMain.handle(GR.getState, () => state())
 
   ipcMain.handle(GR.addBot, async (_e, label: string, token: string) => {
-    if (!encOk()) return { ok: false, error: 'encryption-unavailable' }
-    const clean = (token ?? '').trim()
-    if (!clean) return { ok: false, error: 'empty-token' }
-    try {
-      const r = await discord(clean, '/users/@me')
-      if (!r.ok) return { ok: false, error: `invalid-token-${r.status}` }
-      const u = (await r.json()) as { id: string; username: string; avatar: string | null }
-      const bot: StoredBot = {
-        id: randomUUID(),
-        label: (label ?? '').trim() || u.username,
-        botName: u.username,
-        botAvatar: u.avatar
-          ? `https://cdn.discordapp.com/avatars/${u.id}/${u.avatar}.png?size=64`
-          : null,
-        createdAt: Date.now(),
-        enc: encStr(clean)
-      }
-      store.bots.push(bot)
-      persist()
-      log('ok', `bot ajouté : ${bot.botName}`)
+    const r = await addBotValidated(String(label ?? ''), String(token ?? ''))
+    if (r.ok && r.bot) {
+      log('ok', `bot ajouté : ${r.bot.botName ?? r.bot.label}`)
       emit()
-      return { ok: true, bot: publicBot(bot) }
-    } catch (e) {
-      return { ok: false, error: (e as Error).message }
+      return { ok: true, bot: publicBot(r.bot) }
     }
+    return { ok: false, error: r.error }
   })
 
   ipcMain.handle(GR.removeBot, (_e, id: string) => {
-    store.bots = store.bots.filter((b) => b.id !== id)
-    store.welcomes = store.welcomes.filter((w) => w.botId !== id)
-    gateways.get(id)?.stop()
-    gateways.delete(id)
-    linkState.delete(id)
-    botGuilds.delete(id)
+    const botId = String(id)
+    store.welcomes = store.welcomes.filter((w) => w.botId !== botId)
+    if (connected.has(botId)) {
+      botHub.release(botId, 'greeter')
+      connected.delete(botId)
+    }
+    linkState.delete(botId)
+    botGuilds.delete(botId)
+    vaultRemoveBot(botId)
     persist()
     if (store.running) startGateways()
     emit()
@@ -285,10 +345,9 @@ export function setupGreeter(getWindow: () => BrowserWindow | null): () => void 
       const gr = await discord(token, '/users/@me/guilds')
       if (!gr.ok) return []
       const guilds = (await gr.json()) as { id: string; name: string; icon: string | null }[]
-      // Member counts, if the gateway has them.
-      const live = botGuilds.get(botId)
+      const liveGuilds = botGuilds.get(botId)
       const countOf = (id: string): number | null =>
-        live?.find((g) => g.id === id)?.memberCount ?? null
+        liveGuilds?.find((g) => g.id === id)?.memberCount ?? null
       const out: GrGuildChannels[] = []
       for (const g of guilds) {
         try {
@@ -378,7 +437,6 @@ export function setupGreeter(getWindow: () => BrowserWindow | null): () => void 
     if (!w) return { ok: false, error: 'not-found' }
     const token = botTokenOf(w.botId)
     if (!token) return { ok: false, error: 'bot-missing' }
-    // Resolve the bot's own id so the test ping targets the bot itself.
     let selfId = '0'
     try {
       const me = await discord(token, '/users/@me')
@@ -401,21 +459,12 @@ export function setupGreeter(getWindow: () => BrowserWindow | null): () => void 
   })
 
   ipcMain.handle(GR.start, () => {
-    store.running = true
-    persist()
-    startGateways()
-    log('info', 'surveillance des arrivées démarrée')
-    emit()
+    startRunning()
     return state()
   })
 
   ipcMain.handle(GR.stop, () => {
-    store.running = false
-    persist()
-    stopGateways()
-    linkState.clear()
-    log('info', 'surveillance arrêtée')
-    emit()
+    stopRunning()
     return state()
   })
 
@@ -430,6 +479,7 @@ export function setupGreeter(getWindow: () => BrowserWindow | null): () => void 
 
   return () => {
     stopGateways()
+    botRegistry.unregister('greeter')
     ipcMain.removeHandler(GR.getState)
     ipcMain.removeHandler(GR.addBot)
     ipcMain.removeHandler(GR.removeBot)

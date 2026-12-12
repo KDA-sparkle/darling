@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { ChevronDown, Home, Settings as SettingsIcon, Star, BookOpen, PlugZap } from 'lucide-react'
+import { ChevronDown, Home, Settings as SettingsIcon, Star, BookOpen, PlugZap, Bot } from 'lucide-react'
 import { cx } from '../lib/format'
 import { useApp } from '../lib/store'
 import {
@@ -80,9 +80,11 @@ function Item({
 export function Sidebar({ collapsed }: { collapsed: boolean }): ReactNode {
   const { t, route, navigate, yandere, settings, updateSettings } = useApp()
 
-  // The Selfbot hub is a top-level destination (like Home), not a module card
-  // inside a group, so it is excluded from the grouped list below.
-  const shown = visibleModules(settings.hiddenModules, settings.moduleOrder).filter((m) => m.id !== 'selfbot')
+  // The Selfbot hub and the Bot hub are top-level destinations (like Home), not
+  // module cards inside a group, so they are excluded from the grouped list below.
+  const shown = visibleModules(settings.hiddenModules, settings.moduleOrder).filter(
+    (m) => m.id !== 'selfbot' && m.id !== 'bothub'
+  )
   const pinnedIds = settings.pinnedModules.filter((id) => shown.some((m) => m.id === id))
   const pinnedSet = new Set(pinnedIds)
 
@@ -148,6 +150,13 @@ export function Sidebar({ collapsed }: { collapsed: boolean }): ReactNode {
         icon={<PlugZap className="size-[18px]" />}
         label={t('mod.selfbot.name')}
         onClick={() => navigate('selfbot')}
+      />
+      <Item
+        active={route === 'bothub'}
+        collapsed={collapsed}
+        icon={<Bot className="size-[18px]" />}
+        label={t('mod.bothub.name')}
+        onClick={() => navigate('bothub')}
       />
 
       <div className="mt-1 flex-1 space-y-2 overflow-y-auto">

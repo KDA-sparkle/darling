@@ -53,6 +53,7 @@ import type { UatApi } from '@shared/useractivity'
 import type { SavApi } from '@shared/serveractivity'
 import type { RlApi } from '@shared/reactlogger'
 import type { SbApi } from '@shared/selfbot'
+import type { BhApi } from '@shared/bots'
 import type { TstApi } from '@shared/timedstatus'
 import type { TypApi } from '@shared/typingsim'
 import type { UpApi } from '@shared/updater'
@@ -114,6 +115,7 @@ declare global {
     serveractivity: SavApi
     reactlogger: RlApi
     selfbot: SbApi
+    bothub: BhApi
     timedstatus: TstApi
     typingsim: TypApi
     updater: UpApi

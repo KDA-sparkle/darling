@@ -1,0 +1,407 @@
+import { EventEmitter } from 'node:events'
+import WebSocket from 'ws'
+
+// The bot gateway hub: keeps AT MOST ONE live gateway connection per bot,
+// shared by every script that drives that bot, reference-counted by consumer
+// id. Each consumer declares the gateway intents it needs; the hub connects
+// with the UNION of all consumers' intents and reconnects when that union
+// grows (e.g. a second script needs GUILD_MEMBERS on a bot that was online with
+// only GUILDS). Gateway dispatches are fanned out to every consumer's handlers.
+//
+// This generalises the per-module gateway clients (one new socket per script)
+// into a single shared connection, so N scripts on one bot cost one login.
+//
+// Emits 'change' whenever a connection appears, changes state or goes away, so
+// the Bot Hub panel can live-update.
+
+const GATEWAY_URL = 'wss://gateway.discord.gg/?v=10&encoding=json'
+
+export type BotLink = 'offline' | 'connecting' | 'live' | 'error'
+
+export interface BotSelf {
+  id: string
+  username: string
+  avatar: string | null
+}
+
+export interface BotGuildInfo {
+  id: string
+  name: string
+  icon: string | null
+  memberCount: number | null
+}
+
+export interface BotMemberAdd {
+  guildId: string
+  userId: string
+  username: string
+  globalName: string | null
+  memberCount: number | null
+}
+
+export interface BotHandlers {
+  onReady?: (self: BotSelf) => void
+  onGuilds?: (guilds: BotGuildInfo[]) => void
+  onMemberAdd?: (m: BotMemberAdd) => void
+  onStatus?: (link: BotLink, detail: string | null) => void
+}
+
+type Json = Record<string, unknown>
+
+interface Consumer {
+  intents: number
+  handlers: BotHandlers
+}
+
+interface Conn {
+  token: string
+  ws: WebSocket | null
+  link: BotLink
+  detail: string | null
+  self: BotSelf | null
+  guilds: Map<string, BotGuildInfo>
+  counts: Map<string, number>
+  consumers: Map<string, Consumer>
+  connectedIntents: number
+  seq: number | null
+  acked: boolean
+  attempt: number
+  heartbeatTimer: ReturnType<typeof setInterval> | null
+  jitterTimer: ReturnType<typeof setTimeout> | null
+  reconnectTimer: ReturnType<typeof setTimeout> | null
+  stopped: boolean
+}
+
+class BotHub extends EventEmitter {
+  private conns = new Map<string, Conn>()
+
+  statusOf(botId: string): { link: BotLink; detail: string | null } {
+    const c = this.conns.get(botId)
+    return c ? { link: c.link, detail: c.detail } : { link: 'offline', detail: null }
+  }
+
+  guildCount(botId: string): number {
+    const c = this.conns.get(botId)
+    return c ? c.guilds.size : 0
+  }
+
+  guildsOf(botId: string): BotGuildInfo[] {
+    const c = this.conns.get(botId)
+    return c ? Array.from(c.guilds.values()) : []
+  }
+
+  selfOf(botId: string): BotSelf | null {
+    return this.conns.get(botId)?.self ?? null
+  }
+
+  consumersOf(botId: string): string[] {
+    const c = this.conns.get(botId)
+    return c ? Array.from(c.consumers.keys()) : []
+  }
+
+  private emitChange(): void {
+    this.emit('change')
+  }
+
+  private unionIntents(c: Conn): number {
+    let i = 0
+    for (const cons of c.consumers.values()) i |= cons.intents
+    return i
+  }
+
+  /**
+   * Register `consumerId` as a user of `botId`, keeping the shared gateway
+   * connected with at least `intents`. Safe to call repeatedly: it refreshes the
+   * consumer's handlers/intents and reconnects only when the needed intents
+   * widen while already connected.
+   */
+  acquire(
+    botId: string,
+    consumerId: string,
+    token: string,
+    intents: number,
+    handlers: BotHandlers
+  ): void {
+    if (!botId || !token) return
+    let c = this.conns.get(botId)
+    if (!c) {
+      c = {
+        token,
+        ws: null,
+        link: 'offline',
+        detail: null,
+        self: null,
+        guilds: new Map(),
+        counts: new Map(),
+        consumers: new Map(),
+        connectedIntents: 0,
+        seq: null,
+        acked: true,
+        attempt: 0,
+        heartbeatTimer: null,
+        jitterTimer: null,
+        reconnectTimer: null,
+        stopped: false
+      }
+      this.conns.set(botId, c)
+    }
+    c.token = token
+    c.stopped = false
+    c.consumers.set(consumerId, { intents, handlers })
+
+    const needed = this.unionIntents(c)
+    if (!c.ws && c.link !== 'connecting') {
+      this.connect(botId)
+    } else if (c.ws && (needed & ~c.connectedIntents) !== 0) {
+      // A new consumer needs intents the live socket did not identify with.
+      this.reconnect(botId)
+    }
+    this.emitChange()
+  }
+
+  /** Drop one consumer. When the last one leaves, the shared socket is closed. */
+  release(botId: string, consumerId: string): void {
+    const c = this.conns.get(botId)
+    if (!c) return
+    if (!c.consumers.delete(consumerId)) return
+    if (c.consumers.size === 0) this.teardown(botId)
+    else this.emitChange()
+  }
+
+  private clearTimers(c: Conn): void {
+    if (c.heartbeatTimer) {
+      clearInterval(c.heartbeatTimer)
+      c.heartbeatTimer = null
+    }
+    if (c.jitterTimer) {
+      clearTimeout(c.jitterTimer)
+      c.jitterTimer = null
+    }
+  }
+
+  private teardown(botId: string): void {
+    const c = this.conns.get(botId)
+    if (!c) return
+    c.stopped = true
+    this.clearTimers(c)
+    if (c.reconnectTimer) {
+      clearTimeout(c.reconnectTimer)
+      c.reconnectTimer = null
+    }
+    try {
+      c.ws?.close()
+    } catch {
+      /* noop */
+    }
+    c.ws = null
+    this.conns.delete(botId)
+    this.emitChange()
+  }
+
+  private setStatus(c: Conn, link: BotLink, detail: string | null): void {
+    c.link = link
+    c.detail = detail
+    for (const cons of c.consumers.values()) cons.handlers.onStatus?.(link, detail)
+    this.emitChange()
+  }
+
+  private reconnect(botId: string): void {
+    const c = this.conns.get(botId)
+    if (!c) return
+    try {
+      c.ws?.close()
+    } catch {
+      /* noop */
+    }
+    c.ws = null
+    this.clearTimers(c)
+    this.connect(botId)
+  }
+
+  private send(c: Conn, payload: Json): void {
+    try {
+      c.ws?.send(JSON.stringify(payload))
+    } catch {
+      /* socket may be closing */
+    }
+  }
+
+  private identify(botId: string): void {
+    const c = this.conns.get(botId)
+    if (!c) return
+    const intents = this.unionIntents(c)
+    c.connectedIntents = intents
+    this.send(c, {
+      op: 2,
+      d: {
+        token: c.token,
+        intents,
+        properties: { os: 'linux', browser: 'darling', device: 'darling' },
+        compress: false,
+        large_threshold: 50,
+        presence: { status: 'online', since: 0, activities: [], afk: false }
+      }
+    })
+  }
+
+  private startHeartbeat(botId: string, intervalMs: number): void {
+    const c = this.conns.get(botId)
+    if (!c) return
+    this.clearTimers(c)
+    c.acked = true
+    const beat = (): void => {
+      if (!c.acked) {
+        try {
+          c.ws?.terminate()
+        } catch {
+          /* noop */
+        }
+        return
+      }
+      c.acked = false
+      this.send(c, { op: 1, d: c.seq })
+    }
+    c.jitterTimer = setTimeout(
+      () => {
+        beat()
+        c.heartbeatTimer = setInterval(beat, intervalMs)
+      },
+      Math.floor(intervalMs * Math.random())
+    )
+  }
+
+  private dispatch(botId: string, name: string, data: unknown): void {
+    const c = this.conns.get(botId)
+    if (!c || !data || typeof data !== 'object') return
+    const d = data as Json
+    if (name === 'READY') {
+      const u = d['user'] as Json | undefined
+      if (u && typeof u['id'] === 'string') {
+        c.self = {
+          id: u['id'] as string,
+          username: String(u['username'] ?? 'bot'),
+          avatar: typeof u['avatar'] === 'string' ? (u['avatar'] as string) : null
+        }
+        for (const cons of c.consumers.values()) cons.handlers.onReady?.(c.self)
+      }
+      this.setStatus(c, 'live', null)
+    } else if (name === 'GUILD_CREATE') {
+      const id = typeof d['id'] === 'string' ? (d['id'] as string) : null
+      if (!id) return
+      const count = typeof d['member_count'] === 'number' ? (d['member_count'] as number) : null
+      if (count != null) c.counts.set(id, count)
+      c.guilds.set(id, {
+        id,
+        name: typeof d['name'] === 'string' ? (d['name'] as string) : id,
+        icon: typeof d['icon'] === 'string' ? (d['icon'] as string) : null,
+        memberCount: count
+      })
+      const list = Array.from(c.guilds.values())
+      for (const cons of c.consumers.values()) cons.handlers.onGuilds?.(list)
+      this.emitChange()
+    } else if (name === 'GUILD_DELETE') {
+      const id = typeof d['id'] === 'string' ? (d['id'] as string) : null
+      if (id && d['unavailable'] !== true) {
+        c.guilds.delete(id)
+        c.counts.delete(id)
+        const list = Array.from(c.guilds.values())
+        for (const cons of c.consumers.values()) cons.handlers.onGuilds?.(list)
+        this.emitChange()
+      }
+    } else if (name === 'GUILD_MEMBER_ADD') {
+      const guildId = typeof d['guild_id'] === 'string' ? (d['guild_id'] as string) : null
+      const user = d['user'] as Json | undefined
+      if (!guildId || !user || typeof user['id'] !== 'string') return
+      const prev = c.counts.get(guildId)
+      const next = prev != null ? prev + 1 : null
+      if (next != null) {
+        c.counts.set(guildId, next)
+        const g = c.guilds.get(guildId)
+        if (g) g.memberCount = next
+      }
+      const m: BotMemberAdd = {
+        guildId,
+        userId: user['id'] as string,
+        username: String(user['username'] ?? 'membre'),
+        globalName: typeof user['global_name'] === 'string' ? (user['global_name'] as string) : null,
+        memberCount: next
+      }
+      for (const cons of c.consumers.values()) cons.handlers.onMemberAdd?.(m)
+    }
+  }
+
+  private scheduleReconnect(botId: string): void {
+    const c = this.conns.get(botId)
+    if (!c || c.stopped) return
+    this.setStatus(c, 'connecting', c.detail)
+    const delay =
+      Math.min(2 ** Math.min(c.attempt, 5), 30) * 1000 + Math.floor(Math.random() * 1500)
+    c.attempt++
+    c.reconnectTimer = setTimeout(() => this.connect(botId), delay)
+  }
+
+  private connect(botId: string): void {
+    const c = this.conns.get(botId)
+    if (!c || c.stopped) return
+    this.setStatus(c, 'connecting', null)
+    let ws: WebSocket
+    try {
+      ws = new WebSocket(GATEWAY_URL)
+    } catch {
+      this.scheduleReconnect(botId)
+      return
+    }
+    c.ws = ws
+
+    ws.on('message', (raw: WebSocket.RawData) => {
+      let msg: Json
+      try {
+        msg = JSON.parse(raw.toString()) as Json
+      } catch {
+        return
+      }
+      if (typeof msg['s'] === 'number') c.seq = msg['s'] as number
+      const op = msg['op']
+      if (op === 10) {
+        const hb = ((msg['d'] as Json)?.['heartbeat_interval'] as number) ?? 41250
+        this.startHeartbeat(botId, hb)
+        this.identify(botId)
+      } else if (op === 11) {
+        c.acked = true
+        c.attempt = 0
+      } else if (op === 1) {
+        this.send(c, { op: 1, d: c.seq })
+      } else if (op === 7 || op === 9) {
+        try {
+          ws.close()
+        } catch {
+          /* noop */
+        }
+      } else if (op === 0 && typeof msg['t'] === 'string') {
+        this.dispatch(botId, msg['t'] as string, msg['d'])
+      }
+    })
+
+    ws.on('close', (code: number) => {
+      this.clearTimers(c)
+      if (c.ws === ws) c.ws = null
+      if (c.stopped) return
+      // 4014 = disallowed (privileged) intents not enabled in the dev portal.
+      if (code === 4014) {
+        this.setStatus(c, 'error', 'intents-privilegies-desactives')
+      }
+      this.scheduleReconnect(botId)
+    })
+
+    ws.on('error', () => {
+      // 'close' fires after 'error'; let it drive the reconnect.
+    })
+  }
+
+  disconnectAll(): void {
+    for (const botId of Array.from(this.conns.keys())) this.teardown(botId)
+  }
+}
+
+export const botHub = new BotHub()
+export default botHub

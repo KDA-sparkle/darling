@@ -57,6 +57,7 @@ import { UAT, type UatApi, type UatState } from '@shared/useractivity'
 import { SAV, type SavApi, type SavState } from '@shared/serveractivity'
 import { RL, type RlApi, type RlState } from '@shared/reactlogger'
 import { SB, type SbApi, type SbState } from '@shared/selfbot'
+import { BH, type BhApi, type BhState } from '@shared/bots'
 import { TST, type TstApi, type TstState } from '@shared/timedstatus'
 import { TYP, type TypApi, type TypState } from '@shared/typingsim'
 import { UP, type UpApi, type UpState } from '@shared/updater'
@@ -343,6 +344,22 @@ const tickets: TkApi = {
   }
 }
 safeExpose('tickets', tickets)
+
+// ------------------------------------------- Bot Hub module bridge (bots)
+const bothub: BhApi = {
+  getState: () => ipcRenderer.invoke(BH.getState),
+  addBot: (label, token) => ipcRenderer.invoke(BH.addBot, label, token),
+  removeBot: (id) => ipcRenderer.invoke(BH.removeBot, id),
+  setEnabled: (featureId, on) => ipcRenderer.invoke(BH.setEnabled, featureId, on),
+  preview: (botId) => ipcRenderer.invoke(BH.preview, botId),
+  unpreview: (botId) => ipcRenderer.invoke(BH.unpreview, botId),
+  onEvent: (cb) => {
+    const handler = (_e: IpcRendererEvent, s: BhState): void => cb(s)
+    ipcRenderer.on(BH.event, handler)
+    return () => ipcRenderer.removeListener(BH.event, handler)
+  }
+}
+safeExpose('bothub', bothub)
 
 // ------------------------------------------- Auto-updater + logs bridge
 const updater: UpApi = {

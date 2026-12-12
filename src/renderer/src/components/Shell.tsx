@@ -78,6 +78,7 @@ import { ReactLoggerPage } from '../pages/ReactLoggerPage'
 import { TimedStatusPage } from '../pages/TimedStatusPage'
 import { TypingSimPage } from '../pages/TypingSimPage'
 import { SelfbotPage } from '../pages/SelfbotPage'
+import { BotHubPage } from '../pages/BotHubPage'
 
 export function Shell(): ReactNode {
   const { route, settings, updateSettings } = useApp()
@@ -150,6 +151,7 @@ export function Shell(): ReactNode {
   else if (route === 'timedstatus') page = <TimedStatusPage />
   else if (route === 'typingsim') page = <TypingSimPage />
   else if (route === 'selfbot') page = <SelfbotPage />
+  else if (route === 'bothub') page = <BotHubPage />
   else if (route === 'tickets') page = <Tickets />
   else if (route === 'notifications') page = <Notifications />
   else if (route === 'jsonstudio') page = <JsonStudio />

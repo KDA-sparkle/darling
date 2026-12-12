@@ -58,6 +58,15 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '0.74.0',
+    date: '2026-12-12',
+    items: [
+      { kind: 'feat', fr: 'Nouveau hub « Bots » (dans la barre, à côté du Selfbot) : un coffre de bots partagé (ajoute un token de bot une fois, utilisable par tous les scripts bot), une seule connexion par bot partagée entre les scripts, et une carte par bot avec avatar, nom, serveurs et statut en direct (bouton Aperçu). Les vrais bots, pas de risque de ban.', en: 'New "Bots" hub (in the sidebar, next to Selfbot): a shared bot vault (add a bot token once, usable by every bot script), one shared connection per bot across scripts, and a card per bot with avatar, name, servers and live status (Preview button). Real bots, no ban risk.' },
+      { kind: 'feat', fr: 'Greeter (bot d’accueil) intégré au hub Bots : activable d’un interrupteur, et ses bots viennent désormais du coffre partagé. Tes bots et règles de bienvenue existants sont repris automatiquement.', en: 'Greeter (welcome bot) wired into the Bots hub: switch it on with a toggle, and its bots now come from the shared vault. Your existing bots and welcome rules are carried over automatically.' },
+      { kind: 'feat', fr: 'Recherche dans le hub Bots (bots et scripts).', en: 'Search in the Bots hub (bots and scripts).' }
+    ]
+  },
+  {
     version: '0.73.0',
     date: '2026-12-12',
     items: [

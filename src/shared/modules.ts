@@ -66,6 +66,7 @@ export type ModuleId =
   | 'timedstatus'
   | 'typingsim'
   | 'selfbot'
+  | 'bothub'
 
 export type ModuleGroup =
   | 'presence'
@@ -703,6 +704,16 @@ export const MODULES: ModuleMeta[] = [
     group: 'tools',
     needsToken: true,
     origin: 'selfbot connection hub',
+    status: 'ready'
+  },
+  {
+    id: 'bothub',
+    nameKey: 'mod.bothub.name',
+    descKey: 'mod.bothub.desc',
+    icon: 'Bot',
+    group: 'tools',
+    needsToken: false,
+    origin: 'bot connection hub',
     status: 'ready'
   },
   {
