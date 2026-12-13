@@ -124,6 +124,7 @@ export function setupAutoReact(getWindow: () => BrowserWindow | null): () => voi
   const consumer = makeConsumer({
     id: 'autoreact',
     nameKey: 'mod.autoreact.name',
+    getActivity: () => ({ count: reactions.get(currentId() ?? '') ?? 0, labelKey: 'sbact.reactions' }),
     driver,
     getAccountId: () => currentId(),
     setAccountId: (id) => {

@@ -127,6 +127,7 @@ export function setupAfk(getWindow: () => BrowserWindow | null): () => void {
   const consumer = makeConsumer({
     id: 'afk',
     nameKey: 'mod.afk.name',
+    getActivity: () => ({ count: actFor(currentId()).repliedCount, labelKey: 'sbact.replied' }),
     driver,
     getAccountId: () => currentId(),
     setAccountId: (id) => {

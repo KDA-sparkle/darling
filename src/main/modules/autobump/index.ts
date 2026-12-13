@@ -150,6 +150,7 @@ export function setupAutoBump(getWindow: () => BrowserWindow | null): () => void
   const consumer = makeConsumer({
     id: 'autobump',
     nameKey: 'mod.autobump.name',
+    getActivity: () => ({ count: bumper.list().reduce((n, t) => n + (t.count || 0), 0), labelKey: 'sbact.bumps' }),
     driver: bumper,
     getAccountId: () => currentId(),
     setAccountId: (id) => {

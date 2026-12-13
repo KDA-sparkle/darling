@@ -197,6 +197,7 @@ export function setupAutoResponder(getWindow: () => BrowserWindow | null): () =>
   const consumer = makeConsumer({
     id: 'autoresponder',
     nameKey: 'mod.autoresponder.name',
+    getActivity: () => ({ count: statsFor(currentId()).totalResponses, labelKey: 'sbact.sent' }),
     driver,
     getAccountId: () => currentId(),
     setAccountId: (id) => {

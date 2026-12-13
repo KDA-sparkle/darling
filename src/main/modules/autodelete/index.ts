@@ -133,6 +133,7 @@ export function setupAutoDelete(getWindow: () => BrowserWindow | null): () => vo
   const consumer = makeConsumer({
     id: 'autodelete',
     nameKey: 'mod.autodelete.name',
+    getActivity: () => ({ count: actFor(currentId()).count, labelKey: 'sbact.deleted' }),
     driver,
     getAccountId: () => currentId(),
     setAccountId: (id) => {

@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.16.0',
+    date: '2026-12-13',
+    items: [
+      { kind: 'feat', fr: 'Le hub affiche maintenant l’activité du compte pour 12 scripts de plus : Collecteur d’ID, Ping Auto Read, Auto-Bump, Commandes programmées, Auto Message Sender, DM Logger, Ghost Ping Logger, Auto Delete, Ticket Replier, Réactions auto, Répondeur auto et AFK.', en: 'The hub now shows the account’s activity for 12 more scripts: ID Collector, Ping Auto Read, Auto-Bump, Scheduled Commands, Auto Message Sender, DM Logger, Ghost Ping Logger, Auto Delete, Ticket Replier, Auto React, Auto Responder and AFK.' }
+    ]
+  },
+  {
     version: '1.15.0',
     date: '2026-12-13',
     items: [

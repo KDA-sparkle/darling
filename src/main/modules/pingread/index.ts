@@ -122,6 +122,7 @@ export function setupPingRead(getWindow: () => BrowserWindow | null): () => void
   const consumer = makeConsumer({
     id: 'pingread',
     nameKey: 'mod.pingread.name',
+    getActivity: () => ({ count: actFor(currentId()).count, labelKey: 'sbact.read' }),
     driver,
     getAccountId: () => currentId(),
     setAccountId: (id) => {

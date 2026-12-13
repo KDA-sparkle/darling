@@ -91,6 +91,7 @@ export function setupDmLogger(getWindow: () => BrowserWindow | null): () => void
   const consumer = makeConsumer({
     id: 'dmlogger',
     nameKey: 'mod.dmlogger.name',
+    getActivity: () => ({ count: counts.get(currentId() ?? '') ?? 0, labelKey: 'sbact.logged' }),
     driver,
     getAccountId: () => currentId(),
     setAccountId: (id) => {

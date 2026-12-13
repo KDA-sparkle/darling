@@ -127,6 +127,7 @@ export function setupCmdRunner(getWindow: () => BrowserWindow | null): () => voi
   const consumer = makeConsumer({
     id: 'cmdrunner',
     nameKey: 'mod.cmdrunner.name',
+    getActivity: () => ({ count: Object.values(statsFor(currentId())).reduce((n, s) => n + (s.sent || 0), 0), labelKey: 'sbact.sent' }),
     driver,
     getAccountId: () => currentId(),
     setAccountId: (id) => {

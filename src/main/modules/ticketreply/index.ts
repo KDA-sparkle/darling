@@ -120,6 +120,7 @@ export function setupTicketReply(getWindow: () => BrowserWindow | null): () => v
   const consumer = makeConsumer({
     id: 'ticketreply',
     nameKey: 'mod.ticketreply.name',
+    getActivity: () => ({ count: actFor(currentId()).count, labelKey: 'sbact.replied' }),
     driver,
     getAccountId: () => currentId(),
     setAccountId: (id) => {

@@ -182,6 +182,7 @@ export function setupAutoMsg(getWindow: () => BrowserWindow | null): () => void 
   const consumer = makeConsumer({
     id: 'automsg',
     nameKey: 'mod.automsg.name',
+    getActivity: () => ({ count: tasksFor(currentId()).reduce((n, t) => n + (t.sent || 0), 0), labelKey: 'sbact.sent' }),
     driver,
     getAccountId: () => currentId(),
     setAccountId: (id) => {

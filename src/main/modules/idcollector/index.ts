@@ -226,6 +226,7 @@ export function setupIdCollector(getWindow: () => BrowserWindow | null): () => v
   const consumer = makeConsumer({
     id: 'idcollector',
     nameKey: 'mod.idcollector.name',
+    getActivity: () => ({ count: bucketFor(currentId()).records.length, labelKey: 'sbact.collected' }),
     driver,
     getAccountId: () => currentId(),
     setAccountId: (id) => {

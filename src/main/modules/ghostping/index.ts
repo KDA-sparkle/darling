@@ -93,6 +93,7 @@ export function setupGhostPing(getWindow: () => BrowserWindow | null): () => voi
   const consumer = makeConsumer({
     id: 'ghostping',
     nameKey: 'mod.ghostping.name',
+    getActivity: () => ({ count: counts.get(currentId() ?? '') ?? 0, labelKey: 'sbact.ghostpings' }),
     driver,
     getAccountId: () => currentId(),
     setAccountId: (id) => {
