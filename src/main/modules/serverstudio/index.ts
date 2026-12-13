@@ -24,6 +24,8 @@ import {
   type SkEmojiExport,
   type SkEmojiSlots,
   type SkGuildSecurity,
+  type SkBan,
+  type SkAuditEntry,
   type SkMember,
   type SkEvent,
   type SkNewEvent,
@@ -879,7 +881,8 @@ export function setupServerStudio(getWindow: () => BrowserWindow | null): () => 
         : null,
       roles: Array.isArray(m.roles) ? (m.roles as string[]) : [],
       joinedAt: (m.joined_at as string) ?? null,
-      bot: !!u.bot
+      bot: !!u.bot,
+      timeoutUntil: (m.communication_disabled_until as string) ?? null
     }
   }
   const listMembers = async (query: string): Promise<SkMember[]> => {
@@ -949,6 +952,90 @@ export function setupServerStudio(getWindow: () => BrowserWindow | null): () => 
     const e = errMsg(r)
     emit()
     return { ok: false, error: e }
+  }
+  const userName = (u: Record<string, unknown> | undefined): string =>
+    String((u?.global_name as string) || u?.username || '?')
+  const listBans = async (): Promise<{ ok: boolean; bans: SkBan[]; error?: string }> => {
+    if (!guildId) return { ok: false, bans: [], error: 'Aucun serveur' }
+    const r = await req(`/guilds/${guildId}/bans?limit=1000`)
+    if (r.status !== 200) return { ok: false, bans: [], error: errMsg(r) }
+    const bans = (r.json as Array<Record<string, unknown>>).map((b) => {
+      const u = (b.user ?? {}) as Record<string, unknown>
+      return {
+        id: String(u.id ?? ''),
+        username: userName(u),
+        avatar: u.avatar ? `https://cdn.discordapp.com/avatars/${u.id}/${u.avatar}.png?size=32` : null,
+        reason: (b.reason as string) ?? null
+      }
+    })
+    return { ok: true, bans }
+  }
+  const unbanMember = async (userId: string, reason?: string): Promise<{ ok: boolean; error?: string }> => {
+    if (!guildId) return { ok: false, error: 'Aucun serveur' }
+    if (!/^\d{5,25}$/.test(String(userId))) return { ok: false, error: 'ID invalide' }
+    const r = await req(`/guilds/${guildId}/bans/${userId}`, { method: 'DELETE', reason })
+    if (r.status >= 200 && r.status < 300) {
+      pushLog(`ban levé : ${userId}`)
+      emit()
+      return { ok: true }
+    }
+    const e = errMsg(r)
+    emit()
+    return { ok: false, error: e }
+  }
+  const auditValue = (v: unknown): string | null => {
+    if (v === undefined || v === null) return null
+    if (Array.isArray(v))
+      return v
+        .map((x) => (x && typeof x === 'object' ? String((x as { name?: string }).name ?? (x as { id?: string }).id ?? '') : String(x)))
+        .join(', ')
+        .slice(0, 200)
+    if (typeof v === 'object') return JSON.stringify(v).slice(0, 200)
+    return String(v).slice(0, 200)
+  }
+  const listAuditLog = async (
+    actionType: number,
+    before?: string
+  ): Promise<{ ok: boolean; entries: SkAuditEntry[]; error?: string }> => {
+    if (!guildId) return { ok: false, entries: [], error: 'Aucun serveur' }
+    const qs = new URLSearchParams({ limit: '50' })
+    const t = Math.floor(Number(actionType) || 0)
+    if (t > 0) qs.set('action_type', String(t))
+    if (before && /^\d{5,25}$/.test(before)) qs.set('before', before)
+    const r = await req(`/guilds/${guildId}/audit-logs?${qs.toString()}`)
+    if (r.status !== 200) return { ok: false, entries: [], error: errMsg(r) }
+    const j = (r.json ?? {}) as Record<string, unknown>
+    const users = new Map<string, string>()
+    for (const u of (j.users as Array<Record<string, unknown>>) ?? []) users.set(String(u.id), userName(u))
+    for (const w of (j.webhooks as Array<Record<string, unknown>>) ?? []) users.set(String(w.id), String(w.name ?? 'webhook'))
+    for (const i of (j.integrations as Array<Record<string, unknown>>) ?? []) users.set(String(i.id), String(i.name ?? 'intégration'))
+    const entries = ((j.audit_log_entries as Array<Record<string, unknown>>) ?? []).map((e) => {
+      const id = String(e.id)
+      let createdAt = 0
+      try {
+        createdAt = Number((BigInt(id) >> 22n) + 1420070400000n)
+      } catch {
+        createdAt = 0
+      }
+      const actorId = (e.user_id as string) ?? null
+      const targetId = (e.target_id as string) ?? null
+      return {
+        id,
+        actionType: Number(e.action_type) || 0,
+        actorId,
+        actorName: actorId ? (users.get(actorId) ?? null) : null,
+        targetId,
+        targetName: targetId ? (users.get(targetId) ?? null) : null,
+        reason: (e.reason as string) ?? null,
+        createdAt,
+        changes: ((e.changes as Array<Record<string, unknown>>) ?? []).slice(0, 12).map((c) => ({
+          key: String(c.key ?? ''),
+          old: auditValue(c.old_value),
+          new: auditValue(c.new_value)
+        }))
+      }
+    })
+    return { ok: true, entries }
   }
 
   const mapEvent = (e: Record<string, unknown>): SkEvent => ({
@@ -1226,6 +1313,9 @@ export function setupServerStudio(getWindow: () => BrowserWindow | null): () => 
   ipcMain.handle(SK.exportEmojis, () => exportEmojis())
   ipcMain.handle(SK.listGuildEmojis, (_e, gid: string) => listGuildEmojis(gid))
   ipcMain.handle(SK.guildSecurity, () => guildSecurity())
+  ipcMain.handle(SK.listBans, () => listBans())
+  ipcMain.handle(SK.unbanMember, (_e, userId: string, reason?: string) => unbanMember(userId, reason))
+  ipcMain.handle(SK.listAuditLog, (_e, actionType: number, before?: string) => listAuditLog(actionType, before))
   ipcMain.handle(SK.saveAuditReport, (_e, md: string) => saveAuditReport(md))
   ipcMain.handle(SK.copyEmoji, (_e, id: string, animated: boolean, name: string) => copyEmoji(id, animated, name))
   ipcMain.handle(SK.listMembers, (_e, query: string) => listMembers(query))

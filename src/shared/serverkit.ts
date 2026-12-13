@@ -187,6 +187,39 @@ export interface SkMember {
   roles: string[]
   joinedAt: string | null
   bot: boolean
+  /** ISO end of the member's timeout, when one is running. */
+  timeoutUntil?: string | null
+}
+
+/** A banned user of the selected server. */
+export interface SkBan {
+  id: string
+  username: string
+  avatar: string | null
+  reason: string | null
+}
+
+/** One change inside an audit log entry, values already turned into short text. */
+export interface SkAuditChange {
+  key: string
+  old: string | null
+  new: string | null
+}
+
+/** One entry of the server's Discord audit log. */
+export interface SkAuditEntry {
+  id: string
+  /** Discord audit log action type (raw number, labelled in the UI). */
+  actionType: number
+  actorId: string | null
+  actorName: string | null
+  targetId: string | null
+  /** Name of the target when Discord sent it (users, webhooks, integrations). */
+  targetName: string | null
+  reason: string | null
+  /** Unix ms, from the entry id. */
+  createdAt: number
+  changes: SkAuditChange[]
 }
 
 export interface SkEvent {
@@ -303,6 +336,9 @@ export const SK = {
   copyEmoji: 'sk:copyEmoji',
   guildSecurity: 'sk:guildSecurity',
   saveAuditReport: 'sk:saveAuditReport',
+  listBans: 'sk:listBans',
+  unbanMember: 'sk:unbanMember',
+  listAuditLog: 'sk:listAuditLog',
   listMembers: 'sk:listMembers',
   kickMember: 'sk:kickMember',
   banMember: 'sk:banMember',
@@ -367,6 +403,12 @@ export interface SkApi {
   guildSecurity(): Promise<SkGuildSecurity | null>
   /** Save an audit report (Markdown) to Downloads/Darling Dumps/audit and open the folder. */
   saveAuditReport(markdown: string): Promise<{ ok: boolean; path?: string; error?: string }>
+  /** Banned users of the selected server (up to 1000). */
+  listBans(): Promise<{ ok: boolean; bans: SkBan[]; error?: string }>
+  /** Lift a ban. */
+  unbanMember(userId: string, reason?: string): Promise<{ ok: boolean; error?: string }>
+  /** 50 audit log entries, newest first; `before` = last entry id for the next page, `actionType` 0 = all. */
+  listAuditLog(actionType: number, before?: string): Promise<{ ok: boolean; entries: SkAuditEntry[]; error?: string }>
   listMembers(query: string): Promise<SkMember[]>
   kickMember(userId: string, reason?: string): Promise<{ ok: boolean; error?: string }>
   banMember(userId: string, deleteDays: number, reason?: string): Promise<{ ok: boolean; error?: string }>

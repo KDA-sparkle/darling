@@ -20,6 +20,7 @@ import {
   Plus,
   RefreshCw,
   Save,
+  ScrollText,
   Search,
   Send,
   Shield,
@@ -28,6 +29,7 @@ import {
   Smile,
   Sparkles,
   Trash2,
+  Undo2,
   Upload,
   UserX,
   Volume2,
@@ -49,6 +51,8 @@ import {
   type SkEmoji,
   type SkEmojiSlots,
   type SkGuildSecurity,
+  type SkBan,
+  type SkAuditEntry,
   type SkEvent,
   type SkMember,
   type SkOnboarding,
@@ -885,40 +889,141 @@ const TIMEOUTS = [
   { v: 0, label: 'retirer' }
 ]
 function MembersTab({ s }: { s: SkState }): ReactNode {
+  const [view, setView] = useState<'members' | 'bans' | 'audit'>('members')
+  return (
+    <div className="space-y-4">
+      <Segmented
+        value={view}
+        onChange={setView}
+        options={[
+          { value: 'members', label: 'Membres' },
+          { value: 'bans', label: 'Bannis' },
+          { value: 'audit', label: 'Journal d’audit' }
+        ]}
+      />
+      {view === 'members' && <MembersList s={s} />}
+      {view === 'bans' && <BansPanel s={s} />}
+      {view === 'audit' && <AuditLogPanel s={s} />}
+    </div>
+  )
+}
+
+const BAN_PURGE = [
+  { v: 0, label: 'aucun message' },
+  { v: 1, label: 'messages des 24 h' },
+  { v: 7, label: 'messages des 7 jours' }
+]
+type BulkAction = 'timeout' | 'untimeout' | 'kick' | 'ban' | 'addRole' | 'removeRole'
+const BULK_LABEL: Record<BulkAction, string> = {
+  timeout: 'Timeout',
+  untimeout: 'Retirer le timeout',
+  kick: 'Expulser',
+  ban: 'Bannir',
+  addRole: 'Ajouter le rôle',
+  removeRole: 'Retirer le rôle'
+}
+const isTimedOut = (m: SkMember): boolean => !!m.timeoutUntil && Date.parse(m.timeoutUntil) > Date.now()
+
+function MembersList({ s }: { s: SkState }): ReactNode {
   const [members, setMembers] = useState<SkMember[]>([])
   const [query, setQuery] = useState('')
   const [loading, setLoading] = useState(false)
   const [reason, setReason] = useState('')
   const [to, setTo] = useState(60)
+  const [purge, setPurge] = useState(1)
   const [msg, setMsg] = useState<string | null>(null)
   const [editId, setEditId] = useState<string | null>(null)
+  const [roleFilter, setRoleFilter] = useState('')
+  const [sel, setSel] = useState<Set<string>>(new Set())
+  const [bulk, setBulk] = useState<BulkAction>('timeout')
+  const [bulkRole, setBulkRole] = useState('')
+  const [progress, setProgress] = useState<string | null>(null)
 
+  const roles = (s.structure?.roles ?? []).filter((r) => r.id !== s.guildId)
+  const assignable = roles.filter((r) => !r.managed)
   const load = async (): Promise<void> => {
     setLoading(true)
     setMembers(await window.serverstudio.listMembers(query))
+    setSel(new Set())
     setLoading(false)
   }
   useEffect(() => {
+    setRoleFilter('')
     void load()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [s.guildId])
 
+  const shown = roleFilter
+    ? roleFilter === '__timeout'
+      ? members.filter(isTimedOut)
+      : members.filter((m) => m.roles.includes(roleFilter))
+    : members
   const nameOf = (m: SkMember): string => m.nick || m.username
-  const doTimeout = async (m: SkMember): Promise<void> => {
-    const r = await window.serverstudio.timeoutMember(m.id, to, reason || undefined)
-    setMsg(r.ok ? `Timeout appliqué à ${nameOf(m)}` : r.error ?? 'Échec')
+  const toggle = (id: string): void =>
+    setSel((prev) => {
+      const n = new Set(prev)
+      if (n.has(id)) n.delete(id)
+      else n.add(id)
+      return n
+    })
+  const allShownSelected = shown.length > 0 && shown.every((m) => sel.has(m.id))
+
+  const doTimeout = async (m: SkMember, minutes: number): Promise<void> => {
+    const r = await window.serverstudio.timeoutMember(m.id, minutes, reason || undefined)
+    setMsg(r.ok ? (minutes > 0 ? `Timeout appliqué à ${nameOf(m)}` : `Timeout retiré à ${nameOf(m)}`) : (r.error ?? 'Échec'))
+    if (r.ok) void load()
   }
   const doKick = async (m: SkMember): Promise<void> => {
     if (!confirm(`Expulser ${nameOf(m)} ?`)) return
     const r = await window.serverstudio.kickMember(m.id, reason || undefined)
-    setMsg(r.ok ? `${nameOf(m)} expulsé` : r.error ?? 'Échec')
+    setMsg(r.ok ? `${nameOf(m)} expulsé` : (r.error ?? 'Échec'))
     if (r.ok) void load()
   }
   const doBan = async (m: SkMember): Promise<void> => {
-    if (!confirm(`Bannir ${nameOf(m)} ? (supprime ses messages des 24 dernières h)`)) return
-    const r = await window.serverstudio.banMember(m.id, 1, reason || undefined)
-    setMsg(r.ok ? `${nameOf(m)} banni` : r.error ?? 'Échec')
+    const label = BAN_PURGE.find((p) => p.v === purge)?.label ?? ''
+    if (!confirm(`Bannir ${nameOf(m)} ? (supprime : ${label})`)) return
+    const r = await window.serverstudio.banMember(m.id, purge, reason || undefined)
+    setMsg(r.ok ? `${nameOf(m)} banni` : (r.error ?? 'Échec'))
     if (r.ok) void load()
+  }
+
+  const runBulk = async (): Promise<void> => {
+    const targets = members.filter((m) => sel.has(m.id))
+    if (targets.length === 0) return
+    if ((bulk === 'addRole' || bulk === 'removeRole') && !bulkRole) {
+      setMsg('Choisis un rôle.')
+      return
+    }
+    if (bulk === 'kick' || bulk === 'ban') {
+      if (!confirm(`${BULK_LABEL[bulk]} ${targets.length} membre(s) ?`)) return
+    }
+    const errors: string[] = []
+    for (let i = 0; i < targets.length; i++) {
+      const m = targets[i]
+      setProgress(`${i + 1}/${targets.length}`)
+      const why = reason || undefined
+      const r =
+        bulk === 'timeout'
+          ? await window.serverstudio.timeoutMember(m.id, to > 0 ? to : 60, why)
+          : bulk === 'untimeout'
+            ? await window.serverstudio.timeoutMember(m.id, 0, why)
+            : bulk === 'kick'
+              ? await window.serverstudio.kickMember(m.id, why)
+              : bulk === 'ban'
+                ? await window.serverstudio.banMember(m.id, purge, why)
+                : bulk === 'addRole'
+                  ? await window.serverstudio.addMemberRole(m.id, bulkRole)
+                  : await window.serverstudio.removeMemberRole(m.id, bulkRole)
+      if (!r.ok) errors.push(`${nameOf(m)} : ${r.error ?? 'échec'}`)
+      if (i < targets.length - 1) await new Promise((res) => setTimeout(res, 800))
+    }
+    setProgress(null)
+    setMsg(
+      errors.length
+        ? `${targets.length - errors.length}/${targets.length} réussi(s). ${errors.slice(0, 5).join(' · ')}${errors.length > 5 ? ' …' : ''}`
+        : `${BULK_LABEL[bulk]} : ${targets.length} membre(s) traité(s).`
+    )
+    void load()
   }
 
   return (
@@ -940,9 +1045,29 @@ function MembersTab({ s }: { s: SkState }): ReactNode {
             </div>
           </Field>
         </div>
+        <Field label="Filtrer">
+          <select className="input" value={roleFilter} onChange={(e) => setRoleFilter(e.target.value)}>
+            <option value="">Tous</option>
+            <option value="__timeout">En timeout</option>
+            {roles.map((r) => (
+              <option key={r.id} value={r.id}>
+                @{r.name}
+              </option>
+            ))}
+          </select>
+        </Field>
         <Field label="Durée timeout">
           <select className="input" value={to} onChange={(e) => setTo(Number(e.target.value))}>
             {TIMEOUTS.map((o) => (
+              <option key={o.v} value={o.v}>
+                {o.label}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Field label="Ban : supprimer">
+          <select className="input" value={purge} onChange={(e) => setPurge(Number(e.target.value))}>
+            {BAN_PURGE.map((o) => (
               <option key={o.v} value={o.v}>
                 {o.label}
               </option>
@@ -956,72 +1081,418 @@ function MembersTab({ s }: { s: SkState }): ReactNode {
         </div>
       </Card>
 
-      {msg && <p className="text-[12px] text-muted">{msg}</p>}
+      {sel.size > 0 && (
+        <Card className="flex flex-wrap items-center gap-2">
+          <span className="text-[12.5px] text-ink">{sel.size} sélectionné(s)</span>
+          <select className="input !w-auto" value={bulk} onChange={(e) => setBulk(e.target.value as BulkAction)}>
+            {(Object.keys(BULK_LABEL) as BulkAction[]).map((k) => (
+              <option key={k} value={k}>
+                {BULK_LABEL[k]}
+              </option>
+            ))}
+          </select>
+          {(bulk === 'addRole' || bulk === 'removeRole') && (
+            <select className="input !w-auto" value={bulkRole} onChange={(e) => setBulkRole(e.target.value)}>
+              <option value="">Choisir un rôle</option>
+              {assignable.map((r) => (
+                <option key={r.id} value={r.id}>
+                  @{r.name}
+                </option>
+              ))}
+            </select>
+          )}
+          <button
+            className={cx('btn-primary', (bulk === 'ban' || bulk === 'kick') && '!bg-danger')}
+            disabled={progress !== null}
+            onClick={() => void runBulk()}
+          >
+            {progress ? <Loader2 className="size-4 animate-spin" /> : null}
+            {progress ? `En cours ${progress}` : 'Appliquer'}
+          </button>
+          <button className="btn-quiet" disabled={progress !== null} onClick={() => setSel(new Set())}>
+            Désélectionner
+          </button>
+        </Card>
+      )}
+
+      {msg && <p className="break-words text-[12px] text-muted">{msg}</p>}
 
       <Card>
-        <div className="mb-3 text-[11px] font-semibold uppercase tracking-[0.1em] text-faint">
-          Membres ({members.length})
+        <div className="mb-3 flex items-center justify-between">
+          <span className="text-[11px] font-semibold uppercase tracking-[0.1em] text-faint">
+            Membres ({shown.length}
+            {shown.length !== members.length ? `/${members.length}` : ''})
+          </span>
+          {shown.length > 0 && (
+            <button
+              className="text-[11.5px] text-faint hover:text-ink"
+              onClick={() =>
+                setSel((prev) => {
+                  const n = new Set(prev)
+                  for (const m of shown) {
+                    if (allShownSelected) n.delete(m.id)
+                    else n.add(m.id)
+                  }
+                  return n
+                })
+              }
+            >
+              {allShownSelected ? 'Tout désélectionner' : 'Tout sélectionner'}
+            </button>
+          )}
         </div>
-        {members.length === 0 ? (
+        {shown.length === 0 ? (
           <p className="py-6 text-center text-[12px] text-faint">
-            Aucun membre chargé. (Le bot a besoin de l'intent <b>GUILD_MEMBERS</b> pour lister.)
+            {members.length === 0 ? (
+              <>
+                Aucun membre chargé. (Le bot a besoin de l'intent <b>GUILD_MEMBERS</b> pour lister.)
+              </>
+            ) : (
+              'Aucun membre ne correspond à ce filtre.'
+            )}
           </p>
         ) : (
           <div className="max-h-[460px] space-y-1 overflow-y-auto">
-            {members.map((m) => (
-              <div key={m.id}>
-                <div className="flex items-center gap-2 rounded-lg border border-line/10 p-2">
-                  {m.avatar ? (
-                    <img src={m.avatar} alt="" className="size-7 rounded-full" />
-                  ) : (
-                    <span className="grid size-7 place-items-center rounded-full bg-raised text-[11px] text-faint">
-                      {m.username.slice(0, 1).toUpperCase()}
-                    </span>
-                  )}
-                  <div className="min-w-0 flex-1">
-                    <div className="truncate text-[13px] text-ink">{nameOf(m)}</div>
-                    {m.nick && <div className="truncate text-[11px] text-faint">{m.username}</div>}
+            {shown.map((m) => {
+              const timed = isTimedOut(m)
+              return (
+                <div key={m.id}>
+                  <div
+                    className={cx(
+                      'flex items-center gap-2 rounded-lg border p-2',
+                      sel.has(m.id) ? 'border-accent/40 bg-accent/5' : 'border-line/10'
+                    )}
+                  >
+                    <input
+                      type="checkbox"
+                      className="size-3.5 shrink-0"
+                      checked={sel.has(m.id)}
+                      onChange={() => toggle(m.id)}
+                    />
+                    {m.avatar ? (
+                      <img src={m.avatar} alt="" className="size-7 rounded-full" />
+                    ) : (
+                      <span className="grid size-7 place-items-center rounded-full bg-raised text-[11px] text-faint">
+                        {m.username.slice(0, 1).toUpperCase()}
+                      </span>
+                    )}
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate text-[13px] text-ink">{nameOf(m)}</div>
+                      {m.nick && <div className="truncate text-[11px] text-faint">{m.username}</div>}
+                    </div>
+                    {m.bot && <span className="chip text-faint">bot</span>}
+                    {timed && (
+                      <span className="chip text-warn" title={new Date(m.timeoutUntil!).toLocaleString('fr-FR')}>
+                        timeout jusqu’à{' '}
+                        {new Date(m.timeoutUntil!).toLocaleString('fr-FR', {
+                          day: '2-digit',
+                          month: '2-digit',
+                          hour: '2-digit',
+                          minute: '2-digit'
+                        })}
+                      </span>
+                    )}
+                    <button
+                      className={cx('btn-ghost !px-2 !py-1', editId === m.id && '!text-accent')}
+                      title="Modifier (pseudo, rôles)"
+                      onClick={() => setEditId((x) => (x === m.id ? null : m.id))}
+                    >
+                      <Pencil className="size-3.5" />
+                    </button>
+                    <button
+                      className={cx('btn-ghost !px-2 !py-1', timed && '!text-warn')}
+                      title={timed ? 'Retirer le timeout' : 'Timeout'}
+                      onClick={() => void doTimeout(m, timed ? 0 : to)}
+                    >
+                      <Clock className="size-3.5" />
+                    </button>
+                    <button
+                      className="btn-ghost !px-2 !py-1 hover:!text-warn"
+                      title="Expulser"
+                      onClick={() => void doKick(m)}
+                    >
+                      <UserX className="size-3.5" />
+                    </button>
+                    <button
+                      className="btn-ghost !px-2 !py-1 hover:!text-danger"
+                      title="Bannir"
+                      onClick={() => void doBan(m)}
+                    >
+                      <Ban className="size-3.5" />
+                    </button>
                   </div>
-                  {m.bot && <span className="chip text-faint">bot</span>}
-                  <button
-                    className={cx('btn-ghost !px-2 !py-1', editId === m.id && '!text-accent')}
-                    title="Modifier (pseudo, rôles)"
-                    onClick={() => setEditId((x) => (x === m.id ? null : m.id))}
-                  >
-                    <Pencil className="size-3.5" />
-                  </button>
-                  <button className="btn-ghost !px-2 !py-1" title="Timeout" onClick={() => void doTimeout(m)}>
-                    <Clock className="size-3.5" />
-                  </button>
-                  <button
-                    className="btn-ghost !px-2 !py-1 hover:!text-warn"
-                    title="Expulser"
-                    onClick={() => void doKick(m)}
-                  >
-                    <UserX className="size-3.5" />
-                  </button>
-                  <button
-                    className="btn-ghost !px-2 !py-1 hover:!text-danger"
-                    title="Bannir"
-                    onClick={() => void doBan(m)}
-                  >
-                    <Ban className="size-3.5" />
-                  </button>
+                  {editId === m.id && (
+                    <MemberEditor
+                      m={m}
+                      roles={s.structure?.roles ?? []}
+                      onClose={() => setEditId(null)}
+                      onChanged={() => void load()}
+                    />
+                  )}
                 </div>
-                {editId === m.id && (
-                  <MemberEditor
-                    m={m}
-                    roles={s.structure?.roles ?? []}
-                    onClose={() => setEditId(null)}
-                    onChanged={() => void load()}
-                  />
-                )}
-              </div>
-            ))}
+              )
+            })}
           </div>
         )}
       </Card>
     </div>
+  )
+}
+
+function BansPanel({ s }: { s: SkState }): ReactNode {
+  const [bans, setBans] = useState<SkBan[]>([])
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [query, setQuery] = useState('')
+  const [msg, setMsg] = useState<string | null>(null)
+
+  const load = async (): Promise<void> => {
+    setLoading(true)
+    const r = await window.serverstudio.listBans()
+    setBans(r.bans)
+    setError(r.ok ? null : (r.error ?? 'Échec'))
+    setLoading(false)
+  }
+  useEffect(() => {
+    void load()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [s.guildId])
+
+  const q = query.trim().toLowerCase()
+  const shown = q
+    ? bans.filter((b) => b.username.toLowerCase().includes(q) || b.id.includes(q) || (b.reason ?? '').toLowerCase().includes(q))
+    : bans
+  const unban = async (b: SkBan): Promise<void> => {
+    if (!confirm(`Lever le ban de ${b.username} ?`)) return
+    const r = await window.serverstudio.unbanMember(b.id)
+    setMsg(r.ok ? `Ban levé pour ${b.username}` : (r.error ?? 'Échec'))
+    if (r.ok) setBans((all) => all.filter((x) => x.id !== b.id))
+  }
+
+  return (
+    <Card>
+      <div className="mb-3 flex items-center justify-between gap-2">
+        <span className="text-[11px] font-semibold uppercase tracking-[0.1em] text-faint">Bannis ({bans.length})</span>
+        <button className="btn-ghost !px-2 !py-1" title="Rafraîchir" onClick={() => void load()}>
+          {loading ? <Loader2 className="size-3.5 animate-spin" /> : <RefreshCw className="size-3.5" />}
+        </button>
+      </div>
+      {bans.length > 0 && (
+        <div className="relative mb-3">
+          <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-faint" />
+          <input
+            className="input !pl-8"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Rechercher par pseudo, ID ou raison"
+          />
+        </div>
+      )}
+      {msg && <p className="mb-2 text-[12px] text-muted">{msg}</p>}
+      {error ? (
+        <p className="py-6 text-center text-[12px] text-danger">
+          {error} (il faut la permission « Bannir des membres »)
+        </p>
+      ) : shown.length === 0 ? (
+        <p className="py-6 text-center text-[12px] text-faint">
+          {bans.length === 0 ? 'Aucun membre banni.' : 'Aucun résultat.'}
+        </p>
+      ) : (
+        <div className="max-h-[520px] space-y-1 overflow-y-auto">
+          {shown.map((b) => (
+            <div key={b.id} className="flex items-center gap-2 rounded-lg border border-line/10 p-2">
+              {b.avatar ? (
+                <img src={b.avatar} alt="" className="size-7 rounded-full" />
+              ) : (
+                <span className="grid size-7 place-items-center rounded-full bg-raised text-[11px] text-faint">
+                  {b.username.slice(0, 1).toUpperCase()}
+                </span>
+              )}
+              <div className="min-w-0 flex-1">
+                <div className="truncate text-[13px] text-ink">
+                  {b.username} <span className="text-[11px] text-faint">{b.id}</span>
+                </div>
+                <div className="truncate text-[11px] text-faint">{b.reason || 'aucune raison'}</div>
+              </div>
+              <button className="btn-quiet !px-2 !py-1 text-[12px]" title="Lever le ban" onClick={() => void unban(b)}>
+                <Undo2 className="size-3.5" /> Débannir
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+    </Card>
+  )
+}
+
+/** Discord audit log action types, French labels (the most common ones). */
+const AUDIT_ACTIONS: Record<number, string> = {
+  1: 'Serveur modifié',
+  10: 'Salon créé',
+  11: 'Salon modifié',
+  12: 'Salon supprimé',
+  13: 'Permission de salon ajoutée',
+  14: 'Permission de salon modifiée',
+  15: 'Permission de salon retirée',
+  20: 'Membre expulsé',
+  21: 'Membres inactifs retirés',
+  22: 'Membre banni',
+  23: 'Ban levé',
+  24: 'Membre modifié',
+  25: 'Rôles d’un membre modifiés',
+  26: 'Membre déplacé (vocal)',
+  27: 'Membre déconnecté (vocal)',
+  28: 'Bot ajouté',
+  30: 'Rôle créé',
+  31: 'Rôle modifié',
+  32: 'Rôle supprimé',
+  40: 'Invitation créée',
+  41: 'Invitation modifiée',
+  42: 'Invitation supprimée',
+  50: 'Webhook créé',
+  51: 'Webhook modifié',
+  52: 'Webhook supprimé',
+  60: 'Emoji ajouté',
+  61: 'Emoji modifié',
+  62: 'Emoji supprimé',
+  72: 'Message supprimé',
+  73: 'Messages supprimés en masse',
+  74: 'Message épinglé',
+  75: 'Message désépinglé',
+  80: 'Intégration ajoutée',
+  81: 'Intégration modifiée',
+  82: 'Intégration retirée',
+  90: 'Sticker ajouté',
+  91: 'Sticker modifié',
+  92: 'Sticker supprimé',
+  100: 'Événement créé',
+  101: 'Événement modifié',
+  102: 'Événement supprimé',
+  110: 'Fil créé',
+  111: 'Fil modifié',
+  112: 'Fil supprimé',
+  140: 'Règle AutoMod créée',
+  141: 'Règle AutoMod modifiée',
+  142: 'Règle AutoMod supprimée',
+  143: 'Message bloqué par AutoMod'
+}
+const AUDIT_FILTERS: { v: number; label: string }[] = [
+  { v: 0, label: 'Toutes les actions' },
+  ...[22, 23, 20, 24, 25, 72, 73, 30, 31, 32, 10, 11, 12, 14, 50, 52, 40, 28, 1, 143].map((v) => ({
+    v,
+    label: AUDIT_ACTIONS[v]
+  }))
+]
+
+function AuditLogPanel({ s }: { s: SkState }): ReactNode {
+  const [entries, setEntries] = useState<SkAuditEntry[]>([])
+  const [action, setAction] = useState(0)
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [more, setMore] = useState(false)
+  const [open, setOpen] = useState<string | null>(null)
+
+  const load = async (reset: boolean): Promise<void> => {
+    setLoading(true)
+    const before = reset ? undefined : entries[entries.length - 1]?.id
+    const r = await window.serverstudio.listAuditLog(action, before)
+    setLoading(false)
+    setError(r.ok ? null : (r.error ?? 'Échec'))
+    setEntries((prev) => (reset ? r.entries : [...prev, ...r.entries]))
+    setMore(r.ok && r.entries.length === 50)
+  }
+  useEffect(() => {
+    setOpen(null)
+    void load(true)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [s.guildId, action])
+
+  const roleOrChannel = (id: string | null): string | null => {
+    if (!id) return null
+    const st = s.structure
+    const r = st?.roles.find((x) => x.id === id)
+    if (r) return `@${r.name}`
+    const c = st?.channels.find((x) => x.id === id)
+    if (c) return `#${c.name}`
+    return null
+  }
+
+  return (
+    <Card>
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <span className="text-[11px] font-semibold uppercase tracking-[0.1em] text-faint">Journal d’audit Discord</span>
+        <div className="flex items-center gap-1">
+          <select className="input !w-auto !py-1 text-[12px]" value={action} onChange={(e) => setAction(Number(e.target.value))}>
+            {AUDIT_FILTERS.map((f) => (
+              <option key={f.v} value={f.v}>
+                {f.label}
+              </option>
+            ))}
+          </select>
+          <button className="btn-ghost !px-2 !py-1" title="Rafraîchir" onClick={() => void load(true)}>
+            {loading ? <Loader2 className="size-3.5 animate-spin" /> : <RefreshCw className="size-3.5" />}
+          </button>
+        </div>
+      </div>
+      {error ? (
+        <p className="py-6 text-center text-[12px] text-danger">
+          {error} (il faut la permission « Voir les logs du serveur »)
+        </p>
+      ) : entries.length === 0 ? (
+        <p className="py-6 text-center text-[12px] text-faint">{loading ? 'Chargement…' : 'Aucune entrée.'}</p>
+      ) : (
+        <div className="max-h-[560px] space-y-1 overflow-y-auto pr-1">
+          {entries.map((e) => {
+            const target = e.targetName ?? roleOrChannel(e.targetId) ?? e.targetId
+            const expanded = open === e.id
+            return (
+              <div key={e.id} className="rounded-lg border border-line/10">
+                <button
+                  className="flex w-full items-start gap-2 p-2 text-left"
+                  onClick={() => setOpen(expanded ? null : e.id)}
+                >
+                  <ScrollText className="mt-0.5 size-3.5 shrink-0 text-faint" />
+                  <div className="min-w-0 flex-1">
+                    <div className="text-[12.5px] text-ink">
+                      <span className="font-medium">{e.actorName ?? e.actorId ?? 'Système'}</span>
+                      <span className="text-muted"> · {AUDIT_ACTIONS[e.actionType] ?? `Action ${e.actionType}`}</span>
+                      {target && <span className="text-muted"> · {target}</span>}
+                    </div>
+                    {e.reason && <div className="truncate text-[11.5px] text-faint">Raison : {e.reason}</div>}
+                  </div>
+                  <span className="shrink-0 text-[11px] text-faint">
+                    {e.createdAt ? new Date(e.createdAt).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' }) : ''}
+                  </span>
+                </button>
+                {expanded && (
+                  <div className="space-y-1 border-t border-line/10 p-2 text-[11.5px]">
+                    {e.changes.length === 0 ? (
+                      <div className="text-faint">Pas de détail de modification.</div>
+                    ) : (
+                      e.changes.map((c, i) => (
+                        <div key={i} className="break-words text-muted">
+                          <span className="text-ink">{c.key}</span> : {c.old ?? '∅'} → {c.new ?? '∅'}
+                        </div>
+                      ))
+                    )}
+                    <div className="text-faint">
+                      ID entrée {e.id}
+                      {e.targetId ? ` · cible ${e.targetId}` : ''}
+                      {e.actorId ? ` · auteur ${e.actorId}` : ''}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )
+          })}
+          {more && (
+            <button className="btn-quiet mt-2 w-full" disabled={loading} onClick={() => void load(false)}>
+              {loading ? <Loader2 className="size-4 animate-spin" /> : null} Charger plus
+            </button>
+          )}
+        </div>
+      )}
+    </Card>
   )
 }
 

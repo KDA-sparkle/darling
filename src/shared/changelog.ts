@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.23.0',
+    date: '2026-12-13',
+    items: [
+      { kind: 'feat', fr: 'Server Studio, onglet Membres : sélection multiple avec actions groupées (timeout, retrait du timeout, expulsion, ban, ajout ou retrait d’un rôle, envoi espacé), filtre par rôle ou par membres en timeout, badge de fin de timeout et retrait en un clic, choix des messages à supprimer lors d’un ban. Nouvelles vues Bannis (recherche, raison, débannir) et Journal d’audit Discord (filtre par type d’action, détail des modifications, pagination).', en: 'Server Studio, Members tab: multi-select with bulk actions (timeout, remove timeout, kick, ban, add or remove a role, paced requests), filter by role or by timed-out members, timeout end badge and one-click removal, choice of messages to delete when banning. New Bans view (search, reason, unban) and Discord Audit Log view (filter by action type, change details, pagination).' }
+    ]
+  },
+  {
     version: '1.22.0',
     date: '2026-12-13',
     items: [
