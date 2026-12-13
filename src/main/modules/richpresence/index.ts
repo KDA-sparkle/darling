@@ -14,10 +14,18 @@ import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
 import { makeConsumer } from '../../selfbot/consumer'
 import { createPerAccountStore } from '../../selfbot/perAccountStore'
+import { dynValues } from '../../dynvalues/engine'
 import PresenceDriver from './presence.js'
 
 const flog = moduleLog('richpresence')
 const MAX_LOGS = 60
+// Text fields that may hold {dynamic_values} (time, rotating values, lyrics...).
+const TEXT_FIELDS = ['name', 'details', 'state', 'largeText', 'smallText', 'button1Text', 'button2Text'] as const
+// Discord rate-limits presence updates: re-apply a changed dynamic text at most
+// this often, so a fast value (lyrics) skips lines rather than getting throttled.
+const DYN_REFRESH_MS = 15000
+// Discord caps activity strings at 128 chars.
+const MAX_FIELD_LEN = 128
 
 interface StatusEvent {
   link: PrLink
@@ -33,7 +41,7 @@ interface DriverLike {
   useClient(client: unknown): void
   dropClient(): void
   setConfig(config: PrConfig): void
-  apply(config: PrConfig): Promise<void>
+  apply(config: PrConfig, quiet?: boolean): Promise<void>
   disconnect(): void
   isOnline(): boolean
   on(event: 'status', cb: (s: StatusEvent) => void): void
@@ -76,13 +84,37 @@ export function setupRichPresence(getWindow: () => BrowserWindow | null): () => 
   // The current account's config, with accountId/enabled filled from the store.
   const cfgFor = (id: string | null): PrConfig => ({ ...store.getConfig(id), accountId: id, enabled: store.getEnabled(id) })
 
+  // The config actually sent to Discord: every {key} replaced by its live text.
+  const resolved = (c: PrConfig): PrConfig => {
+    const out = { ...c }
+    for (const f of TEXT_FIELDS) out[f] = dynValues.resolve(c[f]).slice(0, MAX_FIELD_LEN)
+    return out
+  }
+  const signature = (c: PrConfig): string => JSON.stringify(TEXT_FIELDS.map((f) => c[f]))
+  let lastSig = ''
+
   const driver = new (PresenceDriver as unknown as { new (): DriverLike })()
   // Seed the driver with the saved config so the hub can apply the presence the
   // moment the shared client is acquired (useClient applies this.config).
   const applyToDriver = (): void => {
-    driver.setConfig(cfgFor(currentId()))
+    const r = resolved(cfgFor(currentId()))
+    lastSig = signature(r)
+    driver.setConfig(r)
   }
   applyToDriver()
+
+  // Dynamic values: re-apply only when a {key} in the presence changed its text.
+  const dynTimer = setInterval(() => {
+    if (!driver.isOnline()) return
+    const c = cfgFor(currentId())
+    if (!TEXT_FIELDS.some((f) => dynValues.hasTokens(c[f]))) return
+    const r = resolved(c)
+    const sig = signature(r)
+    if (sig === lastSig) return
+    lastSig = sig
+    driver.setConfig(r)
+    void driver.apply(r, true)
+  }, DYN_REFRESH_MS)
 
   let link: PrLink = 'offline'
   let tag: string | null = null
@@ -189,7 +221,9 @@ export function setupRichPresence(getWindow: () => BrowserWindow | null): () => 
       }
     } else if (!accountChanged && driver.isOnline()) {
       // Live-apply field edits (name, type, url…) without reconnecting.
-      await driver.apply(cfgFor(id))
+      const r = resolved(cfgFor(id))
+      lastSig = signature(r)
+      await driver.apply(r)
     }
     return state()
   })
@@ -216,6 +250,7 @@ export function setupRichPresence(getWindow: () => BrowserWindow | null): () => 
   )
 
   return () => {
+    clearInterval(dynTimer)
     try {
       consumer.dispose()
     } catch {

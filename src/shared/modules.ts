@@ -31,6 +31,8 @@ export type ModuleId =
   | 'friendmgr'
   | 'backup'
   | 'richpresence'
+  | 'dynvalues'
+  | 'lyrics'
   | 'voicemanager'
   | 'welcome'
   | 'afk'
@@ -372,6 +374,26 @@ export const MODULES: ModuleMeta[] = [
     group: 'presence',
     needsToken: true,
     origin: 'rich presence',
+    status: 'ready'
+  },
+  {
+    id: 'dynvalues',
+    nameKey: 'mod.dynvalues.name',
+    descKey: 'mod.dynvalues.desc',
+    icon: 'Braces',
+    group: 'presence',
+    needsToken: false,
+    origin: 'custom dynamic values',
+    status: 'ready'
+  },
+  {
+    id: 'lyrics',
+    nameKey: 'mod.lyrics.name',
+    descKey: 'mod.lyrics.desc',
+    icon: 'Music',
+    group: 'presence',
+    needsToken: false,
+    origin: 'lyrics manager',
     status: 'ready'
   },
   {

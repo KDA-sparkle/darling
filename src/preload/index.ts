@@ -24,6 +24,8 @@ import { SCH, type SchApi, type SchedState } from '@shared/scheduler'
 import { FR, type FrApi, type FrState } from '@shared/friendmgr'
 import { BK, type BkApi } from '@shared/backup'
 import { PR, type PrApi, type PrState } from '@shared/richpresence'
+import { DV, type DvApi, type DvState } from '@shared/dynvalues'
+import { LY, type LyApi, type LyState } from '@shared/lyrics'
 import { VM, type VmApi, type VmState } from '@shared/voicemanager'
 import { WG, type WgApi, type WgState } from '@shared/welcome'
 import { AFK, type AfkApi, type AfkState } from '@shared/afk'
@@ -502,6 +504,36 @@ const richpresence: PrApi = {
   }
 }
 safeExpose('richpresence', richpresence)
+
+// ------------------------------------------- Dynamic Values module bridge
+const dynvalues: DvApi = {
+  getState: () => ipcRenderer.invoke(DV.getState),
+  save: (value, previousKey) => ipcRenderer.invoke(DV.save, value, previousKey ?? null),
+  remove: (key) => ipcRenderer.invoke(DV.remove, key),
+  onEvent: (cb) => {
+    const handler = (_e: IpcRendererEvent, s: DvState): void => cb(s)
+    ipcRenderer.on(DV.event, handler)
+    return () => ipcRenderer.removeListener(DV.event, handler)
+  }
+}
+safeExpose('dynvalues', dynvalues)
+
+// ------------------------------------------- Lyrics module bridge
+const lyrics: LyApi = {
+  getState: () => ipcRenderer.invoke(LY.getState),
+  search: (query) => ipcRenderer.invoke(LY.search, query),
+  start: (trackId) => ipcRenderer.invoke(LY.start, trackId),
+  stop: () => ipcRenderer.invoke(LY.stop),
+  restart: () => ipcRenderer.invoke(LY.restart),
+  setConfig: (patch) => ipcRenderer.invoke(LY.setConfig, patch),
+  clearLog: () => ipcRenderer.invoke(LY.clearLog),
+  onEvent: (cb) => {
+    const handler = (_e: IpcRendererEvent, s: LyState): void => cb(s)
+    ipcRenderer.on(LY.event, handler)
+    return () => ipcRenderer.removeListener(LY.event, handler)
+  }
+}
+safeExpose('lyrics', lyrics)
 
 // ------------------------------------------- Voice Manager module bridge
 const voicemanager: VmApi = {

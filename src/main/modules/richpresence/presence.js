@@ -155,7 +155,8 @@ class PresenceDriver extends EventEmitter {
     return rp
   }
 
-  async apply(config) {
+  /** `quiet` skips the success log (used by the dynamic-values refresh). */
+  async apply(config, quiet) {
     this.config = config
     if (!this.isOnline()) return
     const status = ['online', 'idle', 'dnd', 'invisible'].includes(config.status)
@@ -170,7 +171,7 @@ class PresenceDriver extends EventEmitter {
         if (a) activities = [a]
       }
       await this.client.user.setPresence({ status, activities })
-      this.log(
+      if (!quiet) this.log(
         'ok',
         `présence appliquée : ${config.type} « ${config.name} »${this.hasRich(config) ? ' (riche)' : ''}`
       )

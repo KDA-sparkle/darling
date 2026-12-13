@@ -30,6 +30,8 @@ import { setupScheduler } from './modules/scheduler'
 import { setupFriendMgr } from './modules/friendmgr'
 import { setupBackup } from './modules/backup'
 import { setupRichPresence } from './modules/richpresence'
+import { setupDynValues } from './modules/dynvalues'
+import { setupLyrics } from './modules/lyrics'
 import { setupVoiceManager } from './modules/voicemanager'
 import { setupWelcome } from './modules/welcome'
 import { setupAfk } from './modules/afk'
@@ -114,6 +116,8 @@ let stopScheduler: (() => void) | null = null
 let stopFriendMgr: (() => void) | null = null
 let stopBackup: (() => void) | null = null
 let stopRichPresence: (() => void) | null = null
+let stopDynValues: (() => void) | null = null
+let stopLyrics: (() => void) | null = null
 let stopVoiceManager: (() => void) | null = null
 let stopWelcome: (() => void) | null = null
 let stopAfk: (() => void) | null = null
@@ -277,6 +281,8 @@ if (!gotLock) {
     stopScheduler = guard('scheduler', () => setupScheduler(() => mainWindow))
     stopFriendMgr = guard('friendmgr', () => setupFriendMgr(() => mainWindow))
     stopBackup = guard('backup', () => setupBackup(() => mainWindow))
+    stopDynValues = guard('dynvalues', () => setupDynValues(() => mainWindow))
+    stopLyrics = guard('lyrics', () => setupLyrics(() => mainWindow))
     stopRichPresence = guard('richpresence', () => setupRichPresence(() => mainWindow))
     stopVoiceManager = guard('voicemanager', () => setupVoiceManager(() => mainWindow))
     stopWelcome = guard('welcome', () => setupWelcome(() => mainWindow))
@@ -368,6 +374,8 @@ if (!gotLock) {
     stopFriendMgr?.()
     stopBackup?.()
     stopRichPresence?.()
+    stopDynValues?.()
+    stopLyrics?.()
     stopVoiceManager?.()
     stopWelcome?.()
     stopAfk?.()

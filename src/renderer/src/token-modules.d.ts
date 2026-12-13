@@ -20,6 +20,8 @@ import type { SchApi } from '@shared/scheduler'
 import type { FrApi } from '@shared/friendmgr'
 import type { BkApi } from '@shared/backup'
 import type { PrApi } from '@shared/richpresence'
+import type { DvApi } from '@shared/dynvalues'
+import type { LyApi } from '@shared/lyrics'
 import type { VmApi } from '@shared/voicemanager'
 import type { WgApi } from '@shared/welcome'
 import type { AfkApi } from '@shared/afk'
@@ -100,6 +102,8 @@ declare global {
     friendmgr: FrApi
     backup: BkApi
     richpresence: PrApi
+    dynvalues: DvApi
+    lyrics: LyApi
     voicemanager: VmApi
     welcome: WgApi
     afk: AfkApi

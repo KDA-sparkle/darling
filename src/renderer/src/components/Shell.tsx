@@ -44,6 +44,8 @@ import { Scheduler } from '../pages/Scheduler'
 import { FriendManager } from '../pages/FriendManager'
 import { BackupCenter } from '../pages/BackupCenter'
 import { Presence } from '../pages/Presence'
+import { DynValuesPage } from '../pages/DynValuesPage'
+import { LyricsPage } from '../pages/LyricsPage'
 import { VoiceManager } from '../pages/VoiceManager'
 import { WelcomeGuard } from '../pages/WelcomeGuard'
 import { AfkPage } from '../pages/AfkPage'
@@ -135,6 +137,8 @@ export function Shell(): ReactNode {
   else if (route === 'friendmgr') page = <FriendManager />
   else if (route === 'backup') page = <BackupCenter />
   else if (route === 'richpresence') page = <Presence />
+  else if (route === 'dynvalues') page = <DynValuesPage />
+  else if (route === 'lyrics') page = <LyricsPage />
   else if (route === 'voicemanager') page = <VoiceManager />
   else if (route === 'welcome') page = <WelcomeGuard />
   else if (route === 'afk') page = <AfkPage />

@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import {
   Archive,
+  Music,
   AtSign,
   Award,
   BarChart3,
@@ -75,6 +76,7 @@ import {
 } from 'lucide-react'
 
 const MAP: Record<string, LucideIcon> = {
+  Music,
   Archive,
   AtSign,
   Award,

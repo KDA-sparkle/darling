@@ -58,6 +58,15 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.17.0',
+    date: '2026-12-13',
+    items: [
+      { kind: 'feat', fr: 'Nouveau module Valeurs dynamiques : crée des {clés} qui tournent entre plusieurs textes (dans l’ordre ou au hasard, à l’intervalle de ton choix) et écris-les dans n’importe quel champ de la Présence. Clés intégrées aussi : {time}, {date}, {day}, {uptime}. Aperçu en direct de toutes les clés.', en: 'New Dynamic Values module: create {keys} that rotate between several texts (in order or at random, on the interval you choose) and type them in any Presence field. Built-in keys too: {time}, {date}, {day}, {uptime}. Live preview of every key.' },
+      { kind: 'feat', fr: 'Nouveau module Paroles : cherche une chanson (base publique LRCLIB, sans compte), lance-la et {custom_lyrics} suit ses paroles ligne par ligne dans ta Présence, avec répétition et décalage réglable. {lyrics_song} affiche « Artiste - Titre ».', en: 'New Lyrics module: search a song (LRCLIB public database, no account), start it and {custom_lyrics} follows its lyrics line by line in your Presence, with repeat and an adjustable offset. {lyrics_song} shows "Artist - Title".' },
+      { kind: 'feat', fr: 'Présence : les champs texte acceptent maintenant les {clés} dynamiques, mises à jour toutes seules (au plus toutes les 15 s, limite Discord).', en: 'Presence: text fields now accept dynamic {keys}, updated on their own (at most every 15 s, Discord limit).' }
+    ]
+  },
+  {
     version: '1.16.0',
     date: '2026-12-13',
     items: [
