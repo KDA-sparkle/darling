@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.3.0',
+    date: '2026-12-13',
+    items: [
+      { kind: 'feat', fr: 'Début de la refonte du hub par compte : chaque compte garde désormais ses propres réglages pour un script, au lieu d’une config unique partagée. Premier module converti : Participation aux giveaways (chaque compte a ses mots-clés, délais, filtres et son activité). Les autres modules suivront.', en: 'Start of the per-account hub rework: each account now keeps its own settings for a script instead of one shared config. First module converted: Giveaway Joiner (each account has its own keywords, delays, filters and activity). More modules to follow.' }
+    ]
+  },
+  {
     version: '1.2.0',
     date: '2026-12-13',
     items: [

@@ -1,10 +1,9 @@
-import { app, BrowserWindow, ipcMain } from 'electron'
-import { join } from 'node:path'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { BrowserWindow, ipcMain } from 'electron'
 import { GW, GW_DEFAULT_CONFIG, GW_DELAY_CEIL, GW_DELAY_FLOOR, type GwAccountRef, type GwConfig, type GwEntry, type GwLink, type GwLog, type GwState } from '@shared/giveaway'
 import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
 import { makeConsumer } from '../../selfbot/consumer'
+import { createPerAccountStore } from '../../selfbot/perAccountStore'
 import GiveawayDriver from './giveaway.js'
 
 const flog = moduleLog('giveaway')
@@ -40,60 +39,83 @@ function cleanList(arr: unknown, numeric: boolean): string[] {
   return out.slice(0, 200)
 }
 
-export function setupGiveaway(getWindow: () => BrowserWindow | null): () => void {
-  const dir = join(app.getPath('userData'), 'giveaway')
-  const file = join(dir, 'config.json')
+function sanitizeConfig(c: GwConfig): GwConfig {
+  const next = { ...c }
+  next.keywords = cleanList(c.keywords, false)
+  next.blacklist = cleanList(c.blacklist, false)
+  next.guildIds = cleanList(c.guildIds, true)
+  next.channelIds = cleanList(c.channelIds, true)
+  next.botsOnly = c.botsOnly !== false
+  next.requireButton = c.requireButton !== false
+  next.reactFallback = c.reactFallback === true
+  next.minDelay = Math.max(GW_DELAY_FLOOR, Math.min(GW_DELAY_CEIL, Number(c.minDelay) || GW_DELAY_FLOOR))
+  next.maxDelay = Math.max(next.minDelay, Math.min(GW_DELAY_CEIL, Number(c.maxDelay) || next.minDelay))
+  return next
+}
 
-  let accountId: string | null = null
-  let enabled = false
-  let config: GwConfig = { ...GW_DEFAULT_CONFIG }
-  try {
-    if (existsSync(file)) {
-      const raw = JSON.parse(readFileSync(file, 'utf8'))
-      if (typeof raw.accountId === 'string') accountId = raw.accountId
-      if (typeof raw.enabled === 'boolean') enabled = raw.enabled
-      if (raw.config && typeof raw.config === 'object') config = { ...GW_DEFAULT_CONFIG, ...raw.config }
+interface Activity {
+  joined: number
+  skipped: number
+  entries: GwEntry[]
+}
+
+export function setupGiveaway(getWindow: () => BrowserWindow | null): () => void {
+  // Per-account config + enabled (hub rework, Option B): each account keeps its
+  // own giveaway settings and activity.
+  const store = createPerAccountStore<GwConfig>({
+    module: 'giveaway',
+    defaults: { ...GW_DEFAULT_CONFIG },
+    sanitize: sanitizeConfig
+  })
+
+  // Live activity counters, kept per account in memory (reset on restart).
+  const activity = new Map<string, Activity>()
+  const actFor = (id: string | null): Activity => {
+    if (!id) return { joined: 0, skipped: 0, entries: [] }
+    let a = activity.get(id)
+    if (!a) {
+      a = { joined: 0, skipped: 0, entries: [] }
+      activity.set(id, a)
     }
-  } catch (err) {
-    flog.warn(`config illisible : ${(err as Error).message}`)
-  }
-  const save = (): void => {
-    try {
-      if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
-      writeFileSync(file, JSON.stringify({ accountId, enabled, config }, null, 2), 'utf8')
-    } catch (err) {
-      flog.error(`sauvegarde échouée : ${(err as Error).message}`)
-    }
+    return a
   }
 
   const driver = new (GiveawayDriver as unknown as { new (): DriverLike })()
-  driver.setConfig(config)
-  driver.setEnabled(enabled)
 
   let link: GwLink = 'offline'
   let tag: string | null = null
   let error: string | null = null
-  let joined = 0
-  let skipped = 0
-  let entries: GwEntry[] = []
   let logs: GwLog[] = []
 
+  const currentId = (): string | null => store.getCurrentAccountId()
   const accounts = (): GwAccountRef[] =>
     listEntries().map((e) => ({ id: e.id, label: e.label, username: e.username }))
 
-  const state = (): GwState => ({
-    link,
-    tag,
-    error,
-    accountId,
-    accounts: accounts(),
-    enabled,
-    config,
-    joined,
-    skipped,
-    entries,
-    logs
-  })
+  // Push the current account's config + enabled into the driver.
+  const applyToDriver = (): void => {
+    const id = currentId()
+    driver.setConfig(store.getConfig(id))
+    driver.setEnabled(store.getEnabled(id))
+  }
+  applyToDriver()
+
+  const state = (): GwState => {
+    const id = currentId()
+    const a = actFor(id)
+    return {
+      link,
+      tag,
+      error,
+      accountId: id,
+      accounts: accounts(),
+      enabled: store.getEnabled(id),
+      config: store.getConfig(id),
+      joined: a.joined,
+      skipped: a.skipped,
+      entries: a.entries,
+      logs
+    }
+  }
 
   const push = (): void => {
     getWindow()?.webContents.send(GW.event, state())
@@ -106,12 +128,13 @@ export function setupGiveaway(getWindow: () => BrowserWindow | null): () => void
     push()
   })
   driver.on('joined', (e) => {
-    joined += 1
-    entries = [e, ...entries].slice(0, MAX_ENTRIES)
+    const a = actFor(currentId())
+    a.joined += 1
+    a.entries = [e, ...a.entries].slice(0, MAX_ENTRIES)
     push()
   })
   driver.on('skipped', () => {
-    skipped += 1
+    actFor(currentId()).skipped += 1
     push()
   })
   driver.on('log', (l) => {
@@ -126,10 +149,11 @@ export function setupGiveaway(getWindow: () => BrowserWindow | null): () => void
     id: 'giveaway',
     nameKey: 'mod.giveaway.name',
     driver,
-    getAccountId: () => accountId,
+    getAccountId: () => currentId(),
     setAccountId: (id) => {
-      accountId = id
-      save()
+      store.setCurrentAccountId(id)
+      // Load the newly selected account's own settings into the driver.
+      applyToDriver()
     },
     onStatus: (l, tg, err) => {
       link = l
@@ -140,8 +164,7 @@ export function setupGiveaway(getWindow: () => BrowserWindow | null): () => void
       push()
     },
     onActiveChange: (on) => {
-      enabled = on
-      save()
+      store.setEnabled(currentId(), on)
       driver.setEnabled(on)
       push()
     }
@@ -155,7 +178,7 @@ export function setupGiveaway(getWindow: () => BrowserWindow | null): () => void
   })
   ipcMain.handle(GW.connect, async (): Promise<GwState> => {
     await consumer.connect()
-    driver.setEnabled(enabled)
+    driver.setEnabled(store.getEnabled(currentId()))
     return state()
   })
   ipcMain.handle(GW.disconnect, (): GwState => {
@@ -163,30 +186,22 @@ export function setupGiveaway(getWindow: () => BrowserWindow | null): () => void
     return state()
   })
   ipcMain.handle(GW.setEnabled, (_e, on: boolean): GwState => {
-    enabled = !!on
-    save()
-    driver.setEnabled(enabled)
+    store.setEnabled(currentId(), !!on)
+    driver.setEnabled(!!on)
     push()
     return state()
   })
   ipcMain.handle(GW.setConfig, (_e, patch: Partial<GwConfig>): GwState => {
-    const next = { ...config, ...(patch || {}) }
-    if (patch && 'keywords' in patch) next.keywords = cleanList(patch.keywords, false)
-    if (patch && 'blacklist' in patch) next.blacklist = cleanList(patch.blacklist, false)
-    if (patch && 'guildIds' in patch) next.guildIds = cleanList(patch.guildIds, true)
-    if (patch && 'channelIds' in patch) next.channelIds = cleanList(patch.channelIds, true)
-    next.minDelay = Math.max(GW_DELAY_FLOOR, Math.min(GW_DELAY_CEIL, Number(next.minDelay) || GW_DELAY_FLOOR))
-    next.maxDelay = Math.max(next.minDelay, Math.min(GW_DELAY_CEIL, Number(next.maxDelay) || next.minDelay))
-    config = next
-    save()
-    driver.setConfig(config)
+    store.patchConfig(currentId(), patch || {})
+    applyToDriver()
     push()
     return state()
   })
   ipcMain.handle(GW.reset, (): GwState => {
-    joined = 0
-    skipped = 0
-    entries = []
+    const a = actFor(currentId())
+    a.joined = 0
+    a.skipped = 0
+    a.entries = []
     push()
     return state()
   })
@@ -196,7 +211,7 @@ export function setupGiveaway(getWindow: () => BrowserWindow | null): () => void
     return state()
   })
 
-  flog.info('module Giveaway Joiner prêt')
+  flog.info('module Giveaway Joiner prêt (config par compte)')
 
   return () => {
     try {

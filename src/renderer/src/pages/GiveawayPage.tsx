@@ -155,6 +155,7 @@ export function GiveawayPage(): ReactNode {
 
       <Card className="space-y-4">
         <SectionTitle title={t('gw.cfgTitle')} hint={t('gw.cfgHint')} />
+        <p className="-mt-1 text-[12px] text-faint">{t('gw.perAccount')}</p>
         <div className="flex items-center justify-between gap-4 rounded-xl border border-white/5 bg-white/[0.02] px-4 py-3">
           <div className="min-w-0">
             <div className="text-[13px] font-medium text-ink">{t('gw.master')}</div>
