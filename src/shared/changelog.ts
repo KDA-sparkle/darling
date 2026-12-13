@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.10.0',
+    date: '2026-12-13',
+    items: [
+      { kind: 'feat', fr: 'Début des liens de message cliquables : les scripts qui enregistrent des messages pourront proposer un lien pour ouvrir directement le message concerné dans Discord. Les premiers modules arrivent dans les prochaines mises à jour.', en: 'Start of clickable message links: scripts that log messages will be able to offer a link that opens the message directly in Discord. The first modules land in the next updates.' }
+    ]
+  },
+  {
     version: '1.9.0',
     date: '2026-12-13',
     items: [
