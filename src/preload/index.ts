@@ -64,6 +64,8 @@ import { RN, type RnApi, type RnState } from '@shared/randomnick'
 import { AD, type AdApi, type AdState } from '@shared/autodelete'
 import { PA, type PaApi, type PaState } from '@shared/pingread'
 import { ARP, type ArpApi, type ArpState } from '@shared/autoresponder'
+import { DP, type DpApi, type DpState } from '@shared/dmpurge'
+import { PS, type PsApi, type PsState } from '@shared/privacysweep'
 import { UP, type UpApi, type UpState } from '@shared/updater'
 import type { Api as TrackerApi, InvokeChannel, PushChannel } from '@tracker-shared/ipc'
 
@@ -1164,6 +1166,43 @@ const autoresponder: ArpApi = {
   }
 }
 safeExpose('autoresponder', autoresponder)
+
+const dmpurge: DpApi = {
+  getState: () => ipcRenderer.invoke(DP.getState),
+  setAccount: (id) => ipcRenderer.invoke(DP.setAccount, id),
+  connect: () => ipcRenderer.invoke(DP.connect),
+  disconnect: () => ipcRenderer.invoke(DP.disconnect),
+  setConfig: (patch) => ipcRenderer.invoke(DP.setConfig, patch),
+  purge: () => ipcRenderer.invoke(DP.purge),
+  stop: () => ipcRenderer.invoke(DP.stop),
+  clearLog: () => ipcRenderer.invoke(DP.clearLog),
+  onEvent: (cb) => {
+    const handler = (_e: IpcRendererEvent, s: DpState): void => cb(s)
+    ipcRenderer.on(DP.event, handler)
+    return () => ipcRenderer.removeListener(DP.event, handler)
+  }
+}
+safeExpose('dmpurge', dmpurge)
+
+const privacysweep: PsApi = {
+  getState: () => ipcRenderer.invoke(PS.getState),
+  setAccount: (id) => ipcRenderer.invoke(PS.setAccount, id),
+  connect: () => ipcRenderer.invoke(PS.connect),
+  disconnect: () => ipcRenderer.invoke(PS.disconnect),
+  setConfig: (patch) => ipcRenderer.invoke(PS.setConfig, patch),
+  scan: () => ipcRenderer.invoke(PS.scan),
+  stop: () => ipcRenderer.invoke(PS.stop),
+  deleteOne: (channelId, messageId) => ipcRenderer.invoke(PS.deleteOne, channelId, messageId),
+  deleteAll: () => ipcRenderer.invoke(PS.deleteAll),
+  clearFindings: () => ipcRenderer.invoke(PS.clearFindings),
+  clearLog: () => ipcRenderer.invoke(PS.clearLog),
+  onEvent: (cb) => {
+    const handler = (_e: IpcRendererEvent, s: PsState): void => cb(s)
+    ipcRenderer.on(PS.event, handler)
+    return () => ipcRenderer.removeListener(PS.event, handler)
+  }
+}
+safeExpose('privacysweep', privacysweep)
 
 // ------------------------------------------- Discord Checker module bridge
 const checker: CkApi = {

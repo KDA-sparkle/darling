@@ -69,6 +69,8 @@ export type ModuleId =
   | 'autodelete'
   | 'pingread'
   | 'autoresponder'
+  | 'dmpurge'
+  | 'privacysweep'
   | 'selfbot'
   | 'bothub'
 
@@ -738,6 +740,26 @@ export const MODULES: ModuleMeta[] = [
     group: 'automation',
     needsToken: true,
     origin: 'Auto Responder',
+    status: 'ready'
+  },
+  {
+    id: 'dmpurge',
+    nameKey: 'mod.dmpurge.name',
+    descKey: 'mod.dmpurge.desc',
+    icon: 'Eraser',
+    group: 'tools',
+    needsToken: true,
+    origin: 'DM Purge',
+    status: 'ready'
+  },
+  {
+    id: 'privacysweep',
+    nameKey: 'mod.privacysweep.name',
+    descKey: 'mod.privacysweep.desc',
+    icon: 'ShieldAlert',
+    group: 'tools',
+    needsToken: true,
+    origin: 'Privacy Sweep',
     status: 'ready'
   },
   {

@@ -58,6 +58,14 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '0.90.0',
+    date: '2026-12-13',
+    items: [
+      { kind: 'feat', fr: 'Nouveau module Nettoyage MP : supprime tes propres messages dans un salon ou un MP, jusqu’à un nombre choisi, avec progression en direct (max 500 par passage).', en: 'New DM Purge module: deletes your own messages in a channel or DM, up to a chosen amount, with live progress (max 500 per run).' },
+      { kind: 'feat', fr: 'Nouveau module Balayage vie privée : scanne tes propres messages (MP, serveurs ou tout) pour repérer les infos sensibles (e-mail, téléphone, adresse, token, clé API, infos de paiement...), affiche un aperçu masqué, et te laisse supprimer en un clic.', en: 'New Privacy Sweep module: scans your own messages (DMs, servers or all) for sensitive info (email, phone, address, token, API key, payment wording...), shows a redacted preview, and lets you delete them in one click.' }
+    ]
+  },
+  {
     version: '0.89.0',
     date: '2026-12-13',
     items: [

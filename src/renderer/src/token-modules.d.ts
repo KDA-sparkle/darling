@@ -60,6 +60,8 @@ import type { RnApi } from '@shared/randomnick'
 import type { AdApi } from '@shared/autodelete'
 import type { PaApi } from '@shared/pingread'
 import type { ArpApi } from '@shared/autoresponder'
+import type { DpApi } from '@shared/dmpurge'
+import type { PsApi } from '@shared/privacysweep'
 import type { UpApi } from '@shared/updater'
 
 declare global {
@@ -126,6 +128,8 @@ declare global {
     autodelete: AdApi
     pingread: PaApi
     autoresponder: ArpApi
+    dmpurge: DpApi
+    privacysweep: PsApi
     updater: UpApi
   }
 }
