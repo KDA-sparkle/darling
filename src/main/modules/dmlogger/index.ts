@@ -1,10 +1,9 @@
-import { app, BrowserWindow, ipcMain } from 'electron'
-import { join } from 'node:path'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { BrowserWindow, ipcMain } from 'electron'
 import { DL, type DlAccountRef, type DlConfig, type DlLink, type DlState } from '@shared/dmlogger'
 import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
 import { makeConsumer } from '../../selfbot/consumer'
+import { createPerAccountStore } from '../../selfbot/perAccountStore'
 import DmLoggerDriver from './log.js'
 
 const flog = moduleLog('dmlogger')
@@ -33,42 +32,47 @@ interface DriverLike {
 }
 
 export function setupDmLogger(getWindow: () => BrowserWindow | null): () => void {
-  const dir = join(app.getPath('userData'), 'dmlogger')
-  const file = join(dir, 'config.json')
+  // Per-account config (hub rework, Option B): each account keeps its own
+  // DM Logger settings (webhook included) and its own counter.
+  const store = createPerAccountStore<DlConfig>({
+    module: 'dmlogger',
+    defaults: { ...DEFAULT_CONFIG }
+  })
 
-  let accountId: string | null = null
-  let config: DlConfig = { ...DEFAULT_CONFIG }
-  try {
-    if (existsSync(file)) {
-      const raw = JSON.parse(readFileSync(file, 'utf8'))
-      if (typeof raw.accountId === 'string') accountId = raw.accountId
-      if (raw.config && typeof raw.config === 'object') config = { ...DEFAULT_CONFIG, ...raw.config }
-    }
-  } catch (err) {
-    flog.warn(`config illisible : ${(err as Error).message}`)
-  }
-  const save = (): void => {
-    try {
-      if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
-      writeFileSync(file, JSON.stringify({ accountId, config }, null, 2), 'utf8')
-    } catch (err) {
-      flog.error(`sauvegarde échouée : ${(err as Error).message}`)
-    }
-  }
+  // Counters, kept per account in memory (reset on restart).
+  const counts = new Map<string, number>()
 
   const driver = new (DmLoggerDriver as unknown as { new (): DriverLike })()
-  driver.setConfig(config)
 
   let link: DlLink = 'offline'
   let tag: string | null = null
   let error: string | null = null
-  let logged = 0
   let logs: DlState['logs'] = []
+
+  const currentId = (): string | null => store.getCurrentAccountId()
+
+  // Push the current account's full config into the driver.
+  const applyToDriver = (): void => {
+    driver.setConfig(store.getConfig(currentId()))
+  }
+  applyToDriver()
 
   const accounts = (): DlAccountRef[] =>
     listEntries().map((e) => ({ id: e.id, label: e.label, username: e.username }))
 
-  const state = (): DlState => ({ link, tag, error, accountId, accounts: accounts(), config, logged, logs })
+  const state = (): DlState => {
+    const id = currentId()
+    return {
+      link,
+      tag,
+      error,
+      accountId: id,
+      accounts: accounts(),
+      config: store.getConfig(id),
+      logged: id ? (counts.get(id) ?? 0) : 0,
+      logs
+    }
+  }
 
   const push = (): void => {
     getWindow()?.webContents.send(DL.event, state())
@@ -79,7 +83,8 @@ export function setupDmLogger(getWindow: () => BrowserWindow | null): () => void
     push()
   })
   driver.on('count', () => {
-    logged += 1
+    const id = currentId()
+    if (id) counts.set(id, (counts.get(id) ?? 0) + 1)
     push()
   })
 
@@ -87,10 +92,11 @@ export function setupDmLogger(getWindow: () => BrowserWindow | null): () => void
     id: 'dmlogger',
     nameKey: 'mod.dmlogger.name',
     driver,
-    getAccountId: () => accountId,
+    getAccountId: () => currentId(),
     setAccountId: (id) => {
-      accountId = id
-      save()
+      store.setCurrentAccountId(id)
+      // Load the newly selected account's own settings into the driver.
+      applyToDriver()
     },
     onStatus: (l, tg, err) => {
       link = l
@@ -99,6 +105,11 @@ export function setupDmLogger(getWindow: () => BrowserWindow | null): () => void
       if (l === 'online') flog.info(`compte connecté : ${tg ?? '?'}`)
       else if (l === 'error') flog.error(`erreur : ${err ?? '?'}`)
       push()
+    },
+    // No driver-side on/off here: just remember, per account, that the hub
+    // switched this script on or off.
+    onActiveChange: (on) => {
+      store.setEnabled(currentId(), on)
     }
   })
 
@@ -108,9 +119,8 @@ export function setupDmLogger(getWindow: () => BrowserWindow | null): () => void
     return state()
   })
   ipcMain.handle(DL.setConfig, (_e, patch: Partial<DlConfig>): DlState => {
-    config = { ...config, ...(patch || {}) }
-    driver.setConfig(config)
-    save()
+    store.patchConfig(currentId(), patch || {})
+    applyToDriver()
     return state()
   })
   ipcMain.handle(DL.connect, async (): Promise<DlState> => {
@@ -129,7 +139,7 @@ export function setupDmLogger(getWindow: () => BrowserWindow | null): () => void
     return state()
   })
 
-  flog.info('module DM Logger prêt')
+  flog.info('module DM Logger prêt (config par compte)')
 
   return () => {
     try {

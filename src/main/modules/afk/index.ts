@@ -1,10 +1,9 @@
-import { app, BrowserWindow, ipcMain } from 'electron'
-import { join } from 'node:path'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { BrowserWindow, ipcMain } from 'electron'
 import { AFK, AFK_DEFAULT_CONFIG, type AfkAccountRef, type AfkConfig, type AfkLink, type AfkLog, type AfkState } from '@shared/afk'
 import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
 import { makeConsumer } from '../../selfbot/consumer'
+import { createPerAccountStore } from '../../selfbot/perAccountStore'
 import AfkDriver from './afk.js'
 
 const flog = moduleLog('afk')
@@ -37,55 +36,67 @@ interface DriverLike {
   on(event: 'log', cb: (l: LogEvent) => void): void
 }
 
-export function setupAfk(getWindow: () => BrowserWindow | null): () => void {
-  const dir = join(app.getPath('userData'), 'afk')
-  const file = join(dir, 'config.json')
+interface Activity {
+  repliedCount: number
+  logs: AfkLog[]
+}
 
-  let accountId: string | null = null
-  let enabled = false
-  let config: AfkConfig = { ...AFK_DEFAULT_CONFIG }
-  try {
-    if (existsSync(file)) {
-      const raw = JSON.parse(readFileSync(file, 'utf8'))
-      if (typeof raw.accountId === 'string') accountId = raw.accountId
-      if (typeof raw.enabled === 'boolean') enabled = raw.enabled
-      if (raw.config && typeof raw.config === 'object') config = { ...AFK_DEFAULT_CONFIG, ...raw.config }
+export function setupAfk(getWindow: () => BrowserWindow | null): () => void {
+  // Per-account config + enabled (hub rework, Option B): each account keeps its
+  // own AFK settings and reply history.
+  const store = createPerAccountStore<AfkConfig>({
+    module: 'afk',
+    defaults: { ...AFK_DEFAULT_CONFIG }
+  })
+
+  // Reply activity, kept per account in memory (reset on restart).
+  const activity = new Map<string, Activity>()
+  const actFor = (id: string | null): Activity => {
+    if (!id) return { repliedCount: 0, logs: [] }
+    let a = activity.get(id)
+    if (!a) {
+      a = { repliedCount: 0, logs: [] }
+      activity.set(id, a)
     }
-  } catch (err) {
-    flog.warn(`config illisible : ${(err as Error).message}`)
-  }
-  const save = (): void => {
-    try {
-      if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
-      writeFileSync(file, JSON.stringify({ accountId, enabled, config }, null, 2), 'utf8')
-    } catch (err) {
-      flog.error(`sauvegarde échouée : ${(err as Error).message}`)
-    }
+    return a
   }
 
   const driver = new (AfkDriver as unknown as { new (): DriverLike })()
-  driver.setConfig(config)
 
   let link: AfkLink = 'offline'
   let tag: string | null = null
   let error: string | null = null
-  let repliedCount = 0
-  let logs: AfkLog[] = []
+
+  const currentId = (): string | null => store.getCurrentAccountId()
+
+  // Push the current account's config + enabled into the driver. Only called
+  // while the driver holds no client (startup, account switch), so setEnabled
+  // never touches the presence here.
+  const applyToDriver = (): void => {
+    const id = currentId()
+    driver.setConfig(store.getConfig(id))
+    driver.setEnabled(store.getEnabled(id))
+  }
+  applyToDriver()
 
   const accounts = (): AfkAccountRef[] =>
     listEntries().map((e) => ({ id: e.id, label: e.label, username: e.username }))
 
-  const state = (): AfkState => ({
-    link,
-    tag,
-    error,
-    accountId,
-    accounts: accounts(),
-    enabled,
-    config,
-    repliedCount,
-    logs
-  })
+  const state = (): AfkState => {
+    const id = currentId()
+    const a = actFor(id)
+    return {
+      link,
+      tag,
+      error,
+      accountId: id,
+      accounts: accounts(),
+      enabled: store.getEnabled(id),
+      config: store.getConfig(id),
+      repliedCount: a.repliedCount,
+      logs: a.logs
+    }
+  }
 
   const push = (): void => {
     getWindow()?.webContents.send(AFK.event, state())
@@ -100,8 +111,9 @@ export function setupAfk(getWindow: () => BrowserWindow | null): () => void {
     push()
   })
   driver.on('reply', (r) => {
-    if (r.replied) repliedCount += 1
-    logs = [{ author: r.author, content: r.content, replied: r.replied, at: r.at }, ...logs].slice(0, MAX_LOGS)
+    const a = actFor(currentId())
+    if (r.replied) a.repliedCount += 1
+    a.logs = [{ author: r.author, content: r.content, replied: r.replied, at: r.at }, ...a.logs].slice(0, MAX_LOGS)
     push()
   })
   driver.on('log', (l) => {
@@ -116,10 +128,11 @@ export function setupAfk(getWindow: () => BrowserWindow | null): () => void {
     id: 'afk',
     nameKey: 'mod.afk.name',
     driver,
-    getAccountId: () => accountId,
+    getAccountId: () => currentId(),
     setAccountId: (id) => {
-      accountId = id
-      save()
+      store.setCurrentAccountId(id)
+      // Load the newly selected account's own settings into the driver.
+      applyToDriver()
     },
     onStatus: (l, tg, err) => {
       link = l
@@ -131,8 +144,7 @@ export function setupAfk(getWindow: () => BrowserWindow | null): () => void {
     },
     // Panel toggle on = connect AND start replying; off = stop + disconnect.
     onActiveChange: (on) => {
-      enabled = on
-      save()
+      store.setEnabled(currentId(), on)
       driver.setEnabled(on)
       push()
     }
@@ -146,7 +158,7 @@ export function setupAfk(getWindow: () => BrowserWindow | null): () => void {
   })
   ipcMain.handle(AFK.connect, async (): Promise<AfkState> => {
     await consumer.connect()
-    driver.setEnabled(enabled)
+    driver.setEnabled(store.getEnabled(currentId()))
     return state()
   })
   ipcMain.handle(AFK.disconnect, (): AfkState => {
@@ -154,26 +166,25 @@ export function setupAfk(getWindow: () => BrowserWindow | null): () => void {
     return state()
   })
   ipcMain.handle(AFK.setEnabled, (_e, on: boolean): AfkState => {
-    enabled = !!on
-    save()
-    driver.setEnabled(enabled)
+    store.setEnabled(currentId(), !!on)
+    driver.setEnabled(!!on)
     push()
     return state()
   })
   ipcMain.handle(AFK.setConfig, (_e, patch: Partial<AfkConfig>): AfkState => {
-    config = { ...config, ...(patch || {}) }
-    save()
-    driver.setConfig(config)
+    // Config only, as before: editing settings never re-applies the status.
+    driver.setConfig(store.patchConfig(currentId(), patch || {}))
     push()
     return state()
   })
   ipcMain.handle(AFK.clearLog, (): AfkState => {
-    logs = []
-    repliedCount = 0
+    const a = actFor(currentId())
+    a.logs = []
+    a.repliedCount = 0
     return state()
   })
 
-  flog.info('module AFK prêt')
+  flog.info('module AFK prêt (config par compte)')
 
   return () => {
     try {

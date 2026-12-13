@@ -1,10 +1,9 @@
-import { app, BrowserWindow, ipcMain } from 'electron'
-import { join } from 'node:path'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { BrowserWindow, ipcMain } from 'electron'
 import { GP, type GpAccountRef, type GpConfig, type GpLink, type GpState } from '@shared/ghostping'
 import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
 import { makeConsumer } from '../../selfbot/consumer'
+import { createPerAccountStore } from '../../selfbot/perAccountStore'
 import GhostPingDriver from './ghost.js'
 
 const flog = moduleLog('ghostping')
@@ -34,42 +33,47 @@ interface DriverLike {
 }
 
 export function setupGhostPing(getWindow: () => BrowserWindow | null): () => void {
-  const dir = join(app.getPath('userData'), 'ghostping')
-  const file = join(dir, 'config.json')
+  // Per-account config (hub rework, Option B): each account keeps its own
+  // Ghost Ping Logger settings (webhook included) and its own counter.
+  const store = createPerAccountStore<GpConfig>({
+    module: 'ghostping',
+    defaults: { ...DEFAULT_CONFIG }
+  })
 
-  let accountId: string | null = null
-  let config: GpConfig = { ...DEFAULT_CONFIG }
-  try {
-    if (existsSync(file)) {
-      const raw = JSON.parse(readFileSync(file, 'utf8'))
-      if (typeof raw.accountId === 'string') accountId = raw.accountId
-      if (raw.config && typeof raw.config === 'object') config = { ...DEFAULT_CONFIG, ...raw.config }
-    }
-  } catch (err) {
-    flog.warn(`config illisible : ${(err as Error).message}`)
-  }
-  const save = (): void => {
-    try {
-      if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
-      writeFileSync(file, JSON.stringify({ accountId, config }, null, 2), 'utf8')
-    } catch (err) {
-      flog.error(`sauvegarde échouée : ${(err as Error).message}`)
-    }
-  }
+  // Counters, kept per account in memory (reset on restart).
+  const counts = new Map<string, number>()
 
   const driver = new (GhostPingDriver as unknown as { new (): DriverLike })()
-  driver.setConfig(config)
 
   let link: GpLink = 'offline'
   let tag: string | null = null
   let error: string | null = null
-  let caught = 0
   let logs: GpState['logs'] = []
+
+  const currentId = (): string | null => store.getCurrentAccountId()
+
+  // Push the current account's full config into the driver.
+  const applyToDriver = (): void => {
+    driver.setConfig(store.getConfig(currentId()))
+  }
+  applyToDriver()
 
   const accounts = (): GpAccountRef[] =>
     listEntries().map((e) => ({ id: e.id, label: e.label, username: e.username }))
 
-  const state = (): GpState => ({ link, tag, error, accountId, accounts: accounts(), config, caught, logs })
+  const state = (): GpState => {
+    const id = currentId()
+    return {
+      link,
+      tag,
+      error,
+      accountId: id,
+      accounts: accounts(),
+      config: store.getConfig(id),
+      caught: id ? (counts.get(id) ?? 0) : 0,
+      logs
+    }
+  }
 
   const push = (): void => {
     getWindow()?.webContents.send(GP.event, state())
@@ -80,7 +84,8 @@ export function setupGhostPing(getWindow: () => BrowserWindow | null): () => voi
     push()
   })
   driver.on('count', () => {
-    caught += 1
+    const id = currentId()
+    if (id) counts.set(id, (counts.get(id) ?? 0) + 1)
     push()
   })
 
@@ -89,10 +94,11 @@ export function setupGhostPing(getWindow: () => BrowserWindow | null): () => voi
     id: 'ghostping',
     nameKey: 'mod.ghostping.name',
     driver,
-    getAccountId: () => accountId,
+    getAccountId: () => currentId(),
     setAccountId: (id) => {
-      accountId = id
-      save()
+      store.setCurrentAccountId(id)
+      // Load the newly selected account's own settings into the driver.
+      applyToDriver()
     },
     onStatus: (l, tg, err) => {
       link = l
@@ -101,6 +107,11 @@ export function setupGhostPing(getWindow: () => BrowserWindow | null): () => voi
       if (l === 'online') flog.info(`compte connecté : ${tg ?? '?'}`)
       else if (l === 'error') flog.error(`erreur : ${err ?? '?'}`)
       push()
+    },
+    // No driver-side on/off here: just remember, per account, that the hub
+    // switched this script on or off.
+    onActiveChange: (on) => {
+      store.setEnabled(currentId(), on)
     }
   })
 
@@ -110,9 +121,8 @@ export function setupGhostPing(getWindow: () => BrowserWindow | null): () => voi
     return state()
   })
   ipcMain.handle(GP.setConfig, (_e, patch: Partial<GpConfig>): GpState => {
-    config = { ...config, ...(patch || {}) }
-    driver.setConfig(config)
-    save()
+    store.patchConfig(currentId(), patch || {})
+    applyToDriver()
     return state()
   })
   ipcMain.handle(GP.connect, async (): Promise<GpState> => {
@@ -131,7 +141,7 @@ export function setupGhostPing(getWindow: () => BrowserWindow | null): () => voi
     return state()
   })
 
-  flog.info('module Ghost Ping Logger prêt')
+  flog.info('module Ghost Ping Logger prêt (config par compte)')
 
   return () => {
     try {

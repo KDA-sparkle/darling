@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.4.0',
+    date: '2026-12-13',
+    items: [
+      { kind: 'feat', fr: 'Refonte du hub par compte, suite : AFK, Réactions auto, Répondeur auto, Ghost Ping Logger et DM Logger gardent maintenant leurs réglages propres à chaque compte (statuts et messages AFK, emojis, règles et stats du répondeur, webhooks des loggers), ainsi que leurs compteurs. Changer de compte recharge ses réglages à lui. Tes réglages actuels sont conservés sur le compte déjà choisi.', en: 'Per-account hub rework, continued: AFK, Auto React, Auto Responder, Ghost Ping Logger and DM Logger now keep their own settings for each account (AFK statuses and messages, emojis, responder rules and stats, logger webhooks), along with their counters. Switching accounts loads that account’s own settings. Your current settings are kept on the account already selected.' }
+    ]
+  },
+  {
     version: '1.3.0',
     date: '2026-12-13',
     items: [
