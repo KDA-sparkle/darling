@@ -2,7 +2,7 @@ import { BrowserWindow, ipcMain } from 'electron'
 import { UAT, type UatAccountRef, type UatConfig, type UatEvent, type UatLink, type UatState } from '@shared/useractivity'
 import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
-import { makeConsumer } from '../../selfbot/consumer'
+import { makeMultiConsumer } from '../../selfbot/multiConsumer'
 import { createPerAccountStore } from '../../selfbot/perAccountStore'
 import UserActivityDriver from './watch.js'
 
@@ -67,88 +67,90 @@ export function setupUserActivity(getWindow: () => BrowserWindow | null): () => 
     sanitize
   })
 
+  // Per account, in memory (reset on restart): activity feed + logs.
   const feed = new Map<string, UatEvent[]>()
-  const eventsFor = (id: string | null): UatEvent[] => {
-    if (!id) return []
-    let e = feed.get(id)
-    if (!e) {
-      e = []
-      feed.set(id, e)
-    }
-    return e
-  }
-
-  const driver = new (UserActivityDriver as unknown as { new (): DriverLike })()
-
-  let link: UatLink = 'offline'
-  let tag: string | null = null
-  let error: string | null = null
-  let logs: UatState['logs'] = []
+  const eventsFor = (id: string | null): UatEvent[] => (id ? feed.get(id) ?? [] : [])
+  const logsByAcct = new Map<string, UatState['logs']>()
+  const logsFor = (id: string | null): UatState['logs'] => (id ? logsByAcct.get(id) ?? [] : [])
 
   const currentId = (): string | null => store.getCurrentAccountId()
   const accounts = (): UatAccountRef[] =>
     listEntries().map((e) => ({ id: e.id, label: e.label, username: e.username }))
 
-  const applyToDriver = (): void => {
-    driver.setConfig(store.getConfig(currentId()))
-  }
-  applyToDriver()
-
   const state = (): UatState => {
     const id = currentId()
-    return { link, tag, error, accountId: id, accounts: accounts(), config: store.getConfig(id), events: eventsFor(id), logs }
+    const st = multi.statusFor(id)
+    return {
+      link: st.link as UatLink,
+      tag: st.tag,
+      error: st.error,
+      accountId: id,
+      accounts: accounts(),
+      config: store.getConfig(id),
+      events: eventsFor(id),
+      logs: logsFor(id)
+    }
   }
 
-  const push = (): void => {
+  const send = (): void => {
     getWindow()?.webContents.send(UAT.event, state())
   }
+  const sendIfSelected = (id: string): void => {
+    if (id === currentId()) send()
+  }
 
-  driver.on('log', (l) => {
-    logs = [{ level: l.level, text: l.text, at: l.at }, ...logs].slice(0, MAX_LOGS)
-    push()
-  })
-  driver.on('activity', (e) => {
-    const id = currentId()
-    if (id) feed.set(id, [e, ...eventsFor(id)].slice(0, MAX_EVENTS))
-    push()
-  })
+  const createDriver = (id: string): DriverLike => {
+    const driver = new (UserActivityDriver as unknown as { new (): DriverLike })()
+    driver.on('log', (l) => {
+      logsByAcct.set(id, [{ level: l.level, text: l.text, at: l.at }, ...logsFor(id)].slice(0, MAX_LOGS))
+      sendIfSelected(id)
+    })
+    driver.on('activity', (e) => {
+      feed.set(id, [e, ...eventsFor(id)].slice(0, MAX_EVENTS))
+      sendIfSelected(id)
+      multi.refresh()
+    })
+    return driver
+  }
 
-  const consumer = makeConsumer({
+  const multi = makeMultiConsumer<UatConfig>({
     id: 'useractivity',
     nameKey: 'mod.useractivity.name',
-    getActivity: () => ({ count: eventsFor(currentId()).length, labelKey: 'sbact.events' }),
-    driver,
-    getAccountId: () => currentId(),
-    setAccountId: (id) => {
-      store.setCurrentAccountId(id)
-      applyToDriver()
-    },
-    onStatus: (l, tg, err) => {
-      link = l
-      tag = tg
-      error = err
+    store,
+    createDriver,
+    onAttach: (id, driver) => (driver as DriverLike).setConfig(store.getConfig(id)),
+    onStatus: (id, l, tg, err) => {
       if (l === 'online') flog.info(`compte connecté : ${tg ?? '?'}`)
       else if (l === 'error') flog.error(`erreur : ${err ?? '?'}`)
-      push()
-    }
+      sendIfSelected(id)
+    },
+    getActivity: (id) => ({ count: eventsFor(id).length, labelKey: 'sbact.events' })
   })
+
+  void multi.resumeSaved()
+
+  const applyLive = (id: string | null): void => {
+    const d = multi.driverFor(id) as DriverLike | null
+    if (d) d.setConfig(store.getConfig(id))
+  }
 
   ipcMain.handle(UAT.getState, (): UatState => state())
   ipcMain.handle(UAT.setAccount, (_e, id: string | null): UatState => {
-    consumer.setAccount(id || null)
+    store.setCurrentAccountId(id || null)
+    send()
     return state()
   })
   ipcMain.handle(UAT.setConfig, (_e, patch: Partial<UatConfig>): UatState => {
     store.patchConfig(currentId(), patch || {})
-    applyToDriver()
+    applyLive(currentId())
     return state()
   })
   ipcMain.handle(UAT.connect, async (): Promise<UatState> => {
-    await consumer.connect()
+    await multi.setEnabledFor(currentId(), true)
     return state()
   })
   ipcMain.handle(UAT.disconnect, (): UatState => {
-    consumer.disconnect()
+    void multi.setEnabledFor(currentId(), false)
     return state()
   })
   ipcMain.handle(UAT.addTarget, (_e, userId: string): UatState => {
@@ -156,7 +158,7 @@ export function setupUserActivity(getWindow: () => BrowserWindow | null): () => 
     const cfg = store.getConfig(currentId())
     if (/^\d{5,25}$/.test(id) && !cfg.targets.includes(id)) {
       store.patchConfig(currentId(), { targets: [...cfg.targets, id] })
-      applyToDriver()
+      applyLive(currentId())
     }
     return state()
   })
@@ -164,25 +166,33 @@ export function setupUserActivity(getWindow: () => BrowserWindow | null): () => 
     const id = String(userId || '').trim()
     const cfg = store.getConfig(currentId())
     store.patchConfig(currentId(), { targets: cfg.targets.filter((t) => t !== id) })
-    applyToDriver()
+    applyLive(currentId())
     return state()
   })
-  ipcMain.handle(UAT.test, async () => driver.test())
+  ipcMain.handle(UAT.test, async () => {
+    const live = multi.driverFor(currentId()) as DriverLike | null
+    if (live) return live.test()
+    const d = new (UserActivityDriver as unknown as { new (): DriverLike })()
+    d.setConfig(store.getConfig(currentId()))
+    return d.test()
+  })
   ipcMain.handle(UAT.clearFeed, (): UatState => {
     const id = currentId()
     if (id) feed.set(id, [])
+    send()
     return state()
   })
   ipcMain.handle(UAT.clearLog, (): UatState => {
-    logs = []
+    logsByAcct.set(currentId() ?? '', [])
+    send()
     return state()
   })
 
-  flog.info('module User Activity Tracker prêt (config par compte)')
+  flog.info('module User Activity Tracker prêt (multi-comptes)')
 
   return () => {
     try {
-      consumer.dispose()
+      multi.dispose()
     } catch {
       /* noop */
     }

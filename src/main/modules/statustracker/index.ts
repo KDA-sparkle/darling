@@ -2,7 +2,7 @@ import { BrowserWindow, ipcMain } from 'electron'
 import { ST, type StAccountRef, type StConfig, type StEvent, type StLink, type StState } from '@shared/statustracker'
 import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
-import { makeConsumer } from '../../selfbot/consumer'
+import { makeMultiConsumer } from '../../selfbot/multiConsumer'
 import { createPerAccountStore } from '../../selfbot/perAccountStore'
 import StatusTrackerDriver from './track.js'
 
@@ -53,88 +53,90 @@ export function setupStatusTracker(getWindow: () => BrowserWindow | null): () =>
     sanitize
   })
 
+  // Per account, in memory (reset on restart): event feed + logs.
   const feed = new Map<string, StEvent[]>()
-  const eventsFor = (id: string | null): StEvent[] => {
-    if (!id) return []
-    let e = feed.get(id)
-    if (!e) {
-      e = []
-      feed.set(id, e)
-    }
-    return e
-  }
-
-  const driver = new (StatusTrackerDriver as unknown as { new (): DriverLike })()
-
-  let link: StLink = 'offline'
-  let tag: string | null = null
-  let error: string | null = null
-  let logs: StState['logs'] = []
+  const eventsFor = (id: string | null): StEvent[] => (id ? feed.get(id) ?? [] : [])
+  const logsByAcct = new Map<string, StState['logs']>()
+  const logsFor = (id: string | null): StState['logs'] => (id ? logsByAcct.get(id) ?? [] : [])
 
   const currentId = (): string | null => store.getCurrentAccountId()
   const accounts = (): StAccountRef[] =>
     listEntries().map((e) => ({ id: e.id, label: e.label, username: e.username }))
 
-  const applyToDriver = (): void => {
-    driver.setConfig(store.getConfig(currentId()))
-  }
-  applyToDriver()
-
   const state = (): StState => {
     const id = currentId()
-    return { link, tag, error, accountId: id, accounts: accounts(), config: store.getConfig(id), events: eventsFor(id), logs }
+    const st = multi.statusFor(id)
+    return {
+      link: st.link as StLink,
+      tag: st.tag,
+      error: st.error,
+      accountId: id,
+      accounts: accounts(),
+      config: store.getConfig(id),
+      events: eventsFor(id),
+      logs: logsFor(id)
+    }
   }
 
-  const push = (): void => {
+  const send = (): void => {
     getWindow()?.webContents.send(ST.event, state())
   }
+  const sendIfSelected = (id: string): void => {
+    if (id === currentId()) send()
+  }
 
-  driver.on('log', (l) => {
-    logs = [{ level: l.level, text: l.text, at: l.at }, ...logs].slice(0, MAX_LOGS)
-    push()
-  })
-  driver.on('event', (e) => {
-    const id = currentId()
-    if (id) feed.set(id, [e, ...eventsFor(id)].slice(0, MAX_EVENTS))
-    push()
-  })
+  const createDriver = (id: string): DriverLike => {
+    const driver = new (StatusTrackerDriver as unknown as { new (): DriverLike })()
+    driver.on('log', (l) => {
+      logsByAcct.set(id, [{ level: l.level, text: l.text, at: l.at }, ...logsFor(id)].slice(0, MAX_LOGS))
+      sendIfSelected(id)
+    })
+    driver.on('event', (e) => {
+      feed.set(id, [e, ...eventsFor(id)].slice(0, MAX_EVENTS))
+      sendIfSelected(id)
+      multi.refresh()
+    })
+    return driver
+  }
 
-  const consumer = makeConsumer({
+  const multi = makeMultiConsumer<StConfig>({
     id: 'statustracker',
     nameKey: 'mod.statustracker.name',
-    getActivity: () => ({ count: eventsFor(currentId()).length, labelKey: 'sbact.events' }),
-    driver,
-    getAccountId: () => currentId(),
-    setAccountId: (id) => {
-      store.setCurrentAccountId(id)
-      applyToDriver()
-    },
-    onStatus: (l, tg, err) => {
-      link = l
-      tag = tg
-      error = err
+    store,
+    createDriver,
+    onAttach: (id, driver) => (driver as DriverLike).setConfig(store.getConfig(id)),
+    onStatus: (id, l, tg, err) => {
       if (l === 'online') flog.info(`compte connecté : ${tg ?? '?'}`)
       else if (l === 'error') flog.error(`erreur : ${err ?? '?'}`)
-      push()
-    }
+      sendIfSelected(id)
+    },
+    getActivity: (id) => ({ count: eventsFor(id).length, labelKey: 'sbact.events' })
   })
+
+  void multi.resumeSaved()
+
+  const applyLive = (id: string | null): void => {
+    const d = multi.driverFor(id) as DriverLike | null
+    if (d) d.setConfig(store.getConfig(id))
+  }
 
   ipcMain.handle(ST.getState, (): StState => state())
   ipcMain.handle(ST.setAccount, (_e, id: string | null): StState => {
-    consumer.setAccount(id || null)
+    store.setCurrentAccountId(id || null)
+    send()
     return state()
   })
   ipcMain.handle(ST.setConfig, (_e, patch: Partial<StConfig>): StState => {
     store.patchConfig(currentId(), patch || {})
-    applyToDriver()
+    applyLive(currentId())
     return state()
   })
   ipcMain.handle(ST.connect, async (): Promise<StState> => {
-    await consumer.connect()
+    await multi.setEnabledFor(currentId(), true)
     return state()
   })
   ipcMain.handle(ST.disconnect, (): StState => {
-    consumer.disconnect()
+    void multi.setEnabledFor(currentId(), false)
     return state()
   })
   ipcMain.handle(ST.addTarget, (_e, userId: string): StState => {
@@ -142,7 +144,7 @@ export function setupStatusTracker(getWindow: () => BrowserWindow | null): () =>
     const cfg = store.getConfig(currentId())
     if (/^\d{5,25}$/.test(id) && !cfg.targets.includes(id)) {
       store.patchConfig(currentId(), { targets: [...cfg.targets, id] })
-      applyToDriver()
+      applyLive(currentId())
     }
     return state()
   })
@@ -150,20 +152,27 @@ export function setupStatusTracker(getWindow: () => BrowserWindow | null): () =>
     const id = String(userId || '').trim()
     const cfg = store.getConfig(currentId())
     store.patchConfig(currentId(), { targets: cfg.targets.filter((t) => t !== id) })
-    applyToDriver()
+    applyLive(currentId())
     return state()
   })
-  ipcMain.handle(ST.test, async () => driver.test())
+  ipcMain.handle(ST.test, async () => {
+    const live = multi.driverFor(currentId()) as DriverLike | null
+    if (live) return live.test()
+    const d = new (StatusTrackerDriver as unknown as { new (): DriverLike })()
+    d.setConfig(store.getConfig(currentId()))
+    return d.test()
+  })
   ipcMain.handle(ST.clearLog, (): StState => {
-    logs = []
+    logsByAcct.set(currentId() ?? '', [])
+    send()
     return state()
   })
 
-  flog.info('module Status Tracker prêt (config par compte)')
+  flog.info('module Status Tracker prêt (multi-comptes)')
 
   return () => {
     try {
-      consumer.dispose()
+      multi.dispose()
     } catch {
       /* noop */
     }

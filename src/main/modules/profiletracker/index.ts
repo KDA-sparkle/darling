@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { PT, type PtAccountRef, type PtChange, type PtConfig, type PtLink, type PtState } from '@shared/profiletracker'
 import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
-import { makeConsumer } from '../../selfbot/consumer'
+import { makeMultiConsumer } from '../../selfbot/multiConsumer'
 import { createPerAccountStore } from '../../selfbot/perAccountStore'
 import ProfileTrackerDriver from './watch.js'
 
@@ -59,47 +59,43 @@ export function setupProfileTracker(getWindow: () => BrowserWindow | null): () =
     sanitize
   })
 
+  // Per account, in memory (reset on restart): change feed + logs.
   const feed = new Map<string, PtChange[]>()
-  const changesFor = (id: string | null): PtChange[] => {
-    if (!id) return []
-    let c = feed.get(id)
-    if (!c) {
-      c = []
-      feed.set(id, c)
-    }
-    return c
-  }
-
-  const driver = new (ProfileTrackerDriver as unknown as { new (): DriverLike })()
-
-  let link: PtLink = 'offline'
-  let tag: string | null = null
-  let error: string | null = null
-  let logs: PtState['logs'] = []
+  const changesFor = (id: string | null): PtChange[] => (id ? feed.get(id) ?? [] : [])
+  const logsByAcct = new Map<string, PtState['logs']>()
+  const logsFor = (id: string | null): PtState['logs'] => (id ? logsByAcct.get(id) ?? [] : [])
 
   const currentId = (): string | null => store.getCurrentAccountId()
   const accounts = (): PtAccountRef[] =>
     listEntries().map((e) => ({ id: e.id, label: e.label, username: e.username }))
 
-  const applyToDriver = (): void => {
-    driver.setConfig(store.getConfig(currentId()))
-  }
-  applyToDriver()
-
   const state = (): PtState => {
     const id = currentId()
-    return { link, tag, error, accountId: id, accounts: accounts(), config: store.getConfig(id), changes: changesFor(id), logs }
+    const st = multi.statusFor(id)
+    return {
+      link: st.link as PtLink,
+      tag: st.tag,
+      error: st.error,
+      accountId: id,
+      accounts: accounts(),
+      config: store.getConfig(id),
+      changes: changesFor(id),
+      logs: logsFor(id)
+    }
   }
 
-  const push = (): void => {
+  const send = (): void => {
     getWindow()?.webContents.send(PT.event, state())
   }
-  const pushLog = (level: string, text: string): void => {
-    logs = [{ level, text, at: Date.now() }, ...logs].slice(0, MAX_LOGS)
-    push()
+  const sendIfSelected = (id: string): void => {
+    if (id === currentId()) send()
+  }
+  const addLog = (id: string, level: string, text: string): void => {
+    logsByAcct.set(id, [{ level, text, at: Date.now() }, ...logsFor(id)].slice(0, MAX_LOGS))
+    sendIfSelected(id)
   }
 
-  const saveImage = async (url: string | null, userId: string, kind: string): Promise<void> => {
+  const saveImage = async (url: string | null, userId: string, kind: string, id: string): Promise<void> => {
     if (!url) return
     try {
       const res = await fetch(url)
@@ -110,66 +106,72 @@ export function setupProfileTracker(getWindow: () => BrowserWindow | null): () =
       const stamp = new Date().toISOString().replace(/[:.]/g, '-')
       writeFileSync(join(avatarsDir, `${userId}_${kind}_${stamp}.${ext}`), buf)
     } catch (err) {
-      pushLog('error', `sauvegarde image : ${(err as Error).message}`)
+      addLog(id, 'error', `sauvegarde image : ${(err as Error).message}`)
     }
   }
 
-  driver.on('log', (l) => {
-    logs = [{ level: l.level, text: l.text, at: l.at }, ...logs].slice(0, MAX_LOGS)
-    push()
-  })
-  driver.on('change', (c) => {
-    const change: PtChange = {
-      id: `${c.userId}_${Date.now()}`,
-      userId: c.userId,
-      userName: c.userName,
-      oldUrl: c.oldUrl,
-      newUrl: c.newUrl,
-      at: Date.now()
-    }
-    const id = currentId()
-    if (id) feed.set(id, [change, ...changesFor(id)].slice(0, MAX_CHANGES))
-    push()
-    void saveImage(c.oldUrl, c.userId, 'ancien')
-    void saveImage(c.newUrl, c.userId, 'nouveau')
-  })
+  const createDriver = (id: string): DriverLike => {
+    const driver = new (ProfileTrackerDriver as unknown as { new (): DriverLike })()
+    driver.on('log', (l) => {
+      logsByAcct.set(id, [{ level: l.level, text: l.text, at: l.at }, ...logsFor(id)].slice(0, MAX_LOGS))
+      sendIfSelected(id)
+    })
+    driver.on('change', (c) => {
+      const change: PtChange = {
+        id: `${c.userId}_${Date.now()}`,
+        userId: c.userId,
+        userName: c.userName,
+        oldUrl: c.oldUrl,
+        newUrl: c.newUrl,
+        at: Date.now()
+      }
+      feed.set(id, [change, ...changesFor(id)].slice(0, MAX_CHANGES))
+      sendIfSelected(id)
+      multi.refresh()
+      void saveImage(c.oldUrl, c.userId, 'ancien', id)
+      void saveImage(c.newUrl, c.userId, 'nouveau', id)
+    })
+    return driver
+  }
 
-  const consumer = makeConsumer({
+  const multi = makeMultiConsumer<PtConfig>({
     id: 'profiletracker',
     nameKey: 'mod.profiletracker.name',
-    getActivity: () => ({ count: changesFor(currentId()).length, labelKey: 'sbact.changes' }),
-    driver,
-    getAccountId: () => currentId(),
-    setAccountId: (id) => {
-      store.setCurrentAccountId(id)
-      applyToDriver()
-    },
-    onStatus: (l, tg, err) => {
-      link = l
-      tag = tg
-      error = err
+    store,
+    createDriver,
+    onAttach: (id, driver) => (driver as DriverLike).setConfig(store.getConfig(id)),
+    onStatus: (id, l, tg, err) => {
       if (l === 'online') flog.info(`compte connecté : ${tg ?? '?'}`)
       else if (l === 'error') flog.error(`erreur : ${err ?? '?'}`)
-      push()
-    }
+      sendIfSelected(id)
+    },
+    getActivity: (id) => ({ count: changesFor(id).length, labelKey: 'sbact.changes' })
   })
+
+  void multi.resumeSaved()
+
+  const applyLive = (id: string | null): void => {
+    const d = multi.driverFor(id) as DriverLike | null
+    if (d) d.setConfig(store.getConfig(id))
+  }
 
   ipcMain.handle(PT.getState, (): PtState => state())
   ipcMain.handle(PT.setAccount, (_e, id: string | null): PtState => {
-    consumer.setAccount(id || null)
+    store.setCurrentAccountId(id || null)
+    send()
     return state()
   })
   ipcMain.handle(PT.setConfig, (_e, patch: Partial<PtConfig>): PtState => {
     store.patchConfig(currentId(), patch || {})
-    applyToDriver()
+    applyLive(currentId())
     return state()
   })
   ipcMain.handle(PT.connect, async (): Promise<PtState> => {
-    await consumer.connect()
+    await multi.setEnabledFor(currentId(), true)
     return state()
   })
   ipcMain.handle(PT.disconnect, (): PtState => {
-    consumer.disconnect()
+    void multi.setEnabledFor(currentId(), false)
     return state()
   })
   ipcMain.handle(PT.addTarget, (_e, userId: string): PtState => {
@@ -177,7 +179,7 @@ export function setupProfileTracker(getWindow: () => BrowserWindow | null): () =
     const cfg = store.getConfig(currentId())
     if (/^\d{5,25}$/.test(id) && !cfg.targets.includes(id)) {
       store.patchConfig(currentId(), { targets: [...cfg.targets, id] })
-      applyToDriver()
+      applyLive(currentId())
     }
     return state()
   })
@@ -185,7 +187,7 @@ export function setupProfileTracker(getWindow: () => BrowserWindow | null): () =
     const id = String(userId || '').trim()
     const cfg = store.getConfig(currentId())
     store.patchConfig(currentId(), { targets: cfg.targets.filter((t) => t !== id) })
-    applyToDriver()
+    applyLive(currentId())
     return state()
   })
   ipcMain.handle(PT.reveal, (): { ok: boolean } => {
@@ -196,15 +198,16 @@ export function setupProfileTracker(getWindow: () => BrowserWindow | null): () =
     return { ok: false }
   })
   ipcMain.handle(PT.clearLog, (): PtState => {
-    logs = []
+    logsByAcct.set(currentId() ?? '', [])
+    send()
     return state()
   })
 
-  flog.info('module Profile Tracker prêt (config par compte)')
+  flog.info('module Profile Tracker prêt (multi-comptes)')
 
   return () => {
     try {
-      consumer.dispose()
+      multi.dispose()
     } catch {
       /* noop */
     }

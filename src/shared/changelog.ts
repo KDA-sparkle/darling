@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.25.0',
+    date: '2026-12-14',
+    items: [
+      { kind: 'feat', fr: 'Multi-comptes (suite) : les suivis Activité de serveur, Activité d’utilisateur, Statuts et Photos de profil tournent maintenant sur plusieurs comptes en même temps. Chaque compte garde son propre flux, ses réglages, ses cibles et ses compteurs, et reprend tout seul au démarrage.', en: 'Multi-account (continued): the Server Activity, User Activity, Status and Profile trackers now run on several accounts at the same time. Each account keeps its own feed, settings, targets and counters, and auto-resumes on startup.' }
+    ]
+  },
+  {
     version: '1.24.0',
     date: '2026-12-14',
     items: [
