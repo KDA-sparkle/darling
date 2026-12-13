@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.24.0',
+    date: '2026-12-14',
+    items: [
+      { kind: 'feat', fr: 'Multi-comptes (suite) : les journaux Messages de serveur, Réactions, Ghost Pings et MP tournent maintenant sur plusieurs comptes EN MÊME TEMPS. Chaque compte garde son propre webhook, ses réglages, son flux et ses compteurs, et reprend tout seul au démarrage de l’app.', en: 'Multi-account (continued): the Server Message, Reaction, Ghost Ping and DM loggers now run on several accounts AT THE SAME TIME. Each account keeps its own webhook, settings, feed and counters, and auto-resumes when the app starts.' }
+    ]
+  },
+  {
     version: '1.23.0',
     date: '2026-12-13',
     items: [

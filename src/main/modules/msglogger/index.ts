@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { ML, type MlAccountRef, type MlConfig, type MlLink, type MlServer, type MlState } from '@shared/msglogger'
 import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
-import { makeConsumer } from '../../selfbot/consumer'
+import { makeMultiConsumer } from '../../selfbot/multiConsumer'
 import { createPerAccountStore } from '../../selfbot/perAccountStore'
 import MsgLoggerDriver from './srvlog.js'
 
@@ -95,6 +95,7 @@ interface DriverLike {
   setConfig(patch: Partial<MlConfig>): void
   setServers(ids: string[]): void
   resolveGuild(id: string): { id: string; name: string } | null
+  postWebhook(p: unknown): Promise<{ ok: boolean; error?: string }>
   on(event: 'log', cb: (l: LogEvent) => void): void
   on(event: 'count', cb: () => void): void
 }
@@ -107,96 +108,107 @@ export function setupMsgLogger(getWindow: () => BrowserWindow | null): () => voi
     sanitize
   })
 
-  const driver = new (MsgLoggerDriver as unknown as { new (): DriverLike })()
-
-  let link: MlLink = 'offline'
-  let tag: string | null = null
-  let error: string | null = null
-  // "logged" is a live counter, kept per account in memory (reset on restart).
+  // Live counters + logs, kept per account in memory (reset on restart).
   const logged = new Map<string, number>()
-  let logs: MlState['logs'] = []
+  const logsByAcct = new Map<string, MlState['logs']>()
+  const logsFor = (id: string | null): MlState['logs'] => (id ? logsByAcct.get(id) ?? [] : [])
 
   const currentId = (): string | null => store.getCurrentAccountId()
   const accounts = (): MlAccountRef[] =>
     listEntries().map((e) => ({ id: e.id, label: e.label, username: e.username }))
 
-  // Push the current account's config + watched servers into the driver.
-  const applyToDriver = (): void => {
-    const s = store.getConfig(currentId())
+  const applyTo = (id: string, driver: DriverLike): void => {
+    const s = store.getConfig(id)
     driver.setConfig(s.config)
     driver.setServers(s.servers.map((x) => x.id))
   }
-  applyToDriver()
 
   const state = (): MlState => {
     const id = currentId()
     const s = store.getConfig(id)
+    const st = multi.statusFor(id)
     return {
-      link,
-      tag,
-      error,
+      link: st.link as MlLink,
+      tag: st.tag,
+      error: st.error,
       accountId: id,
       accounts: accounts(),
       config: s.config,
       servers: s.servers,
       logged: id ? logged.get(id) ?? 0 : 0,
-      logs
+      logs: logsFor(id)
     }
   }
 
-  const push = (): void => {
+  const send = (): void => {
     getWindow()?.webContents.send(ML.event, state())
   }
+  const sendIfSelected = (id: string): void => {
+    if (id === currentId()) send()
+  }
 
-  driver.on('log', (l) => {
-    logs = [{ ...l }, ...logs].slice(0, MAX_LOGS) // keeps the message link ids sent by the driver
-    push()
-  })
-  driver.on('count', () => {
-    const id = currentId()
-    if (id) logged.set(id, (logged.get(id) ?? 0) + 1)
-    push()
-  })
+  // One driver per account (Phase 3), listeners keyed by account id.
+  const createDriver = (id: string): DriverLike => {
+    const driver = new (MsgLoggerDriver as unknown as { new (): DriverLike })()
+    driver.on('log', (l) => {
+      logsByAcct.set(id, [{ ...l }, ...logsFor(id)].slice(0, MAX_LOGS))
+      sendIfSelected(id)
+    })
+    driver.on('count', () => {
+      logged.set(id, (logged.get(id) ?? 0) + 1)
+      sendIfSelected(id)
+      multi.refresh()
+    })
+    return driver
+  }
 
-  const consumer = makeConsumer({
+  const multi = makeMultiConsumer<Stored>({
     id: 'msglogger',
     nameKey: 'mod.msglogger.name',
-    getActivity: () => ({ count: logged.get(currentId() ?? '') ?? 0, labelKey: 'sbact.logged' }),
-    driver,
-    getAccountId: () => currentId(),
-    setAccountId: (id) => {
-      store.setCurrentAccountId(id)
-      applyToDriver()
-    },
-    onStatus: (l, tg, err) => {
-      link = l
-      tag = tg
-      error = err
+    store,
+    createDriver,
+    onAttach: (id, driver) => applyTo(id, driver as DriverLike),
+    onStatus: (id, l, tg, err) => {
       if (l === 'online') flog.info(`compte connecté : ${tg ?? '?'}`)
       else if (l === 'error') flog.error(`erreur : ${err ?? '?'}`)
-      push()
-    }
+      sendIfSelected(id)
+    },
+    getActivity: (id) => ({ count: logged.get(id) ?? 0, labelKey: 'sbact.logged' })
   })
+
+  void multi.resumeSaved()
+
+  // A throwaway driver (no shared client) to post the webhook test / resolve a
+  // guild name when the selected account is not currently running.
+  const utilDriver = (): DriverLike => {
+    const live = multi.driverFor(currentId()) as DriverLike | null
+    if (live) return live
+    const d = new (MsgLoggerDriver as unknown as { new (): DriverLike })()
+    applyTo(currentId() ?? '', d)
+    return d
+  }
 
   ipcMain.handle(ML.getState, (): MlState => state())
   ipcMain.handle(ML.setAccount, (_e, id: string | null): MlState => {
-    consumer.setAccount(id || null)
+    store.setCurrentAccountId(id || null)
+    send()
     return state()
   })
   ipcMain.handle(ML.setConfig, (_e, patch: Partial<MlConfig>): MlState => {
     const id = currentId()
     const s = store.getConfig(id)
     store.setConfig(id, { ...s, config: { ...s.config, ...(patch || {}) } })
-    applyToDriver()
-    push()
+    const d = multi.driverFor(id) as DriverLike | null
+    if (d) applyTo(id as string, d)
+    send()
     return state()
   })
   ipcMain.handle(ML.connect, async (): Promise<MlState> => {
-    await consumer.connect()
+    await multi.setEnabledFor(currentId(), true)
     return state()
   })
   ipcMain.handle(ML.disconnect, (): MlState => {
-    consumer.disconnect()
+    void multi.setEnabledFor(currentId(), false)
     return state()
   })
   ipcMain.handle(ML.addServer, (_e, serverId: string): MlState => {
@@ -204,9 +216,10 @@ export function setupMsgLogger(getWindow: () => BrowserWindow | null): () => voi
     const id = currentId()
     const s = store.getConfig(id)
     if (/^\d{5,25}$/.test(gid) && !s.servers.some((x) => x.id === gid)) {
-      const resolved = driver.resolveGuild(gid)
+      const live = multi.driverFor(id) as DriverLike | null
+      const resolved = live ? live.resolveGuild(gid) : null
       store.setConfig(id, { ...s, servers: [...s.servers, { id: gid, name: resolved ? resolved.name : gid }] })
-      applyToDriver()
+      if (live) applyTo(id as string, live)
     }
     return state()
   })
@@ -215,26 +228,27 @@ export function setupMsgLogger(getWindow: () => BrowserWindow | null): () => voi
     const id = currentId()
     const s = store.getConfig(id)
     store.setConfig(id, { ...s, servers: s.servers.filter((x) => x.id !== gid) })
-    applyToDriver()
+    const live = multi.driverFor(id) as DriverLike | null
+    if (live) applyTo(id as string, live)
     return state()
   })
   ipcMain.handle(ML.test, async () => {
-    const d = driver as unknown as { postWebhook: (p: unknown) => Promise<{ ok: boolean; error?: string }> }
-    return d.postWebhook({
+    return utilDriver().postWebhook({
       username: 'Server Message Logger',
       embeds: [{ title: 'Test Server Message Logger', description: 'Ceci est un test.', color: 0x8b5cf6 }]
     })
   })
   ipcMain.handle(ML.clearLog, (): MlState => {
-    logs = []
+    logsByAcct.set(currentId() ?? '', [])
+    send()
     return state()
   })
 
-  flog.info('module Server Message Logger prêt (config par compte)')
+  flog.info('module Server Message Logger prêt (multi-comptes)')
 
   return () => {
     try {
-      consumer.dispose()
+      multi.dispose()
     } catch {
       /* noop */
     }

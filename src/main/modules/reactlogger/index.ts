@@ -2,7 +2,7 @@ import { BrowserWindow, ipcMain } from 'electron'
 import { RL, type RlAccountRef, type RlConfig, type RlEvent, type RlLink, type RlState } from '@shared/reactlogger'
 import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
-import { makeConsumer } from '../../selfbot/consumer'
+import { makeMultiConsumer } from '../../selfbot/multiConsumer'
 import { createPerAccountStore } from '../../selfbot/perAccountStore'
 import ReactionLoggerDriver from './react.js'
 
@@ -47,97 +47,98 @@ interface DriverLike {
 }
 
 export function setupReactLogger(getWindow: () => BrowserWindow | null): () => void {
-  // Per-account config (hub rework, Option B).
+  // Per-account config (hub rework). Phase 3: each account logs reactions at the
+  // same time, with its own config and feed.
   const store = createPerAccountStore<RlConfig>({
     module: 'reactlogger',
     defaults: { ...DEFAULT_CONFIG },
     sanitize
   })
 
-  const driver = new (ReactionLoggerDriver as unknown as { new (): DriverLike })()
-
-  let link: RlLink = 'offline'
-  let tag: string | null = null
-  let error: string | null = null
-  // Live reaction feed, kept per account in memory (reset on restart).
+  // Live feed + logs, kept per account in memory (reset on restart).
   const feed = new Map<string, RlEvent[]>()
-  let logs: RlState['logs'] = []
+  const logsByAcct = new Map<string, RlState['logs']>()
+  const logsFor = (id: string | null): RlState['logs'] => (id ? logsByAcct.get(id) ?? [] : [])
 
   const currentId = (): string | null => store.getCurrentAccountId()
-  const eventsFor = (id: string | null): RlEvent[] => {
-    if (!id) return []
-    let e = feed.get(id)
-    if (!e) {
-      e = []
-      feed.set(id, e)
-    }
-    return e
-  }
+  const eventsFor = (id: string | null): RlEvent[] => (id ? feed.get(id) ?? [] : [])
   const accounts = (): RlAccountRef[] =>
     listEntries().map((e) => ({ id: e.id, label: e.label, username: e.username }))
 
-  const applyToDriver = (): void => {
-    driver.setConfig(store.getConfig(currentId()))
-  }
-  applyToDriver()
-
   const state = (): RlState => {
     const id = currentId()
-    return { link, tag, error, accountId: id, accounts: accounts(), config: store.getConfig(id), events: eventsFor(id), logs }
+    const st = multi.statusFor(id)
+    return {
+      link: st.link as RlLink,
+      tag: st.tag,
+      error: st.error,
+      accountId: id,
+      accounts: accounts(),
+      config: store.getConfig(id),
+      events: eventsFor(id),
+      logs: logsFor(id)
+    }
   }
 
-  const push = (): void => {
+  const send = (): void => {
     getWindow()?.webContents.send(RL.event, state())
   }
+  const sendIfSelected = (id: string): void => {
+    if (id === currentId()) send()
+  }
 
-  driver.on('log', (l) => {
-    logs = [{ level: l.level, text: l.text, at: l.at }, ...logs].slice(0, MAX_LOGS)
-    push()
-  })
-  driver.on('reaction', (e) => {
-    const id = currentId()
-    if (id) feed.set(id, [e, ...eventsFor(id)].slice(0, MAX_EVENTS))
-    push()
-  })
+  const createDriver = (id: string): DriverLike => {
+    const driver = new (ReactionLoggerDriver as unknown as { new (): DriverLike })()
+    driver.on('log', (l) => {
+      logsByAcct.set(id, [{ level: l.level, text: l.text, at: l.at }, ...logsFor(id)].slice(0, MAX_LOGS))
+      sendIfSelected(id)
+    })
+    driver.on('reaction', (e) => {
+      feed.set(id, [e, ...eventsFor(id)].slice(0, MAX_EVENTS))
+      sendIfSelected(id)
+      multi.refresh()
+    })
+    return driver
+  }
 
-  // Shared connection: this feature acquires / releases the account's single
-  // selfbot login through the hub instead of opening its own.
-  const consumer = makeConsumer({
+  const multi = makeMultiConsumer<RlConfig>({
     id: 'reactlogger',
     nameKey: 'mod.reactlogger.name',
-    getActivity: () => ({ count: eventsFor(currentId()).length, labelKey: 'sbact.reactions' }),
-    driver,
-    getAccountId: () => currentId(),
-    setAccountId: (id) => {
-      store.setCurrentAccountId(id)
-      applyToDriver()
-    },
-    onStatus: (l, tg, err) => {
-      link = l
-      tag = tg
-      error = err
+    store,
+    createDriver,
+    onAttach: (id, driver) => (driver as DriverLike).setConfig(store.getConfig(id)),
+    onStatus: (id, l, tg, err) => {
       if (l === 'online') flog.info(`compte connecté : ${tg ?? '?'}`)
       else if (l === 'error') flog.error(`erreur : ${err ?? '?'}`)
-      push()
-    }
+      sendIfSelected(id)
+    },
+    getActivity: (id) => ({ count: eventsFor(id).length, labelKey: 'sbact.reactions' })
   })
+
+  void multi.resumeSaved()
+
+  const applyLive = (id: string | null): void => {
+    const d = multi.driverFor(id) as DriverLike | null
+    if (d) d.setConfig(store.getConfig(id))
+  }
 
   ipcMain.handle(RL.getState, (): RlState => state())
   ipcMain.handle(RL.setAccount, (_e, id: string | null): RlState => {
-    consumer.setAccount(id || null)
+    store.setCurrentAccountId(id || null)
+    send()
     return state()
   })
   ipcMain.handle(RL.setConfig, (_e, patch: Partial<RlConfig>): RlState => {
     store.patchConfig(currentId(), patch || {})
-    applyToDriver()
+    applyLive(currentId())
     return state()
   })
   ipcMain.handle(RL.connect, async (): Promise<RlState> => {
-    await consumer.connect()
+    await multi.setEnabledFor(currentId(), true)
     return state()
   })
   ipcMain.handle(RL.disconnect, (): RlState => {
-    consumer.disconnect()
+    void multi.setEnabledFor(currentId(), false)
     return state()
   })
   ipcMain.handle(RL.addChannel, (_e, channelId: string): RlState => {
@@ -145,7 +146,7 @@ export function setupReactLogger(getWindow: () => BrowserWindow | null): () => v
     const cfg = store.getConfig(currentId())
     if (/^\d{5,25}$/.test(id) && !cfg.channels.includes(id)) {
       store.patchConfig(currentId(), { channels: [...cfg.channels, id] })
-      applyToDriver()
+      applyLive(currentId())
     }
     return state()
   })
@@ -153,25 +154,33 @@ export function setupReactLogger(getWindow: () => BrowserWindow | null): () => v
     const id = String(channelId || '').trim()
     const cfg = store.getConfig(currentId())
     store.patchConfig(currentId(), { channels: cfg.channels.filter((c) => c !== id) })
-    applyToDriver()
+    applyLive(currentId())
     return state()
   })
-  ipcMain.handle(RL.test, async () => driver.test())
+  ipcMain.handle(RL.test, async () => {
+    const live = multi.driverFor(currentId()) as DriverLike | null
+    if (live) return live.test()
+    const d = new (ReactionLoggerDriver as unknown as { new (): DriverLike })()
+    d.setConfig(store.getConfig(currentId()))
+    return d.test()
+  })
   ipcMain.handle(RL.clearFeed, (): RlState => {
     const id = currentId()
     if (id) feed.set(id, [])
+    send()
     return state()
   })
   ipcMain.handle(RL.clearLog, (): RlState => {
-    logs = []
+    logsByAcct.set(currentId() ?? '', [])
+    send()
     return state()
   })
 
-  flog.info('module Reaction Logger prêt (config par compte)')
+  flog.info('module Reaction Logger prêt (multi-comptes)')
 
   return () => {
     try {
-      consumer.dispose()
+      multi.dispose()
     } catch {
       /* noop */
     }

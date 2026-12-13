@@ -2,7 +2,7 @@ import { BrowserWindow, ipcMain } from 'electron'
 import { GP, type GpAccountRef, type GpConfig, type GpLink, type GpState } from '@shared/ghostping'
 import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
-import { makeConsumer } from '../../selfbot/consumer'
+import { makeMultiConsumer } from '../../selfbot/multiConsumer'
 import { createPerAccountStore } from '../../selfbot/perAccountStore'
 import GhostPingDriver from './ghost.js'
 
@@ -33,120 +33,112 @@ interface DriverLike {
 }
 
 export function setupGhostPing(getWindow: () => BrowserWindow | null): () => void {
-  // Per-account config (hub rework, Option B): each account keeps its own
-  // Ghost Ping Logger settings (webhook included) and its own counter.
+  // Per-account config (hub rework). Phase 3: each account logs ghost pings at
+  // the same time, with its own settings, counter and log.
   const store = createPerAccountStore<GpConfig>({
     module: 'ghostping',
     defaults: { ...DEFAULT_CONFIG }
   })
 
-  // Counters, kept per account in memory (reset on restart).
+  // Counters + logs, kept per account in memory (reset on restart).
   const counts = new Map<string, number>()
-
-  const driver = new (GhostPingDriver as unknown as { new (): DriverLike })()
-
-  let link: GpLink = 'offline'
-  let tag: string | null = null
-  let error: string | null = null
-  let logs: GpState['logs'] = []
+  const logsByAcct = new Map<string, GpState['logs']>()
+  const logsFor = (id: string | null): GpState['logs'] => (id ? logsByAcct.get(id) ?? [] : [])
 
   const currentId = (): string | null => store.getCurrentAccountId()
-
-  // Push the current account's full config into the driver.
-  const applyToDriver = (): void => {
-    driver.setConfig(store.getConfig(currentId()))
-  }
-  applyToDriver()
-
   const accounts = (): GpAccountRef[] =>
     listEntries().map((e) => ({ id: e.id, label: e.label, username: e.username }))
 
   const state = (): GpState => {
     const id = currentId()
+    const st = multi.statusFor(id)
     return {
-      link,
-      tag,
-      error,
+      link: st.link as GpLink,
+      tag: st.tag,
+      error: st.error,
       accountId: id,
       accounts: accounts(),
       config: store.getConfig(id),
       caught: id ? (counts.get(id) ?? 0) : 0,
-      logs
+      logs: logsFor(id)
     }
   }
 
-  const push = (): void => {
+  const send = (): void => {
     getWindow()?.webContents.send(GP.event, state())
   }
+  const sendIfSelected = (id: string): void => {
+    if (id === currentId()) send()
+  }
 
-  driver.on('log', (l) => {
-    logs = [{ ...l }, ...logs].slice(0, MAX_LOGS) // keeps the message link ids sent by the driver
-    push()
-  })
-  driver.on('count', () => {
-    const id = currentId()
-    if (id) counts.set(id, (counts.get(id) ?? 0) + 1)
-    push()
-  })
+  const createDriver = (id: string): DriverLike => {
+    const driver = new (GhostPingDriver as unknown as { new (): DriverLike })()
+    driver.on('log', (l) => {
+      logsByAcct.set(id, [{ ...l }, ...logsFor(id)].slice(0, MAX_LOGS))
+      sendIfSelected(id)
+    })
+    driver.on('count', () => {
+      counts.set(id, (counts.get(id) ?? 0) + 1)
+      sendIfSelected(id)
+      multi.refresh()
+    })
+    return driver
+  }
 
-  // Shared connection through the hub (one login per account for all features).
-  const consumer = makeConsumer({
+  const multi = makeMultiConsumer<GpConfig>({
     id: 'ghostping',
     nameKey: 'mod.ghostping.name',
-    getActivity: () => ({ count: counts.get(currentId() ?? '') ?? 0, labelKey: 'sbact.ghostpings' }),
-    driver,
-    getAccountId: () => currentId(),
-    setAccountId: (id) => {
-      store.setCurrentAccountId(id)
-      // Load the newly selected account's own settings into the driver.
-      applyToDriver()
-    },
-    onStatus: (l, tg, err) => {
-      link = l
-      tag = tg
-      error = err
+    store,
+    createDriver,
+    onAttach: (id, driver) => (driver as DriverLike).setConfig(store.getConfig(id)),
+    onStatus: (id, l, tg, err) => {
       if (l === 'online') flog.info(`compte connecté : ${tg ?? '?'}`)
       else if (l === 'error') flog.error(`erreur : ${err ?? '?'}`)
-      push()
+      sendIfSelected(id)
     },
-    // No driver-side on/off here: just remember, per account, that the hub
-    // switched this script on or off.
-    onActiveChange: (on) => {
-      store.setEnabled(currentId(), on)
-    }
+    getActivity: (id) => ({ count: counts.get(id) ?? 0, labelKey: 'sbact.ghostpings' })
   })
+
+  void multi.resumeSaved()
 
   ipcMain.handle(GP.getState, (): GpState => state())
   ipcMain.handle(GP.setAccount, (_e, id: string | null): GpState => {
-    consumer.setAccount(id || null)
+    store.setCurrentAccountId(id || null)
+    send()
     return state()
   })
   ipcMain.handle(GP.setConfig, (_e, patch: Partial<GpConfig>): GpState => {
     store.patchConfig(currentId(), patch || {})
-    applyToDriver()
+    const d = multi.driverFor(currentId()) as DriverLike | null
+    if (d) d.setConfig(store.getConfig(currentId()))
     return state()
   })
   ipcMain.handle(GP.connect, async (): Promise<GpState> => {
-    await consumer.connect()
+    await multi.setEnabledFor(currentId(), true)
     return state()
   })
   ipcMain.handle(GP.disconnect, (): GpState => {
-    consumer.disconnect()
+    void multi.setEnabledFor(currentId(), false)
     return state()
   })
   ipcMain.handle(GP.test, async () => {
-    return driver.test()
+    const live = multi.driverFor(currentId()) as DriverLike | null
+    if (live) return live.test()
+    const d = new (GhostPingDriver as unknown as { new (): DriverLike })()
+    d.setConfig(store.getConfig(currentId()))
+    return d.test()
   })
   ipcMain.handle(GP.clearLog, (): GpState => {
-    logs = []
+    logsByAcct.set(currentId() ?? '', [])
+    send()
     return state()
   })
 
-  flog.info('module Ghost Ping Logger prêt (config par compte)')
+  flog.info('module Ghost Ping Logger prêt (multi-comptes)')
 
   return () => {
     try {
-      consumer.dispose()
+      multi.dispose()
     } catch {
       /* noop */
     }
