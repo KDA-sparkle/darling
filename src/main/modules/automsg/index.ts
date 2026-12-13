@@ -1,16 +1,19 @@
 import { app, BrowserWindow, ipcMain } from 'electron'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { AM, type AmAccountRef, type AmLink, type AmNewTask, type AmState, type AmTask } from '@shared/automsg'
 import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
 import { makeConsumer } from '../../selfbot/consumer'
+import { createPerAccountStore } from '../../selfbot/perAccountStore'
 import AutoMsgDriver from './send.js'
 
 const flog = moduleLog('automsg')
 const MAX_LOGS = 60
 const MIN_INTERVAL = 5
+/** Store key for tasks added while no account is selected. */
+const NO_ACCOUNT = '_none'
 
 interface StatusEvent {
   link: AmLink
@@ -30,44 +33,80 @@ interface DriverLike {
   on(event: 'log', cb: (l: LogEvent) => void): void
 }
 
-export function setupAutoMsg(getWindow: () => BrowserWindow | null): () => void {
-  const dir = join(app.getPath('userData'), 'automsg')
-  const file = join(dir, 'config.json')
+/** What is saved for a task (runtime fields like running/sent are not). */
+interface SavedTask {
+  id: string
+  channelId: string
+  message: string
+  intervalSeconds: number
+}
+/** Local stored shape: the shared types have no config object for this module. */
+interface Stored {
+  tasks: SavedTask[]
+}
 
-  let accountId: string | null = null
-  let tasks: AmTask[] = []
+function cleanTasks(arr: unknown): SavedTask[] {
+  if (!Array.isArray(arr)) return []
+  return arr
+    .filter((t) => t && typeof t === 'object')
+    .map((t: Record<string, unknown>) => ({
+      id: String(t.id || randomUUID()),
+      channelId: String(t.channelId ?? '').trim(),
+      message: String(t.message ?? ''),
+      intervalSeconds: Math.max(MIN_INTERVAL, Number(t.intervalSeconds) || MIN_INTERVAL)
+    }))
+}
+
+export function setupAutoMsg(getWindow: () => BrowserWindow | null): () => void {
+  const file = join(app.getPath('userData'), 'automsg', 'config.json')
+
+  // Read the legacy flat file BEFORE the store rewrites it: it kept `tasks`
+  // at the top level, which the store's own migration does not know about.
+  let legacy: { id: string | null; tasks: SavedTask[] } | null = null
   try {
     if (existsSync(file)) {
       const raw = JSON.parse(readFileSync(file, 'utf8'))
-      if (typeof raw.accountId === 'string') accountId = raw.accountId
-      if (Array.isArray(raw.tasks)) {
-        tasks = raw.tasks.map((t: AmTask) => ({
-          id: String(t.id),
-          channelId: String(t.channelId),
-          message: String(t.message),
-          intervalSeconds: Math.max(MIN_INTERVAL, Number(t.intervalSeconds) || MIN_INTERVAL),
-          running: false,
-          sent: 0,
-          error: null
-        }))
+      if (raw && typeof raw === 'object' && !raw.accounts && Array.isArray(raw.tasks)) {
+        legacy = { id: typeof raw.accountId === 'string' ? raw.accountId : null, tasks: cleanTasks(raw.tasks) }
       }
     }
-  } catch (err) {
-    flog.warn(`config illisible : ${(err as Error).message}`)
+  } catch {
+    /* the store logs unreadable configs itself */
+  }
+
+  // Per-account tasks (hub rework, Option B): each account has its own list.
+  const store = createPerAccountStore<Stored>({
+    module: 'automsg',
+    defaults: { tasks: [] },
+    sanitize: (c) => ({ tasks: cleanTasks(c.tasks) })
+  })
+  if (legacy && legacy.tasks.length) {
+    store.setConfig(legacy.id || NO_ACCOUNT, { tasks: legacy.tasks })
+    flog.info('tâches migrées vers le format par compte')
+  }
+
+  const currentId = (): string | null => store.getCurrentAccountId()
+  const keyOf = (id: string | null): string => id || NO_ACCOUNT
+
+  // Live tasks (with running/sent/error), per account, built from the store.
+  const live = new Map<string, AmTask[]>()
+  const tasksFor = (id: string | null): AmTask[] => {
+    const k = keyOf(id)
+    let list = live.get(k)
+    if (!list) {
+      list = store.getConfig(k).tasks.map((t) => ({ ...t, running: false, sent: 0, error: null }))
+      live.set(k, list)
+    }
+    return list
+  }
+  const cur = (): AmTask[] => tasksFor(currentId())
+  const setCur = (list: AmTask[]): void => {
+    live.set(keyOf(currentId()), list)
   }
   const save = (): void => {
-    try {
-      if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
-      const persistTasks = tasks.map((t) => ({
-        id: t.id,
-        channelId: t.channelId,
-        message: t.message,
-        intervalSeconds: t.intervalSeconds
-      }))
-      writeFileSync(file, JSON.stringify({ accountId, tasks: persistTasks }, null, 2), 'utf8')
-    } catch (err) {
-      flog.error(`sauvegarde échouée : ${(err as Error).message}`)
-    }
+    store.setConfig(keyOf(currentId()), {
+      tasks: cur().map((t) => ({ id: t.id, channelId: t.channelId, message: t.message, intervalSeconds: t.intervalSeconds }))
+    })
   }
 
   const driver = new (AutoMsgDriver as unknown as { new (): DriverLike })()
@@ -81,7 +120,7 @@ export function setupAutoMsg(getWindow: () => BrowserWindow | null): () => void 
   const accounts = (): AmAccountRef[] =>
     listEntries().map((e) => ({ id: e.id, label: e.label, username: e.username }))
 
-  const state = (): AmState => ({ link, tag, error, accountId, accounts: accounts(), tasks, logs })
+  const state = (): AmState => ({ link, tag, error, accountId: currentId(), accounts: accounts(), tasks: cur(), logs })
 
   const push = (): void => {
     getWindow()?.webContents.send(AM.event, state())
@@ -91,7 +130,7 @@ export function setupAutoMsg(getWindow: () => BrowserWindow | null): () => void 
   }
 
   const fireTask = async (id: string): Promise<void> => {
-    const t = tasks.find((x) => x.id === id)
+    const t = cur().find((x) => x.id === id)
     if (!t || !t.running) return
     const r = await driver.send(t.channelId, t.message)
     if (r.ok) {
@@ -119,7 +158,7 @@ export function setupAutoMsg(getWindow: () => BrowserWindow | null): () => void 
       clearInterval(h)
       timers.delete(id)
     }
-    const t = tasks.find((x) => x.id === id)
+    const t = cur().find((x) => x.id === id)
     if (t) t.running = false
   }
   const stopAllTimers = (): void => {
@@ -144,10 +183,12 @@ export function setupAutoMsg(getWindow: () => BrowserWindow | null): () => void 
     id: 'automsg',
     nameKey: 'mod.automsg.name',
     driver,
-    getAccountId: () => accountId,
+    getAccountId: () => currentId(),
     setAccountId: (id) => {
-      accountId = id
-      save()
+      // Stop the previous account's tasks before switching: their timers must
+      // never fire on the newly selected account.
+      stopAllTimers()
+      store.setCurrentAccountId(id)
     },
     onStatus: (l, tg, err) => {
       link = l
@@ -174,8 +215,8 @@ export function setupAutoMsg(getWindow: () => BrowserWindow | null): () => void 
     return state()
   })
   ipcMain.handle(AM.addTask, (_e, task: AmNewTask): AmState => {
-    tasks = [
-      ...tasks,
+    setCur([
+      ...cur(),
       {
         id: randomUUID(),
         channelId: String(task.channelId).trim(),
@@ -185,18 +226,18 @@ export function setupAutoMsg(getWindow: () => BrowserWindow | null): () => void 
         sent: 0,
         error: null
       }
-    ]
+    ])
     save()
     return state()
   })
   ipcMain.handle(AM.removeTask, (_e, id: string): AmState => {
     stopTimer(String(id))
-    tasks = tasks.filter((t) => t.id !== String(id))
+    setCur(cur().filter((t) => t.id !== String(id)))
     save()
     return state()
   })
   ipcMain.handle(AM.startTask, (_e, id: string): AmState => {
-    const t = tasks.find((x) => x.id === String(id))
+    const t = cur().find((x) => x.id === String(id))
     if (t && link === 'online') startTimer(t)
     return state()
   })
@@ -213,7 +254,7 @@ export function setupAutoMsg(getWindow: () => BrowserWindow | null): () => void 
     return state()
   })
 
-  flog.info('module Auto Message Sender prêt')
+  flog.info('module Auto Message Sender prêt (config par compte)')
 
   return () => {
     stopAllTimers()

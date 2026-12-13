@@ -1,10 +1,9 @@
-import { app, BrowserWindow, ipcMain } from 'electron'
-import { join } from 'node:path'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { BrowserWindow, ipcMain } from 'electron'
 import { TB, type TbAccountRef, type TbGuild, type TbLink, type TbProgress, type TbState } from '@shared/transferbans'
 import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
 import { makeConsumer } from '../../selfbot/consumer'
+import { createPerAccountStore } from '../../selfbot/perAccountStore'
 import TransferBansDriver from './transfer.js'
 
 const flog = moduleLog('transferbans')
@@ -43,26 +42,11 @@ interface DriverLike {
 }
 
 export function setupTransferBans(getWindow: () => BrowserWindow | null): () => void {
-  const dir = join(app.getPath('userData'), 'transferbans')
-  const file = join(dir, 'config.json')
-
-  let accountId: string | null = null
-  try {
-    if (existsSync(file)) {
-      const raw = JSON.parse(readFileSync(file, 'utf8'))
-      if (typeof raw.accountId === 'string') accountId = raw.accountId
-    }
-  } catch (err) {
-    flog.warn(`config illisible : ${(err as Error).message}`)
-  }
-  const save = (): void => {
-    try {
-      if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
-      writeFileSync(file, JSON.stringify({ accountId }, null, 2), 'utf8')
-    } catch (err) {
-      flog.error(`sauvegarde échouée : ${(err as Error).message}`)
-    }
-  }
+  // Per-account store (hub rework, Option B). This script has no saved
+  // settings of its own: the store only keeps the selected account, in the
+  // same file format as every other module.
+  const store = createPerAccountStore<Record<string, never>>({ module: 'transferbans', defaults: {} })
+  const currentId = (): string | null => store.getCurrentAccountId()
 
   const driver = new (TransferBansDriver as unknown as { new (): DriverLike })()
 
@@ -76,7 +60,7 @@ export function setupTransferBans(getWindow: () => BrowserWindow | null): () => 
   const accounts = (): TbAccountRef[] =>
     listEntries().map((e) => ({ id: e.id, label: e.label, username: e.username }))
 
-  const state = (): TbState => ({ link, tag, error, accountId, accounts: accounts(), guilds, progress, logs })
+  const state = (): TbState => ({ link, tag, error, accountId: currentId(), accounts: accounts(), guilds, progress, logs })
 
   const push = (): void => {
     getWindow()?.webContents.send(TB.event, state())
@@ -108,10 +92,9 @@ export function setupTransferBans(getWindow: () => BrowserWindow | null): () => 
     id: 'transferbans',
     nameKey: 'mod.transferbans.name',
     driver,
-    getAccountId: () => accountId,
+    getAccountId: () => currentId(),
     setAccountId: (id) => {
-      accountId = id
-      save()
+      store.setCurrentAccountId(id)
     },
     onStatus: (l, tg, err) => {
       link = l

@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.7.0',
+    date: '2026-12-13',
+    items: [
+      { kind: 'feat', fr: 'Refonte du hub par compte, suite : Fake Pings, Guild Tag Changer, Simulateur de frappe, Auto Message Sender, Transfert de bans, Get Profile, Global User Search, Bot Checker, Check VC, Emoji Copier et Account Cleaner retiennent maintenant le compte choisi au même format que les autres scripts. Guild Tag Changer et Get Profile gardent leurs réglages par compte, et chaque compte a sa propre liste de messages automatiques. Tes réglages actuels restent sur le compte que tu utilisais.', en: 'Per-account hub rework, continued: Fake Pings, Guild Tag Changer, Typing Simulator, Auto Message Sender, Transfer Bans, Get Profile, Global User Search, Bot Checker, Check VC, Emoji Copier and Account Cleaner now remember the selected account in the same format as the other scripts. Guild Tag Changer and Get Profile keep their settings per account, and each account has its own list of auto messages. Your current settings stay on the account you were using.' }
+    ]
+  },
+  {
     version: '1.6.0',
     date: '2026-12-13',
     items: [

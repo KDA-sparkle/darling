@@ -1,10 +1,9 @@
-import { app, BrowserWindow, ipcMain } from 'electron'
-import { join } from 'node:path'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { BrowserWindow, ipcMain } from 'electron'
 import { CL, clEmptyProgress, type ClAccountRef, type ClLink, type ClLog, type ClProgress, type ClState, type ClTask } from '@shared/cleaner'
 import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
 import { makeConsumer } from '../../selfbot/consumer'
+import { createPerAccountStore } from '../../selfbot/perAccountStore'
 import CleanerDriver from './clean.js'
 
 const flog = moduleLog('cleaner')
@@ -39,26 +38,11 @@ interface DriverLike {
 }
 
 export function setupCleaner(getWindow: () => BrowserWindow | null): () => void {
-  const dir = join(app.getPath('userData'), 'cleaner')
-  const file = join(dir, 'config.json')
-
-  let accountId: string | null = null
-  try {
-    if (existsSync(file)) {
-      const raw = JSON.parse(readFileSync(file, 'utf8'))
-      if (typeof raw.accountId === 'string') accountId = raw.accountId
-    }
-  } catch (err) {
-    flog.warn(`config illisible : ${(err as Error).message}`)
-  }
-  const save = (): void => {
-    try {
-      if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
-      writeFileSync(file, JSON.stringify({ accountId }, null, 2), 'utf8')
-    } catch (err) {
-      flog.error(`sauvegarde échouée : ${(err as Error).message}`)
-    }
-  }
+  // Per-account store (hub rework, Option B). This script has no saved
+  // settings of its own: the store only keeps the selected account, in the
+  // same file format as every other module.
+  const store = createPerAccountStore<Record<string, never>>({ module: 'cleaner', defaults: {} })
+  const currentId = (): string | null => store.getCurrentAccountId()
 
   const driver = new (CleanerDriver as unknown as { new (): DriverLike })()
 
@@ -71,7 +55,7 @@ export function setupCleaner(getWindow: () => BrowserWindow | null): () => void 
   const accounts = (): ClAccountRef[] =>
     listEntries().map((e) => ({ id: e.id, label: e.label, username: e.username }))
 
-  const state = (): ClState => ({ link, tag, error, accountId, accounts: accounts(), progress, logs })
+  const state = (): ClState => ({ link, tag, error, accountId: currentId(), accounts: accounts(), progress, logs })
 
   const push = (): void => {
     getWindow()?.webContents.send(CL.event, state())
@@ -104,10 +88,9 @@ export function setupCleaner(getWindow: () => BrowserWindow | null): () => void 
     id: 'cleaner',
     nameKey: 'mod.cleaner.name',
     driver,
-    getAccountId: () => accountId,
+    getAccountId: () => currentId(),
     setAccountId: (id) => {
-      accountId = id
-      save()
+      store.setCurrentAccountId(id)
     },
     onStatus: (l, tg, err) => {
       link = l

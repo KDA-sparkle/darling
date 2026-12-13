@@ -1,10 +1,9 @@
-import { app, BrowserWindow, ipcMain } from 'electron'
-import { join } from 'node:path'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { BrowserWindow, ipcMain } from 'electron'
 import { GT, type GtAccountRef, type GtConfig, type GtLink, type GtState } from '@shared/guildtag'
 import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
 import { makeConsumer } from '../../selfbot/consumer'
+import { createPerAccountStore } from '../../selfbot/perAccountStore'
 import GuildTagDriver from './tag.js'
 
 const flog = moduleLog('guildtag')
@@ -14,6 +13,15 @@ const DEFAULT_CONFIG: GtConfig = {
   enabled: false,
   intervalSeconds: 3600,
   tags: []
+}
+
+function sanitizeConfig(c: GtConfig): GtConfig {
+  return {
+    ...c,
+    enabled: c.enabled === true,
+    intervalSeconds: Number(c.intervalSeconds) || DEFAULT_CONFIG.intervalSeconds,
+    tags: Array.isArray(c.tags) ? c.tags : []
+  }
 }
 
 interface StatusEvent {
@@ -41,34 +49,26 @@ interface DriverLike {
 }
 
 export function setupGuildTag(getWindow: () => BrowserWindow | null): () => void {
-  const dir = join(app.getPath('userData'), 'guildtag')
-  const file = join(dir, 'config.json')
-
-  let accountId: string | null = null
-  let config: GtConfig = { ...DEFAULT_CONFIG }
-  try {
-    if (existsSync(file)) {
-      const raw = JSON.parse(readFileSync(file, 'utf8'))
-      if (typeof raw.accountId === 'string') accountId = raw.accountId
-      if (raw.config && typeof raw.config === 'object') {
-        config = { ...DEFAULT_CONFIG, ...raw.config }
-        if (!Array.isArray(config.tags)) config.tags = []
-      }
-    }
-  } catch (err) {
-    flog.warn(`config illisible : ${(err as Error).message}`)
+  // Per-account config (hub rework, Option B): each account rotates its own
+  // tags. `config.enabled` stays the source of truth (the driver reads it);
+  // the store's enabled flag mirrors it for the hub.
+  const store = createPerAccountStore<GtConfig>({
+    module: 'guildtag',
+    defaults: { ...DEFAULT_CONFIG, tags: [] },
+    sanitize: sanitizeConfig
+  })
+  for (const id of store.accountIds()) {
+    const on = store.getConfig(id).enabled
+    if (store.getEnabled(id) !== on) store.setEnabled(id, on)
   }
-  const save = (): void => {
-    try {
-      if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
-      writeFileSync(file, JSON.stringify({ accountId, config }, null, 2), 'utf8')
-    } catch (err) {
-      flog.error(`sauvegarde échouée : ${(err as Error).message}`)
-    }
-  }
+  const currentId = (): string | null => store.getCurrentAccountId()
 
   const driver = new (GuildTagDriver as unknown as { new (): DriverLike })()
-  driver.setConfig(config)
+  // Push the current account's config into the driver.
+  const applyToDriver = (): void => {
+    driver.setConfig(store.getConfig(currentId()))
+  }
+  applyToDriver()
 
   let link: GtLink = 'offline'
   let tag: string | null = null
@@ -84,9 +84,9 @@ export function setupGuildTag(getWindow: () => BrowserWindow | null): () => void
     link,
     tag,
     error,
-    accountId,
+    accountId: currentId(),
     accounts: accounts(),
-    config,
+    config: store.getConfig(currentId()),
     running,
     currentIndex,
     logs
@@ -123,10 +123,11 @@ export function setupGuildTag(getWindow: () => BrowserWindow | null): () => void
     id: 'guildtag',
     nameKey: 'mod.guildtag.name',
     driver,
-    getAccountId: () => accountId,
+    getAccountId: () => currentId(),
     setAccountId: (id) => {
-      accountId = id
-      save()
+      store.setCurrentAccountId(id)
+      // Load the newly selected account's own tags into the driver.
+      applyToDriver()
     },
     onStatus: (l, tg, err) => {
       link = l
@@ -139,9 +140,10 @@ export function setupGuildTag(getWindow: () => BrowserWindow | null): () => void
     },
     // Panel toggle on = connect AND rotate the tag; off = stop + disconnect.
     onActiveChange: (on) => {
-      config = { ...config, enabled: on }
-      driver.setConfig(config)
-      save()
+      const id = currentId()
+      store.patchConfig(id, { enabled: on })
+      store.setEnabled(id, on)
+      applyToDriver()
       if (on) driver.start()
       else driver.stop()
       push()
@@ -154,10 +156,10 @@ export function setupGuildTag(getWindow: () => BrowserWindow | null): () => void
     return state()
   })
   ipcMain.handle(GT.setConfig, (_e, patch: Partial<GtConfig>): GtState => {
-    config = { ...config, ...(patch || {}) }
-    if (!Array.isArray(config.tags)) config.tags = []
-    driver.setConfig(config)
-    save()
+    const id = currentId()
+    const next = store.patchConfig(id, patch || {})
+    store.setEnabled(id, next.enabled)
+    applyToDriver()
     return state()
   })
   ipcMain.handle(GT.connect, async (): Promise<GtState> => {
@@ -185,7 +187,7 @@ export function setupGuildTag(getWindow: () => BrowserWindow | null): () => void
     return state()
   })
 
-  flog.info('module Guild Tag Changer prêt')
+  flog.info('module Guild Tag Changer prêt (config par compte)')
 
   return () => {
     try {

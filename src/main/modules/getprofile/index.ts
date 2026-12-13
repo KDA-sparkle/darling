@@ -1,10 +1,11 @@
 import { app, BrowserWindow, ipcMain, shell } from 'electron'
 import { join } from 'node:path'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { PF, type PfAccountRef, type PfConfig, type PfLink, type PfResult, type PfState } from '@shared/getprofile'
 import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
 import { makeConsumer } from '../../selfbot/consumer'
+import { createPerAccountStore } from '../../selfbot/perAccountStore'
 import GetProfileDriver from './profile.js'
 
 const flog = moduleLog('getprofile')
@@ -128,28 +129,21 @@ body{width:${CARD_WIDTH}px;background:#1b1420;color:#f4ecf5}
 
 export function setupGetProfile(getWindow: () => BrowserWindow | null): () => void {
   const dir = join(app.getPath('userData'), 'getprofile')
-  const file = join(dir, 'config.json')
   const outDir = join(dir, 'cards')
 
-  let accountId: string | null = null
-  let config: PfConfig = { ...DEFAULT_CONFIG }
-  try {
-    if (existsSync(file)) {
-      const raw = JSON.parse(readFileSync(file, 'utf8'))
-      if (typeof raw.accountId === 'string') accountId = raw.accountId
-      if (raw.config && typeof raw.config === 'object') config = { ...DEFAULT_CONFIG, ...raw.config }
-    }
-  } catch (err) {
-    flog.warn(`config illisible : ${(err as Error).message}`)
-  }
-  const save = (): void => {
-    try {
-      if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
-      writeFileSync(file, JSON.stringify({ accountId, config }, null, 2), 'utf8')
-    } catch (err) {
-      flog.error(`sauvegarde échouée : ${(err as Error).message}`)
-    }
-  }
+  // Per-account config (hub rework, Option B): each account keeps its own
+  // card display options.
+  const store = createPerAccountStore<PfConfig>({
+    module: 'getprofile',
+    defaults: { ...DEFAULT_CONFIG },
+    sanitize: (c) => ({
+      showBanner: c.showBanner !== false,
+      showBadges: c.showBadges !== false,
+      showBio: c.showBio !== false,
+      showDates: c.showDates !== false
+    })
+  })
+  const currentId = (): string | null => store.getCurrentAccountId()
 
   const driver = new (GetProfileDriver as unknown as { new (): DriverLike })()
 
@@ -167,9 +161,9 @@ export function setupGetProfile(getWindow: () => BrowserWindow | null): () => vo
     link,
     tag,
     error,
-    accountId,
+    accountId: currentId(),
     accounts: accounts(),
-    config,
+    config: store.getConfig(currentId()),
     result,
     rendering,
     logs
@@ -206,7 +200,7 @@ export function setupGetProfile(getWindow: () => BrowserWindow | null): () => vo
         show: false,
         webPreferences: { offscreen: true }
       })
-      const html = buildHtml(p, config)
+      const html = buildHtml(p, store.getConfig(currentId()))
       await win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`)
       await new Promise((r) => setTimeout(r, 1100))
       const height = (await win.webContents.executeJavaScript(
@@ -243,10 +237,9 @@ export function setupGetProfile(getWindow: () => BrowserWindow | null): () => vo
     id: 'getprofile',
     nameKey: 'mod.getprofile.name',
     driver,
-    getAccountId: () => accountId,
+    getAccountId: () => currentId(),
     setAccountId: (id) => {
-      accountId = id
-      save()
+      store.setCurrentAccountId(id)
     },
     onStatus: (l, tg, err) => {
       link = l
@@ -264,8 +257,7 @@ export function setupGetProfile(getWindow: () => BrowserWindow | null): () => vo
     return state()
   })
   ipcMain.handle(PF.setConfig, (_e, patch: Partial<PfConfig>): PfState => {
-    config = { ...config, ...(patch || {}) }
-    save()
+    store.patchConfig(currentId(), patch || {})
     return state()
   })
   ipcMain.handle(PF.connect, async (): Promise<PfState> => {
@@ -303,7 +295,7 @@ export function setupGetProfile(getWindow: () => BrowserWindow | null): () => vo
     return state()
   })
 
-  flog.info('module Get Profile prêt')
+  flog.info('module Get Profile prêt (config par compte)')
 
   return () => {
     try {

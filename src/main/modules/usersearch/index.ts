@@ -1,10 +1,9 @@
-import { app, BrowserWindow, ipcMain } from 'electron'
-import { join } from 'node:path'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { BrowserWindow, ipcMain } from 'electron'
 import { US, type UsAccountRef, type UsLink, type UsResult, type UsState } from '@shared/usersearch'
 import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
 import { makeConsumer } from '../../selfbot/consumer'
+import { createPerAccountStore } from '../../selfbot/perAccountStore'
 import UserSearchDriver from './search.js'
 
 const flog = moduleLog('usersearch')
@@ -30,26 +29,11 @@ interface DriverLike {
 }
 
 export function setupUserSearch(getWindow: () => BrowserWindow | null): () => void {
-  const dir = join(app.getPath('userData'), 'usersearch')
-  const file = join(dir, 'config.json')
-
-  let accountId: string | null = null
-  try {
-    if (existsSync(file)) {
-      const raw = JSON.parse(readFileSync(file, 'utf8'))
-      if (typeof raw.accountId === 'string') accountId = raw.accountId
-    }
-  } catch (err) {
-    flog.warn(`config illisible : ${(err as Error).message}`)
-  }
-  const save = (): void => {
-    try {
-      if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
-      writeFileSync(file, JSON.stringify({ accountId }, null, 2), 'utf8')
-    } catch (err) {
-      flog.error(`sauvegarde échouée : ${(err as Error).message}`)
-    }
-  }
+  // Per-account store (hub rework, Option B). This script has no saved
+  // settings of its own: the store only keeps the selected account, in the
+  // same file format as every other module.
+  const store = createPerAccountStore<Record<string, never>>({ module: 'usersearch', defaults: {} })
+  const currentId = (): string | null => store.getCurrentAccountId()
 
   const driver = new (UserSearchDriver as unknown as { new (): DriverLike })()
 
@@ -63,7 +47,7 @@ export function setupUserSearch(getWindow: () => BrowserWindow | null): () => vo
   const accounts = (): UsAccountRef[] =>
     listEntries().map((e) => ({ id: e.id, label: e.label, username: e.username }))
 
-  const state = (): UsState => ({ link, tag, error, accountId, accounts: accounts(), result, searching, logs })
+  const state = (): UsState => ({ link, tag, error, accountId: currentId(), accounts: accounts(), result, searching, logs })
 
   const push = (): void => {
     getWindow()?.webContents.send(US.event, state())
@@ -90,10 +74,9 @@ export function setupUserSearch(getWindow: () => BrowserWindow | null): () => vo
     id: 'usersearch',
     nameKey: 'mod.usersearch.name',
     driver,
-    getAccountId: () => accountId,
+    getAccountId: () => currentId(),
     setAccountId: (id) => {
-      accountId = id
-      save()
+      store.setCurrentAccountId(id)
     },
     onStatus: (l, tg, err) => {
       link = l

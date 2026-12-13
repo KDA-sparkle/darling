@@ -1,10 +1,9 @@
-import { app, BrowserWindow, ipcMain } from 'electron'
-import { join } from 'node:path'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { BrowserWindow, ipcMain } from 'electron'
 import { CV, type CvAccountRef, type CvLink, type CvResult, type CvState } from '@shared/checkvc'
 import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
 import { makeConsumer } from '../../selfbot/consumer'
+import { createPerAccountStore } from '../../selfbot/perAccountStore'
 import CheckVcDriver from './vc.js'
 
 const flog = moduleLog('checkvc')
@@ -29,26 +28,11 @@ interface DriverLike {
 }
 
 export function setupCheckVc(getWindow: () => BrowserWindow | null): () => void {
-  const dir = join(app.getPath('userData'), 'checkvc')
-  const file = join(dir, 'config.json')
-
-  let accountId: string | null = null
-  try {
-    if (existsSync(file)) {
-      const raw = JSON.parse(readFileSync(file, 'utf8'))
-      if (typeof raw.accountId === 'string') accountId = raw.accountId
-    }
-  } catch (err) {
-    flog.warn(`config illisible : ${(err as Error).message}`)
-  }
-  const save = (): void => {
-    try {
-      if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
-      writeFileSync(file, JSON.stringify({ accountId }, null, 2), 'utf8')
-    } catch (err) {
-      flog.error(`sauvegarde échouée : ${(err as Error).message}`)
-    }
-  }
+  // Per-account store (hub rework, Option B). This script has no saved
+  // settings of its own: the store only keeps the selected account, in the
+  // same file format as every other module.
+  const store = createPerAccountStore<Record<string, never>>({ module: 'checkvc', defaults: {} })
+  const currentId = (): string | null => store.getCurrentAccountId()
 
   const driver = new (CheckVcDriver as unknown as { new (): DriverLike })()
 
@@ -62,7 +46,7 @@ export function setupCheckVc(getWindow: () => BrowserWindow | null): () => void 
   const accounts = (): CvAccountRef[] =>
     listEntries().map((e) => ({ id: e.id, label: e.label, username: e.username }))
 
-  const state = (): CvState => ({ link, tag, error, accountId, accounts: accounts(), result, checking, logs })
+  const state = (): CvState => ({ link, tag, error, accountId: currentId(), accounts: accounts(), result, checking, logs })
 
   const push = (): void => {
     getWindow()?.webContents.send(CV.event, state())
@@ -85,10 +69,9 @@ export function setupCheckVc(getWindow: () => BrowserWindow | null): () => void 
     id: 'checkvc',
     nameKey: 'mod.checkvc.name',
     driver,
-    getAccountId: () => accountId,
+    getAccountId: () => currentId(),
     setAccountId: (id) => {
-      accountId = id
-      save()
+      store.setCurrentAccountId(id)
     },
     onStatus: (l, tg, err) => {
       link = l
