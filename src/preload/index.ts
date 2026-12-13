@@ -76,6 +76,7 @@ import { DU, type DuApi, type DuState } from '@shared/dump'
 import { IDC, type IdcApi, type IdcState } from '@shared/idcollector'
 import { GW, type GwApi, type GwState } from '@shared/giveaway'
 import { CR, type CrApi, type CrState } from '@shared/cmdrunner'
+import { CLIB, type ClibApi, type ClibState } from '@shared/cmdlib'
 import { UP, type UpApi, type UpState } from '@shared/updater'
 import type { Api as TrackerApi, InvokeChannel, PushChannel } from '@tracker-shared/ipc'
 
@@ -1380,6 +1381,28 @@ const cmdrunner: CrApi = {
   }
 }
 safeExpose('cmdrunner', cmdrunner)
+
+const cmdlib: ClibApi = {
+  getState: () => ipcRenderer.invoke(CLIB.getState),
+  setAccount: (id) => ipcRenderer.invoke(CLIB.setAccount, id),
+  connect: () => ipcRenderer.invoke(CLIB.connect),
+  disconnect: () => ipcRenderer.invoke(CLIB.disconnect),
+  setCollecting: (on) => ipcRenderer.invoke(CLIB.setCollecting, on),
+  setConfig: (patch) => ipcRenderer.invoke(CLIB.setConfig, patch),
+  add: (input) => ipcRenderer.invoke(CLIB.add, input),
+  update: (id, patch) => ipcRenderer.invoke(CLIB.update, id, patch),
+  remove: (id) => ipcRenderer.invoke(CLIB.remove, id),
+  clearAll: () => ipcRenderer.invoke(CLIB.clearAll),
+  export: () => ipcRenderer.invoke(CLIB.export),
+  openFolder: () => ipcRenderer.invoke(CLIB.openFolder),
+  clearLog: () => ipcRenderer.invoke(CLIB.clearLog),
+  onEvent: (cb) => {
+    const handler = (_e: IpcRendererEvent, s: ClibState): void => cb(s)
+    ipcRenderer.on(CLIB.event, handler)
+    return () => ipcRenderer.removeListener(CLIB.event, handler)
+  }
+}
+safeExpose('cmdlib', cmdlib)
 
 // ------------------------------------------- Discord Checker module bridge
 const checker: CkApi = {

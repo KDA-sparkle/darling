@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.1.0',
+    date: '2026-12-13',
+    items: [
+      { kind: 'feat', fr: 'Nouveau module Bibliothèque de commandes : garde toutes tes commandes de bots au même endroit, rangées par catégorie, avec favoris, descriptions et recherche. Connecte un compte pour qu’elle collecte toute seule les commandes que tu tapes (selon tes préfixes), avec compteur d’utilisation. Export dans un fichier. Pure référence : elle n’envoie rien.', en: 'New Command Library module: keep all your bot commands in one place, organized by category, with favorites, descriptions and search. Connect an account to have it collect the commands you type on its own (by your prefixes), with a usage counter. Export to a file. Pure reference: it never sends anything.' }
+    ]
+  },
+  {
     version: '1.0.0',
     date: '2026-12-13',
     items: [

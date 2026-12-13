@@ -81,6 +81,7 @@ export type ModuleId =
   | 'idcollector'
   | 'giveaway'
   | 'cmdrunner'
+  | 'cmdlib'
   | 'selfbot'
   | 'bothub'
 
@@ -870,6 +871,16 @@ export const MODULES: ModuleMeta[] = [
     group: 'automation',
     needsToken: true,
     origin: 'Custom Command Runner',
+    status: 'ready'
+  },
+  {
+    id: 'cmdlib',
+    nameKey: 'mod.cmdlib.name',
+    descKey: 'mod.cmdlib.desc',
+    icon: 'BookMarked',
+    group: 'tools',
+    needsToken: true,
+    origin: 'Enhanced Command Viewer',
     status: 'ready'
   },
   {
