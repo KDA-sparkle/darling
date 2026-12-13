@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties, type DragEvent, type ReactNode } from 'react'
-import { Award, Cookie, Fingerprint, Gamepad2, Play, RefreshCw, Radio, Square, Trash2, Upload } from 'lucide-react'
+import { Award, Cookie, Fingerprint, Gamepad2, Gauge, Play, RefreshCw, Radio, Square, Trash2, Upload } from 'lucide-react'
 import { useApp } from '../lib/store'
 import { cx } from '../lib/format'
 import { Card, ConsoleBox, EmptyState, PageHeader, SectionTitle } from '../components/ui'
@@ -457,6 +457,7 @@ export function Badges(): ReactNode {
   const [pCount, setPCount] = useState(50)
   const [sHours, setSHours] = useState(20)
   const [live, setLive] = useState(false)
+  const [iCount, setICount] = useState(3)
   const [dragging, setDragging] = useState(false)
   const logRef = useRef<HTMLDivElement | null>(null)
 
@@ -724,6 +725,48 @@ export function Badges(): ReactNode {
                   )}
                 </Card>
               </div>
+
+              {/* Live Idle: the real-time Game Time method that still works */}
+              <Card className="space-y-3 border-accent/30 bg-accent/[0.04]">
+                <div className="flex items-center gap-2 text-[13px] font-semibold text-ink">
+                  <Gauge className="size-4 text-accent" /> {t('bg.liveIdle')}
+                  <span className="chip border-accent/30 bg-accent/10 text-accent">{t('bg.recommended')}</span>
+                </div>
+                <p className="text-[11px] text-faint">{t('bg.liveIdleDesc')}</p>
+                {s?.liveIdle?.active ? (
+                  <div className="space-y-2">
+                    <div className="text-[12px] text-ink">
+                      {t('bg.liveActive')} <b>{(s.liveIdle.accruedHours ?? 0).toFixed(2)}h</b> ·{' '}
+                      {s.liveIdle.games.map((g) => g.name).join(', ')}
+                    </div>
+                    <button className="btn-quiet w-full text-danger" onClick={() => window.badges.liveIdleStop().then(setS)}>
+                      <Square className="size-4" /> {t('bg.liveStop')}
+                    </button>
+                  </div>
+                ) : (
+                  <div className="flex items-end gap-3">
+                    <label className="block flex-1 text-[11px] text-muted">
+                      {t('bg.liveCount')}
+                      <input
+                        type="number"
+                        min={1}
+                        max={5}
+                        className="input mt-1"
+                        value={iCount}
+                        onChange={(e) => setICount(Math.min(5, Math.max(1, +e.target.value || 1)))}
+                      />
+                    </label>
+                    <button
+                      className="btn-primary flex-1"
+                      disabled={running}
+                      onClick={() => guard() && window.badges.liveIdleStart({ count: iCount })}
+                    >
+                      <Play className="size-4" /> {t('bg.liveStart')}
+                    </button>
+                  </div>
+                )}
+                <p className="text-[10.5px] text-faint">{t('bg.liveNote')}</p>
+              </Card>
 
               {/* console */}
               <ConsoleBox

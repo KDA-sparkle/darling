@@ -24,6 +24,12 @@ const PROPS_CACHE_TTL = 3600 * 1000
 const BATCH_SIZE = 5
 const BATCH_DELAY = 1000
 const STREAM_HEARTBEAT_MS = 60_000
+// Live Idle: genuine real-time heartbeats, 5 minutes apart, like the Discord
+// desktop client; rotate the auto-picked games every 12 hours (each new game
+// also counts toward Game Variety); Discord shows at most 5 running games.
+const LIVE_HEARTBEAT_MS = 5 * 60_000
+const LIVE_ROTATE_MS = 12 * 3600_000
+const IDLE_MAX_GAMES = 5
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
 const rid = (): string => Math.random().toString(36).slice(2)
@@ -96,6 +102,16 @@ export function setupBadges(getWindow: () => BrowserWindow | null): () => void {
   let presence: BgPresence | null = null
   let gateway: PresenceGateway | null = null
 
+  // ---- Live Idle (real-time Game Time) --------------------------------------
+  let liveIdle: BgState['liveIdle'] = { active: false, games: [], startedAt: null, accruedHours: 0, beats: 0 }
+  let idleTimer: ReturnType<typeof setInterval> | null = null
+  let idleStartedAt = 0
+  let idleLastBeatAt = 0
+  let idleRotateAt = 0
+  let idlePinned = false
+  let idleGames: BgGame[] = []
+  const idleSessions = new Map<string, string>() // gameId -> science game_session_id
+
   const ctx: ScienceCtx = {
     token: '',
     cookie: '',
@@ -121,6 +137,7 @@ export function setupBadges(getWindow: () => BrowserWindow | null): () => void {
     authReady: !!analyticsToken,
     running,
     streamLive,
+    liveIdle,
     totals: { games: p.totalGames, hours: p.totalHours, streamHours: p.totalStreamHours },
     profile,
     presence,
@@ -304,6 +321,7 @@ export function setupBadges(getWindow: () => BrowserWindow | null): () => void {
 
   ipcMain.handle(BG.forget, () => {
     streamAbort = true
+    void stopIdle(true)
     stopGateway()
     token = ''
     ctx.token = ''
@@ -531,6 +549,165 @@ export function setupBadges(getWindow: () => BrowserWindow | null): () => void {
     streamAbort = true
   })
 
+  // ---- Live Idle engine -----------------------------------------------------
+  // Push the current idle games as our live "Playing" presence over the gateway.
+  const broadcastIdle = (): void => {
+    if (!gateway) return
+    const now = Date.now()
+    gateway.setActivities(
+      idleGames.map((g) => ({
+        name: g.name,
+        type: 0,
+        application_id: g.id,
+        timestamps: { start: idleStartedAt || now }
+      }))
+    )
+  }
+
+  // One live heartbeat per active game (real timestamps, accrues at 1x).
+  const beatIdle = async (opts: { initial?: boolean; final?: boolean } = {}): Promise<void> => {
+    if (!client || !idleGames.length) return
+    const now = Date.now()
+    const delta = opts.initial ? 0 : Math.max(0, now - idleLastBeatAt)
+    const events: Record<string, unknown>[] = []
+    for (const g of idleGames) {
+      const sid = idleSessions.get(g.id) ?? rid() + '-' + rid()
+      idleSessions.set(g.id, sid)
+      if (opts.initial) events.push(client.buildLaunch(g, now))
+      events.push(client.buildHeartbeat(g, delta, sid, !!opts.initial, !!opts.final, now))
+    }
+    let status = await client.post(events)
+    if ((status === 401 || status === 403) && token) {
+      try {
+        await ensureAuth(true)
+        status = client ? await client.post(events) : 0
+      } catch (e) {
+        log('error', 'auth', (e as Error).message)
+      }
+    }
+    if (status === 200 || status === 204) {
+      // Concurrent games dedupe to 1x wall-clock, so credit wall time, not sum.
+      if (!opts.initial && delta > 0) {
+        p.totalHours += delta / 3_600_000
+        persist()
+      }
+      idleLastBeatAt = now
+      liveIdle = {
+        active: true,
+        games: idleGames.map((g) => ({ id: g.id, name: g.name })),
+        startedAt: idleStartedAt,
+        accruedHours: (now - idleStartedAt) / 3_600_000,
+        beats: liveIdle.beats + 1
+      }
+      if (!opts.initial && !opts.final) log('sent', 'live_idle', `${liveIdle.accruedHours.toFixed(2)}h`)
+      emit()
+    } else {
+      log('warn', 'live_idle', `heartbeat [${status}]`)
+    }
+  }
+
+  const pickIdleGames = (count: number): BgGame[] => {
+    const n = Math.min(Math.max(1, count), IDLE_MAX_GAMES, games.length)
+    // Shuffle the whole catalogue so variety builds over rotations.
+    const pool = [...games]
+    for (let i = pool.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1))
+      ;[pool[i], pool[j]] = [pool[j], pool[i]]
+    }
+    return pool.slice(0, n)
+  }
+
+  const stopIdle = async (silent = false): Promise<void> => {
+    if (idleTimer) {
+      clearInterval(idleTimer)
+      idleTimer = null
+    }
+    if (idleGames.length && client) {
+      try {
+        await beatIdle({ final: true })
+      } catch {
+        /* best-effort final beat */
+      }
+    }
+    gateway?.setActivities([])
+    const total = idleGames.length ? (Date.now() - idleStartedAt) / 3_600_000 : 0
+    idleGames = []
+    idleSessions.clear()
+    liveIdle = { active: false, games: [], startedAt: null, accruedHours: 0, beats: 0 }
+    if (running === 'live_idle') running = null
+    if (!silent) log('ok', 'live_idle', `arrêté · ~${total.toFixed(2)}h cette session`)
+    emit()
+  }
+
+  ipcMain.handle(BG.liveIdleStart, async (_e, opts: { count?: number; gameIds?: string[] }): Promise<BgResult> => {
+    if (!token) return { ok: false, error: 'No token' }
+    if (!sessCookie.trim()) return { ok: false, error: 'cookie-missing' }
+    if (running && running !== 'live_idle') return { ok: false, error: 'busy' }
+    if (liveIdle.active) return { ok: false, error: 'already-idling' }
+    try {
+      await ensureAuth()
+      await newSession()
+      const byId = new Map(games.map((g) => [g.id, g]))
+      const pinned = (opts.gameIds ?? []).map((id) => byId.get(id)).filter((g): g is BgGame => !!g).slice(0, IDLE_MAX_GAMES)
+      idlePinned = pinned.length > 0
+      idleGames = idlePinned ? pinned : pickIdleGames(opts.count ?? 3)
+      if (!idleGames.length) return { ok: false, error: 'no-games' }
+      idleStartedAt = Date.now()
+      idleLastBeatAt = idleStartedAt
+      idleRotateAt = idleStartedAt
+      idleSessions.clear()
+      running = 'live_idle'
+      liveIdle = {
+        active: true,
+        games: idleGames.map((g) => ({ id: g.id, name: g.name })),
+        startedAt: idleStartedAt,
+        accruedHours: 0,
+        beats: 0
+      }
+      // mark these games as used (variety), so later auto-picks move on.
+      p.usedGames = Array.from(new Set([...p.usedGames, ...idleGames.map((g) => g.id)]))
+      p.totalGames = Math.max(p.totalGames, p.usedGames.length)
+      persist()
+      broadcastIdle()
+      log('info', 'live_idle', `démarré · ${idleGames.map((g) => g.name).join(', ')}`)
+      emit()
+      // initial launch + heartbeat, then a genuine beat every 5 minutes.
+      await beatIdle({ initial: true })
+      idleTimer = setInterval(() => {
+        void (async () => {
+          const now = Date.now()
+          // Rotate auto-picked games every 12h (fresh titles grow Variety).
+          if (!idlePinned && now - idleRotateAt >= LIVE_ROTATE_MS) {
+            await beatIdle({ final: true }).catch(() => undefined)
+            idleGames = pickIdleGames(idleGames.length)
+            idleSessions.clear()
+            idleRotateAt = now
+            p.usedGames = Array.from(new Set([...p.usedGames, ...idleGames.map((g) => g.id)]))
+            p.totalGames = Math.max(p.totalGames, p.usedGames.length)
+            persist()
+            broadcastIdle()
+            await beatIdle({ initial: true }).catch(() => undefined)
+            log('info', 'live_idle', `rotation · ${idleGames.map((g) => g.name).join(', ')}`)
+          } else {
+            await beatIdle().catch(() => undefined)
+          }
+        })()
+      }, LIVE_HEARTBEAT_MS)
+      return { ok: true }
+    } catch (e) {
+      running = null
+      liveIdle = { active: false, games: [], startedAt: null, accruedHours: 0, beats: 0 }
+      log('error', 'live_idle', (e as Error).message)
+      return { ok: false, error: (e as Error).message }
+    }
+  })
+
+  ipcMain.handle(BG.liveIdleStop, async (): Promise<BgState> => {
+    await stopIdle()
+    void refreshProfileInner()
+    return state()
+  })
+
   ipcMain.handle(BG.importState, (_e, data: BgImport) => {
     if (!data || typeof data !== 'object') return { ok: false, error: 'invalid-file' }
     let changed = 0
@@ -562,6 +739,7 @@ export function setupBadges(getWindow: () => BrowserWindow | null): () => void {
 
   ipcMain.handle(BG.clear, () => {
     streamAbort = true
+    void stopIdle(true)
     stopGateway()
     // Clear this account's bound secrets too (not just the in-memory session).
     if (connectedVaultId) {
@@ -585,6 +763,10 @@ export function setupBadges(getWindow: () => BrowserWindow | null): () => void {
 
   return () => {
     streamAbort = true
+    if (idleTimer) {
+      clearInterval(idleTimer)
+      idleTimer = null
+    }
     stopGateway()
     ipcMain.removeHandler(BG.getState)
     ipcMain.removeHandler(BG.useToken)
@@ -597,6 +779,8 @@ export function setupBadges(getWindow: () => BrowserWindow | null): () => void {
     ipcMain.removeHandler(BG.gamesPlayed)
     ipcMain.removeHandler(BG.stream)
     ipcMain.removeHandler(BG.stopStream)
+    ipcMain.removeHandler(BG.liveIdleStart)
+    ipcMain.removeHandler(BG.liveIdleStop)
     ipcMain.removeHandler(BG.importState)
     ipcMain.removeHandler(BG.clear)
   }

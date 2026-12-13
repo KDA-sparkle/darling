@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '0.87.0',
+    date: '2026-12-13',
+    items: [
+      { kind: 'feat', fr: 'Farm de badges amélioré : nouveau mode Live Idle (temps réel) pour le temps de jeu. Il diffuse une présence « joue à … » en direct sur la gateway et envoie de vrais heartbeats toutes les 5 min, donc le temps compte au rythme réel, la seule méthode que Discord crédite encore (les bursts backdatés ont été patchés). Jusqu’à 5 jeux, rotation toutes les 12 h (remplit aussi la variété), 0 % CPU.', en: 'Improved badge farming: new real-time Live Idle mode for Game Time. It broadcasts a live "Playing …" presence over the gateway and sends genuine heartbeats every 5 min, so time counts at real speed, the only method Discord still credits (backdated bursts were patched). Up to 5 games, rotating every 12h (also grows Variety), 0% CPU.' }
+    ]
+  },
+  {
     version: '0.86.0',
     date: '2026-12-13',
     items: [

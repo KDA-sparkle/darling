@@ -128,7 +128,26 @@ export interface BgLog {
   msg: string
 }
 
-export type BgRunning = null | 'game_hours' | 'games_played' | 'stream'
+export type BgRunning = null | 'game_hours' | 'games_played' | 'stream' | 'live_idle'
+
+/** A game currently broadcast by the Live Idle engine. */
+export interface BgIdleGame {
+  id: string
+  name: string
+}
+
+/** Live, real-time Game Time idling: broadcasts a Playing presence over the
+ *  gateway and sends genuine 5-minute heartbeats. Accrues at 1x real time, the
+ *  method Discord still credits (unlike backdated /science bursts). */
+export interface BgLiveIdle {
+  active: boolean
+  games: BgIdleGame[]
+  startedAt: number | null
+  /** Hours accrued during the current idle session. */
+  accruedHours: number
+  /** Heartbeats sent so far this session. */
+  beats: number
+}
 
 export interface BgState {
   hasToken: boolean
@@ -139,6 +158,7 @@ export interface BgState {
   authReady: boolean
   running: BgRunning
   streamLive: boolean
+  liveIdle: BgLiveIdle
   totals: { games: number; hours: number; streamHours: number }
   profile: BgProfile | null
   presence: BgPresence | null
@@ -163,6 +183,8 @@ export const BG = {
   gamesPlayed: 'bg:gamesPlayed',
   stream: 'bg:stream',
   stopStream: 'bg:stopStream',
+  liveIdleStart: 'bg:liveIdleStart',
+  liveIdleStop: 'bg:liveIdleStop',
   importState: 'bg:importState',
   clear: 'bg:clear',
   event: 'bg:event'
@@ -191,6 +213,10 @@ export interface BadgesApi {
   gamesPlayed(opts: { count: number }): Promise<BgResult>
   stream(opts: { hours: number; live: boolean; guildId?: string; channelId?: string }): Promise<BgResult>
   stopStream(): Promise<void>
+  /** Start real-time Game Time idling. `count` auto-picks that many games, or
+   *  pass explicit `gameIds` to pin specific ones (max 5). */
+  liveIdleStart(opts: { count?: number; gameIds?: string[] }): Promise<BgResult>
+  liveIdleStop(): Promise<BgState>
   /** Merge an origin science_state.json (cookie, fingerprint, counters, used games). */
   importState(data: BgImport): Promise<{ ok: boolean; error?: string; state?: BgState }>
   clear(): Promise<BgState>

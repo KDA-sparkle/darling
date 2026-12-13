@@ -47,8 +47,21 @@ function readPresence(pres: Json): Omit<BgPresence, 'link'> {
   return { status, customStatus, customEmoji, activity }
 }
 
+/** A gateway activity we broadcast (Playing a game: type 0 + application_id). */
+export interface GatewayActivity {
+  name: string
+  type: number
+  application_id?: string
+  timestamps?: { start?: number; end?: number }
+}
+
 export interface PresenceGateway {
   stop(): void
+  /**
+   * Broadcast our own presence activities over op 3 (and keep them across
+   * reconnects). Used by Live Idle to show a real-time "Playing <game>".
+   */
+  setActivities(activities: GatewayActivity[]): void
 }
 
 /**
@@ -68,6 +81,8 @@ export function startPresenceGateway(
   let seq: number | null = null
   let acked = true
   let attempt = 0
+  // Activities we broadcast as our own presence (Live Idle "Playing <game>").
+  let currentActivities: GatewayActivity[] = []
 
   const emit = (p: Omit<BgPresence, 'link'>): void => onPresence({ ...p, link: 'live' })
 
@@ -120,8 +135,21 @@ export function startPresenceGateway(
         client_state: { guild_versions: {} },
         // GUILDS | GUILD_PRESENCES, lets READY/own presence come through.
         intents: 257,
-        presence: { status: 'online', since: 0, activities: [], afk: false }
+        presence: {
+          status: 'online',
+          since: 0,
+          activities: currentActivities,
+          afk: false
+        }
       }
+    })
+  }
+
+  // Broadcast the current activities as our live presence (op 3).
+  const broadcastPresence = (): void => {
+    sendJson({
+      op: 3,
+      d: { status: 'online', since: 0, activities: currentActivities, afk: false }
     })
   }
 
@@ -264,6 +292,11 @@ export function startPresenceGateway(
       }
       ws = null
       onPresence({ status: 'offline', customStatus: null, customEmoji: null, activity: null, link: 'offline' })
+    },
+    setActivities(activities: GatewayActivity[]): void {
+      currentActivities = activities
+      // Sent now if the socket is up; otherwise the next identify carries them.
+      broadcastPresence()
     }
   }
 }
