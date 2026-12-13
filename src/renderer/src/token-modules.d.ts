@@ -67,6 +67,7 @@ import type { SgApi } from '@shared/sessionguard'
 import type { VlApi } from '@shared/valorant'
 import type { SkrApi } from '@shared/steamkey'
 import type { UwApi } from '@shared/uwufarm'
+import type { GcApi } from '@shared/guildclone'
 import type { UpApi } from '@shared/updater'
 
 declare global {
@@ -140,6 +141,7 @@ declare global {
     valorant: VlApi
     steamkey: SkrApi
     uwufarm: UwApi
+    guildclone: GcApi
     updater: UpApi
   }
 }

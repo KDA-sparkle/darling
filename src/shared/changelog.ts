@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '0.96.0',
+    date: '2026-12-13',
+    items: [
+      { kind: 'feat', fr: 'Nouveau module Clone de serveur : copie la structure d’un serveur (rôles, catégories, salons, permissions, nom et icône) vers un serveur dont tu es propriétaire. Pratique pour dupliquer ou sauvegarder la mise en place d’un serveur. Sélecteurs source/cible, options pour copier ou non les permissions et l’identité, journal détaillé et arrêt à tout moment. Aucun message n’est copié ; le serveur cible est vidé puis reconstruit.', en: 'New Server Clone module: copies a server’s structure (roles, categories, channels, permissions, name and icon) to a server you own. Handy for duplicating or backing up a server layout. Source/target pickers, toggles for copying permissions and identity, a detailed log and stop-anytime. No messages are copied; the target server is wiped then rebuilt.' }
+    ]
+  },
+  {
     version: '0.95.0',
     date: '2026-12-13',
     items: [

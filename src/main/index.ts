@@ -79,6 +79,7 @@ import { setupSessionGuard } from './modules/sessionguard'
 import { setupValorant } from './modules/valorant'
 import { setupSteamKey } from './modules/steamkey'
 import { setupUwuFarm } from './modules/uwufarm'
+import { setupGuildClone } from './modules/guildclone'
 import { setupUpdater } from './updater'
 import { setupTokenLogin } from './token-login'
 
@@ -154,6 +155,7 @@ let stopSessionGuard: (() => void) | null = null
 let stopValorant: (() => void) | null = null
 let stopSteamKey: (() => void) | null = null
 let stopUwuFarm: (() => void) | null = null
+let stopGuildClone: (() => void) | null = null
 let stopUpdater: (() => void) | null = null
 let stopTokenLogin: (() => void) | null = null
 
@@ -311,6 +313,7 @@ if (!gotLock) {
     stopValorant = guard('valorant', () => setupValorant())
     stopSteamKey = guard('steamkey', () => setupSteamKey(() => mainWindow))
     stopUwuFarm = guard('uwufarm', () => setupUwuFarm(() => mainWindow))
+    stopGuildClone = guard('guildclone', () => setupGuildClone(() => mainWindow))
     stopUpdater = guard('updater', () => setupUpdater(() => mainWindow))
     stopTokenLogin = guard('tokenlogin', () => setupTokenLogin(() => mainWindow))
     logStep('modules ready, creating window')
@@ -394,6 +397,7 @@ if (!gotLock) {
     stopValorant?.()
     stopSteamKey?.()
     stopUwuFarm?.()
+    stopGuildClone?.()
     stopUpdater?.()
     stopTokenLogin?.()
     try {

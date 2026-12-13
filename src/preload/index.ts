@@ -71,6 +71,7 @@ import { SG, type SgApi, type SgState } from '@shared/sessionguard'
 import { VL, type VlApi } from '@shared/valorant'
 import { SKR, type SkrApi, type SkrState } from '@shared/steamkey'
 import { UW, type UwApi, type UwState } from '@shared/uwufarm'
+import { GC, type GcApi, type GcState } from '@shared/guildclone'
 import { UP, type UpApi, type UpState } from '@shared/updater'
 import type { Api as TrackerApi, InvokeChannel, PushChannel } from '@tracker-shared/ipc'
 
@@ -1288,6 +1289,23 @@ const uwufarm: UwApi = {
   }
 }
 safeExpose('uwufarm', uwufarm)
+
+const guildclone: GcApi = {
+  getState: () => ipcRenderer.invoke(GC.getState),
+  setAccount: (id) => ipcRenderer.invoke(GC.setAccount, id),
+  connect: () => ipcRenderer.invoke(GC.connect),
+  disconnect: () => ipcRenderer.invoke(GC.disconnect),
+  setConfig: (patch) => ipcRenderer.invoke(GC.setConfig, patch),
+  run: () => ipcRenderer.invoke(GC.run),
+  stop: () => ipcRenderer.invoke(GC.stop),
+  clearLog: () => ipcRenderer.invoke(GC.clearLog),
+  onEvent: (cb) => {
+    const handler = (_e: IpcRendererEvent, s: GcState): void => cb(s)
+    ipcRenderer.on(GC.event, handler)
+    return () => ipcRenderer.removeListener(GC.event, handler)
+  }
+}
+safeExpose('guildclone', guildclone)
 
 // ------------------------------------------- Discord Checker module bridge
 const checker: CkApi = {

@@ -88,6 +88,7 @@ import { SessionGuardPage } from '../pages/SessionGuardPage'
 import { ValorantPage } from '../pages/ValorantPage'
 import { SteamKeyPage } from '../pages/SteamKeyPage'
 import { UwuFarmPage } from '../pages/UwuFarmPage'
+import { GuildClonePage } from '../pages/GuildClonePage'
 import { SelfbotPage } from '../pages/SelfbotPage'
 import { BotHubPage } from '../pages/BotHubPage'
 
@@ -172,6 +173,7 @@ export function Shell(): ReactNode {
   else if (route === 'valorant') page = <ValorantPage />
   else if (route === 'steamkey') page = <SteamKeyPage />
   else if (route === 'uwufarm') page = <UwuFarmPage />
+  else if (route === 'guildclone') page = <GuildClonePage />
   else if (route === 'selfbot') page = <SelfbotPage />
   else if (route === 'bothub') page = <BotHubPage />
   else if (route === 'tickets') page = <Tickets />

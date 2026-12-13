@@ -76,6 +76,7 @@ export type ModuleId =
   | 'valorant'
   | 'steamkey'
   | 'uwufarm'
+  | 'guildclone'
   | 'selfbot'
   | 'bothub'
 
@@ -815,6 +816,16 @@ export const MODULES: ModuleMeta[] = [
     group: 'automation',
     needsToken: true,
     origin: 'UwU Farm',
+    status: 'ready'
+  },
+  {
+    id: 'guildclone',
+    nameKey: 'mod.guildclone.name',
+    descKey: 'mod.guildclone.desc',
+    icon: 'Copy',
+    group: 'server',
+    needsToken: true,
+    origin: 'Server Cloner',
     status: 'ready'
   },
   {
