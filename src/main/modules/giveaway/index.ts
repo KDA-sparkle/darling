@@ -148,6 +148,7 @@ export function setupGiveaway(getWindow: () => BrowserWindow | null): () => void
   const consumer = makeConsumer({
     id: 'giveaway',
     nameKey: 'mod.giveaway.name',
+    getActivity: () => ({ count: actFor(currentId()).joined, labelKey: 'sbact.joined' }),
     driver,
     getAccountId: () => currentId(),
     setAccountId: (id) => {

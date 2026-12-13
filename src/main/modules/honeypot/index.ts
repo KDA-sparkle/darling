@@ -140,6 +140,7 @@ export function setupHoneypot(getWindow: () => BrowserWindow | null): () => void
   const consumer = makeConsumer({
     id: 'honeypot',
     nameKey: 'mod.honeypot.name',
+    getActivity: () => ({ count: actFor(currentId()).triggered, labelKey: 'sbact.triggered' }),
     driver,
     getAccountId: () => currentId(),
     setAccountId: (id) => {

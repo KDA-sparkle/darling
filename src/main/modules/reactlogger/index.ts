@@ -105,6 +105,7 @@ export function setupReactLogger(getWindow: () => BrowserWindow | null): () => v
   const consumer = makeConsumer({
     id: 'reactlogger',
     nameKey: 'mod.reactlogger.name',
+    getActivity: () => ({ count: eventsFor(currentId()).length, labelKey: 'sbact.reactions' }),
     driver,
     getAccountId: () => currentId(),
     setAccountId: (id) => {

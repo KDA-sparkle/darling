@@ -145,6 +145,7 @@ export function setupWelcome(getWindow: () => BrowserWindow | null): () => void 
   const consumer = makeConsumer({
     id: 'welcome',
     nameKey: 'mod.welcome.name',
+    getActivity: () => ({ count: statsFor(currentId()).greeted, labelKey: 'sbact.greeted' }),
     driver,
     getAccountId: () => currentId(),
     setAccountId: (id) => {

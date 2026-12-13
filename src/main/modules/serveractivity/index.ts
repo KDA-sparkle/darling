@@ -113,6 +113,7 @@ export function setupServerActivity(getWindow: () => BrowserWindow | null): () =
   const consumer = makeConsumer({
     id: 'serveractivity',
     nameKey: 'mod.serveractivity.name',
+    getActivity: () => ({ count: eventsFor(currentId()).length, labelKey: 'sbact.events' }),
     driver,
     getAccountId: () => currentId(),
     setAccountId: (id) => {

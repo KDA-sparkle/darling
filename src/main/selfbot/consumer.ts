@@ -1,6 +1,7 @@
 import { hub, type HubLink } from './hub'
 import { registry } from './registry'
 import { listEntries, revealEntry } from '../vault'
+import type { SbActivity } from '@shared/selfbot'
 
 /** A driver that can take a shared client in and let it go without killing it. */
 interface ClientDriver {
@@ -26,6 +27,12 @@ interface ConsumerOpts {
    * switches it on, and off when switched off. Optional.
    */
   onActiveChange?: (on: boolean) => void
+  /**
+   * Optional: a short per-account activity summary for the account the feature
+   * is currently pointed at, shown in the hub (Phase 2 / T2.4). Return null when
+   * there is nothing to show.
+   */
+  getActivity?: () => SbActivity | null
 }
 
 export interface SelfbotConsumer {
@@ -142,7 +149,8 @@ export function makeConsumer(opts: ConsumerOpts): SelfbotConsumer {
       enabled: active,
       link,
       tag,
-      error
+      error,
+      activity: opts.getActivity?.() ?? null
     }),
     setEnabled: async (on: boolean) => {
       if (on) {

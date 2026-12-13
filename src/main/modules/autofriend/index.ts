@@ -143,6 +143,7 @@ export function setupAutoFriend(getWindow: () => BrowserWindow | null): () => vo
   const consumer = makeConsumer({
     id: 'autofriend',
     nameKey: 'mod.autofriend.name',
+    getActivity: () => ({ count: accepted.get(currentId() ?? '') ?? 0, labelKey: 'sbact.accepted' }),
     driver,
     getAccountId: () => currentId(),
     setAccountId: (id) => {

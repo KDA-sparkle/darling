@@ -1,5 +1,6 @@
 import { EventEmitter } from 'node:events'
 import type { HubLink } from './hub'
+import type { SbActivity } from '@shared/selfbot'
 
 /**
  * A central list of the selfbot features the Selfbot panel can switch on and
@@ -19,6 +20,8 @@ export interface SbFeatureState {
   link: HubLink
   tag: string | null
   error: string | null
+  /** Optional per-account activity summary for the active account. */
+  activity?: SbActivity | null
 }
 
 export interface SbFeatureEntry {

@@ -82,7 +82,8 @@ export function setupSelfbot(getWindow: () => BrowserWindow | null): () => void 
       enabled: f.enabled,
       link: f.link,
       tag: f.tag,
-      error: f.error
+      error: f.error,
+      activity: f.activity ?? null
     }))
 
   // Every token script not wired into the hub yet, listed with a link to its page.

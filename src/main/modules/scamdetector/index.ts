@@ -126,6 +126,7 @@ export function setupScamDetector(getWindow: () => BrowserWindow | null): () => 
   const consumer = makeConsumer({
     id: 'scamdetector',
     nameKey: 'mod.scamdetector.name',
+    getActivity: () => ({ count: actFor(currentId()).stats.caught, labelKey: 'sbact.caught' }),
     driver,
     getAccountId: () => currentId(),
     setAccountId: (id) => {

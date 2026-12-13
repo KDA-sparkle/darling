@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.14.0',
+    date: '2026-12-13',
+    items: [
+      { kind: 'feat', fr: 'Suivi d’activité par compte dans le hub : chaque script affiche désormais son compteur pour le compte en cours (giveaways rejoints, messages enregistrés, réactions, GIF transférés, arnaques détectées, etc.). Les premiers scripts remontent leur activité ; les autres suivront.', en: 'Per-account activity in the hub: each script now shows its counter for the current account (giveaways joined, messages logged, reactions, GIFs forwarded, scams caught, and more). The first scripts report their activity; others will follow.' }
+    ]
+  },
+  {
     version: '1.13.0',
     date: '2026-12-13',
     items: [

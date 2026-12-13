@@ -106,6 +106,7 @@ export function setupGifForward(getWindow: () => BrowserWindow | null): () => vo
   const consumer = makeConsumer({
     id: 'gifforward',
     nameKey: 'mod.gifforward.name',
+    getActivity: () => ({ count: forwarded.get(currentId() ?? '') ?? 0, labelKey: 'sbact.forwarded' }),
     driver,
     getAccountId: () => currentId(),
     setAccountId: (id) => {

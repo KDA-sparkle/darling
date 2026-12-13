@@ -137,6 +137,7 @@ export function setupProfileTracker(getWindow: () => BrowserWindow | null): () =
   const consumer = makeConsumer({
     id: 'profiletracker',
     nameKey: 'mod.profiletracker.name',
+    getActivity: () => ({ count: changesFor(currentId()).length, labelKey: 'sbact.changes' }),
     driver,
     getAccountId: () => currentId(),
     setAccountId: (id) => {

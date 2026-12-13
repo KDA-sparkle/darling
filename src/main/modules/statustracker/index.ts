@@ -102,6 +102,7 @@ export function setupStatusTracker(getWindow: () => BrowserWindow | null): () =>
   const consumer = makeConsumer({
     id: 'statustracker',
     nameKey: 'mod.statustracker.name',
+    getActivity: () => ({ count: eventsFor(currentId()).length, labelKey: 'sbact.events' }),
     driver,
     getAccountId: () => currentId(),
     setAccountId: (id) => {

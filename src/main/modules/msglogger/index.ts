@@ -161,6 +161,7 @@ export function setupMsgLogger(getWindow: () => BrowserWindow | null): () => voi
   const consumer = makeConsumer({
     id: 'msglogger',
     nameKey: 'mod.msglogger.name',
+    getActivity: () => ({ count: logged.get(currentId() ?? '') ?? 0, labelKey: 'sbact.logged' }),
     driver,
     getAccountId: () => currentId(),
     setAccountId: (id) => {

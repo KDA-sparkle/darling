@@ -36,6 +36,19 @@ export interface SbActive {
   profile: SbProfile | null
 }
 
+/**
+ * A compact, per-account activity summary a feature may report to the hub so
+ * the panel can show what each script has done on the active account (hub
+ * rework, Phase 2 / T2.4). Optional: a feature that reports none shows no
+ * counter.
+ */
+export interface SbActivity {
+  /** Primary counter value for the active account. */
+  count: number
+  /** i18n key labeling the counter, e.g. 'gw.joined'. */
+  labelKey: string
+}
+
 /** A switchable feature wired to the hub. */
 export interface SbFeature {
   id: string
@@ -46,6 +59,8 @@ export interface SbFeature {
   link: SbLink
   tag: string | null
   error: string | null
+  /** Per-account activity summary, if the feature reports one. */
+  activity: SbActivity | null
 }
 
 /** A token script not yet wired into the hub: listed so every token script is

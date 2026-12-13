@@ -166,6 +166,7 @@ export function setupDmCloser(getWindow: () => BrowserWindow | null): () => void
   const consumer = makeConsumer({
     id: 'dmcloser',
     nameKey: 'mod.dmcloser.name',
+    getActivity: () => ({ count: closed.get(currentId() ?? '') ?? 0, labelKey: 'sbact.closed' }),
     driver,
     getAccountId: () => currentId(),
     setAccountId: (id) => {

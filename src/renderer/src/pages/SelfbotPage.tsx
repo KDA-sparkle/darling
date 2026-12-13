@@ -266,6 +266,11 @@ export function SelfbotPage(): ReactNode {
                 {features.map((f) => (
                   <Row key={f.id} label={t(f.nameKey)} hint={f.link === 'error' && f.error ? f.error : t(`sb.link.${f.link}`)}>
                     <div className="flex items-center gap-2.5">
+                      {f.activity && f.activity.count > 0 && (
+                        <span className="chip text-[11px] text-faint" title={t(f.activity.labelKey)}>
+                          {f.activity.count} {t(f.activity.labelKey)}
+                        </span>
+                      )}
                       <span className={cx('size-2.5 shrink-0 rounded-full', DOT[f.link])} title={t(`sb.link.${f.link}`)} />
                       <button
                         className="btn-ghost inline-flex items-center gap-1.5 !px-2 !py-1 text-[11.5px]"
