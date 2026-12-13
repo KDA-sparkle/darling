@@ -1,6 +1,6 @@
 import { app, BrowserWindow, ipcMain } from 'electron'
 import { join } from 'node:path'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import {
   SG,
   SG_DEFAULT_CONFIG,
@@ -15,6 +15,7 @@ import {
 import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
 import { makeConsumer } from '../../selfbot/consumer'
+import { createPerAccountStore } from '../../selfbot/perAccountStore'
 import SessionGuardDriver from './sessionguard.js'
 
 const flog = moduleLog('sessionguard')
@@ -53,38 +54,79 @@ interface DriverLike {
   on(event: 'autoDisabled', cb: () => void): void
 }
 
+// What the per-account store keeps for each account: session hashes are
+// account-specific, so the trusted list and history live with the config.
+interface Stored {
+  config: SgConfig
+  trusted: string[]
+  history: SgHistory[]
+}
+
+const STORED_DEFAULT = (): Stored => ({ config: { ...SG_DEFAULT_CONFIG }, trusted: [], history: [] })
+
+function sanitizeStored(c: Stored): Stored {
+  const config = { ...SG_DEFAULT_CONFIG, ...(c.config && typeof c.config === 'object' ? c.config : {}) }
+  config.interval = Math.max(10, Number(config.interval) || 10)
+  return {
+    config,
+    trusted: Array.isArray(c.trusted) ? c.trusted.filter((x: unknown) => typeof x === 'string') : [],
+    history: Array.isArray(c.history) ? c.history.slice(0, MAX_HISTORY) : []
+  }
+}
+
 export function setupSessionGuard(getWindow: () => BrowserWindow | null): () => void {
   const dir = join(app.getPath('userData'), 'sessionguard')
   const file = join(dir, 'config.json')
 
-  let accountId: string | null = null
-  let enabled = false
-  let config: SgConfig = { ...SG_DEFAULT_CONFIG }
-  let trusted: string[] = []
-  let history: SgHistory[] = []
+  // Legacy flat file { accountId, enabled, config, trusted, history }: read it
+  // before the store (whose own migration only knows `config`) and seed it.
+  let legacy: { id: string; enabled: boolean; stored: Stored } | null = null
   try {
     if (existsSync(file)) {
       const raw = JSON.parse(readFileSync(file, 'utf8'))
-      if (typeof raw.accountId === 'string') accountId = raw.accountId
-      if (typeof raw.enabled === 'boolean') enabled = raw.enabled
-      if (raw.config && typeof raw.config === 'object') config = { ...SG_DEFAULT_CONFIG, ...raw.config }
-      if (Array.isArray(raw.trusted)) trusted = raw.trusted.filter((x: unknown) => typeof x === 'string')
-      if (Array.isArray(raw.history)) history = raw.history
+      if (raw && !raw.accounts && typeof raw.accountId === 'string') {
+        legacy = {
+          id: raw.accountId,
+          enabled: raw.enabled === true,
+          stored: sanitizeStored({ config: raw.config, trusted: raw.trusted, history: raw.history })
+        }
+      }
     }
   } catch (err) {
     flog.warn(`config illisible : ${(err as Error).message}`)
   }
-  const save = (): void => {
-    try {
-      if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
-      writeFileSync(file, JSON.stringify({ accountId, enabled, config, trusted, history }, null, 2), 'utf8')
-    } catch (err) {
-      flog.error(`sauvegarde échouée : ${(err as Error).message}`)
-    }
+
+  // Per-account config + enabled (hub rework, Option B): each account keeps its
+  // own guard settings, trusted sessions and history.
+  const store = createPerAccountStore<Stored>({
+    module: 'sessionguard',
+    defaults: STORED_DEFAULT(),
+    sanitize: sanitizeStored
+  })
+  if (legacy) {
+    store.setConfig(legacy.id, legacy.stored)
+    store.setEnabled(legacy.id, legacy.enabled)
+    flog.info('ancienne config reprise sur son compte')
   }
 
+  const currentId = (): string | null => store.getCurrentAccountId()
+  const cur = (): Stored => store.getConfig(currentId())
+  const patchCur = (p: Partial<Stored>): Stored => store.patchConfig(currentId(), p)
+
   const driver = new (SessionGuardDriver as unknown as { new (): DriverLike })()
-  driver.setGuard(config.enforce, config.interval, trusted)
+
+  const syncGuard = (): void => {
+    const c = cur()
+    driver.setGuard(c.config.enforce, c.config.interval, c.trusted)
+  }
+  // Load the current account's guard + on/off into the driver. Only called
+  // while the driver holds no client (startup, account switch), so it never
+  // starts the loop by itself.
+  const applyToDriver = (): void => {
+    syncGuard()
+    driver.setEnabled(store.getEnabled(currentId()))
+  }
+  applyToDriver()
 
   let link: SgLink = 'offline'
   let tag: string | null = null
@@ -100,13 +142,13 @@ export function setupSessionGuard(getWindow: () => BrowserWindow | null): () => 
     link,
     tag,
     error,
-    accountId,
+    accountId: currentId(),
     accounts: accounts(),
-    enabled,
-    config,
-    trusted,
+    enabled: store.getEnabled(currentId()),
+    config: cur().config,
+    trusted: cur().trusted,
     sessions,
-    history,
+    history: cur().history,
     pendingMfa,
     logs
   })
@@ -115,8 +157,6 @@ export function setupSessionGuard(getWindow: () => BrowserWindow | null): () => 
     getWindow()?.webContents.send(SG.event, state())
   }
 
-  const syncGuard = (): void => driver.setGuard(config.enforce, config.interval, trusted)
-
   driver.on('status', (s) => {
     link = s.link
     tag = s.tag
@@ -124,18 +164,17 @@ export function setupSessionGuard(getWindow: () => BrowserWindow | null): () => 
     push()
   })
   driver.on('sessions', (list) => {
+    const trusted = cur().trusted
     sessions = list.map((s) => ({ ...s, trusted: s.current || trusted.includes(s.hash) }))
     push()
   })
   driver.on('history', (h) => {
-    history = [h, ...history].slice(0, MAX_HISTORY)
-    save()
+    patchCur({ history: [h, ...cur().history].slice(0, MAX_HISTORY) })
     push()
   })
   driver.on('baseline', (hashes) => {
-    const set = new Set([...trusted, ...hashes])
-    trusted = [...set]
-    save()
+    const set = new Set([...cur().trusted, ...hashes])
+    patchCur({ trusted: [...set] })
     syncGuard()
     push()
   })
@@ -144,8 +183,7 @@ export function setupSessionGuard(getWindow: () => BrowserWindow | null): () => 
     push()
   })
   driver.on('autoDisabled', () => {
-    enabled = false
-    save()
+    store.setEnabled(currentId(), false)
     push()
   })
   driver.on('log', (l) => {
@@ -160,10 +198,19 @@ export function setupSessionGuard(getWindow: () => BrowserWindow | null): () => 
     id: 'sessionguard',
     nameKey: 'mod.sessionguard.name',
     driver,
-    getAccountId: () => accountId,
+    getAccountId: () => currentId(),
     setAccountId: (id) => {
-      accountId = id
-      save()
+      store.setCurrentAccountId(id)
+      // Live sessions / pending 2FA belonged to the previous account.
+      sessions = []
+      pendingMfa = false
+      // Load the newly selected account's own settings into the driver.
+      applyToDriver()
+      // The driver only re-arms its first-poll baseline in its own
+      // disconnect(), not on dropClient (the hub path). An account with no
+      // trusted sessions yet must get its baseline instead of having its
+      // existing sessions kicked by "enforce".
+      if (!cur().trusted.length) (driver as unknown as { baselineDone: boolean }).baselineDone = false
     },
     onStatus: (l, tg, err) => {
       link = l
@@ -174,8 +221,7 @@ export function setupSessionGuard(getWindow: () => BrowserWindow | null): () => 
       push()
     },
     onActiveChange: (on) => {
-      enabled = on
-      save()
+      store.setEnabled(currentId(), on)
       syncGuard()
       driver.setEnabled(on)
       push()
@@ -191,7 +237,7 @@ export function setupSessionGuard(getWindow: () => BrowserWindow | null): () => 
   ipcMain.handle(SG.connect, async (): Promise<SgState> => {
     await consumer.connect()
     syncGuard()
-    driver.setEnabled(enabled)
+    driver.setEnabled(store.getEnabled(currentId()))
     return state()
   })
   ipcMain.handle(SG.disconnect, (): SgState => {
@@ -200,17 +246,14 @@ export function setupSessionGuard(getWindow: () => BrowserWindow | null): () => 
     return state()
   })
   ipcMain.handle(SG.setEnabled, (_e, on: boolean): SgState => {
-    enabled = !!on
-    save()
+    store.setEnabled(currentId(), !!on)
     syncGuard()
-    driver.setEnabled(enabled)
+    driver.setEnabled(!!on)
     push()
     return state()
   })
   ipcMain.handle(SG.setConfig, (_e, patch: Partial<SgConfig>): SgState => {
-    config = { ...config, ...(patch || {}) }
-    config.interval = Math.max(10, Number(config.interval) || 10)
-    save()
+    patchCur({ config: { ...cur().config, ...(patch || {}) } })
     syncGuard()
     push()
     return state()
@@ -220,9 +263,9 @@ export function setupSessionGuard(getWindow: () => BrowserWindow | null): () => 
     return state()
   })
   ipcMain.handle(SG.trust, (_e, hash: string): SgState => {
+    const trusted = cur().trusted
     if (hash && !trusted.includes(hash)) {
-      trusted = [...trusted, hash]
-      save()
+      patchCur({ trusted: [...trusted, hash] })
       syncGuard()
     }
     sessions = sessions.map((s) => (s.hash === hash ? { ...s, trusted: true } : s))
@@ -230,25 +273,22 @@ export function setupSessionGuard(getWindow: () => BrowserWindow | null): () => 
     return state()
   })
   ipcMain.handle(SG.untrust, (_e, hash: string): SgState => {
-    trusted = trusted.filter((h) => h !== hash)
-    save()
+    patchCur({ trusted: cur().trusted.filter((h) => h !== hash) })
     syncGuard()
     sessions = sessions.map((s) => (s.hash === hash ? { ...s, trusted: s.current } : s))
     push()
     return state()
   })
   ipcMain.handle(SG.trustAll, (): SgState => {
-    const set = new Set([...trusted, ...sessions.filter((s) => !s.current).map((s) => s.hash)])
-    trusted = [...set]
-    save()
+    const set = new Set([...cur().trusted, ...sessions.filter((s) => !s.current).map((s) => s.hash)])
+    patchCur({ trusted: [...set] })
     syncGuard()
     sessions = sessions.map((s) => ({ ...s, trusted: true }))
     push()
     return state()
   })
   ipcMain.handle(SG.untrustAll, (): SgState => {
-    trusted = []
-    save()
+    patchCur({ trusted: [] })
     syncGuard()
     sessions = sessions.map((s) => ({ ...s, trusted: s.current }))
     push()
@@ -259,8 +299,7 @@ export function setupSessionGuard(getWindow: () => BrowserWindow | null): () => 
     return state()
   })
   ipcMain.handle(SG.clearHistory, (): SgState => {
-    history = []
-    save()
+    patchCur({ history: [] })
     push()
     return state()
   })
@@ -270,7 +309,7 @@ export function setupSessionGuard(getWindow: () => BrowserWindow | null): () => 
     return state()
   })
 
-  flog.info('module Session Guard prêt')
+  flog.info('module Session Guard prêt (config par compte)')
 
   return () => {
     try {

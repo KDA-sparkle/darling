@@ -1,10 +1,9 @@
-import { app, BrowserWindow, ipcMain } from 'electron'
-import { join } from 'node:path'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { BrowserWindow, ipcMain } from 'electron'
 import { PA, PA_DEFAULT_CONFIG, type PaAccountRef, type PaConfig, type PaLink, type PaLog, type PaState } from '@shared/pingread'
 import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
 import { makeConsumer } from '../../selfbot/consumer'
+import { createPerAccountStore } from '../../selfbot/perAccountStore'
 import PingReadDriver from './pingread.js'
 
 const flog = moduleLog('pingread')
@@ -36,40 +35,46 @@ interface DriverLike {
   on(event: 'read', cb: (r: ReadEvent) => void): void
 }
 
-export function setupPingRead(getWindow: () => BrowserWindow | null): () => void {
-  const dir = join(app.getPath('userData'), 'pingread')
-  const file = join(dir, 'config.json')
+interface Activity {
+  count: number
+  logs: PaLog[]
+}
 
-  let accountId: string | null = null
-  let enabled = false
-  let config: PaConfig = { ...PA_DEFAULT_CONFIG }
-  try {
-    if (existsSync(file)) {
-      const raw = JSON.parse(readFileSync(file, 'utf8'))
-      if (typeof raw.accountId === 'string') accountId = raw.accountId
-      if (typeof raw.enabled === 'boolean') enabled = raw.enabled
-      if (raw.config && typeof raw.config === 'object') config = { ...PA_DEFAULT_CONFIG, ...raw.config }
+export function setupPingRead(getWindow: () => BrowserWindow | null): () => void {
+  // Per-account config (hub rework, Option B): each account keeps its own
+  // auto-read settings and its own read history.
+  const store = createPerAccountStore<PaConfig>({
+    module: 'pingread',
+    defaults: { ...PA_DEFAULT_CONFIG }
+  })
+  const currentId = (): string | null => store.getCurrentAccountId()
+
+  // Activity, kept per account in memory (reset on restart).
+  const activity = new Map<string, Activity>()
+  const actFor = (id: string | null): Activity => {
+    if (!id) return { count: 0, logs: [] }
+    let a = activity.get(id)
+    if (!a) {
+      a = { count: 0, logs: [] }
+      activity.set(id, a)
     }
-  } catch (err) {
-    flog.warn(`config illisible : ${(err as Error).message}`)
-  }
-  const save = (): void => {
-    try {
-      if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
-      writeFileSync(file, JSON.stringify({ accountId, enabled, config }, null, 2), 'utf8')
-    } catch (err) {
-      flog.error(`sauvegarde échouée : ${(err as Error).message}`)
-    }
+    return a
   }
 
   const driver = new (PingReadDriver as unknown as { new (): DriverLike })()
-  driver.setConfig(config)
+  // Load the current account's config + on/off into the driver.
+  // Only called while the driver holds no client (startup, account switch),
+  // so it never starts a loop by itself.
+  const applyToDriver = (): void => {
+    const id = currentId()
+    driver.setConfig(store.getConfig(id))
+    driver.setEnabled(store.getEnabled(id))
+  }
+  applyToDriver()
 
   let link: PaLink = 'offline'
   let tag: string | null = null
   let error: string | null = null
-  let readCount = 0
-  let logs: PaLog[] = []
 
   const accounts = (): PaAccountRef[] =>
     listEntries().map((e) => ({ id: e.id, label: e.label, username: e.username }))
@@ -78,12 +83,12 @@ export function setupPingRead(getWindow: () => BrowserWindow | null): () => void
     link,
     tag,
     error,
-    accountId,
+    accountId: currentId(),
     accounts: accounts(),
-    enabled,
-    config,
-    readCount,
-    logs
+    enabled: store.getEnabled(currentId()),
+    config: store.getConfig(currentId()),
+    readCount: actFor(currentId()).count,
+    logs: actFor(currentId()).logs
   })
 
   const push = (): void => {
@@ -97,8 +102,9 @@ export function setupPingRead(getWindow: () => BrowserWindow | null): () => void
     push()
   })
   driver.on('read', (r) => {
-    readCount += 1
-    logs = [{ guild: r.guild, author: r.author, at: r.at }, ...logs].slice(0, MAX_LOGS)
+    const a = actFor(currentId())
+    a.count += 1
+    a.logs = [{ guild: r.guild, author: r.author, at: r.at }, ...a.logs].slice(0, MAX_LOGS)
     push()
   })
   driver.on('log', (l) => {
@@ -111,10 +117,11 @@ export function setupPingRead(getWindow: () => BrowserWindow | null): () => void
     id: 'pingread',
     nameKey: 'mod.pingread.name',
     driver,
-    getAccountId: () => accountId,
+    getAccountId: () => currentId(),
     setAccountId: (id) => {
-      accountId = id
-      save()
+      store.setCurrentAccountId(id)
+      // Load the newly selected account's own settings into the driver.
+      applyToDriver()
     },
     onStatus: (l, tg, err) => {
       link = l
@@ -125,8 +132,7 @@ export function setupPingRead(getWindow: () => BrowserWindow | null): () => void
       push()
     },
     onActiveChange: (on) => {
-      enabled = on
-      save()
+      store.setEnabled(currentId(), on)
       driver.setEnabled(on)
       push()
     }
@@ -140,7 +146,7 @@ export function setupPingRead(getWindow: () => BrowserWindow | null): () => void
   })
   ipcMain.handle(PA.connect, async (): Promise<PaState> => {
     await consumer.connect()
-    driver.setEnabled(enabled)
+    driver.setEnabled(store.getEnabled(currentId()))
     return state()
   })
   ipcMain.handle(PA.disconnect, (): PaState => {
@@ -148,26 +154,24 @@ export function setupPingRead(getWindow: () => BrowserWindow | null): () => void
     return state()
   })
   ipcMain.handle(PA.setEnabled, (_e, on: boolean): PaState => {
-    enabled = !!on
-    save()
-    driver.setEnabled(enabled)
+    store.setEnabled(currentId(), !!on)
+    driver.setEnabled(!!on)
     push()
     return state()
   })
   ipcMain.handle(PA.setConfig, (_e, patch: Partial<PaConfig>): PaState => {
-    config = { ...config, ...(patch || {}) }
-    save()
-    driver.setConfig(config)
+    driver.setConfig(store.patchConfig(currentId(), patch || {}))
     push()
     return state()
   })
   ipcMain.handle(PA.clearLog, (): PaState => {
-    logs = []
-    readCount = 0
+    const a = actFor(currentId())
+    a.logs = []
+    a.count = 0
     return state()
   })
 
-  flog.info('module Ping Auto Read prêt')
+  flog.info('module Ping Auto Read prêt (config par compte)')
 
   return () => {
     try {

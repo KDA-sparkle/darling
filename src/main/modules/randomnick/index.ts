@@ -1,6 +1,4 @@
-import { app, BrowserWindow, ipcMain } from 'electron'
-import { join } from 'node:path'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { BrowserWindow, ipcMain } from 'electron'
 import {
   RN,
   RN_DEFAULT_CONFIG,
@@ -14,6 +12,7 @@ import {
 import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
 import { makeConsumer } from '../../selfbot/consumer'
+import { createPerAccountStore } from '../../selfbot/perAccountStore'
 import RandomNickDriver from './randomnick.js'
 
 const flog = moduleLog('randomnick')
@@ -48,42 +47,49 @@ interface DriverLike {
   on(event: 'rolled', cb: (r: RolledEvent) => void): void
 }
 
-export function setupRandomNick(getWindow: () => BrowserWindow | null): () => void {
-  const dir = join(app.getPath('userData'), 'randomnick')
-  const file = join(dir, 'config.json')
+interface Activity {
+  count: number
+  lastNick: string | null
+  logs: RnLog[]
+}
 
-  let accountId: string | null = null
-  let enabled = false
-  let config: RnConfig = { ...RN_DEFAULT_CONFIG }
-  try {
-    if (existsSync(file)) {
-      const raw = JSON.parse(readFileSync(file, 'utf8'))
-      if (typeof raw.accountId === 'string') accountId = raw.accountId
-      if (typeof raw.enabled === 'boolean') enabled = raw.enabled
-      if (raw.config && typeof raw.config === 'object') config = { ...RN_DEFAULT_CONFIG, ...raw.config }
+export function setupRandomNick(getWindow: () => BrowserWindow | null): () => void {
+  // Per-account config (hub rework, Option B): each account keeps its own
+  // nickname pool, target server and rotation timing.
+  const store = createPerAccountStore<RnConfig>({
+    module: 'randomnick',
+    defaults: { ...RN_DEFAULT_CONFIG }
+  })
+  const currentId = (): string | null => store.getCurrentAccountId()
+
+  // Activity, kept per account in memory (reset on restart).
+  const activity = new Map<string, Activity>()
+  const fresh = (): Activity => ({ count: 0, lastNick: null, logs: [] })
+  const actFor = (id: string | null): Activity => {
+    if (!id) return fresh()
+    let a = activity.get(id)
+    if (!a) {
+      a = fresh()
+      activity.set(id, a)
     }
-  } catch (err) {
-    flog.warn(`config illisible : ${(err as Error).message}`)
-  }
-  const save = (): void => {
-    try {
-      if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
-      writeFileSync(file, JSON.stringify({ accountId, enabled, config }, null, 2), 'utf8')
-    } catch (err) {
-      flog.error(`sauvegarde échouée : ${(err as Error).message}`)
-    }
+    return a
   }
 
   const driver = new (RandomNickDriver as unknown as { new (): DriverLike })()
-  driver.setConfig(config)
+  // Load the current account's config + on/off into the driver.
+  // Only called while the driver holds no client (startup, account switch),
+  // so it never starts a loop by itself.
+  const applyToDriver = (): void => {
+    const id = currentId()
+    driver.setConfig(store.getConfig(id))
+    driver.setEnabled(store.getEnabled(id))
+  }
+  applyToDriver()
 
   let link: RnLink = 'offline'
   let tag: string | null = null
   let error: string | null = null
   let guilds: RnGuildRef[] = []
-  let lastNick: string | null = null
-  let rolledCount = 0
-  let logs: RnLog[] = []
 
   const accounts = (): RnAccountRef[] =>
     listEntries().map((e) => ({ id: e.id, label: e.label, username: e.username }))
@@ -92,14 +98,14 @@ export function setupRandomNick(getWindow: () => BrowserWindow | null): () => vo
     link,
     tag,
     error,
-    accountId,
+    accountId: currentId(),
     accounts: accounts(),
     guilds,
-    enabled,
-    config,
-    lastNick,
-    rolledCount,
-    logs
+    enabled: store.getEnabled(currentId()),
+    config: store.getConfig(currentId()),
+    lastNick: actFor(currentId()).lastNick,
+    rolledCount: actFor(currentId()).count,
+    logs: actFor(currentId()).logs
   })
 
   const push = (): void => {
@@ -117,9 +123,10 @@ export function setupRandomNick(getWindow: () => BrowserWindow | null): () => vo
     push()
   })
   driver.on('rolled', (r) => {
-    lastNick = r.nick
-    if (r.ok) rolledCount += 1
-    logs = [{ nick: r.nick, guild: r.guild, ok: r.ok, at: r.at }, ...logs].slice(0, MAX_LOGS)
+    const a = actFor(currentId())
+    a.lastNick = r.nick
+    if (r.ok) a.count += 1
+    a.logs = [{ nick: r.nick, guild: r.guild, ok: r.ok, at: r.at }, ...a.logs].slice(0, MAX_LOGS)
     push()
   })
   driver.on('log', (l) => {
@@ -132,10 +139,12 @@ export function setupRandomNick(getWindow: () => BrowserWindow | null): () => vo
     id: 'randomnick',
     nameKey: 'mod.randomnick.name',
     driver,
-    getAccountId: () => accountId,
+    getAccountId: () => currentId(),
     setAccountId: (id) => {
-      accountId = id
-      save()
+      store.setCurrentAccountId(id)
+      guilds = []
+      // Load the newly selected account's own settings into the driver.
+      applyToDriver()
     },
     onStatus: (l, tg, err) => {
       link = l
@@ -147,8 +156,7 @@ export function setupRandomNick(getWindow: () => BrowserWindow | null): () => vo
     },
     // Panel toggle on = start auto-rotating; off = stop (manual rolls still work).
     onActiveChange: (on) => {
-      enabled = on
-      save()
+      store.setEnabled(currentId(), on)
       driver.setEnabled(on)
       push()
     }
@@ -162,7 +170,7 @@ export function setupRandomNick(getWindow: () => BrowserWindow | null): () => vo
   })
   ipcMain.handle(RN.connect, async (): Promise<RnState> => {
     await consumer.connect()
-    driver.setEnabled(enabled)
+    driver.setEnabled(store.getEnabled(currentId()))
     return state()
   })
   ipcMain.handle(RN.disconnect, (): RnState => {
@@ -170,16 +178,13 @@ export function setupRandomNick(getWindow: () => BrowserWindow | null): () => vo
     return state()
   })
   ipcMain.handle(RN.setEnabled, (_e, on: boolean): RnState => {
-    enabled = !!on
-    save()
-    driver.setEnabled(enabled)
+    store.setEnabled(currentId(), !!on)
+    driver.setEnabled(!!on)
     push()
     return state()
   })
   ipcMain.handle(RN.setConfig, (_e, patch: Partial<RnConfig>): RnState => {
-    config = { ...config, ...(patch || {}) }
-    save()
-    driver.setConfig(config)
+    driver.setConfig(store.patchConfig(currentId(), patch || {}))
     push()
     return state()
   })
@@ -188,12 +193,13 @@ export function setupRandomNick(getWindow: () => BrowserWindow | null): () => vo
     return state()
   })
   ipcMain.handle(RN.clearLog, (): RnState => {
-    logs = []
-    rolledCount = 0
+    const a = actFor(currentId())
+    a.logs = []
+    a.count = 0
     return state()
   })
 
-  flog.info('module Random Nickname prêt')
+  flog.info('module Random Nickname prêt (config par compte)')
 
   return () => {
     try {

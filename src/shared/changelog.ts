@@ -58,6 +58,15 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.8.0',
+    date: '2026-12-13',
+    items: [
+      { kind: 'feat', fr: 'Refonte du hub par compte, suite : Voice Manager, Présence, Ping Auto Read, DM Purge, Privacy Sweep, Ticket Replier, Session Guard, Auto Delete, Random Nickname, Steam Key Redeemer et UwU Farm gardent maintenant leurs réglages propres à chaque compte, avec leurs compteurs et historiques. Tes réglages actuels sont repris sur le compte déjà choisi.', en: 'Per-account hub rework, continued: Voice Manager, Presence, Ping Auto Read, DM Purge, Privacy Sweep, Ticket Replier, Session Guard, Auto Delete, Random Nickname, Steam Key Redeemer and UwU Farm now keep their own settings for each account, along with their counters and history. Your current settings are carried over to the account already selected.' },
+      { kind: 'fix', fr: 'Session Guard : chaque compte a sa propre liste de sessions de confiance (avant, celle d’un compte s’appliquait à l’autre au changement de compte), et un compte sans liste fait d’abord sa base de référence au lieu de déconnecter ses sessions existantes.', en: 'Session Guard: each account has its own trusted-session list (before, one account’s list carried over to the other when switching), and an account with no list first takes its baseline instead of signing out its existing sessions.' },
+      { kind: 'feat', fr: 'Steam Key Redeemer : les cookies Steam sont désormais enregistrés par compte.', en: 'Steam Key Redeemer: Steam cookies are now saved per account.' }
+    ]
+  },
+  {
     version: '1.7.0',
     date: '2026-12-13',
     items: [

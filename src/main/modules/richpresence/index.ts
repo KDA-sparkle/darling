@@ -1,6 +1,6 @@
 import { app, BrowserWindow, ipcMain } from 'electron'
 import { join } from 'node:path'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import {
   PR,
   PR_DEFAULT_CONFIG,
@@ -13,6 +13,7 @@ import {
 import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
 import { makeConsumer } from '../../selfbot/consumer'
+import { createPerAccountStore } from '../../selfbot/perAccountStore'
 import PresenceDriver from './presence.js'
 
 const flog = moduleLog('richpresence')
@@ -43,28 +44,45 @@ export function setupRichPresence(getWindow: () => BrowserWindow | null): () => 
   const dir = join(app.getPath('userData'), 'richpresence')
   const file = join(dir, 'config.json')
 
-  let config: PrConfig = { ...PR_DEFAULT_CONFIG }
+  // Legacy file was the PrConfig itself ({ accountId, enabled, name, ... }), so
+  // the store's own migration (which looks for a `config` key) would drop it:
+  // read it first and seed it onto its account.
+  let legacy: { id: string; enabled: boolean; config: PrConfig } | null = null
   try {
     if (existsSync(file)) {
-      config = { ...PR_DEFAULT_CONFIG, ...JSON.parse(readFileSync(file, 'utf8')) }
+      const raw = JSON.parse(readFileSync(file, 'utf8'))
+      if (raw && typeof raw === 'object' && !raw.accounts && typeof raw.accountId === 'string') {
+        legacy = { id: raw.accountId, enabled: raw.enabled === true, config: { ...PR_DEFAULT_CONFIG, ...raw } }
+      }
     }
   } catch (err) {
     flog.warn(`config illisible, valeurs par défaut : ${(err as Error).message}`)
   }
 
-  const save = (): void => {
-    try {
-      if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
-      writeFileSync(file, JSON.stringify(config, null, 2), 'utf8')
-    } catch (err) {
-      flog.error(`sauvegarde config échouée : ${(err as Error).message}`)
-    }
+  // Per-account config + enabled (hub rework, Option B): each account keeps its
+  // own presence (name, type, url, images...) and its own on/off flag. Inside
+  // the stored config, accountId/enabled are ignored: the store owns those.
+  const store = createPerAccountStore<PrConfig>({
+    module: 'richpresence',
+    defaults: { ...PR_DEFAULT_CONFIG }
+  })
+  if (legacy) {
+    store.setConfig(legacy.id, legacy.config)
+    store.setEnabled(legacy.id, legacy.enabled)
+    flog.info('ancienne présence reprise sur son compte')
   }
+
+  const currentId = (): string | null => store.getCurrentAccountId()
+  // The current account's config, with accountId/enabled filled from the store.
+  const cfgFor = (id: string | null): PrConfig => ({ ...store.getConfig(id), accountId: id, enabled: store.getEnabled(id) })
 
   const driver = new (PresenceDriver as unknown as { new (): DriverLike })()
   // Seed the driver with the saved config so the hub can apply the presence the
   // moment the shared client is acquired (useClient applies this.config).
-  driver.setConfig(config)
+  const applyToDriver = (): void => {
+    driver.setConfig(cfgFor(currentId()))
+  }
+  applyToDriver()
 
   let link: PrLink = 'offline'
   let tag: string | null = null
@@ -79,7 +97,7 @@ export function setupRichPresence(getWindow: () => BrowserWindow | null): () => 
     link,
     tag,
     error,
-    config,
+    config: cfgFor(currentId()),
     accounts: accounts(),
     logs
   })
@@ -114,10 +132,11 @@ export function setupRichPresence(getWindow: () => BrowserWindow | null): () => 
     id: 'richpresence',
     nameKey: 'mod.richpresence.name',
     driver,
-    getAccountId: () => config.accountId,
+    getAccountId: () => currentId(),
     setAccountId: (id) => {
-      config = { ...config, accountId: id }
-      save()
+      store.setCurrentAccountId(id)
+      // Load the newly selected account's own presence into the driver.
+      applyToDriver()
     },
     onStatus: (l, tg, err) => {
       link = l
@@ -130,14 +149,14 @@ export function setupRichPresence(getWindow: () => BrowserWindow | null): () => 
       push()
     },
     onActiveChange: (on) => {
-      config = { ...config, enabled: on }
-      save()
+      store.setEnabled(currentId(), on)
+      applyToDriver()
       push()
     }
   })
 
   // ---- auto-start on launch when enabled ------------------------------------
-  if (config.enabled && config.accountId) {
+  if (currentId() && store.getEnabled(currentId())) {
     flog.info('auto-démarrage de la présence au lancement')
     void consumer.connect()
   }
@@ -146,26 +165,31 @@ export function setupRichPresence(getWindow: () => BrowserWindow | null): () => 
   ipcMain.handle(PR.getState, (): PrState => state())
 
   ipcMain.handle(PR.setConfig, async (_e, patch: Partial<PrConfig>): Promise<PrState> => {
-    const wasEnabled = config.enabled
-    const wasAccount = config.accountId
-    config = { ...config, ...patch }
-    save()
-    driver.setConfig(config)
+    const p = patch || {}
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars
+    const { accountId: _acc, enabled: _on, ...fields } = p
+    const accountChanged = 'accountId' in p && (p.accountId || null) !== currentId()
+    if (accountChanged) {
+      // Move the presence onto the newly chosen account (loads its own config).
+      consumer.setAccount(p.accountId || null)
+    }
+    const id = currentId()
+    const wasEnabled = store.getEnabled(id)
+    if (Object.keys(fields).length) store.patchConfig(id, fields)
+    if ('enabled' in p) store.setEnabled(id, !!p.enabled)
+    applyToDriver()
     // The "activé" toggle is a real on/off switch, not just an auto-start flag.
-    if ('enabled' in patch && patch.enabled !== wasEnabled) {
-      if (config.enabled) {
+    if ('enabled' in p && !!p.enabled !== wasEnabled) {
+      if (p.enabled) {
         flog.info('présence activée via l’interrupteur, démarrage')
         if (!driver.isOnline()) await consumer.connect()
       } else {
         consumer.disconnect()
         flog.info('présence désactivée via l’interrupteur')
       }
-    } else if ('accountId' in patch && patch.accountId !== wasAccount) {
-      // Move the presence onto the newly chosen account.
-      consumer.setAccount(config.accountId)
-    } else if (driver.isOnline()) {
+    } else if (!accountChanged && driver.isOnline()) {
       // Live-apply field edits (name, type, url…) without reconnecting.
-      await driver.apply(config)
+      await driver.apply(cfgFor(id))
     }
     return state()
   })
@@ -186,8 +210,8 @@ export function setupRichPresence(getWindow: () => BrowserWindow | null): () => 
   })
 
   flog.info(
-    `module Présence prêt, ${config.enabled ? 'activé' : 'désactivé'}${
-      config.accountId ? '' : ' (aucun compte)'
+    `module Présence prêt (config par compte), ${store.getEnabled(currentId()) ? 'activé' : 'désactivé'}${
+      currentId() ? '' : ' (aucun compte)'
     }`
   )
 
@@ -197,7 +221,6 @@ export function setupRichPresence(getWindow: () => BrowserWindow | null): () => 
     } catch {
       /* noop */
     }
-    save()
     ipcMain.removeHandler(PR.getState)
     ipcMain.removeHandler(PR.setConfig)
     ipcMain.removeHandler(PR.start)

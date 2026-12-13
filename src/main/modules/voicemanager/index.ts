@@ -17,6 +17,7 @@ import {
 import { listEntries, revealEntry } from '../../vault'
 import { moduleLog } from '../../logging'
 import { makeConsumer } from '../../selfbot/consumer'
+import { createPerAccountStore } from '../../selfbot/perAccountStore'
 import VoiceDriver from './voice.js'
 
 const flog = moduleLog('voicemanager')
@@ -79,60 +80,110 @@ interface DriverLike {
   on(event: 'log', cb: (l: LogEvent) => void): void
 }
 
+// What the per-account store keeps for each account (local shape: the shared
+// VmState exposes these two as separate fields).
+interface Stored {
+  automation: VmAutomation
+  secondaryIds: string[]
+}
+interface Telemetry {
+  totalSeconds: number
+  sessions: VmSession[]
+}
+
+const STORED_DEFAULT: Stored = { automation: { ...VM_DEFAULT_AUTOMATION }, secondaryIds: [] }
+
+function sanitizeStored(c: Stored): Stored {
+  return {
+    automation: { ...VM_DEFAULT_AUTOMATION, ...(c.automation && typeof c.automation === 'object' ? c.automation : {}) },
+    secondaryIds: Array.isArray(c.secondaryIds) ? c.secondaryIds.filter((x: unknown) => typeof x === 'string') : []
+  }
+}
+
+function cleanTelemetry(raw: unknown): Telemetry {
+  const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
+  return {
+    totalSeconds: typeof r.totalSeconds === 'number' ? r.totalSeconds : 0,
+    sessions: Array.isArray(r.sessions) ? (r.sessions as VmSession[]).slice(-MAX_SESSIONS) : []
+  }
+}
+
 export function setupVoiceManager(getWindow: () => BrowserWindow | null): () => void {
   const dir = join(app.getPath('userData'), 'voicemanager')
   const file = join(dir, 'config.json')
   const teleFile = join(dir, 'telemetry.json')
 
-  let accountId: string | null = null
-  let automation: VmAutomation = { ...VM_DEFAULT_AUTOMATION }
-  let secondaryIds: string[] = []
+  // Legacy flat file { accountId, automation, secondaryIds } has no `config`
+  // key, so the store's own migration would drop it: read it first and seed it
+  // onto that account once the store exists.
+  let legacy: { id: string; stored: Stored } | null = null
   try {
     if (existsSync(file)) {
       const raw = JSON.parse(readFileSync(file, 'utf8'))
-      if (raw && typeof raw.accountId === 'string') accountId = raw.accountId
-      if (raw && raw.automation && typeof raw.automation === 'object') {
-        automation = { ...VM_DEFAULT_AUTOMATION, ...raw.automation }
-      }
-      if (raw && Array.isArray(raw.secondaryIds)) {
-        secondaryIds = raw.secondaryIds.filter((x: unknown) => typeof x === 'string')
+      if (raw && !raw.accounts && typeof raw.accountId === 'string') {
+        legacy = { id: raw.accountId, stored: sanitizeStored({ automation: raw.automation, secondaryIds: raw.secondaryIds }) }
       }
     }
   } catch (err) {
     flog.warn(`config illisible : ${(err as Error).message}`)
   }
 
-  let totalSeconds = 0
-  let sessions: VmSession[] = []
+  // Per-account config (hub rework, Option B): each account keeps its own
+  // automation settings and its own 24/7 secondary pool.
+  const store = createPerAccountStore<Stored>({
+    module: 'voicemanager',
+    defaults: STORED_DEFAULT,
+    sanitize: sanitizeStored
+  })
+  if (legacy) {
+    store.setConfig(legacy.id, legacy.stored)
+    flog.info('ancienne config vocale reprise sur son compte')
+  }
+
+  // Voice time + session history, per account, in telemetry.json as
+  // { accounts: { <id>: { totalSeconds, sessions } } }. The legacy flat
+  // { totalSeconds, sessions } goes to the legacy account.
+  const telemetry: Record<string, Telemetry> = {}
   try {
     if (existsSync(teleFile)) {
       const raw = JSON.parse(readFileSync(teleFile, 'utf8'))
-      if (raw && typeof raw.totalSeconds === 'number') totalSeconds = raw.totalSeconds
-      if (raw && Array.isArray(raw.sessions)) sessions = raw.sessions.slice(-MAX_SESSIONS)
+      if (raw && raw.accounts && typeof raw.accounts === 'object') {
+        for (const [id, t] of Object.entries(raw.accounts as Record<string, unknown>)) telemetry[id] = cleanTelemetry(t)
+      } else if (raw && typeof raw === 'object') {
+        const owner = legacy?.id ?? store.getCurrentAccountId()
+        if (owner) telemetry[owner] = cleanTelemetry(raw)
+      }
     }
   } catch (err) {
     flog.warn(`télémétrie illisible : ${(err as Error).message}`)
   }
-
-  const saveConfig = (): void => {
-    try {
-      if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
-      writeFileSync(file, JSON.stringify({ accountId, automation, secondaryIds }, null, 2), 'utf8')
-    } catch (err) {
-      flog.error(`sauvegarde échouée : ${(err as Error).message}`)
-    }
-  }
   const saveTelemetry = (): void => {
     try {
       if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
-      writeFileSync(teleFile, JSON.stringify({ totalSeconds, sessions }, null, 2), 'utf8')
+      writeFileSync(teleFile, JSON.stringify({ accounts: telemetry }, null, 2), 'utf8')
     } catch (err) {
       flog.error(`sauvegarde télémétrie échouée : ${(err as Error).message}`)
     }
   }
+  saveTelemetry()
+  const teleFor = (id: string | null): Telemetry => {
+    if (!id) return { totalSeconds: 0, sessions: [] }
+    if (!telemetry[id]) telemetry[id] = { totalSeconds: 0, sessions: [] }
+    return telemetry[id]
+  }
+
+  const currentId = (): string | null => store.getCurrentAccountId()
+  const current = (): Stored => store.getConfig(currentId())
 
   const driver = new (VoiceDriver as unknown as { new (): DriverLike })()
-  driver.setAutomation(automation)
+  driver.setAutomation(current().automation)
+
+  // Load the current account's automation into the driver; its secondary pool
+  // is synced as before, only while the primary is online.
+  const applyToDriver = (): void => {
+    driver.setAutomation(current().automation)
+    if (driver.isOnline()) applySecondaries()
+  }
 
   let link: VmLink = 'offline'
   let tag: string | null = null
@@ -147,7 +198,7 @@ export function setupVoiceManager(getWindow: () => BrowserWindow | null): () => 
 
   const secondaries = (): VmSecondary[] => {
     const refs = listEntries()
-    return secondaryIds.map((id) => {
+    return current().secondaryIds.map((id) => {
       const ref = refs.find((e) => e.id === id)
       const snap = secondarySnaps.find((s) => s.id === id)
       return {
@@ -162,29 +213,34 @@ export function setupVoiceManager(getWindow: () => BrowserWindow | null): () => 
     })
   }
 
-  const state = (): VmState => ({
-    link,
-    tag,
-    error,
-    accountId,
-    accounts: accounts(),
-    inVoice: voice.inVoice,
-    channelId: voice.channelId,
-    channelName: voice.channelName,
-    guildName: voice.guildName,
-    mute: voice.mute,
-    deaf: voice.deaf,
-    stream: voice.stream,
-    video: voice.video,
-    totalSeconds,
-    sessionStart: voice.sessionStart,
-    sessions,
-    participants,
-    automation,
-    secondaryIds,
-    secondaries: secondaries(),
-    logs
-  })
+  const state = (): VmState => {
+    const id = currentId()
+    const cfg = current()
+    const tele = teleFor(id)
+    return {
+      link,
+      tag,
+      error,
+      accountId: id,
+      accounts: accounts(),
+      inVoice: voice.inVoice,
+      channelId: voice.channelId,
+      channelName: voice.channelName,
+      guildName: voice.guildName,
+      mute: voice.mute,
+      deaf: voice.deaf,
+      stream: voice.stream,
+      video: voice.video,
+      totalSeconds: tele.totalSeconds,
+      sessionStart: voice.sessionStart,
+      sessions: tele.sessions,
+      participants,
+      automation: cfg.automation,
+      secondaryIds: cfg.secondaryIds,
+      secondaries: secondaries(),
+      logs
+    }
+  }
 
   const push = (): void => {
     getWindow()?.webContents.send(VM.event, state())
@@ -203,8 +259,9 @@ export function setupVoiceManager(getWindow: () => BrowserWindow | null): () => 
     push()
   })
   driver.on('session', (s) => {
-    totalSeconds += s.seconds
-    sessions = [...sessions, s].slice(-MAX_SESSIONS)
+    const tele = teleFor(currentId())
+    tele.totalSeconds += s.seconds
+    tele.sessions = [...tele.sessions, s].slice(-MAX_SESSIONS)
     saveTelemetry()
     push()
   })
@@ -228,7 +285,7 @@ export function setupVoiceManager(getWindow: () => BrowserWindow | null): () => 
   const applySecondaries = (): void => {
     const refs = listEntries()
     const list: { id: string; token: string; label: string }[] = []
-    for (const id of secondaryIds) {
+    for (const id of current().secondaryIds) {
       const ref = refs.find((e) => e.id === id)
       if (!ref) continue
       const token = revealEntry(id)
@@ -245,10 +302,11 @@ export function setupVoiceManager(getWindow: () => BrowserWindow | null): () => 
     id: 'voicemanager',
     nameKey: 'mod.voicemanager.name',
     driver,
-    getAccountId: () => accountId,
+    getAccountId: () => currentId(),
     setAccountId: (id) => {
-      accountId = id
-      saveConfig()
+      store.setCurrentAccountId(id)
+      // Load the newly selected account's own settings into the driver.
+      applyToDriver()
     },
     onStatus: (l, tg, err) => {
       link = l
@@ -303,23 +361,25 @@ export function setupVoiceManager(getWindow: () => BrowserWindow | null): () => 
   })
 
   ipcMain.handle(VM.setAutomation, (_e, patch: Partial<VmAutomation>): VmState => {
-    automation = { ...automation, ...(patch || {}) }
-    saveConfig()
-    driver.setAutomation(automation)
+    const cfg = current()
+    store.patchConfig(currentId(), { automation: { ...cfg.automation, ...(patch || {}) } })
+    driver.setAutomation(current().automation)
     push()
     return state()
   })
 
   ipcMain.handle(VM.clearHistory, (): VmState => {
-    totalSeconds = 0
-    sessions = []
+    const id = currentId()
+    if (id) telemetry[id] = { totalSeconds: 0, sessions: [] }
     saveTelemetry()
     return state()
   })
 
   ipcMain.handle(VM.setSecondaries, (_e, ids: string[]): VmState => {
-    secondaryIds = Array.isArray(ids) ? ids.filter((x) => typeof x === 'string' && x !== accountId) : []
-    saveConfig()
+    const id = currentId()
+    store.patchConfig(id, {
+      secondaryIds: Array.isArray(ids) ? ids.filter((x) => typeof x === 'string' && x !== id) : []
+    })
     if (driver.isOnline()) applySecondaries()
     return state()
   })
@@ -344,7 +404,7 @@ export function setupVoiceManager(getWindow: () => BrowserWindow | null): () => 
     return state()
   })
 
-  flog.info('module Voice Manager prêt')
+  flog.info('module Voice Manager prêt (config par compte)')
 
   return () => {
     try {

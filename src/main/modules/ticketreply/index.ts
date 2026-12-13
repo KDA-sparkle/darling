@@ -1,10 +1,9 @@
-import { app, BrowserWindow, ipcMain } from 'electron'
-import { join } from 'node:path'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { BrowserWindow, ipcMain } from 'electron'
 import { TR, TR_DEFAULT_CONFIG, type TrAccountRef, type TrConfig, type TrLink, type TrLog, type TrState } from '@shared/ticketreply'
 import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
 import { makeConsumer } from '../../selfbot/consumer'
+import { createPerAccountStore } from '../../selfbot/perAccountStore'
 import TicketReplyDriver from './ticketreply.js'
 
 const flog = moduleLog('ticketreply')
@@ -37,40 +36,47 @@ interface DriverLike {
   on(event: 'replied', cb: (r: RepliedEvent) => void): void
 }
 
-export function setupTicketReply(getWindow: () => BrowserWindow | null): () => void {
-  const dir = join(app.getPath('userData'), 'ticketreply')
-  const file = join(dir, 'config.json')
+interface Activity {
+  count: number
+  logs: TrLog[]
+}
 
-  let accountId: string | null = null
-  let enabled = false
-  let config: TrConfig = { ...TR_DEFAULT_CONFIG }
-  try {
-    if (existsSync(file)) {
-      const raw = JSON.parse(readFileSync(file, 'utf8'))
-      if (typeof raw.accountId === 'string') accountId = raw.accountId
-      if (typeof raw.enabled === 'boolean') enabled = raw.enabled
-      if (raw.config && typeof raw.config === 'object') config = { ...TR_DEFAULT_CONFIG, ...raw.config }
+export function setupTicketReply(getWindow: () => BrowserWindow | null): () => void {
+  // Per-account config (hub rework, Option B): each account keeps its own
+  // ticket reply settings and its own reply history.
+  const store = createPerAccountStore<TrConfig>({
+    module: 'ticketreply',
+    defaults: { ...TR_DEFAULT_CONFIG }
+  })
+  const currentId = (): string | null => store.getCurrentAccountId()
+
+  // Activity, kept per account in memory (reset on restart).
+  const activity = new Map<string, Activity>()
+  const fresh = (): Activity => ({ count: 0, logs: [] })
+  const actFor = (id: string | null): Activity => {
+    if (!id) return fresh()
+    let a = activity.get(id)
+    if (!a) {
+      a = fresh()
+      activity.set(id, a)
     }
-  } catch (err) {
-    flog.warn(`config illisible : ${(err as Error).message}`)
-  }
-  const save = (): void => {
-    try {
-      if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
-      writeFileSync(file, JSON.stringify({ accountId, enabled, config }, null, 2), 'utf8')
-    } catch (err) {
-      flog.error(`sauvegarde échouée : ${(err as Error).message}`)
-    }
+    return a
   }
 
   const driver = new (TicketReplyDriver as unknown as { new (): DriverLike })()
-  driver.setConfig(config)
+  // Load the current account's config + on/off into the driver.
+  // Only called while the driver holds no client (startup, account switch),
+  // so it never starts a loop by itself.
+  const applyToDriver = (): void => {
+    const id = currentId()
+    driver.setConfig(store.getConfig(id))
+    driver.setEnabled(store.getEnabled(id))
+  }
+  applyToDriver()
 
   let link: TrLink = 'offline'
   let tag: string | null = null
   let error: string | null = null
-  let repliedCount = 0
-  let logs: TrLog[] = []
 
   const accounts = (): TrAccountRef[] =>
     listEntries().map((e) => ({ id: e.id, label: e.label, username: e.username }))
@@ -79,13 +85,13 @@ export function setupTicketReply(getWindow: () => BrowserWindow | null): () => v
     link,
     tag,
     error,
-    accountId,
+    accountId: currentId(),
     accounts: accounts(),
-    enabled,
-    config,
+    enabled: store.getEnabled(currentId()),
+    config: store.getConfig(currentId()),
     guilds: driver.listGuilds(),
-    repliedCount,
-    logs
+    repliedCount: actFor(currentId()).count,
+    logs: actFor(currentId()).logs
   })
 
   const push = (): void => {
@@ -99,8 +105,9 @@ export function setupTicketReply(getWindow: () => BrowserWindow | null): () => v
     push()
   })
   driver.on('replied', (r) => {
-    repliedCount += 1
-    logs = [{ guild: r.guild, channel: r.channel, at: r.at }, ...logs].slice(0, MAX_LOGS)
+    const a = actFor(currentId())
+    a.count += 1
+    a.logs = [{ guild: r.guild, channel: r.channel, at: r.at }, ...a.logs].slice(0, MAX_LOGS)
     flog.info(`ticket répondu : ${r.guild} #${r.channel}`)
     push()
   })
@@ -114,10 +121,11 @@ export function setupTicketReply(getWindow: () => BrowserWindow | null): () => v
     id: 'ticketreply',
     nameKey: 'mod.ticketreply.name',
     driver,
-    getAccountId: () => accountId,
+    getAccountId: () => currentId(),
     setAccountId: (id) => {
-      accountId = id
-      save()
+      store.setCurrentAccountId(id)
+      // Load the newly selected account's own settings into the driver.
+      applyToDriver()
     },
     onStatus: (l, tg, err) => {
       link = l
@@ -128,8 +136,7 @@ export function setupTicketReply(getWindow: () => BrowserWindow | null): () => v
       push()
     },
     onActiveChange: (on) => {
-      enabled = on
-      save()
+      store.setEnabled(currentId(), on)
       driver.setEnabled(on)
       push()
     }
@@ -143,7 +150,7 @@ export function setupTicketReply(getWindow: () => BrowserWindow | null): () => v
   })
   ipcMain.handle(TR.connect, async (): Promise<TrState> => {
     await consumer.connect()
-    driver.setEnabled(enabled)
+    driver.setEnabled(store.getEnabled(currentId()))
     return state()
   })
   ipcMain.handle(TR.disconnect, (): TrState => {
@@ -151,27 +158,25 @@ export function setupTicketReply(getWindow: () => BrowserWindow | null): () => v
     return state()
   })
   ipcMain.handle(TR.setEnabled, (_e, on: boolean): TrState => {
-    enabled = !!on
-    save()
-    driver.setEnabled(enabled)
+    store.setEnabled(currentId(), !!on)
+    driver.setEnabled(!!on)
     push()
     return state()
   })
   ipcMain.handle(TR.setConfig, (_e, patch: Partial<TrConfig>): TrState => {
-    config = { ...config, ...(patch || {}) }
-    save()
-    driver.setConfig(config)
+    driver.setConfig(store.patchConfig(currentId(), patch || {}))
     push()
     return state()
   })
   ipcMain.handle(TR.clearLog, (): TrState => {
-    logs = []
-    repliedCount = 0
+    const a = actFor(currentId())
+    a.logs = []
+    a.count = 0
     push()
     return state()
   })
 
-  flog.info('module Ticket Replier prêt')
+  flog.info('module Ticket Replier prêt (config par compte)')
 
   return () => {
     try {

@@ -1,6 +1,4 @@
-import { app, BrowserWindow, ipcMain } from 'electron'
-import { join } from 'node:path'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { BrowserWindow, ipcMain } from 'electron'
 import {
   AD,
   AD_DEFAULT_CONFIG,
@@ -13,6 +11,7 @@ import {
 import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
 import { makeConsumer } from '../../selfbot/consumer'
+import { createPerAccountStore } from '../../selfbot/perAccountStore'
 import AutoDeleteDriver from './autodelete.js'
 
 const flog = moduleLog('autodelete')
@@ -46,41 +45,48 @@ interface DriverLike {
   on(event: 'pending', cb: (n: number) => void): void
 }
 
-export function setupAutoDelete(getWindow: () => BrowserWindow | null): () => void {
-  const dir = join(app.getPath('userData'), 'autodelete')
-  const file = join(dir, 'config.json')
+interface Activity {
+  count: number
+  logs: AdLog[]
+}
 
-  let accountId: string | null = null
-  let enabled = false
-  let config: AdConfig = { ...AD_DEFAULT_CONFIG }
-  try {
-    if (existsSync(file)) {
-      const raw = JSON.parse(readFileSync(file, 'utf8'))
-      if (typeof raw.accountId === 'string') accountId = raw.accountId
-      if (typeof raw.enabled === 'boolean') enabled = raw.enabled
-      if (raw.config && typeof raw.config === 'object') config = { ...AD_DEFAULT_CONFIG, ...raw.config }
+export function setupAutoDelete(getWindow: () => BrowserWindow | null): () => void {
+  // Per-account config (hub rework, Option B): each account keeps its own
+  // auto-delete settings and its own deletion history.
+  const store = createPerAccountStore<AdConfig>({
+    module: 'autodelete',
+    defaults: { ...AD_DEFAULT_CONFIG }
+  })
+  const currentId = (): string | null => store.getCurrentAccountId()
+
+  // Activity, kept per account in memory (reset on restart).
+  const activity = new Map<string, Activity>()
+  const fresh = (): Activity => ({ count: 0, logs: [] })
+  const actFor = (id: string | null): Activity => {
+    if (!id) return fresh()
+    let a = activity.get(id)
+    if (!a) {
+      a = fresh()
+      activity.set(id, a)
     }
-  } catch (err) {
-    flog.warn(`config illisible : ${(err as Error).message}`)
-  }
-  const save = (): void => {
-    try {
-      if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
-      writeFileSync(file, JSON.stringify({ accountId, enabled, config }, null, 2), 'utf8')
-    } catch (err) {
-      flog.error(`sauvegarde échouée : ${(err as Error).message}`)
-    }
+    return a
   }
 
   const driver = new (AutoDeleteDriver as unknown as { new (): DriverLike })()
-  driver.setConfig(config)
+  // Load the current account's config + on/off into the driver.
+  // Only called while the driver holds no client (startup, account switch),
+  // so it never starts a loop by itself.
+  const applyToDriver = (): void => {
+    const id = currentId()
+    driver.setConfig(store.getConfig(id))
+    driver.setEnabled(store.getEnabled(id))
+  }
+  applyToDriver()
 
   let link: AdLink = 'offline'
   let tag: string | null = null
   let error: string | null = null
-  let deletedCount = 0
   let pending = 0
-  let logs: AdLog[] = []
 
   const accounts = (): AdAccountRef[] =>
     listEntries().map((e) => ({ id: e.id, label: e.label, username: e.username }))
@@ -89,13 +95,13 @@ export function setupAutoDelete(getWindow: () => BrowserWindow | null): () => vo
     link,
     tag,
     error,
-    accountId,
+    accountId: currentId(),
     accounts: accounts(),
-    enabled,
-    config,
-    deletedCount,
+    enabled: store.getEnabled(currentId()),
+    config: store.getConfig(currentId()),
+    deletedCount: actFor(currentId()).count,
     pending,
-    logs
+    logs: actFor(currentId()).logs
   })
 
   const push = (): void => {
@@ -109,8 +115,9 @@ export function setupAutoDelete(getWindow: () => BrowserWindow | null): () => vo
     push()
   })
   driver.on('deleted', (d) => {
-    deletedCount += 1
-    logs = [{ channelId: d.channelId, preview: d.preview, seconds: d.seconds, at: d.at }, ...logs].slice(0, MAX_LOGS)
+    const a = actFor(currentId())
+    a.count += 1
+    a.logs = [{ channelId: d.channelId, preview: d.preview, seconds: d.seconds, at: d.at }, ...a.logs].slice(0, MAX_LOGS)
     push()
   })
   driver.on('pending', (n) => {
@@ -127,10 +134,11 @@ export function setupAutoDelete(getWindow: () => BrowserWindow | null): () => vo
     id: 'autodelete',
     nameKey: 'mod.autodelete.name',
     driver,
-    getAccountId: () => accountId,
+    getAccountId: () => currentId(),
     setAccountId: (id) => {
-      accountId = id
-      save()
+      store.setCurrentAccountId(id)
+      // Load the newly selected account's own settings into the driver.
+      applyToDriver()
     },
     onStatus: (l, tg, err) => {
       link = l
@@ -142,8 +150,7 @@ export function setupAutoDelete(getWindow: () => BrowserWindow | null): () => vo
     },
     // Panel toggle on = start deleting your messages; off = stop.
     onActiveChange: (on) => {
-      enabled = on
-      save()
+      store.setEnabled(currentId(), on)
       driver.setEnabled(on)
       push()
     }
@@ -157,7 +164,7 @@ export function setupAutoDelete(getWindow: () => BrowserWindow | null): () => vo
   })
   ipcMain.handle(AD.connect, async (): Promise<AdState> => {
     await consumer.connect()
-    driver.setEnabled(enabled)
+    driver.setEnabled(store.getEnabled(currentId()))
     return state()
   })
   ipcMain.handle(AD.disconnect, (): AdState => {
@@ -165,26 +172,24 @@ export function setupAutoDelete(getWindow: () => BrowserWindow | null): () => vo
     return state()
   })
   ipcMain.handle(AD.setEnabled, (_e, on: boolean): AdState => {
-    enabled = !!on
-    save()
-    driver.setEnabled(enabled)
+    store.setEnabled(currentId(), !!on)
+    driver.setEnabled(!!on)
     push()
     return state()
   })
   ipcMain.handle(AD.setConfig, (_e, patch: Partial<AdConfig>): AdState => {
-    config = { ...config, ...(patch || {}) }
-    save()
-    driver.setConfig(config)
+    driver.setConfig(store.patchConfig(currentId(), patch || {}))
     push()
     return state()
   })
   ipcMain.handle(AD.clearLog, (): AdState => {
-    logs = []
-    deletedCount = 0
+    const a = actFor(currentId())
+    a.logs = []
+    a.count = 0
     return state()
   })
 
-  flog.info('module Auto Delete prêt')
+  flog.info('module Auto Delete prêt (config par compte)')
 
   return () => {
     try {

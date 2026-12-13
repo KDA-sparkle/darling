@@ -1,6 +1,4 @@
-import { app, BrowserWindow, ipcMain } from 'electron'
-import { join } from 'node:path'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { BrowserWindow, ipcMain } from 'electron'
 import {
   PS,
   PS_DEFAULT_CONFIG,
@@ -16,6 +14,7 @@ import {
 import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
 import { makeConsumer } from '../../selfbot/consumer'
+import { createPerAccountStore } from '../../selfbot/perAccountStore'
 import PrivacySweepDriver from './privacysweep.js'
 
 const flog = moduleLog('privacysweep')
@@ -44,32 +43,30 @@ interface DriverLike {
   on(event: 'removed', cb: (r: { channelId: string; messageId: string; ok: boolean }) => void): void
 }
 
-export function setupPrivacySweep(getWindow: () => BrowserWindow | null): () => void {
-  const dir = join(app.getPath('userData'), 'privacysweep')
-  const file = join(dir, 'config.json')
+function sanitizeConfig(c: PsConfig): PsConfig {
+  const next = { ...c }
+  if (typeof next.channelId === 'string') next.channelId = next.channelId.replace(/\D/g, '')
+  next.limit = Math.max(1, Math.min(PS_MAX_LIMIT, Number(next.limit) || 1))
+  return next
+}
 
-  let accountId: string | null = null
-  let config: PsConfig = { ...PS_DEFAULT_CONFIG }
-  try {
-    if (existsSync(file)) {
-      const raw = JSON.parse(readFileSync(file, 'utf8'))
-      if (typeof raw.accountId === 'string') accountId = raw.accountId
-      if (raw.config && typeof raw.config === 'object') config = { ...PS_DEFAULT_CONFIG, ...raw.config }
-    }
-  } catch (err) {
-    flog.warn(`config illisible : ${(err as Error).message}`)
-  }
-  const save = (): void => {
-    try {
-      if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
-      writeFileSync(file, JSON.stringify({ accountId, config }, null, 2), 'utf8')
-    } catch (err) {
-      flog.error(`sauvegarde échouée : ${(err as Error).message}`)
-    }
-  }
+export function setupPrivacySweep(getWindow: () => BrowserWindow | null): () => void {
+  // Per-account config (hub rework, Option B): each account keeps its own
+  // sweep settings (channel, limit, patterns...).
+  const store = createPerAccountStore<PsConfig>({
+    module: 'privacysweep',
+    defaults: { ...PS_DEFAULT_CONFIG },
+    sanitize: sanitizeConfig
+  })
+  const currentId = (): string | null => store.getCurrentAccountId()
 
   const driver = new (PrivacySweepDriver as unknown as { new (): DriverLike })()
-  driver.setConfig(config)
+  // Load the current account's config into the driver.
+  const applyToDriver = (): void => {
+    const id = currentId()
+    driver.setConfig(store.getConfig(id))
+  }
+  applyToDriver()
 
   let link: PsLink = 'offline'
   let tag: string | null = null
@@ -86,9 +83,9 @@ export function setupPrivacySweep(getWindow: () => BrowserWindow | null): () => 
     link,
     tag,
     error,
-    accountId,
+    accountId: currentId(),
     accounts: accounts(),
-    config,
+    config: store.getConfig(currentId()),
     scanning,
     findings,
     stats,
@@ -142,10 +139,14 @@ export function setupPrivacySweep(getWindow: () => BrowserWindow | null): () => 
     id: 'privacysweep',
     nameKey: 'mod.privacysweep.name',
     driver,
-    getAccountId: () => accountId,
+    getAccountId: () => currentId(),
     setAccountId: (id) => {
-      accountId = id
-      save()
+      store.setCurrentAccountId(id)
+      // Findings and stats came from the previous account: start clean.
+      findings = []
+      stats = { scanned: 0, flagged: 0, deleted: 0, failed: 0 }
+      // Load the newly selected account's own settings into the driver.
+      applyToDriver()
     },
     onStatus: (l, tg, err) => {
       link = l
@@ -172,11 +173,7 @@ export function setupPrivacySweep(getWindow: () => BrowserWindow | null): () => 
     return state()
   })
   ipcMain.handle(PS.setConfig, (_e, patch: Partial<PsConfig>): PsState => {
-    config = { ...config, ...(patch || {}) }
-    if (patch && typeof patch.channelId === 'string') config.channelId = patch.channelId.replace(/\D/g, '')
-    config.limit = Math.max(1, Math.min(PS_MAX_LIMIT, Number(config.limit) || 1))
-    save()
-    driver.setConfig(config)
+    driver.setConfig(store.patchConfig(currentId(), patch || {}))
     push()
     return state()
   })
@@ -207,7 +204,7 @@ export function setupPrivacySweep(getWindow: () => BrowserWindow | null): () => 
     return state()
   })
 
-  flog.info('module Privacy Sweep prêt')
+  flog.info('module Privacy Sweep prêt (config par compte)')
 
   return () => {
     try {

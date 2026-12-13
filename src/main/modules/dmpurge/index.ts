@@ -1,10 +1,9 @@
-import { app, BrowserWindow, ipcMain } from 'electron'
-import { join } from 'node:path'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { BrowserWindow, ipcMain } from 'electron'
 import { DP, DP_DEFAULT_CONFIG, DP_MAX_AMOUNT, type DpAccountRef, type DpConfig, type DpLink, type DpLog, type DpProgress, type DpState } from '@shared/dmpurge'
 import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
 import { makeConsumer } from '../../selfbot/consumer'
+import { createPerAccountStore } from '../../selfbot/perAccountStore'
 import DmPurgeDriver from './dmpurge.js'
 
 const flog = moduleLog('dmpurge')
@@ -28,32 +27,30 @@ interface DriverLike {
   on(event: 'progress', cb: (p: DpProgress) => void): void
 }
 
-export function setupDmPurge(getWindow: () => BrowserWindow | null): () => void {
-  const dir = join(app.getPath('userData'), 'dmpurge')
-  const file = join(dir, 'config.json')
+function sanitizeConfig(c: DpConfig): DpConfig {
+  const next = { ...c }
+  if (typeof next.channelId === 'string') next.channelId = next.channelId.replace(/\D/g, '')
+  next.amount = Math.max(1, Math.min(DP_MAX_AMOUNT, Number(next.amount) || 1))
+  return next
+}
 
-  let accountId: string | null = null
-  let config: DpConfig = { ...DP_DEFAULT_CONFIG }
-  try {
-    if (existsSync(file)) {
-      const raw = JSON.parse(readFileSync(file, 'utf8'))
-      if (typeof raw.accountId === 'string') accountId = raw.accountId
-      if (raw.config && typeof raw.config === 'object') config = { ...DP_DEFAULT_CONFIG, ...raw.config }
-    }
-  } catch (err) {
-    flog.warn(`config illisible : ${(err as Error).message}`)
-  }
-  const save = (): void => {
-    try {
-      if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
-      writeFileSync(file, JSON.stringify({ accountId, config }, null, 2), 'utf8')
-    } catch (err) {
-      flog.error(`sauvegarde échouée : ${(err as Error).message}`)
-    }
-  }
+export function setupDmPurge(getWindow: () => BrowserWindow | null): () => void {
+  // Per-account config (hub rework, Option B): each account keeps its own
+  // purge settings (channel, amount...).
+  const store = createPerAccountStore<DpConfig>({
+    module: 'dmpurge',
+    defaults: { ...DP_DEFAULT_CONFIG },
+    sanitize: sanitizeConfig
+  })
+  const currentId = (): string | null => store.getCurrentAccountId()
 
   const driver = new (DmPurgeDriver as unknown as { new (): DriverLike })()
-  driver.setConfig(config)
+  // Load the current account's config into the driver.
+  const applyToDriver = (): void => {
+    const id = currentId()
+    driver.setConfig(store.getConfig(id))
+  }
+  applyToDriver()
 
   let link: DpLink = 'offline'
   let tag: string | null = null
@@ -68,9 +65,9 @@ export function setupDmPurge(getWindow: () => BrowserWindow | null): () => void 
     link,
     tag,
     error,
-    accountId,
+    accountId: currentId(),
     accounts: accounts(),
-    config,
+    config: store.getConfig(currentId()),
     progress,
     logs
   })
@@ -101,10 +98,11 @@ export function setupDmPurge(getWindow: () => BrowserWindow | null): () => void 
     id: 'dmpurge',
     nameKey: 'mod.dmpurge.name',
     driver,
-    getAccountId: () => accountId,
+    getAccountId: () => currentId(),
     setAccountId: (id) => {
-      accountId = id
-      save()
+      store.setCurrentAccountId(id)
+      // Load the newly selected account's own settings into the driver.
+      applyToDriver()
     },
     onStatus: (l, tg, err) => {
       link = l
@@ -131,11 +129,7 @@ export function setupDmPurge(getWindow: () => BrowserWindow | null): () => void 
     return state()
   })
   ipcMain.handle(DP.setConfig, (_e, patch: Partial<DpConfig>): DpState => {
-    config = { ...config, ...(patch || {}) }
-    if (patch && typeof patch.channelId === 'string') config.channelId = patch.channelId.replace(/\D/g, '')
-    config.amount = Math.max(1, Math.min(DP_MAX_AMOUNT, Number(config.amount) || 1))
-    save()
-    driver.setConfig(config)
+    driver.setConfig(store.patchConfig(currentId(), patch || {}))
     push()
     return state()
   })
@@ -153,7 +147,7 @@ export function setupDmPurge(getWindow: () => BrowserWindow | null): () => void 
     return state()
   })
 
-  flog.info('module DM Purge prêt')
+  flog.info('module DM Purge prêt (config par compte)')
 
   return () => {
     try {

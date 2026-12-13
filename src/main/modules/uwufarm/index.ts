@@ -1,10 +1,9 @@
-import { app, BrowserWindow, ipcMain } from 'electron'
-import { join } from 'node:path'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { BrowserWindow, ipcMain } from 'electron'
 import { UW, UW_DEFAULT_CONFIG, type UwAccountRef, type UwConfig, type UwCounts, type UwLink, type UwLog, type UwState } from '@shared/uwufarm'
 import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
 import { makeConsumer } from '../../selfbot/consumer'
+import { createPerAccountStore } from '../../selfbot/perAccountStore'
 import UwuFarmDriver from './uwufarm.js'
 
 const flog = moduleLog('uwufarm')
@@ -29,40 +28,43 @@ interface DriverLike {
   on(event: 'startedAt', cb: (at: number) => void): void
 }
 
-export function setupUwuFarm(getWindow: () => BrowserWindow | null): () => void {
-  const dir = join(app.getPath('userData'), 'uwufarm')
-  const file = join(dir, 'config.json')
+const ZERO_COUNTS = (): UwCounts => ({ hunt: 0, battle: 0, daily: 0, sell: 0 })
 
-  let accountId: string | null = null
-  let enabled = false
-  let config: UwConfig = { ...UW_DEFAULT_CONFIG }
-  try {
-    if (existsSync(file)) {
-      const raw = JSON.parse(readFileSync(file, 'utf8'))
-      if (typeof raw.accountId === 'string') accountId = raw.accountId
-      if (typeof raw.enabled === 'boolean') enabled = raw.enabled
-      if (raw.config && typeof raw.config === 'object') config = { ...UW_DEFAULT_CONFIG, ...raw.config }
-    }
-  } catch (err) {
-    flog.warn(`config illisible : ${(err as Error).message}`)
-  }
-  const save = (): void => {
-    try {
-      if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
-      writeFileSync(file, JSON.stringify({ accountId, enabled, config }, null, 2), 'utf8')
-    } catch (err) {
-      flog.error(`sauvegarde échouée : ${(err as Error).message}`)
-    }
-  }
+function sanitizeConfig(c: UwConfig): UwConfig {
+  const next = { ...c }
+  if (typeof next.channelId === 'string') next.channelId = next.channelId.replace(/\D/g, '')
+  return next
+}
+
+export function setupUwuFarm(getWindow: () => BrowserWindow | null): () => void {
+  // Per-account config (hub rework, Option B): each account keeps its own
+  // farm channel, toggles and timings, plus its own counters.
+  const store = createPerAccountStore<UwConfig>({
+    module: 'uwufarm',
+    defaults: { ...UW_DEFAULT_CONFIG },
+    sanitize: sanitizeConfig
+  })
+  const currentId = (): string | null => store.getCurrentAccountId()
+
+  // Farm counters, kept per account in memory (reset on restart / when off).
+  const counts = new Map<string, UwCounts>()
+  const countsFor = (id: string | null): UwCounts => (id ? (counts.get(id) ?? ZERO_COUNTS()) : ZERO_COUNTS())
 
   const driver = new (UwuFarmDriver as unknown as { new (): DriverLike })()
-  driver.setConfig(config)
+  // Load the current account's config + on/off into the driver.
+  // Only called while the driver holds no client (startup, account switch),
+  // so it never starts a loop by itself.
+  const applyToDriver = (): void => {
+    const id = currentId()
+    driver.setConfig(store.getConfig(id))
+    driver.setEnabled(store.getEnabled(id))
+  }
+  applyToDriver()
 
   let link: UwLink = 'offline'
   let tag: string | null = null
   let error: string | null = null
   let paused = false
-  let counts: UwCounts = { hunt: 0, battle: 0, daily: 0, sell: 0 }
   let startedAt: number | null = null
   let logs: UwLog[] = []
 
@@ -73,12 +75,12 @@ export function setupUwuFarm(getWindow: () => BrowserWindow | null): () => void 
     link,
     tag,
     error,
-    accountId,
+    accountId: currentId(),
     accounts: accounts(),
-    enabled,
+    enabled: store.getEnabled(currentId()),
     paused,
-    config,
-    counts,
+    config: store.getConfig(currentId()),
+    counts: countsFor(currentId()),
     startedAt,
     logs
   })
@@ -94,7 +96,11 @@ export function setupUwuFarm(getWindow: () => BrowserWindow | null): () => void 
     push()
   })
   driver.on('count', (k) => {
-    counts = { ...counts, [k]: counts[k] + 1 }
+    const id = currentId()
+    if (id) {
+      const c = countsFor(id)
+      counts.set(id, { ...c, [k]: c[k] + 1 })
+    }
     push()
   })
   driver.on('paused', (p) => {
@@ -117,10 +123,13 @@ export function setupUwuFarm(getWindow: () => BrowserWindow | null): () => void 
     id: 'uwufarm',
     nameKey: 'mod.uwufarm.name',
     driver,
-    getAccountId: () => accountId,
+    getAccountId: () => currentId(),
     setAccountId: (id) => {
-      accountId = id
-      save()
+      store.setCurrentAccountId(id)
+      paused = false
+      startedAt = null
+      // Load the newly selected account's own settings into the driver.
+      applyToDriver()
     },
     onStatus: (l, tg, err) => {
       link = l
@@ -131,13 +140,13 @@ export function setupUwuFarm(getWindow: () => BrowserWindow | null): () => void 
       push()
     },
     onActiveChange: (on) => {
-      enabled = on
+      store.setEnabled(currentId(), on)
       if (!on) {
         paused = false
         startedAt = null
-        counts = { hunt: 0, battle: 0, daily: 0, sell: 0 }
+        const id = currentId()
+        if (id) counts.delete(id)
       }
-      save()
       driver.setEnabled(on)
       push()
     }
@@ -151,7 +160,7 @@ export function setupUwuFarm(getWindow: () => BrowserWindow | null): () => void 
   })
   ipcMain.handle(UW.connect, async (): Promise<UwState> => {
     await consumer.connect()
-    driver.setEnabled(enabled)
+    driver.setEnabled(store.getEnabled(currentId()))
     return state()
   })
   ipcMain.handle(UW.disconnect, (): UwState => {
@@ -159,24 +168,21 @@ export function setupUwuFarm(getWindow: () => BrowserWindow | null): () => void 
     return state()
   })
   ipcMain.handle(UW.setEnabled, (_e, on: boolean): UwState => {
-    enabled = !!on
+    store.setEnabled(currentId(), !!on)
     if (!on) {
       paused = false
       startedAt = null
-      counts = { hunt: 0, battle: 0, daily: 0, sell: 0 }
+      const id = currentId()
+      if (id) counts.delete(id)
     }
-    save()
-    driver.setEnabled(enabled)
+    driver.setEnabled(!!on)
     push()
     return state()
   })
   ipcMain.handle(UW.setConfig, (_e, patch: Partial<UwConfig>): UwState => {
-    config = { ...config, ...(patch || {}) }
-    if (patch && typeof patch.channelId === 'string') config.channelId = patch.channelId.replace(/\D/g, '')
-    save()
-    driver.setConfig(config)
+    driver.setConfig(store.patchConfig(currentId(), patch || {}))
     // Restart loops if running so new timings/toggles take effect.
-    if (enabled && link === 'online') {
+    if (store.getEnabled(currentId()) && link === 'online') {
       driver.setEnabled(false)
       driver.setEnabled(true)
     }
@@ -193,7 +199,7 @@ export function setupUwuFarm(getWindow: () => BrowserWindow | null): () => void 
     return state()
   })
 
-  flog.info('module UwU Farm prêt')
+  flog.info('module UwU Farm prêt (config par compte)')
 
   return () => {
     try {

@@ -1,10 +1,11 @@
 import { app, BrowserWindow, ipcMain, safeStorage } from 'electron'
 import { join } from 'node:path'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { SKR, SKR_DEFAULT_CONFIG, type SkrAccountRef, type SkrConfig, type SkrLink, type SkrLog, type SkrState, type SkrStats } from '@shared/steamkey'
 import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
 import { makeConsumer } from '../../selfbot/consumer'
+import { createPerAccountStore } from '../../selfbot/perAccountStore'
 import SteamKeyDriver from './steamkey.js'
 
 const flog = moduleLog('steamkey')
@@ -31,37 +32,69 @@ interface DriverLike {
   on(event: 'cookiesExpired', cb: () => void): void
 }
 
+// What the per-account store keeps for each account: its own config, the keys
+// it has already seen, and its own (encrypted) Steam cookies.
+interface Stored {
+  config: SkrConfig
+  seen: string[]
+  cookieEnc: string | null // base64 of safeStorage blob (JSON {sessionid, steamLoginSecure})
+}
+
+const STORED_DEFAULT = (): Stored => ({ config: { ...SKR_DEFAULT_CONFIG }, seen: [], cookieEnc: null })
+
+function sanitizeStored(c: Stored): Stored {
+  const config = { ...SKR_DEFAULT_CONFIG, ...(c.config && typeof c.config === 'object' ? c.config : {}) }
+  config.delaySeconds = Math.max(1, Number(config.delaySeconds) || 4)
+  config.maxFailuresPerHour = Math.max(1, Number(config.maxFailuresPerHour) || 35)
+  config.cooldownMinutes = Math.max(1, Number(config.cooldownMinutes) || 60)
+  config.maxFailsPerMessage = Math.max(0, Number(config.maxFailsPerMessage) || 0)
+  return {
+    config,
+    seen: Array.isArray(c.seen) ? c.seen.filter((x: unknown) => typeof x === 'string').slice(-5000) : [],
+    cookieEnc: typeof c.cookieEnc === 'string' ? c.cookieEnc : null
+  }
+}
+
 export function setupSteamKey(getWindow: () => BrowserWindow | null): () => void {
   const dir = join(app.getPath('userData'), 'steamkey')
   const file = join(dir, 'config.json')
 
-  let accountId: string | null = null
-  let enabled = false
-  let config: SkrConfig = { ...SKR_DEFAULT_CONFIG }
-  let seen: string[] = []
-  let cookieEnc: string | null = null // base64 of safeStorage blob (JSON {sessionid, steamLoginSecure})
+  // Legacy flat file { accountId, enabled, config, seen, cookieEnc }: read it
+  // before the store (whose own migration only knows `config`) and seed it.
+  let legacy: { id: string; enabled: boolean; stored: Stored } | null = null
   try {
     if (existsSync(file)) {
       const raw = JSON.parse(readFileSync(file, 'utf8'))
-      if (typeof raw.accountId === 'string') accountId = raw.accountId
-      if (typeof raw.enabled === 'boolean') enabled = raw.enabled
-      if (raw.config && typeof raw.config === 'object') config = { ...SKR_DEFAULT_CONFIG, ...raw.config }
-      if (Array.isArray(raw.seen)) seen = raw.seen.filter((x: unknown) => typeof x === 'string')
-      if (typeof raw.cookieEnc === 'string') cookieEnc = raw.cookieEnc
+      if (raw && !raw.accounts && typeof raw.accountId === 'string') {
+        legacy = {
+          id: raw.accountId,
+          enabled: raw.enabled === true,
+          stored: sanitizeStored({ config: raw.config, seen: raw.seen, cookieEnc: raw.cookieEnc })
+        }
+      }
     }
   } catch (err) {
     flog.warn(`config illisible : ${(err as Error).message}`)
   }
-  const save = (): void => {
-    try {
-      if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
-      writeFileSync(file, JSON.stringify({ accountId, enabled, config, seen: seen.slice(-5000), cookieEnc }, null, 2), 'utf8')
-    } catch (err) {
-      flog.error(`sauvegarde échouée : ${(err as Error).message}`)
-    }
+
+  // Per-account config + enabled (hub rework, Option B).
+  const store = createPerAccountStore<Stored>({
+    module: 'steamkey',
+    defaults: STORED_DEFAULT(),
+    sanitize: sanitizeStored
+  })
+  if (legacy) {
+    store.setConfig(legacy.id, legacy.stored)
+    store.setEnabled(legacy.id, legacy.enabled)
+    flog.info('ancienne config reprise sur son compte')
   }
 
+  const currentId = (): string | null => store.getCurrentAccountId()
+  const cur = (): Stored => store.getConfig(currentId())
+  const patchCur = (p: Partial<Stored>): Stored => store.patchConfig(currentId(), p)
+
   const readCookies = (): { sessionid: string; steamLoginSecure: string } => {
+    const cookieEnc = cur().cookieEnc
     if (!cookieEnc) return { sessionid: '', steamLoginSecure: '' }
     try {
       const json = safeStorage.decryptString(Buffer.from(cookieEnc, 'base64'))
@@ -77,12 +110,19 @@ export function setupSteamKey(getWindow: () => BrowserWindow | null): () => void
   }
 
   const driver = new (SteamKeyDriver as unknown as { new (): DriverLike })()
-  driver.setConfig(config)
-  driver.setSeen(seen)
-  {
-    const c = readCookies()
-    if (c.sessionid && c.steamLoginSecure) driver.setCookies(c.sessionid, c.steamLoginSecure)
+  // Load the current account's config, seen keys, cookies and on/off into the
+  // driver. Only called while the driver holds no client (startup, account
+  // switch): pump() stops at once when offline, so nothing is redeemed here.
+  const applyToDriver = (): void => {
+    const c = cur()
+    driver.setConfig(c.config)
+    driver.setSeen(c.seen)
+    const ck = readCookies()
+    if (ck.sessionid && ck.steamLoginSecure) driver.setCookies(ck.sessionid, ck.steamLoginSecure)
+    else driver.setCookies('', '')
+    driver.setEnabled(store.getEnabled(currentId()))
   }
+  applyToDriver()
 
   let link: SkrLink = 'offline'
   let tag: string | null = null
@@ -98,10 +138,10 @@ export function setupSteamKey(getWindow: () => BrowserWindow | null): () => void
     link,
     tag,
     error,
-    accountId,
+    accountId: currentId(),
     accounts: accounts(),
-    enabled,
-    config,
+    enabled: store.getEnabled(currentId()),
+    config: cur().config,
     cookiesSet: cookiesSet(),
     stats,
     pausedUntil,
@@ -127,12 +167,10 @@ export function setupSteamKey(getWindow: () => BrowserWindow | null): () => void
     push()
   })
   driver.on('seen', (list) => {
-    seen = list
-    save()
+    patchCur({ seen: list })
   })
   driver.on('cookiesExpired', () => {
-    cookieEnc = null
-    save()
+    patchCur({ cookieEnc: null })
     push()
   })
   driver.on('log', (l) => {
@@ -147,10 +185,11 @@ export function setupSteamKey(getWindow: () => BrowserWindow | null): () => void
     id: 'steamkey',
     nameKey: 'mod.steamkey.name',
     driver,
-    getAccountId: () => accountId,
+    getAccountId: () => currentId(),
     setAccountId: (id) => {
-      accountId = id
-      save()
+      store.setCurrentAccountId(id)
+      // Load the newly selected account's own settings into the driver.
+      applyToDriver()
     },
     onStatus: (l, tg, err) => {
       link = l
@@ -161,8 +200,7 @@ export function setupSteamKey(getWindow: () => BrowserWindow | null): () => void
       push()
     },
     onActiveChange: (on) => {
-      enabled = on
-      save()
+      store.setEnabled(currentId(), on)
       driver.setEnabled(on)
       push()
     }
@@ -176,7 +214,7 @@ export function setupSteamKey(getWindow: () => BrowserWindow | null): () => void
   })
   ipcMain.handle(SKR.connect, async (): Promise<SkrState> => {
     await consumer.connect()
-    driver.setEnabled(enabled)
+    driver.setEnabled(store.getEnabled(currentId()))
     return state()
   })
   ipcMain.handle(SKR.disconnect, (): SkrState => {
@@ -184,20 +222,13 @@ export function setupSteamKey(getWindow: () => BrowserWindow | null): () => void
     return state()
   })
   ipcMain.handle(SKR.setEnabled, (_e, on: boolean): SkrState => {
-    enabled = !!on
-    save()
-    driver.setEnabled(enabled)
+    store.setEnabled(currentId(), !!on)
+    driver.setEnabled(!!on)
     push()
     return state()
   })
   ipcMain.handle(SKR.setConfig, (_e, patch: Partial<SkrConfig>): SkrState => {
-    config = { ...config, ...(patch || {}) }
-    config.delaySeconds = Math.max(1, Number(config.delaySeconds) || 4)
-    config.maxFailuresPerHour = Math.max(1, Number(config.maxFailuresPerHour) || 35)
-    config.cooldownMinutes = Math.max(1, Number(config.cooldownMinutes) || 60)
-    config.maxFailsPerMessage = Math.max(0, Number(config.maxFailsPerMessage) || 0)
-    save()
-    driver.setConfig(config)
+    driver.setConfig(patchCur({ config: { ...cur().config, ...(patch || {}) } }).config)
     push()
     return state()
   })
@@ -211,24 +242,21 @@ export function setupSteamKey(getWindow: () => BrowserWindow | null): () => void
       push()
       return state()
     }
-    cookieEnc = safeStorage.encryptString(JSON.stringify({ sessionid: sid, steamLoginSecure: sls })).toString('base64')
-    save()
+    patchCur({ cookieEnc: safeStorage.encryptString(JSON.stringify({ sessionid: sid, steamLoginSecure: sls })).toString('base64') })
     driver.setCookies(sid, sls)
     logs = [{ level: 'success' as const, text: 'cookies Steam enregistrés (chiffrés).', at: Date.now() }, ...logs].slice(0, MAX_LOGS)
     push()
     return state()
   })
   ipcMain.handle(SKR.clearCookies, (): SkrState => {
-    cookieEnc = null
-    save()
+    patchCur({ cookieEnc: null })
     driver.setCookies('', '')
     push()
     return state()
   })
   ipcMain.handle(SKR.clearSeen, (): SkrState => {
-    seen = []
+    patchCur({ seen: [] })
     driver.setSeen([])
-    save()
     push()
     return state()
   })
@@ -238,7 +266,7 @@ export function setupSteamKey(getWindow: () => BrowserWindow | null): () => void
     return state()
   })
 
-  flog.info('module Steam Key Redeemer prêt')
+  flog.info('module Steam Key Redeemer prêt (config par compte)')
 
   return () => {
     try {
