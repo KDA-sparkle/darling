@@ -58,6 +58,14 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.11.0',
+    date: '2026-12-13',
+    items: [
+      { kind: 'feat', fr: 'Navigation plus fluide depuis le hub selfbot : quand tu ouvres la page d’un script depuis le hub, un bouton « Retour au hub » apparaît en haut pour y revenir en un clic.', en: 'Smoother navigation from the selfbot hub: when you open a script’s page from the hub, a “Back to hub” button appears at the top to return in one click.' },
+      { kind: 'feat', fr: 'La recherche du hub filtre maintenant aussi la liste des comptes (par nom ou identifiant), en plus des scripts. Le compte en cours de gestion reste toujours visible.', en: 'The hub search now also filters the account list (by name or username), on top of the scripts. The account you are currently managing always stays visible.' }
+    ]
+  },
+  {
     version: '1.10.0',
     date: '2026-12-13',
     items: [

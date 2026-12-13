@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { useCallback } from 'react'
+import { ArrowLeft } from 'lucide-react'
 import { useApp } from '../lib/store'
 import { TitleBar } from './TitleBar'
 import { Sidebar } from './Sidebar'
@@ -99,7 +100,7 @@ import { SelfbotPage } from '../pages/SelfbotPage'
 import { BotHubPage } from '../pages/BotHubPage'
 
 export function Shell(): ReactNode {
-  const { route, settings, updateSettings } = useApp()
+  const { route, prevRoute, navigate, t, settings, updateSettings } = useApp()
   const collapsed = settings.sidebarCollapsed
   const toggle = useCallback(
     () => updateSettings({ sidebarCollapsed: !collapsed }),
@@ -197,6 +198,10 @@ export function Shell(): ReactNode {
   // These modules bring their own full-width layout, so they skip the centered wrapper.
   const bare = route === 'tracker' || route === 'activity'
 
+  // When a module page was opened from the selfbot hub, offer a one-click way
+  // back to it (per-account navigation, hub rework Phase 2).
+  const showHubBack = !bare && prevRoute === 'selfbot' && route !== 'selfbot'
+
   return (
     <div className="flex h-full flex-col">
       <YandereFX />
@@ -211,6 +216,14 @@ export function Shell(): ReactNode {
         <Sidebar collapsed={collapsed} />
         <main className="min-w-0 flex-1 overflow-y-auto overflow-x-hidden">
           <div key={route} className={bare ? 'animate-rise px-9 py-8' : 'mx-auto max-w-[1240px] animate-rise px-9 py-8'}>
+            {showHubBack && (
+              <button
+                onClick={() => navigate('selfbot')}
+                className="btn-ghost mb-4 inline-flex items-center gap-1.5 !px-2.5 !py-1 text-[12px] text-faint hover:text-ink"
+              >
+                <ArrowLeft className="size-4" /> {t('sb.backToHub')}
+              </button>
+            )}
             {page}
           </div>
         </main>

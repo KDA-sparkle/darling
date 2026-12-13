@@ -4,6 +4,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode
 } from 'react'
@@ -24,6 +25,8 @@ interface AppContextValue {
   vault: VaultEntryMeta[]
   refreshVault: () => Promise<void>
   route: Route
+  /** The route navigated away from most recently (for breadcrumb/back). */
+  prevRoute: Route | null
   navigate: (r: Route) => void
   t: T
   yandere: boolean
@@ -54,6 +57,17 @@ export function AppProvider({
   const [settings, setSettings] = useState(initialSettings)
   const [vault, setVault] = useState(initialVault)
   const [route, setRoute] = useState<Route>('dashboard')
+  const [prevRoute, setPrevRoute] = useState<Route | null>(null)
+  // Ref mirror of the current route, so navigate() reads it without going stale
+  // and without a setState-updater side effect (safe under StrictMode).
+  const routeRef = useRef<Route>('dashboard')
+  useEffect(() => {
+    routeRef.current = route
+  }, [route])
+  const navigate = useCallback((r: Route) => {
+    if (routeRef.current !== r) setPrevRoute(routeRef.current)
+    setRoute(r)
+  }, [])
 
   useEffect(() => applyChrome(settings), [settings])
 
@@ -102,11 +116,12 @@ export function AppProvider({
       vault,
       refreshVault,
       route,
-      navigate: setRoute,
+      prevRoute,
+      navigate,
       t,
       yandere: settings.theme === 'yandere'
     }),
-    [info, settings, updateSettings, vault, refreshVault, route, t]
+    [info, settings, updateSettings, vault, refreshVault, route, prevRoute, navigate, t]
   )
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>

@@ -86,6 +86,19 @@ export function SelfbotPage(): ReactNode {
       ),
     [state.catalog, q, t]
   )
+  // Search also narrows the account strip (by label / username), while always
+  // keeping the account you are currently managing visible.
+  const accountsShown = useMemo(
+    () =>
+      state.accounts.filter(
+        (acc) =>
+          !q ||
+          acc.id === state.activeAccountId ||
+          acc.label.toLowerCase().includes(q) ||
+          (acc.username ?? '').toLowerCase().includes(q)
+      ),
+    [state.accounts, q, state.activeAccountId]
+  )
 
   const a = state.active
   const p = a?.profile ?? null
@@ -123,7 +136,7 @@ export function SelfbotPage(): ReactNode {
           <Card className="space-y-3">
             <SectionTitle title={t('sb.accountsTitle')} hint={t('sb.accountsHint')} />
             <div className="flex flex-wrap gap-2">
-              {state.accounts.map((acc) => {
+              {accountsShown.map((acc) => {
                 const activeOne = acc.id === state.activeAccountId
                 return (
                   <button
