@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '0.91.0',
+    date: '2026-12-13',
+    items: [
+      { kind: 'feat', fr: 'Nouveau module Réponse aux tickets : quand un salon de ticket s’ouvre sur un serveur que tu surveilles, il poste un message tout fait après un temps de frappe. Filtre par nom de salon ou par catégorie, choix des serveurs depuis la liste du compte. (Version compte, le vrai bot de tickets reste dans le hub Bots.)', en: 'New Ticket Replier module: when a ticket channel opens on a server you watch, it posts a canned message after a typing delay. Filter by channel name or category, pick servers from the account list. (Account version; the real ticket bot stays in the Bots hub.)' }
+    ]
+  },
+  {
     version: '0.90.0',
     date: '2026-12-13',
     items: [

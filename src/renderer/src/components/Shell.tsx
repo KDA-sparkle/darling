@@ -83,6 +83,7 @@ import { PingReadPage } from '../pages/PingReadPage'
 import { AutoResponderPage } from '../pages/AutoResponderPage'
 import { DmPurgePage } from '../pages/DmPurgePage'
 import { PrivacySweepPage } from '../pages/PrivacySweepPage'
+import { TicketReplyPage } from '../pages/TicketReplyPage'
 import { SelfbotPage } from '../pages/SelfbotPage'
 import { BotHubPage } from '../pages/BotHubPage'
 
@@ -162,6 +163,7 @@ export function Shell(): ReactNode {
   else if (route === 'autoresponder') page = <AutoResponderPage />
   else if (route === 'dmpurge') page = <DmPurgePage />
   else if (route === 'privacysweep') page = <PrivacySweepPage />
+  else if (route === 'ticketreply') page = <TicketReplyPage />
   else if (route === 'selfbot') page = <SelfbotPage />
   else if (route === 'bothub') page = <BotHubPage />
   else if (route === 'tickets') page = <Tickets />

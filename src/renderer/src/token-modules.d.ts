@@ -62,6 +62,7 @@ import type { PaApi } from '@shared/pingread'
 import type { ArpApi } from '@shared/autoresponder'
 import type { DpApi } from '@shared/dmpurge'
 import type { PsApi } from '@shared/privacysweep'
+import type { TrApi } from '@shared/ticketreply'
 import type { UpApi } from '@shared/updater'
 
 declare global {
@@ -130,6 +131,7 @@ declare global {
     autoresponder: ArpApi
     dmpurge: DpApi
     privacysweep: PsApi
+    ticketreply: TrApi
     updater: UpApi
   }
 }

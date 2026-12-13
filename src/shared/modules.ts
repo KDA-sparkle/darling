@@ -71,6 +71,7 @@ export type ModuleId =
   | 'autoresponder'
   | 'dmpurge'
   | 'privacysweep'
+  | 'ticketreply'
   | 'selfbot'
   | 'bothub'
 
@@ -760,6 +761,16 @@ export const MODULES: ModuleMeta[] = [
     group: 'tools',
     needsToken: true,
     origin: 'Privacy Sweep',
+    status: 'ready'
+  },
+  {
+    id: 'ticketreply',
+    nameKey: 'mod.ticketreply.name',
+    descKey: 'mod.ticketreply.desc',
+    icon: 'Ticket',
+    group: 'automation',
+    needsToken: true,
+    origin: 'Ticket Replier',
     status: 'ready'
   },
   {

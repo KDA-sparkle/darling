@@ -66,6 +66,7 @@ import { PA, type PaApi, type PaState } from '@shared/pingread'
 import { ARP, type ArpApi, type ArpState } from '@shared/autoresponder'
 import { DP, type DpApi, type DpState } from '@shared/dmpurge'
 import { PS, type PsApi, type PsState } from '@shared/privacysweep'
+import { TR, type TrApi, type TrState } from '@shared/ticketreply'
 import { UP, type UpApi, type UpState } from '@shared/updater'
 import type { Api as TrackerApi, InvokeChannel, PushChannel } from '@tracker-shared/ipc'
 
@@ -1203,6 +1204,22 @@ const privacysweep: PsApi = {
   }
 }
 safeExpose('privacysweep', privacysweep)
+
+const ticketreply: TrApi = {
+  getState: () => ipcRenderer.invoke(TR.getState),
+  setAccount: (id) => ipcRenderer.invoke(TR.setAccount, id),
+  connect: () => ipcRenderer.invoke(TR.connect),
+  disconnect: () => ipcRenderer.invoke(TR.disconnect),
+  setEnabled: (on) => ipcRenderer.invoke(TR.setEnabled, on),
+  setConfig: (patch) => ipcRenderer.invoke(TR.setConfig, patch),
+  clearLog: () => ipcRenderer.invoke(TR.clearLog),
+  onEvent: (cb) => {
+    const handler = (_e: IpcRendererEvent, s: TrState): void => cb(s)
+    ipcRenderer.on(TR.event, handler)
+    return () => ipcRenderer.removeListener(TR.event, handler)
+  }
+}
+safeExpose('ticketreply', ticketreply)
 
 // ------------------------------------------- Discord Checker module bridge
 const checker: CkApi = {

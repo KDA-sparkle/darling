@@ -74,6 +74,7 @@ import { setupPingRead } from './modules/pingread'
 import { setupAutoResponder } from './modules/autoresponder'
 import { setupDmPurge } from './modules/dmpurge'
 import { setupPrivacySweep } from './modules/privacysweep'
+import { setupTicketReply } from './modules/ticketreply'
 import { setupUpdater } from './updater'
 import { setupTokenLogin } from './token-login'
 
@@ -144,6 +145,7 @@ let stopPingRead: (() => void) | null = null
 let stopAutoResponder: (() => void) | null = null
 let stopDmPurge: (() => void) | null = null
 let stopPrivacySweep: (() => void) | null = null
+let stopTicketReply: (() => void) | null = null
 let stopUpdater: (() => void) | null = null
 let stopTokenLogin: (() => void) | null = null
 
@@ -296,6 +298,7 @@ if (!gotLock) {
     stopAutoResponder = guard('autoresponder', () => setupAutoResponder(() => mainWindow))
     stopDmPurge = guard('dmpurge', () => setupDmPurge(() => mainWindow))
     stopPrivacySweep = guard('privacysweep', () => setupPrivacySweep(() => mainWindow))
+    stopTicketReply = guard('ticketreply', () => setupTicketReply(() => mainWindow))
     stopUpdater = guard('updater', () => setupUpdater(() => mainWindow))
     stopTokenLogin = guard('tokenlogin', () => setupTokenLogin(() => mainWindow))
     logStep('modules ready, creating window')
@@ -374,6 +377,7 @@ if (!gotLock) {
     stopAutoResponder?.()
     stopDmPurge?.()
     stopPrivacySweep?.()
+    stopTicketReply?.()
     stopUpdater?.()
     stopTokenLogin?.()
     try {
