@@ -156,6 +156,21 @@ export interface SkEmojiSlots {
   boosts: number
 }
 
+/** Server-wide security settings read for the audit (raw Discord levels). */
+export interface SkGuildSecurity {
+  /** 0 none, 1 low (verified email), 2 medium (5 min account), 3 high (10 min member), 4 very high (phone). */
+  verificationLevel: number
+  /** 1 when moderators must have 2FA enabled. */
+  mfaLevel: number
+  /** 0 disabled, 1 members without roles, 2 all members. */
+  explicitContentFilter: number
+  /** 0 all messages, 1 mentions only. */
+  defaultNotifications: number
+  memberCount: number
+  /** True when the server is a Community server. */
+  community: boolean
+}
+
 /** Result of downloading every emoji of the server to disk. */
 export interface SkEmojiExport {
   ok: boolean
@@ -286,6 +301,8 @@ export const SK = {
   exportEmojis: 'sk:exportEmojis',
   listGuildEmojis: 'sk:listGuildEmojis',
   copyEmoji: 'sk:copyEmoji',
+  guildSecurity: 'sk:guildSecurity',
+  saveAuditReport: 'sk:saveAuditReport',
   listMembers: 'sk:listMembers',
   kickMember: 'sk:kickMember',
   banMember: 'sk:banMember',
@@ -346,6 +363,10 @@ export interface SkApi {
   listGuildEmojis(guildId: string): Promise<SkEmoji[]>
   /** Copy an emoji (Discord CDN image) into the selected server under the given name. */
   copyEmoji(sourceEmojiId: string, animated: boolean, name: string): Promise<{ ok: boolean; error?: string }>
+  /** Security settings of the selected server, for the audit tab. */
+  guildSecurity(): Promise<SkGuildSecurity | null>
+  /** Save an audit report (Markdown) to Downloads/Darling Dumps/audit and open the folder. */
+  saveAuditReport(markdown: string): Promise<{ ok: boolean; path?: string; error?: string }>
   listMembers(query: string): Promise<SkMember[]>
   kickMember(userId: string, reason?: string): Promise<{ ok: boolean; error?: string }>
   banMember(userId: string, deleteDays: number, reason?: string): Promise<{ ok: boolean; error?: string }>

@@ -23,6 +23,7 @@ import {
   type SkEmoji,
   type SkEmojiExport,
   type SkEmojiSlots,
+  type SkGuildSecurity,
   type SkMember,
   type SkEvent,
   type SkNewEvent,
@@ -831,6 +832,41 @@ export function setupServerStudio(getWindow: () => BrowserWindow | null): () => 
     return createEmoji(clean, uri)
   }
 
+  // ------------------------------------------------------------------ audit
+  const guildSecurity = async (): Promise<SkGuildSecurity | null> => {
+    if (!guildId) return null
+    const r = await req(`/guilds/${guildId}?with_counts=true`)
+    if (r.status !== 200) return null
+    const g = r.json as Record<string, unknown>
+    return {
+      verificationLevel: Number(g.verification_level) || 0,
+      mfaLevel: Number(g.mfa_level) || 0,
+      explicitContentFilter: Number(g.explicit_content_filter) || 0,
+      defaultNotifications: Number(g.default_message_notifications) || 0,
+      memberCount: Number(g.approximate_member_count) || 0,
+      community: Array.isArray(g.features) && (g.features as string[]).includes('COMMUNITY')
+    }
+  }
+  const saveAuditReport = async (markdown: string): Promise<{ ok: boolean; path?: string; error?: string }> => {
+    if (!guildId) return { ok: false, error: 'Aucun serveur' }
+    const text = String(markdown ?? '').slice(0, 2_000_000)
+    const gName = guilds.find((g) => g.id === guildId)?.name ?? guildId
+    const safe = gName.replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').trim().slice(0, 60) || guildId
+    const dir = join(app.getPath('downloads'), 'Darling Dumps', 'audit')
+    const stamp = new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')
+    const path = join(dir, `${safe}_${stamp}.md`)
+    try {
+      mkdirSync(dir, { recursive: true })
+      writeFileSync(path, text, 'utf8')
+    } catch (err) {
+      return { ok: false, error: String(err) }
+    }
+    pushLog('rapport d’audit enregistré')
+    emit()
+    shell.showItemInFolder(path)
+    return { ok: true, path }
+  }
+
   // ---------------------------------------------------------------- members
   const mapMember = (m: Record<string, unknown>): SkMember => {
     const u = (m.user ?? {}) as Record<string, unknown>
@@ -1189,6 +1225,8 @@ export function setupServerStudio(getWindow: () => BrowserWindow | null): () => 
   ipcMain.handle(SK.emojiSlots, () => emojiSlots())
   ipcMain.handle(SK.exportEmojis, () => exportEmojis())
   ipcMain.handle(SK.listGuildEmojis, (_e, gid: string) => listGuildEmojis(gid))
+  ipcMain.handle(SK.guildSecurity, () => guildSecurity())
+  ipcMain.handle(SK.saveAuditReport, (_e, md: string) => saveAuditReport(md))
   ipcMain.handle(SK.copyEmoji, (_e, id: string, animated: boolean, name: string) => copyEmoji(id, animated, name))
   ipcMain.handle(SK.listMembers, (_e, query: string) => listMembers(query))
   ipcMain.handle(SK.kickMember, (_e, userId: string, reason?: string) => kickMember(userId, reason))

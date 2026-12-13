@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.21.0',
+    date: '2026-12-13',
+    items: [
+      { kind: 'feat', fr: 'Server Studio, onglet Audit : contrôle aussi les réglages de sécurité du serveur (niveau de vérification, 2FA exigée pour la modération, filtre de contenu, notifications par défaut), repère les rôles « Gérer les rôles » placés au-dessus d’un rôle admin (escalade possible), les permissions de salon sensibles données à @everyone, à un rôle ou à un membre, les webhooks et exclusions ouverts à tous, et les rôles en double. Résultats classés par zone et par niveau, filtrables, et rapport Markdown à copier ou à enregistrer.', en: 'Server Studio, Audit tab: now also checks server security settings (verification level, 2FA required for moderation, content filter, default notifications), flags Manage Roles roles placed above an admin role (escalation risk), sensitive channel permissions granted to @everyone, a role or a single member, webhooks and timeouts open to everyone, and duplicate roles. Results grouped by area and level, filterable, plus a Markdown report to copy or save.' }
+    ]
+  },
+  {
     version: '1.20.0',
     date: '2026-12-13',
     items: [

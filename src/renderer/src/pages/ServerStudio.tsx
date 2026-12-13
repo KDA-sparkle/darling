@@ -48,6 +48,7 @@ import {
   type SkChannel,
   type SkEmoji,
   type SkEmojiSlots,
+  type SkGuildSecurity,
   type SkEvent,
   type SkMember,
   type SkOnboarding,
@@ -2039,120 +2040,321 @@ const DANGER_KEYS = [
   'KICK_MEMBERS',
   'MENTION_EVERYONE'
 ]
-type Finding = { level: 'high' | 'warn'; title: string; detail: string }
+/** Sensitive permissions the shared perm list does not carry. */
+const AUDIT_EXTRA_PERMS = [
+  { key: 'MANAGE_WEBHOOKS', bit: 1n << 29n, label: 'Gérer les webhooks' },
+  { key: 'MODERATE_MEMBERS', bit: 1n << 40n, label: 'Exclure temporairement' }
+]
+/** Permissions that are risky when granted by a channel overwrite. */
+const AUDIT_CHANNEL_KEYS = ['MANAGE_CHANNELS', 'MANAGE_ROLES', 'MENTION_EVERYONE', 'MANAGE_WEBHOOKS', 'MANAGE_MESSAGES']
+type FindingLevel = 'high' | 'warn' | 'info'
+type FindingArea = 'server' | 'roles' | 'channels'
+type Finding = { level: FindingLevel; area: FindingArea; title: string; detail: string }
+const AREA_LABEL: Record<FindingArea, string> = { server: 'Serveur', roles: 'Rôles', channels: 'Salons' }
+const LEVEL_LABEL: Record<FindingLevel, string> = { high: 'Élevé', warn: 'Attention', info: 'Info' }
+const VERIF_LABEL = ['aucun', 'faible', 'moyen', 'élevé', 'très élevé']
+
 function AuditTab({ s }: { s: SkState }): ReactNode {
+  const [sec, setSec] = useState<SkGuildSecurity | null>(null)
+  const [filter, setFilter] = useState<'all' | FindingLevel>('all')
+  const [msg, setMsg] = useState<string | null>(null)
+  const [saving, setSaving] = useState(false)
+
+  useEffect(() => {
+    setSec(null)
+    if (s.guildId) void window.serverstudio.guildSecurity().then(setSec)
+  }, [s.guildId])
+
   const findings = useMemo<Finding[]>(() => {
     const st = s.structure
     if (!st) return []
     const out: Finding[] = []
-    const danger = SK_PERMS.filter((p) => DANGER_KEYS.includes(p.key))
+    const danger = [...SK_PERMS.filter((p) => DANGER_KEYS.includes(p.key)), ...AUDIT_EXTRA_PERMS]
     const everyone = st.roles.find((r) => r.id === s.guildId)
+    const adminBit = SK_PERMS.find((p) => p.key === 'ADMINISTRATOR')!.bit
+    const manageRolesBit = SK_PERMS.find((p) => p.key === 'MANAGE_ROLES')!.bit
+    const roleName = (id: string): string =>
+      id === s.guildId ? '@everyone' : (st.roles.find((r) => r.id === id)?.name ?? `rôle ${id}`)
 
-    // @everyone with dangerous perms
+    // ---- server settings
+    if (sec) {
+      if (sec.verificationLevel === 0)
+        out.push({
+          level: 'warn',
+          area: 'server',
+          title: 'Aucun niveau de vérification',
+          detail: 'N’importe quel compte, même tout neuf et sans email vérifié, peut écrire. Passe au moins au niveau « faible ».'
+        })
+      else if (sec.verificationLevel < 2 && sec.memberCount >= 100)
+        out.push({
+          level: 'info',
+          area: 'server',
+          title: `Vérification au niveau « ${VERIF_LABEL[sec.verificationLevel]} »`,
+          detail: `Avec ${sec.memberCount} membres, le niveau « moyen » (compte de plus de 5 minutes) freine les raids.`
+        })
+      if (sec.mfaLevel === 0)
+        out.push({
+          level: 'warn',
+          area: 'server',
+          title: 'Double authentification non exigée pour la modération',
+          detail: 'Un modérateur sans 2FA dont le compte est volé peut agir sur le serveur. Active l’exigence 2FA (réservée au propriétaire).'
+        })
+      if (sec.explicitContentFilter === 0)
+        out.push({
+          level: 'warn',
+          area: 'server',
+          title: 'Filtre de contenu explicite désactivé',
+          detail: 'Les images ne sont analysées pour personne. Active-le au moins pour les membres sans rôle.'
+        })
+      if (sec.defaultNotifications === 0 && sec.memberCount > 200)
+        out.push({
+          level: 'info',
+          area: 'server',
+          title: 'Notifications par défaut sur tous les messages',
+          detail: 'Sur un serveur de cette taille, « mentions uniquement » évite de spammer les nouveaux membres.'
+        })
+    }
+
+    // ---- roles
     if (everyone) {
       for (const p of danger) {
         if (permHas(everyone.permissions, p.bit)) {
           out.push({
             level: 'high',
+            area: 'roles',
             title: `@everyone a « ${p.label} »`,
             detail: 'Cette permission est accordée à tous les membres. À retirer du rôle @everyone.'
           })
         }
       }
     }
-
-    // roles with ADMINISTRATOR
-    const adminBit = SK_PERMS.find((p) => p.key === 'ADMINISTRATOR')!.bit
+    const adminRoles = st.roles.filter((r) => r.id !== s.guildId && permHas(r.permissions, adminBit))
     for (const r of st.roles) {
       if (r.id === s.guildId) continue
       if (permHas(r.permissions, adminBit)) {
         out.push({
           level: r.managed ? 'warn' : 'high',
+          area: 'roles',
           title: `Rôle « ${r.name} » est Administrateur`,
           detail: r.managed
             ? 'Rôle géré par une intégration, vérifie que le bot associé est de confiance.'
             : 'Accès total au serveur. Limite ce rôle aux personnes de confiance.'
         })
-      } else {
-        // non-admin roles with several dangerous perms
-        const got = danger.filter((p) => p.key !== 'ADMINISTRATOR' && permHas(r.permissions, p.bit))
-        if (got.length >= 3) {
+        if (r.mentionable)
           out.push({
             level: 'warn',
-            title: `Rôle « ${r.name} » cumule ${got.length} permissions sensibles`,
-            detail: got.map((p) => p.label).join(', ')
+            area: 'roles',
+            title: `Rôle admin « ${r.name} » est mentionnable`,
+            detail: 'N’importe qui pouvant le mentionner peut ping un rôle à hautes permissions.'
           })
-        }
+        continue
       }
-    }
-
-    // mentionable roles that are also admin
-    for (const r of st.roles) {
-      if (r.mentionable && permHas(r.permissions, adminBit) && r.id !== s.guildId) {
+      const got = danger.filter((p) => p.key !== 'ADMINISTRATOR' && permHas(r.permissions, p.bit))
+      if (got.length >= 3) {
         out.push({
           level: 'warn',
-          title: `Rôle admin « ${r.name} » est mentionnable`,
-          detail: "N'importe qui pouvant le mentionner peut ping un rôle à hautes permissions."
+          area: 'roles',
+          title: `Rôle « ${r.name} » cumule ${got.length} permissions sensibles`,
+          detail: got.map((p) => p.label).join(', ')
+        })
+      }
+      // hierarchy escalation: Manage Roles can hand out any role placed below it
+      if (permHas(r.permissions, manageRolesBit)) {
+        const below = adminRoles.filter((a) => !a.managed && a.position < r.position)
+        if (below.length > 0)
+          out.push({
+            level: 'high',
+            area: 'roles',
+            title: `« ${r.name} » peut donner un rôle Administrateur`,
+            detail: `Ce rôle a « Gérer les rôles » et se trouve au-dessus de ${below
+              .map((a) => `« ${a.name} »`)
+              .join(', ')}. Ses membres peuvent s’attribuer l’admin : descends ces rôles admin au-dessus de lui.`
+          })
+      }
+    }
+    const byName = new Map<string, number>()
+    for (const r of st.roles) if (r.id !== s.guildId) byName.set(r.name, (byName.get(r.name) ?? 0) + 1)
+    for (const [name, n] of byName)
+      if (n > 1)
+        out.push({
+          level: 'info',
+          area: 'roles',
+          title: `${n} rôles s’appellent « ${name} »`,
+          detail: 'Des noms en double rendent les permissions difficiles à relire et à attribuer correctement.'
+        })
+
+    // ---- channel overwrites
+    const chDanger = [...SK_PERMS, ...AUDIT_EXTRA_PERMS].filter((p) => AUDIT_CHANNEL_KEYS.includes(p.key))
+    let memberOverwrites = 0
+    for (const ch of st.channels) {
+      const chName = ch.type === SK_CH.category ? `catégorie « ${ch.name} »` : `#${ch.name}`
+      for (const ow of ch.overwrites) {
+        if (ow.type === 1) memberOverwrites++
+        const got = chDanger.filter((p) => permHas(ow.allow, p.bit))
+        if (got.length === 0) continue
+        const isEveryone = ow.type === 0 && ow.targetId === s.guildId
+        if (ow.type === 0 && adminRoles.some((a) => a.id === ow.targetId)) continue // already all-powerful
+        out.push({
+          level: isEveryone ? 'high' : 'warn',
+          area: 'channels',
+          title:
+            ow.type === 1
+              ? `${chName} : un membre (${ow.targetId}) a des droits sensibles`
+              : `${chName} : ${roleName(ow.targetId)} a des droits sensibles`,
+          detail: `Accordé par une permission de salon : ${got.map((p) => p.label).join(', ')}.`
         })
       }
     }
+    if (memberOverwrites >= 10)
+      out.push({
+        level: 'info',
+        area: 'channels',
+        title: `${memberOverwrites} permissions de salon visent des membres précis`,
+        detail: 'Les permissions par membre sont faciles à oublier. Préfère des rôles dédiés.'
+      })
 
-    return out
-  }, [s.structure, s.guildId])
+    const order: Record<FindingLevel, number> = { high: 0, warn: 1, info: 2 }
+    return out.sort((a, b) => order[a.level] - order[b.level])
+  }, [s.structure, s.guildId, sec])
 
   const st = s.structure
   const roleCount = st?.roles.length ?? 0
   const chCount = st?.channels.filter((c) => c.type !== SK_CH.category).length ?? 0
-  const catCount = st?.channels.filter((c) => c.type === SK_CH.category).length ?? 0
   const high = findings.filter((f) => f.level === 'high').length
+  const warn = findings.filter((f) => f.level === 'warn').length
+  const shown = filter === 'all' ? findings : findings.filter((f) => f.level === filter)
+  const guildName = s.guilds.find((g) => g.id === s.guildId)?.name ?? s.guildId ?? ''
+
+  const report = (): string => {
+    const lines = [
+      `# Audit de permissions : ${guildName}`,
+      '',
+      `Généré par Darling le ${new Date().toLocaleString('fr-FR')}.`,
+      '',
+      `- Rôles : ${roleCount}`,
+      `- Salons : ${chCount}`,
+      `- Risques élevés : ${high}`,
+      `- Avertissements : ${warn}`
+    ]
+    if (sec)
+      lines.push(
+        `- Vérification : ${VERIF_LABEL[sec.verificationLevel] ?? sec.verificationLevel}`,
+        `- 2FA modération : ${sec.mfaLevel ? 'exigée' : 'non exigée'}`
+      )
+    for (const area of ['server', 'roles', 'channels'] as FindingArea[]) {
+      const list = findings.filter((f) => f.area === area)
+      if (list.length === 0) continue
+      lines.push('', `## ${AREA_LABEL[area]}`, '')
+      for (const f of list) lines.push(`- **[${LEVEL_LABEL[f.level]}] ${f.title}**  `, `  ${f.detail}`)
+    }
+    if (findings.length === 0) lines.push('', 'Aucun risque détecté.')
+    return lines.join('\n') + '\n'
+  }
+  const copyReport = (): void => {
+    void navigator.clipboard.writeText(report())
+    setMsg('Rapport copié dans le presse-papiers.')
+  }
+  const saveReport = async (): Promise<void> => {
+    setSaving(true)
+    const r = await window.serverstudio.saveAuditReport(report())
+    setSaving(false)
+    setMsg(r.ok ? `Rapport enregistré : ${r.path}` : (r.error ?? 'Échec de l’enregistrement'))
+  }
 
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         {[
-          { k: 'Rôles', v: roleCount },
-          { k: 'Catégories', v: catCount },
-          { k: 'Salons', v: chCount },
-          { k: 'Risques élevés', v: high }
+          { k: 'Rôles', v: roleCount, tone: '' },
+          { k: 'Salons', v: chCount, tone: '' },
+          { k: 'Risques élevés', v: high, tone: high > 0 ? 'text-danger' : '' },
+          { k: 'Avertissements', v: warn, tone: warn > 0 ? 'text-warn' : '' }
         ].map((stat) => (
           <Card key={stat.k} className="text-center">
-            <div className={cx('text-2xl font-semibold', stat.k === 'Risques élevés' && high > 0 ? 'text-danger' : 'text-ink')}>
-              {stat.v}
-            </div>
+            <div className={cx('text-2xl font-semibold', stat.tone || 'text-ink')}>{stat.v}</div>
             <div className="mt-1 text-[11px] uppercase tracking-[0.08em] text-faint">{stat.k}</div>
           </Card>
         ))}
       </div>
 
       <Card>
-        <div className="mb-3 text-[11px] font-semibold uppercase tracking-[0.1em] text-faint">
-          Analyse des permissions
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <span className="text-[11px] font-semibold uppercase tracking-[0.1em] text-faint">
+            Analyse des permissions
+          </span>
+          <div className="flex items-center gap-2">
+            <Segmented
+              value={filter}
+              onChange={setFilter}
+              options={[
+                { value: 'all', label: `Tout (${findings.length})` },
+                { value: 'high', label: 'Élevé' },
+                { value: 'warn', label: 'Attention' },
+                { value: 'info', label: 'Info' }
+              ]}
+            />
+            <button className="btn-ghost !px-2 !py-1" title="Copier le rapport" onClick={copyReport}>
+              <Copy className="size-3.5" />
+            </button>
+            <button
+              className="btn-ghost !px-2 !py-1"
+              title="Enregistrer le rapport (Markdown)"
+              disabled={saving}
+              onClick={() => void saveReport()}
+            >
+              {saving ? <Loader2 className="size-3.5 animate-spin" /> : <Download className="size-3.5" />}
+            </button>
+          </div>
         </div>
-        {findings.length === 0 ? (
-          <EmptyState icon={<ShieldCheck className="size-6" />} text="Aucun risque de permission détecté. ♡" />
+        {shown.length === 0 ? (
+          <EmptyState
+            icon={<ShieldCheck className="size-6" />}
+            text={findings.length === 0 ? 'Aucun risque de permission détecté. ♡' : 'Rien à ce niveau.'}
+          />
         ) : (
-          <div className="space-y-2">
-            {findings.map((f, i) => (
-              <div
-                key={i}
-                className={cx(
-                  'flex items-start gap-2 rounded-lg border p-3',
-                  f.level === 'high' ? 'border-danger/30 bg-danger/5' : 'border-warn/30 bg-warn/5'
-                )}
-              >
-                <ShieldAlert
-                  className={cx('mt-0.5 size-4 shrink-0', f.level === 'high' ? 'text-danger' : 'text-warn')}
-                />
-                <div className="min-w-0">
-                  <div className="text-[13px] font-medium text-ink">{f.title}</div>
-                  <div className="mt-0.5 text-[12px] text-muted">{f.detail}</div>
+          <div className="space-y-4">
+            {(['server', 'roles', 'channels'] as FindingArea[]).map((area) => {
+              const list = shown.filter((f) => f.area === area)
+              if (list.length === 0) return null
+              return (
+                <div key={area}>
+                  <div className="mb-2 text-[11px] font-semibold uppercase tracking-[0.08em] text-faint">
+                    {AREA_LABEL[area]} ({list.length})
+                  </div>
+                  <div className="space-y-2">
+                    {list.map((f, i) => (
+                      <div
+                        key={i}
+                        className={cx(
+                          'flex items-start gap-2 rounded-lg border p-3',
+                          f.level === 'high'
+                            ? 'border-danger/30 bg-danger/5'
+                            : f.level === 'warn'
+                              ? 'border-warn/30 bg-warn/5'
+                              : 'border-line/15 bg-raised/40'
+                        )}
+                      >
+                        <ShieldAlert
+                          className={cx(
+                            'mt-0.5 size-4 shrink-0',
+                            f.level === 'high' ? 'text-danger' : f.level === 'warn' ? 'text-warn' : 'text-faint'
+                          )}
+                        />
+                        <div className="min-w-0">
+                          <div className="text-[13px] font-medium text-ink">{f.title}</div>
+                          <div className="mt-0.5 text-[12px] text-muted">{f.detail}</div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
                 </div>
-              </div>
-            ))}
+              )
+            })}
           </div>
         )}
+        {msg && <p className="mt-3 break-words text-[12px] text-muted">{msg}</p>}
         <p className="mt-3 text-[11px] text-faint">
-          Analyse locale et en lecture seule de la structure chargée, aucune donnée n'est envoyée.
+          Analyse en lecture seule : rien n’est modifié sur le serveur, le rapport reste sur ta machine.
         </p>
       </Card>
     </div>
