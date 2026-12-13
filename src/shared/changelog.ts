@@ -58,6 +58,14 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.12.0',
+    date: '2026-12-13',
+    items: [
+      { kind: 'feat', fr: 'Auto-Bump passe par compte : chaque compte garde ses propres bumps (salons, commandes, intervalles, plages horaires). Changer de compte arrête proprement les bumps du compte quitté avant de charger ceux du nouveau. Tes bumps actuels sont repris sur le compte déjà choisi.', en: 'Auto-Bump goes per account: each account keeps its own bumps (channels, commands, intervals, time windows). Switching accounts cleanly stops the previous account’s bumps before loading the new one’s. Your current bumps are carried over to the account already selected.' },
+      { kind: 'feat', fr: 'Liens de message cliquables dans Participation aux giveaways (journal + nouvelle liste des participations), Collecteur d’ID, Ping Auto Read et Honeypot : un clic ouvre le message concerné dans Discord.', en: 'Clickable message links in Giveaway Joiner (log + a new list of entries), ID Collector, Ping Auto Read and Honeypot: one click opens the message in Discord.' }
+    ]
+  },
+  {
     version: '1.11.0',
     date: '2026-12-13',
     items: [

@@ -49,14 +49,22 @@ class IdCollectorDriver extends EventEmitter {
     return String(guildId || '') === want
   }
 
-  record(user, source) {
+  // `message` = the message the id was seen in (absent for joins).
+  record(user, source, message) {
     if (!user) return
     const c = this.config || {}
     if (c.skipBots && user.bot) return
     const id = String(user.id)
     if (this.seen.has(id)) return
     this.seen.add(id)
-    this.emit('hit', { id, source, at: Date.now() })
+    const ref = message
+      ? {
+          guildId: message.guild ? String(message.guild.id) : null,
+          channelId: String(message.channel ? message.channel.id : message.channelId || ''),
+          messageId: String(message.id)
+        }
+      : {}
+    this.emit('hit', { id, source, at: Date.now(), ...ref })
   }
 
   attach() {
@@ -70,9 +78,9 @@ class IdCollectorDriver extends EventEmitter {
         const c = this.config || {}
         const gid = message.guild ? message.guild.id : null
         if (!this.guildAllowed(gid)) return
-        if (c.fromMessages && message.author) this.record(message.author, 'message')
+        if (c.fromMessages && message.author) this.record(message.author, 'message', message)
         if (c.fromMentions && message.mentions && message.mentions.users) {
-          for (const u of message.mentions.users.values()) this.record(u, 'mention')
+          for (const u of message.mentions.users.values()) this.record(u, 'mention', message)
         }
       } catch {
         /* noop */

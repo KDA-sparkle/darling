@@ -42,6 +42,10 @@ export interface IdcStat {
   id: string
   at: number
   source: 'message' | 'mention' | 'join'
+  /** The message where the id was seen (message/mention sources), for a clickable link. */
+  guildId?: string | null
+  channelId?: string
+  messageId?: string
 }
 
 export interface IdcLog {

@@ -140,6 +140,8 @@ class HoneypotDriver extends EventEmitter {
           channelId: chId,
           channelName: (message.channel && message.channel.name) || chId,
           guildName: (message.guild && message.guild.name) || '',
+          guildId: String(message.guild.id),
+          messageId: String(message.id),
           content: String(message.content || ''),
           action: this.config.action,
           at: Date.now()

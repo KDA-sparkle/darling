@@ -42,6 +42,9 @@ export interface HpIncident {
   action: HpAction
   ok: boolean
   at: number
+  /** The bait message, for a clickable link (absent on old incidents). */
+  guildId?: string
+  messageId?: string
 }
 
 export interface HpState {

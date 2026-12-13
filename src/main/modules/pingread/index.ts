@@ -23,6 +23,9 @@ interface ReadEvent {
   guild: string
   author: string
   at: number
+  guildId?: string
+  channelId?: string
+  messageId?: string
 }
 interface DriverLike {
   useClient(client: unknown): void
@@ -104,7 +107,10 @@ export function setupPingRead(getWindow: () => BrowserWindow | null): () => void
   driver.on('read', (r) => {
     const a = actFor(currentId())
     a.count += 1
-    a.logs = [{ guild: r.guild, author: r.author, at: r.at }, ...a.logs].slice(0, MAX_LOGS)
+    a.logs = [
+      { guild: r.guild, author: r.author, at: r.at, guildId: r.guildId, channelId: r.channelId, messageId: r.messageId },
+      ...a.logs
+    ].slice(0, MAX_LOGS)
     push()
   })
   driver.on('log', (l) => {

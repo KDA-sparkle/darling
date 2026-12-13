@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { app, BrowserWindow, ipcMain } from 'electron'
 import { AB, type AbAccountRef, type AbLink, type AbLog, type AbState, type AbTask, type AbUser } from '@shared/autobump'
@@ -6,58 +6,103 @@ import { listEntries } from '../../vault'
 import Bumper from './bumper.js'
 import { moduleLog } from '../../logging'
 import { makeConsumer } from '../../selfbot/consumer'
+import { createPerAccountStore } from '../../selfbot/perAccountStore'
+
+// What the per-account store keeps for each account: its own bump tasks
+// (channel, bot command, interval, window, counters...).
+interface Stored {
+  tasks: AbTask[]
+}
+
+function sanitizeStored(c: Stored): Stored {
+  const tasks = Array.isArray(c.tasks)
+    ? c.tasks.filter((t): t is AbTask => !!t && typeof t === 'object' && typeof (t as AbTask).id === 'string')
+    : []
+  return { tasks }
+}
 
 export function setupAutoBump(getWindow: () => BrowserWindow | null): () => void {
+  const flog = moduleLog('autobump')
   const dir = join(app.getPath('userData'), 'autobump')
   const tasksPath = join(dir, 'tasks.json')
   const cfgPath = join(dir, 'account.json')
-  mkdirSync(dir, { recursive: true })
+  const storePath = join(dir, 'config.json')
+
+  // Legacy layout (before the per-account store): account.json { accountId } +
+  // tasks.json [tasks] for that one account. Read it before the store exists
+  // (first run only: once config.json is there, it is the source of truth).
+  // The old files are left on disk untouched, as a backup.
+  let legacy: { id: string | null; tasks: AbTask[] } | null = null
+  if (!existsSync(storePath)) {
+    let id: string | null = null
+    let tasks: AbTask[] = []
+    try {
+      const rawCfg = JSON.parse(readFileSync(cfgPath, 'utf8'))
+      if (rawCfg && typeof rawCfg.accountId === 'string') id = rawCfg.accountId
+    } catch {
+      /* no legacy account */
+    }
+    try {
+      const saved = JSON.parse(readFileSync(tasksPath, 'utf8'))
+      if (Array.isArray(saved)) tasks = sanitizeStored({ tasks: saved }).tasks
+    } catch {
+      /* no legacy tasks */
+    }
+    if (id || tasks.length) legacy = { id, tasks }
+  }
+
+  const store = createPerAccountStore<Stored>({
+    module: 'autobump',
+    defaults: { tasks: [] },
+    sanitize: sanitizeStored
+  })
+  if (legacy) {
+    // Tasks always belonged to the selected account; if none was saved, give
+    // them to the first vault account rather than lose them.
+    const owner = legacy.id ?? listEntries()[0]?.id ?? null
+    if (owner) {
+      store.setCurrentAccountId(owner)
+      store.setConfig(owner, { tasks: legacy.tasks })
+      flog.info(`anciens bumps repris sur leur compte (${legacy.tasks.length})`)
+    } else if (legacy.tasks.length) {
+      flog.warn('anciens bumps sans compte ni compte dans le coffre : laissés dans tasks.json')
+    }
+  }
+
+  const currentId = (): string | null => store.getCurrentAccountId()
 
   const bumper = new Bumper() as unknown as BumperInstance
   let logs: AbLog[] = []
   let saveTimer: NodeJS.Timeout | null = null
 
-  let accountId: string | null = null
   let link: AbLink = 'offline'
   let tag: string | null = null
   let error: string | null = null
-  try {
-    const rawCfg = JSON.parse(readFileSync(cfgPath, 'utf8'))
-    if (rawCfg && typeof rawCfg.accountId === 'string') accountId = rawCfg.accountId
-  } catch {
-    /* first run */
-  }
-  const saveCfg = (): void => {
-    try {
-      writeFileSync(cfgPath, JSON.stringify({ accountId }, null, 2), 'utf8')
-    } catch {
-      /* best effort */
-    }
-  }
 
-  try {
-    const saved = JSON.parse(readFileSync(tasksPath, 'utf8'))
-    if (Array.isArray(saved)) bumper.loadTasks(saved)
-  } catch {
-    /* first run */
-  }
+  // The account whose tasks are currently loaded in the Bumper. Saves always go
+  // to THIS account, never to whatever is "current" at write time.
+  let loadedFor: string | null = currentId()
+  bumper.loadTasks(store.getConfig(loadedFor).tasks)
 
   const send = (channel: string, payload: unknown): void => {
     const win = getWindow()
     if (win && !win.isDestroyed()) win.webContents.send(channel, payload)
   }
+  const flush = (): void => {
+    if (saveTimer) {
+      clearTimeout(saveTimer)
+      saveTimer = null
+    }
+    if (loadedFor) store.setConfig(loadedFor, { tasks: bumper.list() })
+  }
   const saveSoon = (): void => {
     if (saveTimer) clearTimeout(saveTimer)
     saveTimer = setTimeout(() => {
-      try {
-        writeFileSync(tasksPath, JSON.stringify(bumper.list(), null, 2), 'utf8')
-      } catch {
-        /* best effort */
-      }
+      saveTimer = null
+      if (loadedFor) store.setConfig(loadedFor, { tasks: bumper.list() })
     }, 300)
   }
 
-  const flog = moduleLog('autobump')
   bumper.on('log', (entry: AbLog) => {
     logs = [...logs, entry].slice(-300)
     flog.write(entry.level, entry.task ? `[${entry.task}] ${entry.text}` : entry.text)
@@ -75,7 +120,7 @@ export function setupAutoBump(getWindow: () => BrowserWindow | null): () => void
     link,
     tag,
     error,
-    accountId,
+    accountId: currentId(),
     accounts: accounts(),
     user: bumper.user,
     connected: link === 'online',
@@ -85,17 +130,31 @@ export function setupAutoBump(getWindow: () => BrowserWindow | null): () => void
 
   const push = (): void => send(AB.event, state())
 
+  // Swap the Bumper's task list to another account's. The consumer always
+  // drops the shared client BEFORE calling setAccountId (setAccount =
+  // disconnect, setAccountId, reconnect), so tick() is a no-op here: no bump can
+  // fire for the outgoing account's tasks on the incoming account. A bump that
+  // was already in flight fails on the dropped client and is discarded
+  // (bumper.bump checks the task is still in its map before updating it).
+  const switchTasks = (id: string | null): void => {
+    flush()
+    loadedFor = id
+    bumper.loadTasks(store.getConfig(id).tasks)
+    send(AB.tasks, bumper.list())
+  }
+
   // Shared connection: acquire / release the active account's single selfbot
   // login through the hub, and appear as an on/off script in the Selfbot panel.
-  // Enabled bumps run on their own as soon as the account is online.
+  // Enabled bumps run on their own as soon as the account is online
+  // (useClient -> resume spreads overdue tasks out, as before).
   const consumer = makeConsumer({
     id: 'autobump',
     nameKey: 'mod.autobump.name',
     driver: bumper,
-    getAccountId: () => accountId,
+    getAccountId: () => currentId(),
     setAccountId: (id) => {
-      accountId = id
-      saveCfg()
+      store.setCurrentAccountId(id)
+      if (id !== loadedFor) switchTasks(id)
     },
     onStatus: (l, tg, err) => {
       link = l
@@ -104,6 +163,11 @@ export function setupAutoBump(getWindow: () => BrowserWindow | null): () => void
       if (l === 'online') flog.info(`compte connecté : ${tg ?? '?'}`)
       else if (l === 'error') flog.error(`erreur : ${err ?? '?'}`)
       push()
+    },
+    // No driver-side on/off (each task has its own): just remember, per
+    // account, that the hub switched this script on or off.
+    onActiveChange: (on) => {
+      store.setEnabled(currentId(), on)
     }
   })
 
@@ -129,8 +193,11 @@ export function setupAutoBump(getWindow: () => BrowserWindow | null): () => void
   ipcMain.handle(AB.stopTask, (_e, id: string) => bumper.stopTask(id))
   ipcMain.handle(AB.bumpNow, (_e, id: string) => bumper.bumpNow(id))
 
+  flog.info('module Auto-Bump prêt (bumps par compte)')
+
   return () => {
     consumer.dispose()
+    flush()
   }
 }
 

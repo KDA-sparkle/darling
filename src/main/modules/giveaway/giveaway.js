@@ -19,8 +19,17 @@ class GiveawayDriver extends EventEmitter {
     this._msg = null
   }
 
-  log(level, text) {
-    this.emit('log', { level, text, at: Date.now() })
+  // `ref` = { guildId, channelId, messageId } when the line is about a message.
+  log(level, text, ref) {
+    this.emit('log', { level, text, at: Date.now(), ...(ref || {}) })
+  }
+
+  refOf(message) {
+    return {
+      guildId: message.guild ? String(message.guild.id) : null,
+      channelId: String(message.channel ? message.channel.id : message.channelId || ''),
+      messageId: String(message.id)
+    }
   }
 
   isOnline() {
@@ -126,7 +135,8 @@ class GiveawayDriver extends EventEmitter {
 
     const prize = this.guessPrize(message)
     const delay = this.rand(c.minDelay, c.maxDelay)
-    this.log('info', `giveaway détecté : ${prize} (dans ${Math.round(delay)}s)`)
+    const ref = this.refOf(message)
+    this.log('info', `giveaway détecté : ${prize} (dans ${Math.round(delay)}s)`, ref)
     await new Promise((r) => setTimeout(r, delay * 1000))
     if (!this.enabled || !this.isOnline()) return
 
@@ -136,16 +146,16 @@ class GiveawayDriver extends EventEmitter {
     try {
       if (buttonId) {
         await message.clickButton(buttonId)
-        this.emit('joined', { at: Date.now(), channelId, guildName, prize, method: 'button' })
-        this.log('ok', `entré (bouton) : ${prize}`)
+        this.emit('joined', { at: Date.now(), channelId, guildName, prize, method: 'button', guildId: ref.guildId, messageId: ref.messageId })
+        this.log('ok', `entré (bouton) : ${prize}`, ref)
       } else if (c.reactFallback) {
         await message.react(GIVEAWAY_EMOJI)
-        this.emit('joined', { at: Date.now(), channelId, guildName, prize, method: 'reaction' })
-        this.log('ok', `entré (réaction) : ${prize}`)
+        this.emit('joined', { at: Date.now(), channelId, guildName, prize, method: 'reaction', guildId: ref.guildId, messageId: ref.messageId })
+        this.log('ok', `entré (réaction) : ${prize}`, ref)
       }
     } catch (err) {
       this.emit('skipped')
-      this.log('warn', `échec d’entrée : ${err && err.message ? err.message : err}`)
+      this.log('warn', `échec d’entrée : ${err && err.message ? err.message : err}`, ref)
     }
   }
 

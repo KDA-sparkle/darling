@@ -4,6 +4,7 @@ import { Radar, Power, Plus, Trash2 } from 'lucide-react'
 import { useApp } from '../lib/store'
 import { cx } from '../lib/format'
 import { Card, SectionTitle, Toggle, Field, ConsoleBox, EmptyState } from '../components/ui'
+import { MsgLink } from '../components/MsgLink'
 import { PA_DEFAULT_CONFIG, type PaConfig, type PaState } from '@shared/pingread'
 
 const EMPTY: PaState = {
@@ -205,6 +206,12 @@ export function PingReadPage(): ReactNode {
                 <div key={i}>
                   <span className="text-faint">{new Date(l.at).toLocaleTimeString()} </span>
                   <b className="text-ink">{l.author}</b> · {l.guild}
+                  {l.messageId ? (
+                    <>
+                      {' '}
+                      <MsgLink guildId={l.guildId} channelId={l.channelId} messageId={l.messageId} />
+                    </>
+                  ) : null}
                 </div>
               ))
             )}

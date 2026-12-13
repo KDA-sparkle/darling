@@ -18,6 +18,10 @@ export interface PaLog {
   guild: string
   author: string
   at: number
+  /** The ping message that was marked read, for a clickable link. */
+  guildId?: string
+  channelId?: string
+  messageId?: string
 }
 
 export interface PaConfig {

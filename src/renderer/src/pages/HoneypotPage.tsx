@@ -4,6 +4,7 @@ import { Plus, Power, Siren, Send, Trash2, X } from 'lucide-react'
 import { useApp } from '../lib/store'
 import { cx } from '../lib/format'
 import { Card, SectionTitle, Field, Row, Toggle, Segmented, ConsoleBox, EmptyState } from '../components/ui'
+import { MsgLink } from '../components/MsgLink'
 import type { HpAction, HpState } from '@shared/honeypot'
 
 const EMPTY: HpState = {
@@ -252,8 +253,14 @@ export function HoneypotPage(): ReactNode {
                       </span>
                       <span className="ml-auto shrink-0 text-[11px] text-faint">{new Date(ev.at).toLocaleTimeString()}</span>
                     </div>
-                    <div className="mt-0.5 text-[11.5px] text-muted">
-                      #{ev.channelName} · {ev.guildName}
+                    <div className="mt-0.5 flex items-center gap-2 text-[11.5px] text-muted">
+                      <span className="min-w-0 truncate">
+                        #{ev.channelName} · {ev.guildName}
+                      </span>
+                      {/* A successfully deleted bait message has nothing left to open. */}
+                      {ev.messageId && !(ev.action === 'delete' && ev.ok) ? (
+                        <MsgLink guildId={ev.guildId} channelId={ev.channelId} messageId={ev.messageId} className="ml-auto shrink-0" />
+                      ) : null}
                     </div>
                     {ev.content && <div className="mt-0.5 truncate text-[11.5px] text-faint">{ev.content}</div>}
                   </div>

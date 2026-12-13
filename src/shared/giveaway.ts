@@ -43,12 +43,19 @@ export interface GwEntry {
   guildName: string | null
   prize: string
   method: 'button' | 'reaction'
+  /** Ids of the giveaway message, for a clickable link (absent on old entries). */
+  guildId?: string | null
+  messageId?: string
 }
 
 export interface GwLog {
   level: 'info' | 'ok' | 'warn' | 'error' | 'done'
   text: string
   at: number
+  /** Set when the line is about a specific giveaway message (clickable link). */
+  guildId?: string | null
+  channelId?: string
+  messageId?: string
 }
 
 export interface GwState {

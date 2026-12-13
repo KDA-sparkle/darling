@@ -101,7 +101,10 @@ class PingReadDriver extends EventEmitter {
         this.emit('read', {
           guild: msg.guild.name || guildId,
           author: msg.author.username || String(msg.author.id),
-          at: Date.now()
+          at: Date.now(),
+          guildId,
+          channelId,
+          messageId: String(msg.id)
         })
       }
     } catch (err) {

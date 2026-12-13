@@ -4,6 +4,7 @@ import { ScanLine, Power, Download, FolderOpen, Trash2 } from 'lucide-react'
 import { useApp } from '../lib/store'
 import { cx } from '../lib/format'
 import { Card, SectionTitle, Toggle, Field, ConsoleBox } from '../components/ui'
+import { MsgLink } from '../components/MsgLink'
 import { IDC_DEFAULT_CONFIG, type IdcConfig, type IdcState } from '@shared/idcollector'
 
 const EMPTY: IdcState = {
@@ -170,6 +171,12 @@ export function IdCollectorPage(): ReactNode {
               <span className="text-faint">{new Date(r.at).toLocaleTimeString()} </span>
               <span className="text-ink">{r.id}</span>
               <span className="text-faint"> · {t(`idc.src.${r.source}`)}</span>
+              {r.messageId ? (
+                <>
+                  {' '}
+                  <MsgLink guildId={r.guildId} channelId={r.channelId} messageId={r.messageId} />
+                </>
+              ) : null}
             </div>
           ))
         )}

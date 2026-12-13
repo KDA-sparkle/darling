@@ -23,6 +23,9 @@ interface Hit {
   id: string
   source: IdcStat['source']
   at: number
+  guildId?: string | null
+  channelId?: string
+  messageId?: string
 }
 interface DriverLike {
   useClient(client: unknown): void
@@ -202,7 +205,13 @@ export function setupIdCollector(getWindow: () => BrowserWindow | null): () => v
     push()
   })
   driver.on('hit', (h) => {
-    bucketFor(currentId()).records.push({ id: h.id, at: h.at, source: h.source })
+    const rec: IdcStat = { id: h.id, at: h.at, source: h.source }
+    if (h.messageId && h.channelId) {
+      rec.guildId = h.guildId ?? null
+      rec.channelId = h.channelId
+      rec.messageId = h.messageId
+    }
+    bucketFor(currentId()).records.push(rec)
     saveIds()
     push()
   })

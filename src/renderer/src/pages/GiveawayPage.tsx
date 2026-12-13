@@ -4,6 +4,7 @@ import { Gift, Power, Plus, Trash2 } from 'lucide-react'
 import { useApp } from '../lib/store'
 import { cx } from '../lib/format'
 import { Card, SectionTitle, Field, Toggle, ConsoleBox } from '../components/ui'
+import { MsgLink } from '../components/MsgLink'
 import { GW_DEFAULT_CONFIG, GW_DELAY_CEIL, GW_DELAY_FLOOR, type GwConfig, type GwState } from '@shared/giveaway'
 
 const EMPTY: GwState = {
@@ -233,10 +234,34 @@ export function GiveawayPage(): ReactNode {
             >
               <span className="text-faint">{new Date(l.at).toLocaleTimeString()} </span>
               {l.text}
+              {l.messageId ? (
+                <>
+                  {' '}
+                  <MsgLink guildId={l.guildId} channelId={l.channelId} messageId={l.messageId} />
+                </>
+              ) : null}
             </div>
           ))
         )}
       </ConsoleBox>
+
+      {state.entries.some((e) => e.messageId) ? (
+        <Card>
+          <SectionTitle title={t('gw.joined')} />
+          <div className="mt-2 space-y-1 text-[12px]">
+            {state.entries.map((e, i) => (
+              <div key={i} className="flex items-center gap-2">
+                <span className="text-faint">{new Date(e.at).toLocaleTimeString()}</span>
+                <span className="min-w-0 flex-1 truncate">
+                  {e.prize}
+                  {e.guildName ? <span className="text-muted"> · {e.guildName}</span> : null}
+                </span>
+                {e.messageId ? <MsgLink guildId={e.guildId} channelId={e.channelId} messageId={e.messageId} /> : null}
+              </div>
+            ))}
+          </div>
+        </Card>
+      ) : null}
     </div>
   )
 }
