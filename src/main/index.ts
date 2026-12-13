@@ -63,6 +63,7 @@ import { setupHoneypot } from './modules/honeypot'
 import { setupTransferBans } from './modules/transferbans'
 import { setupUserActivity } from './modules/useractivity'
 import { setupServerActivity } from './modules/serveractivity'
+import { setupServerAnalytics } from './modules/serveranalytics'
 import { setupReactLogger } from './modules/reactlogger'
 import { setupSelfbot } from './modules/selfbot'
 import { hub } from './selfbot/hub'
@@ -149,6 +150,7 @@ let stopHoneypot: (() => void) | null = null
 let stopTransferBans: (() => void) | null = null
 let stopUserActivity: (() => void) | null = null
 let stopServerActivity: (() => void) | null = null
+let stopServerAnalytics: (() => void) | null = null
 let stopReactLogger: (() => void) | null = null
 let stopSelfbot: (() => void) | null = null
 let stopBotHub: (() => void) | null = null
@@ -315,6 +317,7 @@ if (!gotLock) {
     stopTransferBans = guard('transferbans', () => setupTransferBans(() => mainWindow))
     stopUserActivity = guard('useractivity', () => setupUserActivity(() => mainWindow))
     stopServerActivity = guard('serveractivity', () => setupServerActivity(() => mainWindow))
+    stopServerAnalytics = guard('serveranalytics', () => setupServerAnalytics(() => mainWindow))
     stopReactLogger = guard('reactlogger', () => setupReactLogger(() => mainWindow))
     stopSelfbot = guard('selfbot', () => setupSelfbot(() => mainWindow))
     stopBotHub = guard('bothub', () => setupBotHub(() => mainWindow))
@@ -407,6 +410,7 @@ if (!gotLock) {
     stopTransferBans?.()
     stopUserActivity?.()
     stopServerActivity?.()
+    stopServerAnalytics?.()
     stopReactLogger?.()
     stopSelfbot?.()
     stopBotHub?.()

@@ -64,6 +64,7 @@ export type ModuleId =
   | 'transferbans'
   | 'useractivity'
   | 'serveractivity'
+  | 'serveranalytics'
   | 'reactlogger'
   | 'timedstatus'
   | 'typingsim'
@@ -704,6 +705,16 @@ export const MODULES: ModuleMeta[] = [
     group: 'alerts',
     needsToken: true,
     origin: 'Server Activity Viewer',
+    status: 'ready'
+  },
+  {
+    id: 'serveranalytics',
+    nameKey: 'mod.serveranalytics.name',
+    descKey: 'mod.serveranalytics.desc',
+    icon: 'BarChart3',
+    group: 'server',
+    needsToken: true,
+    origin: 'Server Analytics',
     status: 'ready'
   },
   {

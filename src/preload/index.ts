@@ -57,6 +57,7 @@ import { HP, type HpApi, type HpState } from '@shared/honeypot'
 import { TB, type TbApi, type TbState } from '@shared/transferbans'
 import { UAT, type UatApi, type UatState } from '@shared/useractivity'
 import { SAV, type SavApi, type SavState } from '@shared/serveractivity'
+import { SAN, type SanApi, type SanState } from '@shared/serveranalytics'
 import { RL, type RlApi, type RlState } from '@shared/reactlogger'
 import { SB, type SbApi, type SbState } from '@shared/selfbot'
 import { BH, type BhApi, type BhState } from '@shared/bots'
@@ -1070,6 +1071,23 @@ const serveractivity: SavApi = {
   }
 }
 safeExpose('serveractivity', serveractivity)
+
+const serveranalytics: SanApi = {
+  getState: () => ipcRenderer.invoke(SAN.getState),
+  setAccount: (id) => ipcRenderer.invoke(SAN.setAccount, id),
+  setConfig: (patch) => ipcRenderer.invoke(SAN.setConfig, patch),
+  connect: () => ipcRenderer.invoke(SAN.connect),
+  disconnect: () => ipcRenderer.invoke(SAN.disconnect),
+  refresh: () => ipcRenderer.invoke(SAN.refresh),
+  analyze: (guildId) => ipcRenderer.invoke(SAN.analyze, guildId),
+  clearLog: () => ipcRenderer.invoke(SAN.clearLog),
+  onEvent: (cb) => {
+    const handler = (_e: IpcRendererEvent, s: SanState): void => cb(s)
+    ipcRenderer.on(SAN.event, handler)
+    return () => ipcRenderer.removeListener(SAN.event, handler)
+  }
+}
+safeExpose('serveranalytics', serveranalytics)
 
 // ------------------------------------------- Reaction Logger module bridge
 const reactlogger: RlApi = {

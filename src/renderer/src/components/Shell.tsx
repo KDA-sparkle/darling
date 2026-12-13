@@ -77,6 +77,7 @@ import { HoneypotPage } from '../pages/HoneypotPage'
 import { TransferBansPage } from '../pages/TransferBansPage'
 import { UserActivityPage } from '../pages/UserActivityPage'
 import { ServerActivityPage } from '../pages/ServerActivityPage'
+import { ServerAnalyticsPage } from '../pages/ServerAnalyticsPage'
 import { ReactLoggerPage } from '../pages/ReactLoggerPage'
 import { TimedStatusPage } from '../pages/TimedStatusPage'
 import { TypingSimPage } from '../pages/TypingSimPage'
@@ -170,6 +171,7 @@ export function Shell(): ReactNode {
   else if (route === 'transferbans') page = <TransferBansPage />
   else if (route === 'useractivity') page = <UserActivityPage />
   else if (route === 'serveractivity') page = <ServerActivityPage />
+  else if (route === 'serveranalytics') page = <ServerAnalyticsPage />
   else if (route === 'reactlogger') page = <ReactLoggerPage />
   else if (route === 'timedstatus') page = <TimedStatusPage />
   else if (route === 'typingsim') page = <TypingSimPage />

@@ -53,6 +53,7 @@ import type { HpApi } from '@shared/honeypot'
 import type { TbApi } from '@shared/transferbans'
 import type { UatApi } from '@shared/useractivity'
 import type { SavApi } from '@shared/serveractivity'
+import type { SanApi } from '@shared/serveranalytics'
 import type { RlApi } from '@shared/reactlogger'
 import type { SbApi } from '@shared/selfbot'
 import type { BhApi } from '@shared/bots'
@@ -135,6 +136,7 @@ declare global {
     transferbans: TbApi
     useractivity: UatApi
     serveractivity: SavApi
+    serveranalytics: SanApi
     reactlogger: RlApi
     selfbot: SbApi
     bothub: BhApi

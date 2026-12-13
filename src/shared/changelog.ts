@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.18.0',
+    date: '2026-12-13',
+    items: [
+      { kind: 'feat', fr: 'Nouveau module Analyse de serveur : choisis un serveur et obtiens un instantané clair (membres, salons par type, rôles, émojis, stickers, boosts, niveau de boost, niveau de vérification, propriétaire, date de création). Lecture seule, rien n’est modifié sur le serveur.', en: 'New Server Analytics module: pick a server and get a clean snapshot (members, channels by type, roles, emojis, stickers, boosts, boost tier, verification level, owner, creation date). Read-only, nothing is changed on the server.' }
+    ]
+  },
+  {
     version: '1.17.0',
     date: '2026-12-13',
     items: [
