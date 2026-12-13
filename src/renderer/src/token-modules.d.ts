@@ -56,6 +56,8 @@ import type { SbApi } from '@shared/selfbot'
 import type { BhApi } from '@shared/bots'
 import type { TstApi } from '@shared/timedstatus'
 import type { TypApi } from '@shared/typingsim'
+import type { RnApi } from '@shared/randomnick'
+import type { AdApi } from '@shared/autodelete'
 import type { UpApi } from '@shared/updater'
 
 declare global {
@@ -118,6 +120,8 @@ declare global {
     bothub: BhApi
     timedstatus: TstApi
     typingsim: TypApi
+    randomnick: RnApi
+    autodelete: AdApi
     updater: UpApi
   }
 }

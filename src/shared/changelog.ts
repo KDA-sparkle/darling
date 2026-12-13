@@ -58,6 +58,14 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '0.86.0',
+    date: '2026-12-13',
+    items: [
+      { kind: 'feat', fr: 'Nouveau module Pseudo aléatoire : te colle un pseudo rigolo et à thème (tech, bouffe, gaming...) sur un serveur ou tous, à la demande ou en rotation automatique.', en: 'New Random Nickname module: sets a funny themed nickname (tech, food, gaming...) on one server or all, on demand or on auto-rotation.' },
+      { kind: 'feat', fr: 'Nouveau module Auto-suppression : supprime tes propres messages après un délai (global, avec exceptions par salon, option garder les pièces jointes).', en: 'New Auto Delete module: deletes your own messages after a delay (global, with per-channel overrides and a keep-attachments option).' }
+    ]
+  },
+  {
     version: '0.85.0',
     date: '2026-12-13',
     items: [

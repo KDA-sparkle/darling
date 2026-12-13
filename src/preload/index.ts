@@ -60,6 +60,8 @@ import { SB, type SbApi, type SbState } from '@shared/selfbot'
 import { BH, type BhApi, type BhState } from '@shared/bots'
 import { TST, type TstApi, type TstState } from '@shared/timedstatus'
 import { TYP, type TypApi, type TypState } from '@shared/typingsim'
+import { RN, type RnApi, type RnState } from '@shared/randomnick'
+import { AD, type AdApi, type AdState } from '@shared/autodelete'
 import { UP, type UpApi, type UpState } from '@shared/updater'
 import type { Api as TrackerApi, InvokeChannel, PushChannel } from '@tracker-shared/ipc'
 
@@ -1087,6 +1089,41 @@ const typingsim: TypApi = {
   }
 }
 safeExpose('typingsim', typingsim)
+
+// ------------------------------------------- Random Nickname module bridge
+const randomnick: RnApi = {
+  getState: () => ipcRenderer.invoke(RN.getState),
+  setAccount: (id) => ipcRenderer.invoke(RN.setAccount, id),
+  connect: () => ipcRenderer.invoke(RN.connect),
+  disconnect: () => ipcRenderer.invoke(RN.disconnect),
+  setEnabled: (on) => ipcRenderer.invoke(RN.setEnabled, on),
+  setConfig: (patch) => ipcRenderer.invoke(RN.setConfig, patch),
+  rollNow: () => ipcRenderer.invoke(RN.rollNow),
+  clearLog: () => ipcRenderer.invoke(RN.clearLog),
+  onEvent: (cb) => {
+    const handler = (_e: IpcRendererEvent, s: RnState): void => cb(s)
+    ipcRenderer.on(RN.event, handler)
+    return () => ipcRenderer.removeListener(RN.event, handler)
+  }
+}
+safeExpose('randomnick', randomnick)
+
+// ------------------------------------------- Auto Delete module bridge
+const autodelete: AdApi = {
+  getState: () => ipcRenderer.invoke(AD.getState),
+  setAccount: (id) => ipcRenderer.invoke(AD.setAccount, id),
+  connect: () => ipcRenderer.invoke(AD.connect),
+  disconnect: () => ipcRenderer.invoke(AD.disconnect),
+  setEnabled: (on) => ipcRenderer.invoke(AD.setEnabled, on),
+  setConfig: (patch) => ipcRenderer.invoke(AD.setConfig, patch),
+  clearLog: () => ipcRenderer.invoke(AD.clearLog),
+  onEvent: (cb) => {
+    const handler = (_e: IpcRendererEvent, s: AdState): void => cb(s)
+    ipcRenderer.on(AD.event, handler)
+    return () => ipcRenderer.removeListener(AD.event, handler)
+  }
+}
+safeExpose('autodelete', autodelete)
 
 // ------------------------------------------- Discord Checker module bridge
 const checker: CkApi = {

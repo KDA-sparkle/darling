@@ -65,6 +65,8 @@ export type ModuleId =
   | 'reactlogger'
   | 'timedstatus'
   | 'typingsim'
+  | 'randomnick'
+  | 'autodelete'
   | 'selfbot'
   | 'bothub'
 
@@ -694,6 +696,26 @@ export const MODULES: ModuleMeta[] = [
     group: 'tools',
     needsToken: true,
     origin: 'Typing Simulator',
+    status: 'ready'
+  },
+  {
+    id: 'randomnick',
+    nameKey: 'mod.randomnick.name',
+    descKey: 'mod.randomnick.desc',
+    icon: 'Tag',
+    group: 'automation',
+    needsToken: true,
+    origin: 'Random Nickname',
+    status: 'ready'
+  },
+  {
+    id: 'autodelete',
+    nameKey: 'mod.autodelete.name',
+    descKey: 'mod.autodelete.desc',
+    icon: 'Trash2',
+    group: 'automation',
+    needsToken: true,
+    origin: 'Auto Delete',
     status: 'ready'
   },
   {

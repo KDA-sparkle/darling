@@ -68,6 +68,8 @@ import { setupBotHub } from './modules/bothub'
 import { botHub } from './bots/hub'
 import { setupTimedStatus } from './modules/timedstatus'
 import { setupTypingSim } from './modules/typingsim'
+import { setupRandomNick } from './modules/randomnick'
+import { setupAutoDelete } from './modules/autodelete'
 import { setupUpdater } from './updater'
 import { setupTokenLogin } from './token-login'
 
@@ -132,6 +134,8 @@ let stopSelfbot: (() => void) | null = null
 let stopBotHub: (() => void) | null = null
 let stopTimedStatus: (() => void) | null = null
 let stopTypingSim: (() => void) | null = null
+let stopRandomNick: (() => void) | null = null
+let stopAutoDelete: (() => void) | null = null
 let stopUpdater: (() => void) | null = null
 let stopTokenLogin: (() => void) | null = null
 
@@ -278,6 +282,8 @@ if (!gotLock) {
     stopBotHub = guard('bothub', () => setupBotHub(() => mainWindow))
     stopTimedStatus = guard('timedstatus', () => setupTimedStatus(() => mainWindow))
     stopTypingSim = guard('typingsim', () => setupTypingSim(() => mainWindow))
+    stopRandomNick = guard('randomnick', () => setupRandomNick(() => mainWindow))
+    stopAutoDelete = guard('autodelete', () => setupAutoDelete(() => mainWindow))
     stopUpdater = guard('updater', () => setupUpdater(() => mainWindow))
     stopTokenLogin = guard('tokenlogin', () => setupTokenLogin(() => mainWindow))
     logStep('modules ready, creating window')
@@ -350,6 +356,8 @@ if (!gotLock) {
     stopBotHub?.()
     stopTimedStatus?.()
     stopTypingSim?.()
+    stopRandomNick?.()
+    stopAutoDelete?.()
     stopUpdater?.()
     stopTokenLogin?.()
     try {
