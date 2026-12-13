@@ -75,6 +75,7 @@ import { GC, type GcApi, type GcState } from '@shared/guildclone'
 import { DU, type DuApi, type DuState } from '@shared/dump'
 import { IDC, type IdcApi, type IdcState } from '@shared/idcollector'
 import { GW, type GwApi, type GwState } from '@shared/giveaway'
+import { CR, type CrApi, type CrState } from '@shared/cmdrunner'
 import { UP, type UpApi, type UpState } from '@shared/updater'
 import type { Api as TrackerApi, InvokeChannel, PushChannel } from '@tracker-shared/ipc'
 
@@ -1363,6 +1364,22 @@ const giveaway: GwApi = {
   }
 }
 safeExpose('giveaway', giveaway)
+
+const cmdrunner: CrApi = {
+  getState: () => ipcRenderer.invoke(CR.getState),
+  setAccount: (id) => ipcRenderer.invoke(CR.setAccount, id),
+  connect: () => ipcRenderer.invoke(CR.connect),
+  disconnect: () => ipcRenderer.invoke(CR.disconnect),
+  setEnabled: (on) => ipcRenderer.invoke(CR.setEnabled, on),
+  setConfig: (patch) => ipcRenderer.invoke(CR.setConfig, patch),
+  clearLog: () => ipcRenderer.invoke(CR.clearLog),
+  onEvent: (cb) => {
+    const handler = (_e: IpcRendererEvent, s: CrState): void => cb(s)
+    ipcRenderer.on(CR.event, handler)
+    return () => ipcRenderer.removeListener(CR.event, handler)
+  }
+}
+safeExpose('cmdrunner', cmdrunner)
 
 // ------------------------------------------- Discord Checker module bridge
 const checker: CkApi = {

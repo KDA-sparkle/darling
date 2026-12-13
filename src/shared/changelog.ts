@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.0.0',
+    date: '2026-12-13',
+    items: [
+      { kind: 'feat', fr: 'Nouveau module Commandes programmées : définis une liste de messages ou commandes (ex : !work, owo hunt), chacun avec son salon, son intervalle, un peu d’aléatoire et une simulation de frappe. Quand c’est actif, tout s’envoie tout seul au rythme choisi. Compteurs d’envoi par commande et journal.', en: 'New Scheduled Commands module: define a list of messages or commands (e.g. !work, owo hunt), each with its channel, interval, a bit of jitter and a typing simulation. While active, everything sends on its own at the chosen pace. Per-command sent counters and a log.' }
+    ]
+  },
+  {
     version: '0.99.0',
     date: '2026-12-13',
     items: [

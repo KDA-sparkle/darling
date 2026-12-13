@@ -80,6 +80,7 @@ export type ModuleId =
   | 'dump'
   | 'idcollector'
   | 'giveaway'
+  | 'cmdrunner'
   | 'selfbot'
   | 'bothub'
 
@@ -859,6 +860,16 @@ export const MODULES: ModuleMeta[] = [
     group: 'automation',
     needsToken: true,
     origin: 'Giveaway Joiner',
+    status: 'ready'
+  },
+  {
+    id: 'cmdrunner',
+    nameKey: 'mod.cmdrunner.name',
+    descKey: 'mod.cmdrunner.desc',
+    icon: 'Terminal',
+    group: 'automation',
+    needsToken: true,
+    origin: 'Custom Command Runner',
     status: 'ready'
   },
   {

@@ -71,6 +71,7 @@ import type { GcApi } from '@shared/guildclone'
 import type { DuApi } from '@shared/dump'
 import type { IdcApi } from '@shared/idcollector'
 import type { GwApi } from '@shared/giveaway'
+import type { CrApi } from '@shared/cmdrunner'
 import type { UpApi } from '@shared/updater'
 
 declare global {
@@ -148,6 +149,7 @@ declare global {
     dump: DuApi
     idcollector: IdcApi
     giveaway: GwApi
+    cmdrunner: CrApi
     updater: UpApi
   }
 }

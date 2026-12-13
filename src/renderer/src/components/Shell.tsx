@@ -92,6 +92,7 @@ import { GuildClonePage } from '../pages/GuildClonePage'
 import { DumpPage } from '../pages/DumpPage'
 import { IdCollectorPage } from '../pages/IdCollectorPage'
 import { GiveawayPage } from '../pages/GiveawayPage'
+import { CmdRunnerPage } from '../pages/CmdRunnerPage'
 import { SelfbotPage } from '../pages/SelfbotPage'
 import { BotHubPage } from '../pages/BotHubPage'
 
@@ -180,6 +181,7 @@ export function Shell(): ReactNode {
   else if (route === 'dump') page = <DumpPage />
   else if (route === 'idcollector') page = <IdCollectorPage />
   else if (route === 'giveaway') page = <GiveawayPage />
+  else if (route === 'cmdrunner') page = <CmdRunnerPage />
   else if (route === 'selfbot') page = <SelfbotPage />
   else if (route === 'bothub') page = <BotHubPage />
   else if (route === 'tickets') page = <Tickets />

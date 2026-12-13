@@ -83,6 +83,7 @@ import { setupGuildClone } from './modules/guildclone'
 import { setupDump } from './modules/dump'
 import { setupIdCollector } from './modules/idcollector'
 import { setupGiveaway } from './modules/giveaway'
+import { setupCmdRunner } from './modules/cmdrunner'
 import { setupUpdater } from './updater'
 import { setupTokenLogin } from './token-login'
 
@@ -162,6 +163,7 @@ let stopGuildClone: (() => void) | null = null
 let stopDump: (() => void) | null = null
 let stopIdCollector: (() => void) | null = null
 let stopGiveaway: (() => void) | null = null
+let stopCmdRunner: (() => void) | null = null
 let stopUpdater: (() => void) | null = null
 let stopTokenLogin: (() => void) | null = null
 
@@ -323,6 +325,7 @@ if (!gotLock) {
     stopDump = guard('dump', () => setupDump(() => mainWindow))
     stopIdCollector = guard('idcollector', () => setupIdCollector(() => mainWindow))
     stopGiveaway = guard('giveaway', () => setupGiveaway(() => mainWindow))
+    stopCmdRunner = guard('cmdrunner', () => setupCmdRunner(() => mainWindow))
     stopUpdater = guard('updater', () => setupUpdater(() => mainWindow))
     stopTokenLogin = guard('tokenlogin', () => setupTokenLogin(() => mainWindow))
     logStep('modules ready, creating window')
@@ -410,6 +413,7 @@ if (!gotLock) {
     stopDump?.()
     stopIdCollector?.()
     stopGiveaway?.()
+    stopCmdRunner?.()
     stopUpdater?.()
     stopTokenLogin?.()
     try {
