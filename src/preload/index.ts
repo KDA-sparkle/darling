@@ -72,6 +72,7 @@ import { VL, type VlApi } from '@shared/valorant'
 import { SKR, type SkrApi, type SkrState } from '@shared/steamkey'
 import { UW, type UwApi, type UwState } from '@shared/uwufarm'
 import { GC, type GcApi, type GcState } from '@shared/guildclone'
+import { DU, type DuApi, type DuState } from '@shared/dump'
 import { UP, type UpApi, type UpState } from '@shared/updater'
 import type { Api as TrackerApi, InvokeChannel, PushChannel } from '@tracker-shared/ipc'
 
@@ -1306,6 +1307,24 @@ const guildclone: GcApi = {
   }
 }
 safeExpose('guildclone', guildclone)
+
+const dump: DuApi = {
+  getState: () => ipcRenderer.invoke(DU.getState),
+  setAccount: (id) => ipcRenderer.invoke(DU.setAccount, id),
+  connect: () => ipcRenderer.invoke(DU.connect),
+  disconnect: () => ipcRenderer.invoke(DU.disconnect),
+  setConfig: (patch) => ipcRenderer.invoke(DU.setConfig, patch),
+  run: () => ipcRenderer.invoke(DU.run),
+  stop: () => ipcRenderer.invoke(DU.stop),
+  openFolder: () => ipcRenderer.invoke(DU.openFolder),
+  clearLog: () => ipcRenderer.invoke(DU.clearLog),
+  onEvent: (cb) => {
+    const handler = (_e: IpcRendererEvent, s: DuState): void => cb(s)
+    ipcRenderer.on(DU.event, handler)
+    return () => ipcRenderer.removeListener(DU.event, handler)
+  }
+}
+safeExpose('dump', dump)
 
 // ------------------------------------------- Discord Checker module bridge
 const checker: CkApi = {

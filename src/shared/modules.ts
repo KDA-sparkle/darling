@@ -77,6 +77,7 @@ export type ModuleId =
   | 'steamkey'
   | 'uwufarm'
   | 'guildclone'
+  | 'dump'
   | 'selfbot'
   | 'bothub'
 
@@ -826,6 +827,16 @@ export const MODULES: ModuleMeta[] = [
     group: 'server',
     needsToken: true,
     origin: 'Server Cloner',
+    status: 'ready'
+  },
+  {
+    id: 'dump',
+    nameKey: 'mod.dump.name',
+    descKey: 'mod.dump.desc',
+    icon: 'Archive',
+    group: 'tools',
+    needsToken: true,
+    origin: 'Reworked Dump',
     status: 'ready'
   },
   {

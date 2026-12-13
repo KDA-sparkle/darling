@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '0.97.0',
+    date: '2026-12-13',
+    items: [
+      { kind: 'feat', fr: 'Nouveau module Export de salon : archive l’historique d’un salon, d’un MP ou d’un groupe que tu peux déjà lire vers des fichiers .txt (et .html en option) dans « Darling Dumps » sur ton PC. Limite réglable (ou tout), liste des pièces jointes, bouton pour ouvrir le dossier, journal en direct. Lit seulement et écrit sur le disque, rien n’est envoyé.', en: 'New Channel Export module: archives the history of a channel, DM or group you can already read to .txt (and optional .html) files in “Darling Dumps” on your PC. Tunable limit (or all), attachment list, open-folder button, live log. Reads only and writes to disk, nothing is sent.' }
+    ]
+  },
+  {
     version: '0.96.0',
     date: '2026-12-13',
     items: [

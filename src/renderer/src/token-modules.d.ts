@@ -68,6 +68,7 @@ import type { VlApi } from '@shared/valorant'
 import type { SkrApi } from '@shared/steamkey'
 import type { UwApi } from '@shared/uwufarm'
 import type { GcApi } from '@shared/guildclone'
+import type { DuApi } from '@shared/dump'
 import type { UpApi } from '@shared/updater'
 
 declare global {
@@ -142,6 +143,7 @@ declare global {
     steamkey: SkrApi
     uwufarm: UwApi
     guildclone: GcApi
+    dump: DuApi
     updater: UpApi
   }
 }
