@@ -1,10 +1,9 @@
-import { app, BrowserWindow, ipcMain } from 'electron'
-import { join } from 'node:path'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { BrowserWindow, ipcMain } from 'electron'
 import { MW, MW_DEFAULT_CONFIG, MW_MAX_CAP, type MwAccountRef, type MwConfig, type MwLink, type MwLog, type MwProgress, type MwState } from '@shared/msgwiper'
 import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
 import { makeConsumer } from '../../selfbot/consumer'
+import { createPerAccountStore } from '../../selfbot/perAccountStore'
 import MsgWiperDriver from './msgwiper.js'
 
 const flog = moduleLog('msgwiper')
@@ -44,32 +43,32 @@ function cleanDate(s: unknown): string {
   return /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : ''
 }
 
-export function setupMsgWiper(getWindow: () => BrowserWindow | null): () => void {
-  const dir = join(app.getPath('userData'), 'msgwiper')
-  const file = join(dir, 'config.json')
+function sanitizeConfig(c: MwConfig): MwConfig {
+  const next = { ...c }
+  next.targetId = String(c.targetId ?? '').replace(/\D/g, '')
+  next.whitelist = cleanIds(c.whitelist)
+  next.beforeDate = cleanDate(c.beforeDate)
+  next.afterDate = cleanDate(c.afterDate)
+  if (next.scope !== 'channel' && next.scope !== 'server' && next.scope !== 'dms') next.scope = 'channel'
+  next.maxDeletes = Math.max(1, Math.min(MW_MAX_CAP, Number(next.maxDeletes) || 1))
+  return next
+}
 
-  let accountId: string | null = null
-  let config: MwConfig = { ...MW_DEFAULT_CONFIG }
-  try {
-    if (existsSync(file)) {
-      const raw = JSON.parse(readFileSync(file, 'utf8'))
-      if (typeof raw.accountId === 'string') accountId = raw.accountId
-      if (raw.config && typeof raw.config === 'object') config = { ...MW_DEFAULT_CONFIG, ...raw.config }
-    }
-  } catch (err) {
-    flog.warn(`config illisible : ${(err as Error).message}`)
-  }
-  const save = (): void => {
-    try {
-      if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
-      writeFileSync(file, JSON.stringify({ accountId, config }, null, 2), 'utf8')
-    } catch (err) {
-      flog.error(`sauvegarde échouée : ${(err as Error).message}`)
-    }
-  }
+export function setupMsgWiper(getWindow: () => BrowserWindow | null): () => void {
+  // Per-account config (hub rework, Option B): each account keeps its own settings.
+  const store = createPerAccountStore<MwConfig>({
+    module: 'msgwiper',
+    defaults: { ...MW_DEFAULT_CONFIG },
+    sanitize: sanitizeConfig
+  })
+  const currentId = (): string | null => store.getCurrentAccountId()
 
   const driver = new (MsgWiperDriver as unknown as { new (): DriverLike })()
-  driver.setConfig(config)
+  // Push the current account's config into the driver.
+  const applyToDriver = (): void => {
+    driver.setConfig(store.getConfig(currentId()))
+  }
+  applyToDriver()
 
   let link: MwLink = 'offline'
   let tag: string | null = null
@@ -84,9 +83,9 @@ export function setupMsgWiper(getWindow: () => BrowserWindow | null): () => void
     link,
     tag,
     error,
-    accountId,
+    accountId: currentId(),
     accounts: accounts(),
-    config,
+    config: store.getConfig(currentId()),
     progress,
     logs
   })
@@ -121,10 +120,11 @@ export function setupMsgWiper(getWindow: () => BrowserWindow | null): () => void
     id: 'msgwiper',
     nameKey: 'mod.msgwiper.name',
     driver,
-    getAccountId: () => accountId,
+    getAccountId: () => currentId(),
     setAccountId: (id) => {
-      accountId = id
-      save()
+      store.setCurrentAccountId(id)
+      // Load the newly selected account's own settings into the driver.
+      applyToDriver()
     },
     onStatus: (l, tg, err) => {
       link = l
@@ -151,16 +151,8 @@ export function setupMsgWiper(getWindow: () => BrowserWindow | null): () => void
     return state()
   })
   ipcMain.handle(MW.setConfig, (_e, patch: Partial<MwConfig>): MwState => {
-    const next = { ...config, ...(patch || {}) }
-    if (patch && 'targetId' in patch) next.targetId = String(patch.targetId ?? '').replace(/\D/g, '')
-    if (patch && 'whitelist' in patch) next.whitelist = cleanIds(patch.whitelist)
-    if (patch && 'beforeDate' in patch) next.beforeDate = cleanDate(patch.beforeDate)
-    if (patch && 'afterDate' in patch) next.afterDate = cleanDate(patch.afterDate)
-    if (next.scope !== 'channel' && next.scope !== 'server' && next.scope !== 'dms') next.scope = 'channel'
-    next.maxDeletes = Math.max(1, Math.min(MW_MAX_CAP, Number(next.maxDeletes) || 1))
-    config = next
-    save()
-    driver.setConfig(config)
+    store.patchConfig(currentId(), patch || {})
+    applyToDriver()
     push()
     return state()
   })
@@ -178,7 +170,7 @@ export function setupMsgWiper(getWindow: () => BrowserWindow | null): () => void
     return state()
   })
 
-  flog.info('module Message Wiper prêt')
+  flog.info('module Message Wiper prêt (config par compte)')
 
   return () => {
     try {

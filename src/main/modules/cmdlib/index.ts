@@ -5,11 +5,13 @@ import { CLIB, CLIB_DEFAULT_CONFIG, type ClibAccountRef, type ClibAddInput, type
 import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
 import { makeConsumer } from '../../selfbot/consumer'
+import { createPerAccountStore } from '../../selfbot/perAccountStore'
 import CmdLibDriver from './cmdlib.js'
 
 const flog = moduleLog('cmdlib')
 const MAX_LOGS = 50
 const MAX_COMMANDS = 1000
+const NO_ACCOUNT = '_none'
 
 interface StatusEvent {
   link: ClibLink
@@ -28,6 +30,12 @@ interface DriverLike {
   on(event: 'status', cb: (s: StatusEvent) => void): void
   on(event: 'log', cb: (l: ClibLog) => void): void
   on(event: 'collect', cb: (c: Collect) => void): void
+}
+
+/** One account's command library + last export path. */
+interface Library {
+  commands: ClibCommand[]
+  lastExport: string | null
 }
 
 function makeId(): string {
@@ -51,62 +59,127 @@ function sanitizeCommand(raw: unknown): ClibCommand | null {
   }
 }
 
+function cleanCommands(arr: unknown): ClibCommand[] {
+  return Array.isArray(arr) ? (arr.map(sanitizeCommand).filter(Boolean).slice(0, MAX_COMMANDS) as ClibCommand[]) : []
+}
+
+function sanitizeConfig(c: ClibConfig): ClibConfig {
+  return {
+    ...c,
+    prefixes: String(c.prefixes ?? '').slice(0, 100),
+    collectCategory: String(c.collectCategory ?? '').slice(0, 40)
+  }
+}
+
 export function setupCmdLib(getWindow: () => BrowserWindow | null): () => void {
   const dir = join(app.getPath('userData'), 'cmdlib')
   const file = join(dir, 'config.json')
+  const libFile = join(dir, 'library.json')
   const exportDir = join(app.getPath('downloads'), 'Darling Dumps', 'commands')
 
-  let accountId: string | null = null
-  let collecting = false
-  let config: ClibConfig = { ...CLIB_DEFAULT_CONFIG }
-  let commands: ClibCommand[] = []
-  let lastExport: string | null = null
-
+  // Read the legacy flat config BEFORE the store rewrites the file: it used to
+  // carry `collecting`, `commands` and `lastExport`, which the store does not keep.
+  let legacy: { id: string | null; collecting: boolean; lib: Library } | null = null
   try {
     if (existsSync(file)) {
       const raw = JSON.parse(readFileSync(file, 'utf8'))
-      if (typeof raw.accountId === 'string') accountId = raw.accountId
-      if (typeof raw.collecting === 'boolean') collecting = raw.collecting
-      if (raw.config && typeof raw.config === 'object') config = { ...CLIB_DEFAULT_CONFIG, ...raw.config }
-      if (Array.isArray(raw.commands)) commands = raw.commands.map(sanitizeCommand).filter(Boolean).slice(0, MAX_COMMANDS) as ClibCommand[]
-      if (typeof raw.lastExport === 'string') lastExport = raw.lastExport
+      if (raw && typeof raw === 'object' && !raw.accounts) {
+        legacy = {
+          id: typeof raw.accountId === 'string' ? raw.accountId : null,
+          collecting: raw.collecting === true,
+          lib: {
+            commands: cleanCommands(raw.commands),
+            lastExport: typeof raw.lastExport === 'string' ? raw.lastExport : null
+          }
+        }
+      }
+    }
+  } catch {
+    /* the store logs unreadable configs itself */
+  }
+
+  // Per-account config + collecting flag (hub rework, Option B).
+  const store = createPerAccountStore<ClibConfig>({
+    module: 'cmdlib',
+    defaults: { ...CLIB_DEFAULT_CONFIG },
+    sanitize: sanitizeConfig
+  })
+  if (legacy?.id && legacy.collecting) store.setEnabled(legacy.id, true)
+
+  // Command library, per account. library.json = { accounts: { <id>: Library } }.
+  const libs = new Map<string, Library>()
+  try {
+    if (existsSync(libFile)) {
+      const raw = JSON.parse(readFileSync(libFile, 'utf8'))
+      if (raw && typeof raw === 'object' && raw.accounts && typeof raw.accounts === 'object') {
+        for (const [id, l] of Object.entries(raw.accounts as Record<string, Partial<Library>>)) {
+          libs.set(id, { commands: cleanCommands(l?.commands), lastExport: typeof l?.lastExport === 'string' ? l.lastExport : null })
+        }
+      }
     }
   } catch (err) {
-    flog.warn(`config illisible : ${(err as Error).message}`)
+    flog.warn(`bibliothèque illisible : ${(err as Error).message}`)
   }
-  const save = (): void => {
+  const saveLibs = (): void => {
     try {
       if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
-      writeFileSync(file, JSON.stringify({ accountId, collecting, config, commands, lastExport }, null, 2), 'utf8')
+      writeFileSync(libFile, JSON.stringify({ accounts: Object.fromEntries(libs) }, null, 2), 'utf8')
     } catch (err) {
       flog.error(`sauvegarde échouée : ${(err as Error).message}`)
     }
   }
+  if (legacy && (legacy.lib.commands.length || legacy.lib.lastExport)) {
+    const k = legacy.id || NO_ACCOUNT
+    if (!libs.has(k)) libs.set(k, legacy.lib)
+    saveLibs()
+    flog.info('bibliothèque migrée vers le format par compte')
+  }
+
+  const currentId = (): string | null => store.getCurrentAccountId()
+  const libFor = (id: string | null): Library => {
+    const k = id || NO_ACCOUNT
+    let l = libs.get(k)
+    if (!l) {
+      l = { commands: [], lastExport: null }
+      libs.set(k, l)
+    }
+    return l
+  }
 
   const driver = new (CmdLibDriver as unknown as { new (): DriverLike })()
-  driver.setConfig(config)
-  driver.setEnabled(collecting)
 
   let link: ClibLink = 'offline'
   let tag: string | null = null
   let error: string | null = null
   let logs: ClibLog[] = []
 
+  // Push the current account's config + collecting flag into the driver.
+  const applyToDriver = (): void => {
+    const id = currentId()
+    driver.setConfig(store.getConfig(id))
+    driver.setEnabled(store.getEnabled(id))
+  }
+  applyToDriver()
+
   const accounts = (): ClibAccountRef[] =>
     listEntries().map((e) => ({ id: e.id, label: e.label, username: e.username }))
 
-  const state = (): ClibState => ({
-    link,
-    tag,
-    error,
-    accountId,
-    accounts: accounts(),
-    collecting,
-    config,
-    commands,
-    lastExport,
-    logs
-  })
+  const state = (): ClibState => {
+    const id = currentId()
+    const l = libFor(id)
+    return {
+      link,
+      tag,
+      error,
+      accountId: id,
+      accounts: accounts(),
+      collecting: store.getEnabled(id),
+      config: store.getConfig(id),
+      commands: l.commands,
+      lastExport: l.lastExport,
+      logs
+    }
+  }
 
   const push = (): void => {
     getWindow()?.webContents.send(CLIB.event, state())
@@ -121,19 +194,21 @@ export function setupCmdLib(getWindow: () => BrowserWindow | null): () => void {
   driver.on('collect', (c) => {
     const cmd = c.command.trim()
     if (!cmd) return
-    const existing = commands.find((x) => x.command.toLowerCase() === cmd.toLowerCase())
+    const id = currentId()
+    const l = libFor(id)
+    const existing = l.commands.find((x) => x.command.toLowerCase() === cmd.toLowerCase())
     if (existing) {
       existing.uses += 1
       existing.lastAt = Date.now()
     } else {
-      if (commands.length >= MAX_COMMANDS) return
-      commands = [
-        { id: makeId(), command: cmd, category: config.collectCategory || '', description: '', favorite: false, uses: 1, lastAt: Date.now(), addedAt: Date.now() },
-        ...commands
+      if (l.commands.length >= MAX_COMMANDS) return
+      l.commands = [
+        { id: makeId(), command: cmd, category: store.getConfig(id).collectCategory || '', description: '', favorite: false, uses: 1, lastAt: Date.now(), addedAt: Date.now() },
+        ...l.commands
       ]
       flog.info(`commande collectée : ${cmd}`)
     }
-    save()
+    saveLibs()
     push()
   })
   driver.on('log', (l) => {
@@ -148,10 +223,11 @@ export function setupCmdLib(getWindow: () => BrowserWindow | null): () => void {
     id: 'cmdlib',
     nameKey: 'mod.cmdlib.name',
     driver,
-    getAccountId: () => accountId,
+    getAccountId: () => currentId(),
     setAccountId: (id) => {
-      accountId = id
-      save()
+      store.setCurrentAccountId(id)
+      // Load the newly selected account's own settings into the driver.
+      applyToDriver()
     },
     onStatus: (l, tg, err) => {
       link = l
@@ -162,8 +238,7 @@ export function setupCmdLib(getWindow: () => BrowserWindow | null): () => void {
       push()
     },
     onActiveChange: (on) => {
-      collecting = on
-      save()
+      store.setEnabled(currentId(), on)
       driver.setEnabled(on)
       push()
     }
@@ -177,7 +252,7 @@ export function setupCmdLib(getWindow: () => BrowserWindow | null): () => void {
   })
   ipcMain.handle(CLIB.connect, async (): Promise<ClibState> => {
     await consumer.connect()
-    driver.setEnabled(collecting)
+    driver.setEnabled(store.getEnabled(currentId()))
     return state()
   })
   ipcMain.handle(CLIB.disconnect, (): ClibState => {
@@ -185,25 +260,24 @@ export function setupCmdLib(getWindow: () => BrowserWindow | null): () => void {
     return state()
   })
   ipcMain.handle(CLIB.setCollecting, (_e, on: boolean): ClibState => {
-    collecting = !!on
-    save()
-    driver.setEnabled(collecting)
+    store.setEnabled(currentId(), !!on)
+    driver.setEnabled(!!on)
     push()
     return state()
   })
   ipcMain.handle(CLIB.setConfig, (_e, patch: Partial<ClibConfig>): ClibState => {
-    config = { ...config, ...(patch || {}) }
-    save()
-    driver.setConfig(config)
+    store.patchConfig(currentId(), patch || {})
+    applyToDriver()
     push()
     return state()
   })
   ipcMain.handle(CLIB.add, (_e, input: ClibAddInput): ClibState => {
+    const l = libFor(currentId())
     const command = String(input?.command || '').trim().slice(0, 200)
     if (command) {
-      const existing = commands.find((x) => x.command.toLowerCase() === command.toLowerCase())
+      const existing = l.commands.find((x) => x.command.toLowerCase() === command.toLowerCase())
       if (!existing) {
-        commands = [
+        l.commands = [
           {
             id: makeId(),
             command,
@@ -214,16 +288,17 @@ export function setupCmdLib(getWindow: () => BrowserWindow | null): () => void {
             lastAt: null,
             addedAt: Date.now()
           },
-          ...commands
+          ...l.commands
         ].slice(0, MAX_COMMANDS)
-        save()
+        saveLibs()
       }
     }
     push()
     return state()
   })
   ipcMain.handle(CLIB.update, (_e, id: string, patch: Partial<ClibCommand>): ClibState => {
-    commands = commands.map((c) => {
+    const l = libFor(currentId())
+    l.commands = l.commands.map((c) => {
       if (c.id !== id) return c
       return {
         ...c,
@@ -233,45 +308,47 @@ export function setupCmdLib(getWindow: () => BrowserWindow | null): () => void {
         favorite: typeof patch.favorite === 'boolean' ? patch.favorite : c.favorite
       }
     })
-    save()
+    saveLibs()
     push()
     return state()
   })
   ipcMain.handle(CLIB.remove, (_e, id: string): ClibState => {
-    commands = commands.filter((c) => c.id !== id)
-    save()
+    const l = libFor(currentId())
+    l.commands = l.commands.filter((c) => c.id !== id)
+    saveLibs()
     push()
     return state()
   })
   ipcMain.handle(CLIB.clearAll, (): ClibState => {
-    commands = []
-    save()
+    libFor(currentId()).commands = []
+    saveLibs()
     push()
     return state()
   })
   ipcMain.handle(CLIB.export, (): ClibState => {
+    const l = libFor(currentId())
     try {
       if (!existsSync(exportDir)) mkdirSync(exportDir, { recursive: true })
       const stamp = new Date().toISOString().replace(/[:.]/g, '-')
       const path = join(exportDir, `commands ${stamp}.txt`)
       const byCat = new Map<string, ClibCommand[]>()
-      for (const c of commands) {
-        const key = c.category || '—'
+      for (const c of l.commands) {
+        const key = c.category || '(sans catégorie)'
         if (!byCat.has(key)) byCat.set(key, [])
         byCat.get(key)!.push(c)
       }
-      const lines: string[] = [`Bibliothèque de commandes (${commands.length})`, '='.repeat(40), '']
+      const lines: string[] = [`Bibliothèque de commandes (${l.commands.length})`, '='.repeat(40), '']
       for (const [cat, list] of byCat) {
         lines.push(`## ${cat}`)
         for (const c of list) {
-          lines.push(`${c.favorite ? '★ ' : ''}${c.command}${c.description ? ` — ${c.description}` : ''}${c.uses ? ` (x${c.uses})` : ''}`)
+          lines.push(`${c.favorite ? '★ ' : ''}${c.command}${c.description ? ` : ${c.description}` : ''}${c.uses ? ` (x${c.uses})` : ''}`)
         }
         lines.push('')
       }
       writeFileSync(path, lines.join('\n'), 'utf8')
-      lastExport = path
-      save()
-      flog.info(`export : ${commands.length} commande(s) → ${path}`)
+      l.lastExport = path
+      saveLibs()
+      flog.info(`export : ${l.commands.length} commande(s) → ${path}`)
     } catch (err) {
       flog.error(`export échoué : ${(err as Error).message}`)
     }
@@ -293,7 +370,7 @@ export function setupCmdLib(getWindow: () => BrowserWindow | null): () => void {
     return state()
   })
 
-  flog.info('module Command Library prêt')
+  flog.info('module Command Library prêt (config par compte)')
 
   return () => {
     try {

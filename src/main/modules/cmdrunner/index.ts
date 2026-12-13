@@ -1,10 +1,9 @@
-import { app, BrowserWindow, ipcMain } from 'electron'
-import { join } from 'node:path'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { BrowserWindow, ipcMain } from 'electron'
 import { CR, CR_DEFAULT_CONFIG, CR_INTERVAL_FLOOR, CR_MAX_COMMANDS, type CrAccountRef, type CrCommand, type CrConfig, type CrLink, type CrLog, type CrStat, type CrState } from '@shared/cmdrunner'
 import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
 import { makeConsumer } from '../../selfbot/consumer'
+import { createPerAccountStore } from '../../selfbot/perAccountStore'
 import CmdRunnerDriver from './cmdrunner.js'
 
 const flog = moduleLog('cmdrunner')
@@ -46,58 +45,57 @@ function sanitizeCommand(raw: unknown): CrCommand | null {
   }
 }
 
-export function setupCmdRunner(getWindow: () => BrowserWindow | null): () => void {
-  const dir = join(app.getPath('userData'), 'cmdrunner')
-  const file = join(dir, 'config.json')
+function sanitizeConfig(c: CrConfig): CrConfig {
+  const list = Array.isArray(c.commands) ? c.commands : []
+  return { ...c, commands: list.map(sanitizeCommand).filter(Boolean).slice(0, CR_MAX_COMMANDS) as CrCommand[] }
+}
 
-  let accountId: string | null = null
-  let enabled = false
-  let config: CrConfig = { ...CR_DEFAULT_CONFIG, commands: [] }
-  try {
-    if (existsSync(file)) {
-      const raw = JSON.parse(readFileSync(file, 'utf8'))
-      if (typeof raw.accountId === 'string') accountId = raw.accountId
-      if (typeof raw.enabled === 'boolean') enabled = raw.enabled
-      if (raw.config && Array.isArray(raw.config.commands)) {
-        config = { commands: raw.config.commands.map(sanitizeCommand).filter(Boolean).slice(0, CR_MAX_COMMANDS) as CrCommand[] }
-      }
-    }
-  } catch (err) {
-    flog.warn(`config illisible : ${(err as Error).message}`)
-  }
-  const save = (): void => {
-    try {
-      if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
-      writeFileSync(file, JSON.stringify({ accountId, enabled, config }, null, 2), 'utf8')
-    } catch (err) {
-      flog.error(`sauvegarde échouée : ${(err as Error).message}`)
-    }
-  }
+export function setupCmdRunner(getWindow: () => BrowserWindow | null): () => void {
+  // Per-account config + enabled (hub rework, Option B): each account keeps its
+  // own list of scheduled commands.
+  const store = createPerAccountStore<CrConfig>({
+    module: 'cmdrunner',
+    defaults: { ...CR_DEFAULT_CONFIG, commands: [] },
+    sanitize: sanitizeConfig
+  })
+
+  // Per-command send stats, kept per account in memory (reset on restart).
+  const statsByAccount = new Map<string, Record<string, CrStat>>()
+  const statsFor = (id: string | null): Record<string, CrStat> => (id ? statsByAccount.get(id) || {} : {})
 
   const driver = new (CmdRunnerDriver as unknown as { new (): DriverLike })()
-  driver.setConfig(config)
-  driver.setEnabled(enabled)
 
   let link: CrLink = 'offline'
   let tag: string | null = null
   let error: string | null = null
-  let stats: Record<string, CrStat> = {}
   let logs: CrLog[] = []
 
+  const currentId = (): string | null => store.getCurrentAccountId()
   const accounts = (): CrAccountRef[] =>
     listEntries().map((e) => ({ id: e.id, label: e.label, username: e.username }))
 
-  const state = (): CrState => ({
-    link,
-    tag,
-    error,
-    accountId,
-    accounts: accounts(),
-    enabled,
-    config,
-    stats,
-    logs
-  })
+  // Push the current account's config + enabled into the driver.
+  const applyToDriver = (): void => {
+    const id = currentId()
+    driver.setConfig(store.getConfig(id))
+    driver.setEnabled(store.getEnabled(id))
+  }
+  applyToDriver()
+
+  const state = (): CrState => {
+    const id = currentId()
+    return {
+      link,
+      tag,
+      error,
+      accountId: id,
+      accounts: accounts(),
+      enabled: store.getEnabled(id),
+      config: store.getConfig(id),
+      stats: statsFor(id),
+      logs
+    }
+  }
 
   const push = (): void => {
     getWindow()?.webContents.send(CR.event, state())
@@ -110,8 +108,12 @@ export function setupCmdRunner(getWindow: () => BrowserWindow | null): () => voi
     push()
   })
   driver.on('sent', (s) => {
-    const prev = stats[s.id] || { sent: 0, lastAt: null }
-    stats = { ...stats, [s.id]: { sent: prev.sent + 1, lastAt: s.at } }
+    const id = currentId()
+    if (id) {
+      const stats = statsFor(id)
+      const prev = stats[s.id] || { sent: 0, lastAt: null }
+      statsByAccount.set(id, { ...stats, [s.id]: { sent: prev.sent + 1, lastAt: s.at } })
+    }
     push()
   })
   driver.on('log', (l) => {
@@ -126,10 +128,11 @@ export function setupCmdRunner(getWindow: () => BrowserWindow | null): () => voi
     id: 'cmdrunner',
     nameKey: 'mod.cmdrunner.name',
     driver,
-    getAccountId: () => accountId,
+    getAccountId: () => currentId(),
     setAccountId: (id) => {
-      accountId = id
-      save()
+      store.setCurrentAccountId(id)
+      // Load the newly selected account's own commands into the driver.
+      applyToDriver()
     },
     onStatus: (l, tg, err) => {
       link = l
@@ -140,8 +143,7 @@ export function setupCmdRunner(getWindow: () => BrowserWindow | null): () => voi
       push()
     },
     onActiveChange: (on) => {
-      enabled = on
-      save()
+      store.setEnabled(currentId(), on)
       driver.setEnabled(on)
       push()
     }
@@ -155,7 +157,7 @@ export function setupCmdRunner(getWindow: () => BrowserWindow | null): () => voi
   })
   ipcMain.handle(CR.connect, async (): Promise<CrState> => {
     await consumer.connect()
-    driver.setEnabled(enabled)
+    driver.setEnabled(store.getEnabled(currentId()))
     return state()
   })
   ipcMain.handle(CR.disconnect, (): CrState => {
@@ -163,21 +165,22 @@ export function setupCmdRunner(getWindow: () => BrowserWindow | null): () => voi
     return state()
   })
   ipcMain.handle(CR.setEnabled, (_e, on: boolean): CrState => {
-    enabled = !!on
-    save()
-    driver.setEnabled(enabled)
+    store.setEnabled(currentId(), !!on)
+    driver.setEnabled(!!on)
     push()
     return state()
   })
   ipcMain.handle(CR.setConfig, (_e, patch: Partial<CrConfig>): CrState => {
+    const id = currentId()
     if (patch && Array.isArray(patch.commands)) {
-      config = { commands: patch.commands.map(sanitizeCommand).filter(Boolean).slice(0, CR_MAX_COMMANDS) as CrCommand[] }
+      const next = store.patchConfig(id, { commands: patch.commands })
       // Drop stats for removed commands.
-      const live = new Set(config.commands.map((c) => c.id))
-      stats = Object.fromEntries(Object.entries(stats).filter(([k]) => live.has(k)))
+      if (id) {
+        const live = new Set(next.commands.map((c) => c.id))
+        statsByAccount.set(id, Object.fromEntries(Object.entries(statsFor(id)).filter(([k]) => live.has(k))))
+      }
     }
-    save()
-    driver.setConfig(config)
+    applyToDriver()
     push()
     return state()
   })
@@ -187,7 +190,7 @@ export function setupCmdRunner(getWindow: () => BrowserWindow | null): () => voi
     return state()
   })
 
-  flog.info('module Command Runner prêt')
+  flog.info('module Command Runner prêt (config par compte)')
 
   return () => {
     try {

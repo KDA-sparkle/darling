@@ -1,10 +1,9 @@
-import { app, BrowserWindow, ipcMain } from 'electron'
-import { join } from 'node:path'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { BrowserWindow, ipcMain } from 'electron'
 import { GC, GC_DEFAULT_CONFIG, type GcAccountRef, type GcConfig, type GcGuild, type GcLink, type GcLog, type GcState } from '@shared/guildclone'
 import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
 import { makeConsumer } from '../../selfbot/consumer'
+import { createPerAccountStore } from '../../selfbot/perAccountStore'
 import GuildCloneDriver from './guildclone.js'
 
 const flog = moduleLog('guildclone')
@@ -30,32 +29,29 @@ interface DriverLike {
   on(event: 'running', cb: (r: boolean) => void): void
 }
 
-export function setupGuildClone(getWindow: () => BrowserWindow | null): () => void {
-  const dir = join(app.getPath('userData'), 'guildclone')
-  const file = join(dir, 'config.json')
+function sanitizeConfig(c: GcConfig): GcConfig {
+  return {
+    ...c,
+    sourceId: String(c.sourceId ?? '').replace(/\D/g, ''),
+    targetId: String(c.targetId ?? '').replace(/\D/g, '')
+  }
+}
 
-  let accountId: string | null = null
-  let config: GcConfig = { ...GC_DEFAULT_CONFIG }
-  try {
-    if (existsSync(file)) {
-      const raw = JSON.parse(readFileSync(file, 'utf8'))
-      if (typeof raw.accountId === 'string') accountId = raw.accountId
-      if (raw.config && typeof raw.config === 'object') config = { ...GC_DEFAULT_CONFIG, ...raw.config }
-    }
-  } catch (err) {
-    flog.warn(`config illisible : ${(err as Error).message}`)
-  }
-  const save = (): void => {
-    try {
-      if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
-      writeFileSync(file, JSON.stringify({ accountId, config }, null, 2), 'utf8')
-    } catch (err) {
-      flog.error(`sauvegarde échouée : ${(err as Error).message}`)
-    }
-  }
+export function setupGuildClone(getWindow: () => BrowserWindow | null): () => void {
+  // Per-account config (hub rework, Option B): each account keeps its own settings.
+  const store = createPerAccountStore<GcConfig>({
+    module: 'guildclone',
+    defaults: { ...GC_DEFAULT_CONFIG },
+    sanitize: sanitizeConfig
+  })
+  const currentId = (): string | null => store.getCurrentAccountId()
 
   const driver = new (GuildCloneDriver as unknown as { new (): DriverLike })()
-  driver.setConfig(config)
+  // Push the current account's config into the driver.
+  const applyToDriver = (): void => {
+    driver.setConfig(store.getConfig(currentId()))
+  }
+  applyToDriver()
 
   let link: GcLink = 'offline'
   let tag: string | null = null
@@ -71,9 +67,9 @@ export function setupGuildClone(getWindow: () => BrowserWindow | null): () => vo
     link,
     tag,
     error,
-    accountId,
+    accountId: currentId(),
     accounts: accounts(),
-    config,
+    config: store.getConfig(currentId()),
     running,
     guilds,
     logs
@@ -114,10 +110,11 @@ export function setupGuildClone(getWindow: () => BrowserWindow | null): () => vo
     id: 'guildclone',
     nameKey: 'mod.guildclone.name',
     driver,
-    getAccountId: () => accountId,
+    getAccountId: () => currentId(),
     setAccountId: (id) => {
-      accountId = id
-      save()
+      store.setCurrentAccountId(id)
+      // Load the newly selected account's own settings into the driver.
+      applyToDriver()
     },
     onStatus: (l, tg, err) => {
       link = l
@@ -148,11 +145,8 @@ export function setupGuildClone(getWindow: () => BrowserWindow | null): () => vo
     return state()
   })
   ipcMain.handle(GC.setConfig, (_e, patch: Partial<GcConfig>): GcState => {
-    config = { ...config, ...(patch || {}) }
-    if (patch && typeof patch.sourceId === 'string') config.sourceId = patch.sourceId.replace(/\D/g, '')
-    if (patch && typeof patch.targetId === 'string') config.targetId = patch.targetId.replace(/\D/g, '')
-    save()
-    driver.setConfig(config)
+    store.patchConfig(currentId(), patch || {})
+    applyToDriver()
     push()
     return state()
   })
@@ -170,7 +164,7 @@ export function setupGuildClone(getWindow: () => BrowserWindow | null): () => vo
     return state()
   })
 
-  flog.info('module Server Clone prêt')
+  flog.info('module Server Clone prêt (config par compte)')
 
   return () => {
     try {

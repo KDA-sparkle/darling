@@ -5,13 +5,14 @@ import { IDC, IDC_DEFAULT_CONFIG, type IdcAccountRef, type IdcConfig, type IdcCo
 import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
 import { makeConsumer } from '../../selfbot/consumer'
+import { createPerAccountStore } from '../../selfbot/perAccountStore'
 import IdCollectorDriver from './idcollector.js'
 
 const flog = moduleLog('idcollector')
 const MAX_LOGS = 60
 const MAX_RECENT = 25
 const HOUR = 3600 * 1000
-const DAY = 24 * HOUR
+const NO_ACCOUNT = '_none'
 
 interface StatusEvent {
   link: IdcLink
@@ -36,45 +37,87 @@ interface DriverLike {
   on(event: 'hit', cb: (h: Hit) => void): void
 }
 
+/** Collected ids + last export path, kept per account. */
+interface Bucket {
+  records: IdcStat[]
+  lastExport: string | null
+}
+
+function sanitizeConfig(c: IdcConfig): IdcConfig {
+  return { ...c, guildId: String(c.guildId ?? '').replace(/\D/g, '') }
+}
+
+function cleanRecords(arr: unknown): IdcStat[] {
+  return Array.isArray(arr) ? arr.filter((r) => r && typeof r.id === 'string') : []
+}
+
 export function setupIdCollector(getWindow: () => BrowserWindow | null): () => void {
   const dir = join(app.getPath('userData'), 'idcollector')
   const file = join(dir, 'config.json')
   const idsFile = join(dir, 'ids.json')
   const exportDir = join(app.getPath('downloads'), 'Darling Dumps', 'ids')
 
-  let accountId: string | null = null
-  let enabled = false
-  let config: IdcConfig = { ...IDC_DEFAULT_CONFIG }
-  let records: IdcStat[] = []
-  let lastExport: string | null = null
-
+  // Read the legacy flat config BEFORE the store rewrites the file: it used to
+  // carry `lastExport` next to the config, which the store does not keep.
+  let legacyId: string | null = null
+  let legacyExport: string | null = null
   try {
     if (existsSync(file)) {
       const raw = JSON.parse(readFileSync(file, 'utf8'))
-      if (typeof raw.accountId === 'string') accountId = raw.accountId
-      if (typeof raw.enabled === 'boolean') enabled = raw.enabled
-      if (raw.config && typeof raw.config === 'object') config = { ...IDC_DEFAULT_CONFIG, ...raw.config }
-      if (typeof raw.lastExport === 'string') lastExport = raw.lastExport
+      if (raw && typeof raw === 'object' && !raw.accounts) {
+        if (typeof raw.accountId === 'string') legacyId = raw.accountId
+        if (typeof raw.lastExport === 'string') legacyExport = raw.lastExport
+      }
     }
-  } catch (err) {
-    flog.warn(`config illisible : ${(err as Error).message}`)
+  } catch {
+    /* the store logs unreadable configs itself */
   }
+
+  // Per-account config + enabled (hub rework, Option B).
+  const store = createPerAccountStore<IdcConfig>({
+    module: 'idcollector',
+    defaults: { ...IDC_DEFAULT_CONFIG },
+    sanitize: sanitizeConfig
+  })
+
+  // Collected ids, per account. ids.json = { accounts: { <id>: Bucket } }.
+  // The legacy format was a flat array: it goes to the legacy account.
+  const buckets = new Map<string, Bucket>()
   try {
     if (existsSync(idsFile)) {
       const raw = JSON.parse(readFileSync(idsFile, 'utf8'))
-      if (Array.isArray(raw)) records = raw.filter((r) => r && typeof r.id === 'string')
+      if (Array.isArray(raw)) {
+        buckets.set(legacyId || NO_ACCOUNT, { records: cleanRecords(raw), lastExport: legacyExport })
+        flog.info('ids migrés vers le format par compte')
+      } else if (raw && typeof raw === 'object' && raw.accounts && typeof raw.accounts === 'object') {
+        for (const [id, b] of Object.entries(raw.accounts as Record<string, Partial<Bucket>>)) {
+          buckets.set(id, {
+            records: cleanRecords(b?.records),
+            lastExport: typeof b?.lastExport === 'string' ? b.lastExport : null
+          })
+        }
+      }
+    } else if (legacyExport) {
+      buckets.set(legacyId || NO_ACCOUNT, { records: [], lastExport: legacyExport })
     }
   } catch (err) {
     flog.warn(`ids illisibles : ${(err as Error).message}`)
   }
 
-  const saveConfig = (): void => {
-    try {
-      if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
-      writeFileSync(file, JSON.stringify({ accountId, enabled, config, lastExport }, null, 2), 'utf8')
-    } catch (err) {
-      flog.error(`sauvegarde échouée : ${(err as Error).message}`)
+  const currentId = (): string | null => store.getCurrentAccountId()
+  const bucketFor = (id: string | null): Bucket => {
+    const k = id || NO_ACCOUNT
+    let b = buckets.get(k)
+    if (!b) {
+      b = { records: [], lastExport: null }
+      buckets.set(k, b)
     }
+    return b
+  }
+
+  const writeIds = (): void => {
+    if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
+    writeFileSync(idsFile, JSON.stringify({ accounts: Object.fromEntries(buckets) }), 'utf8')
   }
   let saveTimer: ReturnType<typeof setTimeout> | null = null
   const saveIds = (): void => {
@@ -82,8 +125,7 @@ export function setupIdCollector(getWindow: () => BrowserWindow | null): () => v
     saveTimer = setTimeout(() => {
       saveTimer = null
       try {
-        if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
-        writeFileSync(idsFile, JSON.stringify(records), 'utf8')
+        writeIds()
       } catch (err) {
         flog.error(`sauvegarde ids échouée : ${(err as Error).message}`)
       }
@@ -91,19 +133,25 @@ export function setupIdCollector(getWindow: () => BrowserWindow | null): () => v
   }
 
   const driver = new (IdCollectorDriver as unknown as { new (): DriverLike })()
-  driver.setConfig(config)
-  driver.setEnabled(enabled)
-  driver.seedIds(records.map((r) => r.id))
 
   let link: IdcLink = 'offline'
   let tag: string | null = null
   let error: string | null = null
   let logs: IdcLog[] = []
 
+  // Push the current account's config + enabled + known ids into the driver.
+  const applyToDriver = (): void => {
+    const id = currentId()
+    driver.setConfig(store.getConfig(id))
+    driver.setEnabled(store.getEnabled(id))
+    driver.seedIds(bucketFor(id).records.map((r) => r.id))
+  }
+  applyToDriver()
+
   const accounts = (): IdcAccountRef[] =>
     listEntries().map((e) => ({ id: e.id, label: e.label, username: e.username }))
 
-  const counts = (): IdcCounts => {
+  const counts = (records: IdcStat[]): IdcCounts => {
     let messages = 0
     let mentions = 0
     let joins = 0
@@ -116,11 +164,13 @@ export function setupIdCollector(getWindow: () => BrowserWindow | null): () => v
   }
 
   const state = (): IdcState => {
+    const id = currentId()
+    const b = bucketFor(id)
     const now = Date.now()
     const startOfDay = new Date().setHours(0, 0, 0, 0)
     let todayTotal = 0
     let lastHour = 0
-    for (const r of records) {
+    for (const r of b.records) {
       if (r.at >= startOfDay) todayTotal += 1
       if (r.at > now - HOUR) lastHour += 1
     }
@@ -128,15 +178,15 @@ export function setupIdCollector(getWindow: () => BrowserWindow | null): () => v
       link,
       tag,
       error,
-      accountId,
+      accountId: id,
       accounts: accounts(),
-      enabled,
-      config,
-      counts: counts(),
+      enabled: store.getEnabled(id),
+      config: store.getConfig(id),
+      counts: counts(b.records),
       todayTotal,
       lastHour,
-      recent: records.slice(-MAX_RECENT).reverse(),
-      lastExport,
+      recent: b.records.slice(-MAX_RECENT).reverse(),
+      lastExport: b.lastExport,
       logs
     }
   }
@@ -152,7 +202,7 @@ export function setupIdCollector(getWindow: () => BrowserWindow | null): () => v
     push()
   })
   driver.on('hit', (h) => {
-    records.push({ id: h.id, at: h.at, source: h.source })
+    bucketFor(currentId()).records.push({ id: h.id, at: h.at, source: h.source })
     saveIds()
     push()
   })
@@ -168,10 +218,11 @@ export function setupIdCollector(getWindow: () => BrowserWindow | null): () => v
     id: 'idcollector',
     nameKey: 'mod.idcollector.name',
     driver,
-    getAccountId: () => accountId,
+    getAccountId: () => currentId(),
     setAccountId: (id) => {
-      accountId = id
-      saveConfig()
+      store.setCurrentAccountId(id)
+      // Load the newly selected account's own settings and ids into the driver.
+      applyToDriver()
     },
     onStatus: (l, tg, err) => {
       link = l
@@ -182,8 +233,7 @@ export function setupIdCollector(getWindow: () => BrowserWindow | null): () => v
       push()
     },
     onActiveChange: (on) => {
-      enabled = on
-      saveConfig()
+      store.setEnabled(currentId(), on)
       driver.setEnabled(on)
       push()
     }
@@ -197,7 +247,7 @@ export function setupIdCollector(getWindow: () => BrowserWindow | null): () => v
   })
   ipcMain.handle(IDC.connect, async (): Promise<IdcState> => {
     await consumer.connect()
-    driver.setEnabled(enabled)
+    driver.setEnabled(store.getEnabled(currentId()))
     return state()
   })
   ipcMain.handle(IDC.disconnect, (): IdcState => {
@@ -205,29 +255,27 @@ export function setupIdCollector(getWindow: () => BrowserWindow | null): () => v
     return state()
   })
   ipcMain.handle(IDC.setEnabled, (_e, on: boolean): IdcState => {
-    enabled = !!on
-    saveConfig()
-    driver.setEnabled(enabled)
+    store.setEnabled(currentId(), !!on)
+    driver.setEnabled(!!on)
     push()
     return state()
   })
   ipcMain.handle(IDC.setConfig, (_e, patch: Partial<IdcConfig>): IdcState => {
-    config = { ...config, ...(patch || {}) }
-    if (patch && typeof patch.guildId === 'string') config.guildId = patch.guildId.replace(/\D/g, '')
-    saveConfig()
-    driver.setConfig(config)
+    store.patchConfig(currentId(), patch || {})
+    applyToDriver()
     push()
     return state()
   })
   ipcMain.handle(IDC.export, (): IdcState => {
+    const b = bucketFor(currentId())
     try {
       if (!existsSync(exportDir)) mkdirSync(exportDir, { recursive: true })
       const stamp = new Date().toISOString().replace(/[:.]/g, '-')
       const path = join(exportDir, `user_ids ${stamp}.txt`)
-      writeFileSync(path, records.map((r) => r.id).join('\n') + (records.length ? '\n' : ''), 'utf8')
-      lastExport = path
-      saveConfig()
-      flog.info(`export : ${records.length} id(s) → ${path}`)
+      writeFileSync(path, b.records.map((r) => r.id).join('\n') + (b.records.length ? '\n' : ''), 'utf8')
+      b.lastExport = path
+      saveIds()
+      flog.info(`export : ${b.records.length} id(s) → ${path}`)
     } catch (err) {
       flog.error(`export échoué : ${(err as Error).message}`)
     }
@@ -244,10 +292,9 @@ export function setupIdCollector(getWindow: () => BrowserWindow | null): () => v
     return state()
   })
   ipcMain.handle(IDC.reset, (): IdcState => {
-    records = []
+    bucketFor(currentId()).records = []
     driver.resetIds()
     saveIds()
-    saveConfig()
     push()
     return state()
   })
@@ -257,7 +304,7 @@ export function setupIdCollector(getWindow: () => BrowserWindow | null): () => v
     return state()
   })
 
-  flog.info('module ID Collector prêt')
+  flog.info('module ID Collector prêt (config par compte)')
 
   return () => {
     try {
@@ -269,7 +316,7 @@ export function setupIdCollector(getWindow: () => BrowserWindow | null): () => v
       clearTimeout(saveTimer)
       saveTimer = null
       try {
-        writeFileSync(idsFile, JSON.stringify(records), 'utf8')
+        writeIds()
       } catch {
         /* noop */
       }

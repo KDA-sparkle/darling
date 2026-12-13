@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.5.0',
+    date: '2026-12-13',
+    items: [
+      { kind: 'feat', fr: 'Refonte du hub par compte, suite : Collecteur d’ID, Commandes programmées, Bibliothèque de commandes, Export de salon, Effaceur de messages et Clone de serveur gardent maintenant des réglages propres à chaque compte. Les ID collectés, la bibliothèque de commandes et les compteurs d’envoi sont aussi séparés par compte. Tes réglages actuels sont conservés sur le compte que tu utilisais.', en: 'Per-account hub rework, continued: ID Collector, Scheduled Commands, Command Library, Channel Export, Message Wiper and Server Clone now keep their own settings for each account. Collected IDs, the command library and send counters are split per account too. Your current settings are kept on the account you were using.' }
+    ]
+  },
+  {
     version: '1.4.0',
     date: '2026-12-13',
     items: [
