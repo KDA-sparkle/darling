@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.19.0',
+    date: '2026-12-13',
+    items: [
+      { kind: 'feat', fr: 'Nouveau module Transfert des GIF favoris : copie les GIF favoris d’un compte du coffre vers un autre (aucun token à coller). Fusion sans perte : la cible garde tous ses favoris et ses autres réglages, seuls les GIF manquants sont ajoutés. Aperçu avant transfert, sauvegarde automatique de la cible et restauration en un clic.', en: 'New GIF Favorites Transfer module: copies the favorite GIFs of one vault account onto another (no token to paste). Lossless merge: the target keeps all its favorites and other settings, only the missing GIFs are added. Preview before transferring, automatic backup of the target and one-click restore.' }
+    ]
+  },
+  {
     version: '1.18.0',
     date: '2026-12-13',
     items: [

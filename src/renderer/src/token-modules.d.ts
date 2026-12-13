@@ -25,6 +25,7 @@ import type { LyApi } from '@shared/lyrics'
 import type { VmApi } from '@shared/voicemanager'
 import type { WgApi } from '@shared/welcome'
 import type { AfkApi } from '@shared/afk'
+import type { GftApi } from '@shared/giffavtransfer'
 import type { AfApi } from '@shared/autofriend'
 import type { DcApi } from '@shared/dmcloser'
 import type { FpApi } from '@shared/fakepings'
@@ -108,6 +109,7 @@ declare global {
     voicemanager: VmApi
     welcome: WgApi
     afk: AfkApi
+    giffavtransfer: GftApi
     autofriend: AfApi
     dmcloser: DcApi
     fakepings: FpApi

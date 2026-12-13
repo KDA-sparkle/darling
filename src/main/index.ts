@@ -35,6 +35,7 @@ import { setupLyrics } from './modules/lyrics'
 import { setupVoiceManager } from './modules/voicemanager'
 import { setupWelcome } from './modules/welcome'
 import { setupAfk } from './modules/afk'
+import { setupGifFavTransfer } from './modules/giffavtransfer'
 import { setupAutoFriend } from './modules/autofriend'
 import { setupDmCloser } from './modules/dmcloser'
 import { setupFakePings } from './modules/fakepings'
@@ -122,6 +123,7 @@ let stopLyrics: (() => void) | null = null
 let stopVoiceManager: (() => void) | null = null
 let stopWelcome: (() => void) | null = null
 let stopAfk: (() => void) | null = null
+let stopGifFavTransfer: (() => void) | null = null
 let stopAutoFriend: (() => void) | null = null
 let stopDmCloser: (() => void) | null = null
 let stopFakePings: (() => void) | null = null
@@ -289,6 +291,7 @@ if (!gotLock) {
     stopVoiceManager = guard('voicemanager', () => setupVoiceManager(() => mainWindow))
     stopWelcome = guard('welcome', () => setupWelcome(() => mainWindow))
     stopAfk = guard('afk', () => setupAfk(() => mainWindow))
+    stopGifFavTransfer = guard('giffavtransfer', () => setupGifFavTransfer(() => mainWindow))
     stopAutoFriend = guard('autofriend', () => setupAutoFriend(() => mainWindow))
     stopDmCloser = guard('dmcloser', () => setupDmCloser(() => mainWindow))
     stopFakePings = guard('fakepings', () => setupFakePings(() => mainWindow))
@@ -382,6 +385,7 @@ if (!gotLock) {
     stopVoiceManager?.()
     stopWelcome?.()
     stopAfk?.()
+    stopGifFavTransfer?.()
     stopAutoFriend?.()
     stopDmCloser?.()
     stopFakePings?.()

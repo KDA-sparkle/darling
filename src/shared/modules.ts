@@ -36,6 +36,7 @@ export type ModuleId =
   | 'voicemanager'
   | 'welcome'
   | 'afk'
+  | 'giffavtransfer'
   | 'autofriend'
   | 'dmcloser'
   | 'fakepings'
@@ -425,6 +426,16 @@ export const MODULES: ModuleMeta[] = [
     group: 'automation',
     needsToken: true,
     origin: 'afk auto-reply',
+    status: 'ready'
+  },
+  {
+    id: 'giffavtransfer',
+    nameKey: 'mod.giffavtransfer.name',
+    descKey: 'mod.giffavtransfer.desc',
+    icon: 'ImagePlay',
+    group: 'tools',
+    needsToken: true,
+    origin: 'gif favorites transfer',
     status: 'ready'
   },
   {

@@ -29,6 +29,7 @@ import { LY, type LyApi, type LyState } from '@shared/lyrics'
 import { VM, type VmApi, type VmState } from '@shared/voicemanager'
 import { WG, type WgApi, type WgState } from '@shared/welcome'
 import { AFK, type AfkApi, type AfkState } from '@shared/afk'
+import { GFT, type GftApi, type GftState } from '@shared/giffavtransfer'
 import { AF, type AfApi, type AfState } from '@shared/autofriend'
 import { DC, type DcApi, type DcState } from '@shared/dmcloser'
 import { FP, type FpApi, type FpState } from '@shared/fakepings'
@@ -594,6 +595,24 @@ const afk: AfkApi = {
   }
 }
 safeExpose('afk', afk)
+
+// ------------------------------------------- GIF Favorites Transfer bridge
+const giffavtransfer: GftApi = {
+  getState: () => ipcRenderer.invoke(GFT.getState),
+  setSource: (id) => ipcRenderer.invoke(GFT.setSource, id),
+  setTarget: (id) => ipcRenderer.invoke(GFT.setTarget, id),
+  preview: () => ipcRenderer.invoke(GFT.preview),
+  transfer: () => ipcRenderer.invoke(GFT.transfer),
+  restore: () => ipcRenderer.invoke(GFT.restore),
+  openFolder: () => ipcRenderer.invoke(GFT.openFolder),
+  clearLog: () => ipcRenderer.invoke(GFT.clearLog),
+  onEvent: (cb) => {
+    const handler = (_e: IpcRendererEvent, s: GftState): void => cb(s)
+    ipcRenderer.on(GFT.event, handler)
+    return () => ipcRenderer.removeListener(GFT.event, handler)
+  }
+}
+safeExpose('giffavtransfer', giffavtransfer)
 
 // ------------------------------------------- Auto-accept friends module bridge
 const autofriend: AfApi = {

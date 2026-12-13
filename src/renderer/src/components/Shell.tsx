@@ -49,6 +49,7 @@ import { LyricsPage } from '../pages/LyricsPage'
 import { VoiceManager } from '../pages/VoiceManager'
 import { WelcomeGuard } from '../pages/WelcomeGuard'
 import { AfkPage } from '../pages/AfkPage'
+import { GifFavTransferPage } from '../pages/GifFavTransferPage'
 import { AutoFriendPage } from '../pages/AutoFriendPage'
 import { DmCloserPage } from '../pages/DmCloserPage'
 import { FakePingsPage } from '../pages/FakePingsPage'
@@ -143,6 +144,7 @@ export function Shell(): ReactNode {
   else if (route === 'voicemanager') page = <VoiceManager />
   else if (route === 'welcome') page = <WelcomeGuard />
   else if (route === 'afk') page = <AfkPage />
+  else if (route === 'giffavtransfer') page = <GifFavTransferPage />
   else if (route === 'autofriend') page = <AutoFriendPage />
   else if (route === 'dmcloser') page = <DmCloserPage />
   else if (route === 'fakepings') page = <FakePingsPage />
