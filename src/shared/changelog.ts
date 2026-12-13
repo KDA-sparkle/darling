@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.15.0',
+    date: '2026-12-13',
+    items: [
+      { kind: 'feat', fr: 'Suite du suivi d’activité par compte : libellés ajoutés pour que d’autres scripts puissent afficher leur compteur dans le hub (collectés, lus, bumps, envoyés, supprimés, réponses, copiés, ghost pings).', en: 'Per-account activity, continued: labels added so more scripts can show their counter in the hub (collected, read, bumps, sent, deleted, replies, copied, ghost pings).' }
+    ]
+  },
+  {
     version: '1.14.0',
     date: '2026-12-13',
     items: [
