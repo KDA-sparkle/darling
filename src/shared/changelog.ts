@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.6.0',
+    date: '2026-12-13',
+    items: [
+      { kind: 'feat', fr: 'Le hub selfbot devient un vrai centre par compte : choisis un compte dans la bande en haut pour gérer les siens, vois l’état de chacun de ses scripts, active/désactive, et clique « Configurer » pour ouvrir directement la page du script. Chaque compte garde ses propres réglages et son activité. La recherche est conservée.', en: 'The selfbot hub becomes a real per-account control center: pick an account from the top strip to manage it, see the status of each of its scripts, toggle them, and click “Configure” to jump straight to a script’s page. Each account keeps its own settings and activity. Search is kept.' }
+    ]
+  },
+  {
     version: '1.5.0',
     date: '2026-12-13',
     items: [
