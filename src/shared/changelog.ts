@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '0.99.0',
+    date: '2026-12-13',
+    items: [
+      { kind: 'feat', fr: 'Nouveau module Participation aux giveaways : quand c’est actif, repère les messages de giveaway (mots-clés + bouton) et participe en cliquant le bouton (ou en réagissant, en secours) après un délai aléatoire que tu règles. Filtres par mots-clés, liste noire, bots seulement, serveurs et salons. Compteurs et journal des participations.', en: 'New Giveaway Joiner module: while active, spots giveaway messages (keywords + button) and enters by clicking the button (or reacting, as a fallback) after a randomized delay you set. Filters by keywords, blacklist, bots-only, servers and channels. Counters and a join log.' }
+    ]
+  },
+  {
     version: '0.98.0',
     date: '2026-12-13',
     items: [

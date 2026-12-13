@@ -79,6 +79,7 @@ export type ModuleId =
   | 'guildclone'
   | 'dump'
   | 'idcollector'
+  | 'giveaway'
   | 'selfbot'
   | 'bothub'
 
@@ -848,6 +849,16 @@ export const MODULES: ModuleMeta[] = [
     group: 'tools',
     needsToken: true,
     origin: 'ID Scraper',
+    status: 'ready'
+  },
+  {
+    id: 'giveaway',
+    nameKey: 'mod.giveaway.name',
+    descKey: 'mod.giveaway.desc',
+    icon: 'Gift',
+    group: 'automation',
+    needsToken: true,
+    origin: 'Giveaway Joiner',
     status: 'ready'
   },
   {

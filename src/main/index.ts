@@ -82,6 +82,7 @@ import { setupUwuFarm } from './modules/uwufarm'
 import { setupGuildClone } from './modules/guildclone'
 import { setupDump } from './modules/dump'
 import { setupIdCollector } from './modules/idcollector'
+import { setupGiveaway } from './modules/giveaway'
 import { setupUpdater } from './updater'
 import { setupTokenLogin } from './token-login'
 
@@ -160,6 +161,7 @@ let stopUwuFarm: (() => void) | null = null
 let stopGuildClone: (() => void) | null = null
 let stopDump: (() => void) | null = null
 let stopIdCollector: (() => void) | null = null
+let stopGiveaway: (() => void) | null = null
 let stopUpdater: (() => void) | null = null
 let stopTokenLogin: (() => void) | null = null
 
@@ -320,6 +322,7 @@ if (!gotLock) {
     stopGuildClone = guard('guildclone', () => setupGuildClone(() => mainWindow))
     stopDump = guard('dump', () => setupDump(() => mainWindow))
     stopIdCollector = guard('idcollector', () => setupIdCollector(() => mainWindow))
+    stopGiveaway = guard('giveaway', () => setupGiveaway(() => mainWindow))
     stopUpdater = guard('updater', () => setupUpdater(() => mainWindow))
     stopTokenLogin = guard('tokenlogin', () => setupTokenLogin(() => mainWindow))
     logStep('modules ready, creating window')
@@ -406,6 +409,7 @@ if (!gotLock) {
     stopGuildClone?.()
     stopDump?.()
     stopIdCollector?.()
+    stopGiveaway?.()
     stopUpdater?.()
     stopTokenLogin?.()
     try {

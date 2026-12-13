@@ -74,6 +74,7 @@ import { UW, type UwApi, type UwState } from '@shared/uwufarm'
 import { GC, type GcApi, type GcState } from '@shared/guildclone'
 import { DU, type DuApi, type DuState } from '@shared/dump'
 import { IDC, type IdcApi, type IdcState } from '@shared/idcollector'
+import { GW, type GwApi, type GwState } from '@shared/giveaway'
 import { UP, type UpApi, type UpState } from '@shared/updater'
 import type { Api as TrackerApi, InvokeChannel, PushChannel } from '@tracker-shared/ipc'
 
@@ -1345,6 +1346,23 @@ const idcollector: IdcApi = {
   }
 }
 safeExpose('idcollector', idcollector)
+
+const giveaway: GwApi = {
+  getState: () => ipcRenderer.invoke(GW.getState),
+  setAccount: (id) => ipcRenderer.invoke(GW.setAccount, id),
+  connect: () => ipcRenderer.invoke(GW.connect),
+  disconnect: () => ipcRenderer.invoke(GW.disconnect),
+  setEnabled: (on) => ipcRenderer.invoke(GW.setEnabled, on),
+  setConfig: (patch) => ipcRenderer.invoke(GW.setConfig, patch),
+  reset: () => ipcRenderer.invoke(GW.reset),
+  clearLog: () => ipcRenderer.invoke(GW.clearLog),
+  onEvent: (cb) => {
+    const handler = (_e: IpcRendererEvent, s: GwState): void => cb(s)
+    ipcRenderer.on(GW.event, handler)
+    return () => ipcRenderer.removeListener(GW.event, handler)
+  }
+}
+safeExpose('giveaway', giveaway)
 
 // ------------------------------------------- Discord Checker module bridge
 const checker: CkApi = {
