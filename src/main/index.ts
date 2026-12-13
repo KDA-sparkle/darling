@@ -70,6 +70,7 @@ import { setupTimedStatus } from './modules/timedstatus'
 import { setupTypingSim } from './modules/typingsim'
 import { setupRandomNick } from './modules/randomnick'
 import { setupAutoDelete } from './modules/autodelete'
+import { setupPingRead } from './modules/pingread'
 import { setupUpdater } from './updater'
 import { setupTokenLogin } from './token-login'
 
@@ -136,6 +137,7 @@ let stopTimedStatus: (() => void) | null = null
 let stopTypingSim: (() => void) | null = null
 let stopRandomNick: (() => void) | null = null
 let stopAutoDelete: (() => void) | null = null
+let stopPingRead: (() => void) | null = null
 let stopUpdater: (() => void) | null = null
 let stopTokenLogin: (() => void) | null = null
 
@@ -284,6 +286,7 @@ if (!gotLock) {
     stopTypingSim = guard('typingsim', () => setupTypingSim(() => mainWindow))
     stopRandomNick = guard('randomnick', () => setupRandomNick(() => mainWindow))
     stopAutoDelete = guard('autodelete', () => setupAutoDelete(() => mainWindow))
+    stopPingRead = guard('pingread', () => setupPingRead(() => mainWindow))
     stopUpdater = guard('updater', () => setupUpdater(() => mainWindow))
     stopTokenLogin = guard('tokenlogin', () => setupTokenLogin(() => mainWindow))
     logStep('modules ready, creating window')
@@ -358,6 +361,7 @@ if (!gotLock) {
     stopTypingSim?.()
     stopRandomNick?.()
     stopAutoDelete?.()
+    stopPingRead?.()
     stopUpdater?.()
     stopTokenLogin?.()
     try {

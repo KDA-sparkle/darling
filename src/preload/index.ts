@@ -62,6 +62,7 @@ import { TST, type TstApi, type TstState } from '@shared/timedstatus'
 import { TYP, type TypApi, type TypState } from '@shared/typingsim'
 import { RN, type RnApi, type RnState } from '@shared/randomnick'
 import { AD, type AdApi, type AdState } from '@shared/autodelete'
+import { PA, type PaApi, type PaState } from '@shared/pingread'
 import { UP, type UpApi, type UpState } from '@shared/updater'
 import type { Api as TrackerApi, InvokeChannel, PushChannel } from '@tracker-shared/ipc'
 
@@ -1126,6 +1127,22 @@ const autodelete: AdApi = {
   }
 }
 safeExpose('autodelete', autodelete)
+
+const pingread: PaApi = {
+  getState: () => ipcRenderer.invoke(PA.getState),
+  setAccount: (id) => ipcRenderer.invoke(PA.setAccount, id),
+  connect: () => ipcRenderer.invoke(PA.connect),
+  disconnect: () => ipcRenderer.invoke(PA.disconnect),
+  setEnabled: (on) => ipcRenderer.invoke(PA.setEnabled, on),
+  setConfig: (patch) => ipcRenderer.invoke(PA.setConfig, patch),
+  clearLog: () => ipcRenderer.invoke(PA.clearLog),
+  onEvent: (cb) => {
+    const handler = (_e: IpcRendererEvent, s: PaState): void => cb(s)
+    ipcRenderer.on(PA.event, handler)
+    return () => ipcRenderer.removeListener(PA.event, handler)
+  }
+}
+safeExpose('pingread', pingread)
 
 // ------------------------------------------- Discord Checker module bridge
 const checker: CkApi = {

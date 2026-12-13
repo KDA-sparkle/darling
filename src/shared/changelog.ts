@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '0.88.0',
+    date: '2026-12-13',
+    items: [
+      { kind: 'feat', fr: 'Nouveau module Lecture auto des pings : garde ton compte connecté et marque un salon comme lu dès que tu y es pingé, pour garder ton badge non-lus propre. Portée configurable (tous les serveurs, une liste de serveurs ou de salons) et option @everyone / @here.', en: 'New Ping Auto Read module: keeps your account connected and marks a channel as read the moment you get pinged there, keeping your unread badge clean. Configurable scope (all servers, a list of servers or channels) and an @everyone / @here option.' }
+    ]
+  },
+  {
     version: '0.87.0',
     date: '2026-12-13',
     items: [

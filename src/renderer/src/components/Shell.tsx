@@ -79,6 +79,7 @@ import { TimedStatusPage } from '../pages/TimedStatusPage'
 import { TypingSimPage } from '../pages/TypingSimPage'
 import { RandomNickPage } from '../pages/RandomNickPage'
 import { AutoDeletePage } from '../pages/AutoDeletePage'
+import { PingReadPage } from '../pages/PingReadPage'
 import { SelfbotPage } from '../pages/SelfbotPage'
 import { BotHubPage } from '../pages/BotHubPage'
 
@@ -154,6 +155,7 @@ export function Shell(): ReactNode {
   else if (route === 'typingsim') page = <TypingSimPage />
   else if (route === 'randomnick') page = <RandomNickPage />
   else if (route === 'autodelete') page = <AutoDeletePage />
+  else if (route === 'pingread') page = <PingReadPage />
   else if (route === 'selfbot') page = <SelfbotPage />
   else if (route === 'bothub') page = <BotHubPage />
   else if (route === 'tickets') page = <Tickets />

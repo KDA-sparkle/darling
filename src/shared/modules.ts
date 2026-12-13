@@ -67,6 +67,7 @@ export type ModuleId =
   | 'typingsim'
   | 'randomnick'
   | 'autodelete'
+  | 'pingread'
   | 'selfbot'
   | 'bothub'
 
@@ -716,6 +717,16 @@ export const MODULES: ModuleMeta[] = [
     group: 'automation',
     needsToken: true,
     origin: 'Auto Delete',
+    status: 'ready'
+  },
+  {
+    id: 'pingread',
+    nameKey: 'mod.pingread.name',
+    descKey: 'mod.pingread.desc',
+    icon: 'Radar',
+    group: 'automation',
+    needsToken: true,
+    origin: 'Ping Auto Read',
     status: 'ready'
   },
   {
