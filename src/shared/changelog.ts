@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '0.94.0',
+    date: '2026-12-13',
+    items: [
+      { kind: 'feat', fr: 'Nouveau module Redeem clés Steam : surveille les salons/serveurs choisis (ou les MP) et active automatiquement les clés Steam trouvées sur ton compte. Tes cookies Steam sont chiffrés par le système (jamais en clair, jamais envoyés ailleurs). Protection anti-blocage intégrée : délai entre essais, pause après trop d’échecs par heure, limite d’échecs par message.', en: 'New Steam Key Redeemer module: watches chosen channels/servers (or DMs) and auto-redeems any Steam keys it finds on your account. Your Steam cookies are OS-encrypted (never stored in clear text, never sent anywhere). Built-in rate-limit protection: delay between tries, pause after too many failures per hour, per-message fail limit.' }
+    ]
+  },
+  {
     version: '0.93.0',
     date: '2026-12-13',
     items: [

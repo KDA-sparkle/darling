@@ -74,6 +74,7 @@ export type ModuleId =
   | 'ticketreply'
   | 'sessionguard'
   | 'valorant'
+  | 'steamkey'
   | 'selfbot'
   | 'bothub'
 
@@ -793,6 +794,16 @@ export const MODULES: ModuleMeta[] = [
     group: 'tools',
     needsToken: false,
     origin: 'Valorant Fetcher',
+    status: 'ready'
+  },
+  {
+    id: 'steamkey',
+    nameKey: 'mod.steamkey.name',
+    descKey: 'mod.steamkey.desc',
+    icon: 'KeyRound',
+    group: 'tools',
+    needsToken: true,
+    origin: 'Steam Key Redeemer',
     status: 'ready'
   },
   {
