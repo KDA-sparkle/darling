@@ -73,6 +73,7 @@ export type ModuleId =
   | 'privacysweep'
   | 'ticketreply'
   | 'sessionguard'
+  | 'valorant'
   | 'selfbot'
   | 'bothub'
 
@@ -782,6 +783,16 @@ export const MODULES: ModuleMeta[] = [
     group: 'tools',
     needsToken: true,
     origin: 'Session Guard',
+    status: 'ready'
+  },
+  {
+    id: 'valorant',
+    nameKey: 'mod.valorant.name',
+    descKey: 'mod.valorant.desc',
+    icon: 'Crosshair',
+    group: 'tools',
+    needsToken: false,
+    origin: 'Valorant Fetcher',
     status: 'ready'
   },
   {

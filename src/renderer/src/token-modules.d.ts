@@ -64,6 +64,7 @@ import type { DpApi } from '@shared/dmpurge'
 import type { PsApi } from '@shared/privacysweep'
 import type { TrApi } from '@shared/ticketreply'
 import type { SgApi } from '@shared/sessionguard'
+import type { VlApi } from '@shared/valorant'
 import type { UpApi } from '@shared/updater'
 
 declare global {
@@ -134,6 +135,7 @@ declare global {
     privacysweep: PsApi
     ticketreply: TrApi
     sessionguard: SgApi
+    valorant: VlApi
     updater: UpApi
   }
 }

@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '0.93.0',
+    date: '2026-12-13',
+    items: [
+      { kind: 'feat', fr: 'Nouveau module Infos Valorant : cherche agents, armes, skins, sprays, porte-clés, cartes, modes de jeu, packs, cartes de joueur, monnaies et version du jeu, avec images. Données publiques (valorant-api.com), aucun compte Discord requis.', en: 'New Valorant Fetcher module: look up agents, weapons, skins, sprays, buddies, maps, game modes, bundles, player cards, currencies and game version, with images. Public data (valorant-api.com), no Discord account needed.' }
+    ]
+  },
+  {
     version: '0.92.0',
     date: '2026-12-13',
     items: [

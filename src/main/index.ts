@@ -76,6 +76,7 @@ import { setupDmPurge } from './modules/dmpurge'
 import { setupPrivacySweep } from './modules/privacysweep'
 import { setupTicketReply } from './modules/ticketreply'
 import { setupSessionGuard } from './modules/sessionguard'
+import { setupValorant } from './modules/valorant'
 import { setupUpdater } from './updater'
 import { setupTokenLogin } from './token-login'
 
@@ -148,6 +149,7 @@ let stopDmPurge: (() => void) | null = null
 let stopPrivacySweep: (() => void) | null = null
 let stopTicketReply: (() => void) | null = null
 let stopSessionGuard: (() => void) | null = null
+let stopValorant: (() => void) | null = null
 let stopUpdater: (() => void) | null = null
 let stopTokenLogin: (() => void) | null = null
 
@@ -302,6 +304,7 @@ if (!gotLock) {
     stopPrivacySweep = guard('privacysweep', () => setupPrivacySweep(() => mainWindow))
     stopTicketReply = guard('ticketreply', () => setupTicketReply(() => mainWindow))
     stopSessionGuard = guard('sessionguard', () => setupSessionGuard(() => mainWindow))
+    stopValorant = guard('valorant', () => setupValorant())
     stopUpdater = guard('updater', () => setupUpdater(() => mainWindow))
     stopTokenLogin = guard('tokenlogin', () => setupTokenLogin(() => mainWindow))
     logStep('modules ready, creating window')
@@ -382,6 +385,7 @@ if (!gotLock) {
     stopPrivacySweep?.()
     stopTicketReply?.()
     stopSessionGuard?.()
+    stopValorant?.()
     stopUpdater?.()
     stopTokenLogin?.()
     try {

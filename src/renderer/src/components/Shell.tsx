@@ -85,6 +85,7 @@ import { DmPurgePage } from '../pages/DmPurgePage'
 import { PrivacySweepPage } from '../pages/PrivacySweepPage'
 import { TicketReplyPage } from '../pages/TicketReplyPage'
 import { SessionGuardPage } from '../pages/SessionGuardPage'
+import { ValorantPage } from '../pages/ValorantPage'
 import { SelfbotPage } from '../pages/SelfbotPage'
 import { BotHubPage } from '../pages/BotHubPage'
 
@@ -166,6 +167,7 @@ export function Shell(): ReactNode {
   else if (route === 'privacysweep') page = <PrivacySweepPage />
   else if (route === 'ticketreply') page = <TicketReplyPage />
   else if (route === 'sessionguard') page = <SessionGuardPage />
+  else if (route === 'valorant') page = <ValorantPage />
   else if (route === 'selfbot') page = <SelfbotPage />
   else if (route === 'bothub') page = <BotHubPage />
   else if (route === 'tickets') page = <Tickets />

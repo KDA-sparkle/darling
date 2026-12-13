@@ -68,6 +68,7 @@ import { DP, type DpApi, type DpState } from '@shared/dmpurge'
 import { PS, type PsApi, type PsState } from '@shared/privacysweep'
 import { TR, type TrApi, type TrState } from '@shared/ticketreply'
 import { SG, type SgApi, type SgState } from '@shared/sessionguard'
+import { VL, type VlApi } from '@shared/valorant'
 import { UP, type UpApi, type UpState } from '@shared/updater'
 import type { Api as TrackerApi, InvokeChannel, PushChannel } from '@tracker-shared/ipc'
 
@@ -1244,6 +1245,11 @@ const sessionguard: SgApi = {
   }
 }
 safeExpose('sessionguard', sessionguard)
+
+const valorant: VlApi = {
+  fetch: (category, query) => ipcRenderer.invoke(VL.fetch, category, query)
+}
+safeExpose('valorant', valorant)
 
 // ------------------------------------------- Discord Checker module bridge
 const checker: CkApi = {
