@@ -73,6 +73,7 @@ import { SKR, type SkrApi, type SkrState } from '@shared/steamkey'
 import { UW, type UwApi, type UwState } from '@shared/uwufarm'
 import { GC, type GcApi, type GcState } from '@shared/guildclone'
 import { DU, type DuApi, type DuState } from '@shared/dump'
+import { IDC, type IdcApi, type IdcState } from '@shared/idcollector'
 import { UP, type UpApi, type UpState } from '@shared/updater'
 import type { Api as TrackerApi, InvokeChannel, PushChannel } from '@tracker-shared/ipc'
 
@@ -1325,6 +1326,25 @@ const dump: DuApi = {
   }
 }
 safeExpose('dump', dump)
+
+const idcollector: IdcApi = {
+  getState: () => ipcRenderer.invoke(IDC.getState),
+  setAccount: (id) => ipcRenderer.invoke(IDC.setAccount, id),
+  connect: () => ipcRenderer.invoke(IDC.connect),
+  disconnect: () => ipcRenderer.invoke(IDC.disconnect),
+  setEnabled: (on) => ipcRenderer.invoke(IDC.setEnabled, on),
+  setConfig: (patch) => ipcRenderer.invoke(IDC.setConfig, patch),
+  export: () => ipcRenderer.invoke(IDC.export),
+  openFolder: () => ipcRenderer.invoke(IDC.openFolder),
+  reset: () => ipcRenderer.invoke(IDC.reset),
+  clearLog: () => ipcRenderer.invoke(IDC.clearLog),
+  onEvent: (cb) => {
+    const handler = (_e: IpcRendererEvent, s: IdcState): void => cb(s)
+    ipcRenderer.on(IDC.event, handler)
+    return () => ipcRenderer.removeListener(IDC.event, handler)
+  }
+}
+safeExpose('idcollector', idcollector)
 
 // ------------------------------------------- Discord Checker module bridge
 const checker: CkApi = {

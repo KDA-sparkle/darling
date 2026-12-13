@@ -78,6 +78,7 @@ export type ModuleId =
   | 'uwufarm'
   | 'guildclone'
   | 'dump'
+  | 'idcollector'
   | 'selfbot'
   | 'bothub'
 
@@ -837,6 +838,16 @@ export const MODULES: ModuleMeta[] = [
     group: 'tools',
     needsToken: true,
     origin: 'Reworked Dump',
+    status: 'ready'
+  },
+  {
+    id: 'idcollector',
+    nameKey: 'mod.idcollector.name',
+    descKey: 'mod.idcollector.desc',
+    icon: 'ScanLine',
+    group: 'tools',
+    needsToken: true,
+    origin: 'ID Scraper',
     status: 'ready'
   },
   {

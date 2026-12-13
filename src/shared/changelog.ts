@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '0.98.0',
+    date: '2026-12-13',
+    items: [
+      { kind: 'feat', fr: 'Nouveau module Collecteur d’ID : quand il est actif, enregistre les identifiants uniques qu’il voit passer (auteurs de messages, mentions, arrivées sur un serveur), avec compteurs total / aujourd’hui / dernière heure et détail par source. Filtre par serveur, option ignorer les bots, export .txt et bouton pour ouvrir le dossier. Observation seule : rien n’est envoyé.', en: 'New ID Collector module: while active, records the unique IDs it sees go by (message authors, mentions, server joins), with total / today / last-hour counts and a per-source breakdown. Server filter, skip-bots option, .txt export and an open-folder button. Observation-only: nothing is sent.' }
+    ]
+  },
+  {
     version: '0.97.0',
     date: '2026-12-13',
     items: [
