@@ -147,6 +147,23 @@ export interface SkEmoji {
   url: string
 }
 
+/** Emoji slots of the selected server: Discord counts static and animated separately. */
+export interface SkEmojiSlots {
+  /** Boost tier, 0 to 3. */
+  tier: number
+  /** Max static emojis, same value for animated ones. */
+  limit: number
+  boosts: number
+}
+
+/** Result of downloading every emoji of the server to disk. */
+export interface SkEmojiExport {
+  ok: boolean
+  count: number
+  dir?: string
+  error?: string
+}
+
 export interface SkMember {
   id: string
   username: string
@@ -264,6 +281,11 @@ export const SK = {
   listEmojis: 'sk:listEmojis',
   createEmoji: 'sk:createEmoji',
   deleteEmoji: 'sk:deleteEmoji',
+  renameEmoji: 'sk:renameEmoji',
+  emojiSlots: 'sk:emojiSlots',
+  exportEmojis: 'sk:exportEmojis',
+  listGuildEmojis: 'sk:listGuildEmojis',
+  copyEmoji: 'sk:copyEmoji',
   listMembers: 'sk:listMembers',
   kickMember: 'sk:kickMember',
   banMember: 'sk:banMember',
@@ -314,6 +336,16 @@ export interface SkApi {
   listEmojis(): Promise<SkEmoji[]>
   createEmoji(name: string, imageDataUri: string): Promise<{ ok: boolean; error?: string }>
   deleteEmoji(emojiId: string): Promise<{ ok: boolean; error?: string }>
+  /** Rename a custom emoji of the selected server. */
+  renameEmoji(emojiId: string, name: string): Promise<{ ok: boolean; error?: string }>
+  /** Boost tier and emoji slot limit of the selected server. */
+  emojiSlots(): Promise<SkEmojiSlots | null>
+  /** Download every emoji of the selected server to Downloads/Darling Dumps/emojis and open the folder. */
+  exportEmojis(): Promise<SkEmojiExport>
+  /** Emojis of another server the connected account is in (source for copying). */
+  listGuildEmojis(guildId: string): Promise<SkEmoji[]>
+  /** Copy an emoji (Discord CDN image) into the selected server under the given name. */
+  copyEmoji(sourceEmojiId: string, animated: boolean, name: string): Promise<{ ok: boolean; error?: string }>
   listMembers(query: string): Promise<SkMember[]>
   kickMember(userId: string, reason?: string): Promise<{ ok: boolean; error?: string }>
   banMember(userId: string, deleteDays: number, reason?: string): Promise<{ ok: boolean; error?: string }>

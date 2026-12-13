@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, safeStorage } from 'electron'
+import { app, BrowserWindow, ipcMain, safeStorage, shell } from 'electron'
 import { join } from 'node:path'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
@@ -21,6 +21,8 @@ import {
   type SkStructure,
   type SkWebhook,
   type SkEmoji,
+  type SkEmojiExport,
+  type SkEmojiSlots,
   type SkMember,
   type SkEvent,
   type SkNewEvent,
@@ -700,9 +702,8 @@ export function setupServerStudio(getWindow: () => BrowserWindow | null): () => 
   }
 
   // ----------------------------------------------------------------- emojis
-  const listEmojis = async (): Promise<SkEmoji[]> => {
-    if (!guildId) return []
-    const r = await req(`/guilds/${guildId}/emojis`)
+  const fetchEmojis = async (gid: string): Promise<SkEmoji[]> => {
+    const r = await req(`/guilds/${gid}/emojis`)
     if (r.status !== 200) {
       pushLog(`emojis : ${errMsg(r)}`)
       emit()
@@ -715,6 +716,9 @@ export function setupServerStudio(getWindow: () => BrowserWindow | null): () => 
       url: `https://cdn.discordapp.com/emojis/${e.id}.${e.animated ? 'gif' : 'png'}?size=64`
     }))
   }
+  const listEmojis = async (): Promise<SkEmoji[]> => (guildId ? fetchEmojis(guildId) : [])
+  const listGuildEmojis = async (gid: string): Promise<SkEmoji[]> =>
+    /^\d{5,25}$/.test(String(gid)) ? fetchEmojis(String(gid)) : []
   const createEmoji = async (name: string, image: string): Promise<{ ok: boolean; error?: string }> => {
     if (!guildId) return { ok: false, error: 'Aucun serveur' }
     const r = await req(`/guilds/${guildId}/emojis`, { method: 'POST', body: { name, image } })
@@ -739,6 +743,92 @@ export function setupServerStudio(getWindow: () => BrowserWindow | null): () => 
     const e = errMsg(r)
     emit()
     return { ok: false, error: e }
+  }
+  const cleanEmojiName = (n: string): string => String(n ?? '').replace(/[^\w]/g, '_').slice(0, 32)
+  const renameEmoji = async (emojiId: string, name: string): Promise<{ ok: boolean; error?: string }> => {
+    if (!guildId) return { ok: false, error: 'Aucun serveur' }
+    const clean = cleanEmojiName(name)
+    if (clean.length < 2) return { ok: false, error: 'Nom trop court (2 caractères min.)' }
+    const r = await req(`/guilds/${guildId}/emojis/${emojiId}`, { method: 'PATCH', body: { name: clean } })
+    if (r.status >= 200 && r.status < 300) {
+      pushLog(`emoji renommé : ${clean}`)
+      emit()
+      return { ok: true }
+    }
+    const e = errMsg(r)
+    emit()
+    return { ok: false, error: e }
+  }
+  const emojiSlots = async (): Promise<SkEmojiSlots | null> => {
+    if (!guildId) return null
+    const r = await req(`/guilds/${guildId}`)
+    if (r.status !== 200) return null
+    const g = r.json as { premium_tier?: number; premium_subscription_count?: number; features?: string[] }
+    const tier = Math.max(0, Math.min(3, Number(g.premium_tier) || 0))
+    let limit = [50, 100, 150, 250][tier]
+    if (Array.isArray(g.features) && g.features.includes('MORE_EMOJI')) limit = Math.max(limit, 200)
+    return { tier, limit, boosts: Number(g.premium_subscription_count) || 0 }
+  }
+  /** Fetch a Discord CDN emoji image; returns null when it is missing or above `maxBytes`. */
+  const fetchEmojiImage = async (id: string, animated: boolean, size?: number): Promise<Buffer | null> => {
+    const url = `https://cdn.discordapp.com/emojis/${id}.${animated ? 'gif' : 'png'}${size ? `?size=${size}` : ''}`
+    try {
+      const res = await fetch(url)
+      if (!res.ok) return null
+      return Buffer.from(await res.arrayBuffer())
+    } catch {
+      return null
+    }
+  }
+  const exportEmojis = async (): Promise<SkEmojiExport> => {
+    if (!guildId) return { ok: false, count: 0, error: 'Aucun serveur' }
+    const list = await listEmojis()
+    if (list.length === 0) return { ok: false, count: 0, error: 'Aucun emoji à exporter' }
+    const gName = guilds.find((g) => g.id === guildId)?.name ?? guildId
+    const safe = gName.replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').trim().slice(0, 60) || guildId
+    const dir = join(app.getPath('downloads'), 'Darling Dumps', 'emojis', safe)
+    try {
+      mkdirSync(dir, { recursive: true })
+    } catch (err) {
+      return { ok: false, count: 0, error: String(err) }
+    }
+    let count = 0
+    for (const em of list) {
+      const buf = await fetchEmojiImage(em.id, em.animated)
+      if (!buf) continue
+      try {
+        writeFileSync(join(dir, `${em.name}_${em.id}.${em.animated ? 'gif' : 'png'}`), buf)
+        count++
+      } catch {
+        /* skip this one */
+      }
+    }
+    pushLog(`emojis exportés : ${count}/${list.length}`)
+    emit()
+    void shell.openPath(dir)
+    return { ok: count > 0, count, dir }
+  }
+  const copyEmoji = async (
+    sourceId: string,
+    animated: boolean,
+    name: string
+  ): Promise<{ ok: boolean; error?: string }> => {
+    if (!guildId) return { ok: false, error: 'Aucun serveur' }
+    if (!/^\d{5,25}$/.test(String(sourceId))) return { ok: false, error: 'Emoji invalide' }
+    const clean = cleanEmojiName(name)
+    if (clean.length < 2) return { ok: false, error: 'Nom trop court (2 caractères min.)' }
+    // Discord caps emoji uploads at 256 KB: try the original, then smaller renders.
+    let buf: Buffer | null = null
+    for (const size of [undefined, 128, 96, 64]) {
+      const b = await fetchEmojiImage(String(sourceId), !!animated, size)
+      if (b && b.length <= 256 * 1024) {
+        buf = b
+        break
+      }
+    }
+    if (!buf) return { ok: false, error: 'Image introuvable ou trop lourde' }
+    const uri = `data:image/${animated ? 'gif' : 'png'};base64,${buf.toString('base64')}`
+    return createEmoji(clean, uri)
   }
 
   // ---------------------------------------------------------------- members
@@ -1095,6 +1185,11 @@ export function setupServerStudio(getWindow: () => BrowserWindow | null): () => 
   ipcMain.handle(SK.listEmojis, () => listEmojis())
   ipcMain.handle(SK.createEmoji, (_e, name: string, image: string) => createEmoji(name, image))
   ipcMain.handle(SK.deleteEmoji, (_e, emojiId: string) => deleteEmoji(emojiId))
+  ipcMain.handle(SK.renameEmoji, (_e, emojiId: string, name: string) => renameEmoji(emojiId, name))
+  ipcMain.handle(SK.emojiSlots, () => emojiSlots())
+  ipcMain.handle(SK.exportEmojis, () => exportEmojis())
+  ipcMain.handle(SK.listGuildEmojis, (_e, gid: string) => listGuildEmojis(gid))
+  ipcMain.handle(SK.copyEmoji, (_e, id: string, animated: boolean, name: string) => copyEmoji(id, animated, name))
   ipcMain.handle(SK.listMembers, (_e, query: string) => listMembers(query))
   ipcMain.handle(SK.kickMember, (_e, userId: string, reason?: string) => kickMember(userId, reason))
   ipcMain.handle(SK.banMember, (_e, userId: string, days: number, reason?: string) =>

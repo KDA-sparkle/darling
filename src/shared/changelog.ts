@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.20.0',
+    date: '2026-12-13',
+    items: [
+      { kind: 'feat', fr: 'Server Studio, onglet Emojis : import de plusieurs images d’un coup (noms modifiables, envoi espacé pour éviter les limites), copie d’emojis depuis un autre serveur où tu es, recherche, renommage sur place, copie du code <:nom:id>, compteurs de places statiques et animées selon le niveau de boost, et téléchargement de tous les emojis dans Darling Dumps.', en: 'Server Studio, Emojis tab: import several images at once (editable names, paced uploads to avoid rate limits), copy emojis from another server you are in, search, in-place rename, copy the <:name:id> code, static and animated slot counters based on the boost tier, and download every emoji to Darling Dumps.' }
+    ]
+  },
+  {
     version: '1.19.0',
     date: '2026-12-13',
     items: [

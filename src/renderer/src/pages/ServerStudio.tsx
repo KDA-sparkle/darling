@@ -3,9 +3,11 @@ import {
   AlertTriangle,
   Ban,
   CalendarClock,
+  Check,
   Clock,
   Compass,
   Copy,
+  Download,
   FolderPlus,
   Grid3x3,
   Hash,
@@ -29,7 +31,8 @@ import {
   Upload,
   UserX,
   Volume2,
-  Webhook
+  Webhook,
+  X
 } from 'lucide-react'
 import { useApp } from '../lib/store'
 import { cx } from '../lib/format'
@@ -44,6 +47,7 @@ import {
   type SkBlueprint,
   type SkChannel,
   type SkEmoji,
+  type SkEmojiSlots,
   type SkEvent,
   type SkMember,
   type SkOnboarding,
@@ -1423,110 +1427,362 @@ function WebhooksTab({ s }: { s: SkState }): ReactNode {
 }
 
 // -------------------------------------------------------------------- emojis
+const emojiNameOf = (file: string): string =>
+  file.replace(/\.[^.]+$/, '').replace(/[^\w]/g, '_').slice(0, 32)
+
+interface EmojiQueueItem {
+  key: string
+  name: string
+  dataUri: string
+  status: 'idle' | 'ok' | 'error'
+  error?: string
+}
+
 function EmojisTab({ s }: { s: SkState }): ReactNode {
   const [emojis, setEmojis] = useState<SkEmoji[]>([])
+  const [slots, setSlots] = useState<SkEmojiSlots | null>(null)
   const [loading, setLoading] = useState(false)
-  const [name, setName] = useState('')
-  const [dataUri, setDataUri] = useState('')
-  const [fileName, setFileName] = useState('')
-  const [busy, setBusy] = useState(false)
+  const [query, setQuery] = useState('')
+  const [queue, setQueue] = useState<EmojiQueueItem[]>([])
+  const [progress, setProgress] = useState<string | null>(null)
   const [msg, setMsg] = useState<string | null>(null)
+  const [editId, setEditId] = useState<string | null>(null)
+  const [editName, setEditName] = useState('')
+  const [copied, setCopied] = useState<string | null>(null)
+  const [exporting, setExporting] = useState(false)
+  // copy from another server
+  const [srcGuild, setSrcGuild] = useState('')
+  const [srcEmojis, setSrcEmojis] = useState<SkEmoji[]>([])
+  const [srcSel, setSrcSel] = useState<Set<string>>(new Set())
+  const [srcLoading, setSrcLoading] = useState(false)
 
+  const busy = progress !== null
   const load = async (): Promise<void> => {
     setLoading(true)
-    setEmojis(await window.serverstudio.listEmojis())
+    const [list, sl] = await Promise.all([window.serverstudio.listEmojis(), window.serverstudio.emojiSlots()])
+    setEmojis(list)
+    setSlots(sl)
     setLoading(false)
   }
   useEffect(() => {
     void load()
+    setSrcGuild('')
+    setSrcEmojis([])
+    setSrcSel(new Set())
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [s.guildId])
 
+  const staticCount = emojis.filter((e) => !e.animated).length
+  const animCount = emojis.length - staticCount
+  const shown = useMemo(() => {
+    const q = query.trim().toLowerCase()
+    return q ? emojis.filter((e) => e.name.toLowerCase().includes(q) || e.id.includes(q)) : emojis
+  }, [emojis, query])
+
   const pick = (e: React.ChangeEvent<HTMLInputElement>): void => {
-    const f = e.target.files?.[0]
-    if (!f) return
-    if (f.size > 256 * 1024) {
-      setMsg('Image trop lourde (max 256 Ko).')
-      return
+    const files = Array.from(e.target.files ?? [])
+    e.target.value = ''
+    const tooBig = files.filter((f) => f.size > 256 * 1024).map((f) => f.name)
+    setMsg(tooBig.length ? `Ignorés (plus de 256 Ko) : ${tooBig.join(', ')}` : null)
+    for (const f of files) {
+      if (f.size > 256 * 1024) continue
+      const reader = new FileReader()
+      reader.onload = () =>
+        setQueue((q) => [
+          ...q,
+          { key: `${f.name}-${f.size}-${Math.random()}`, name: emojiNameOf(f.name), dataUri: String(reader.result), status: 'idle' }
+        ])
+      reader.readAsDataURL(f)
     }
-    setFileName(f.name)
-    if (!name) setName(f.name.replace(/\.[^.]+$/, '').replace(/[^\w]/g, '_').slice(0, 32))
-    const reader = new FileReader()
-    reader.onload = () => setDataUri(String(reader.result))
-    reader.readAsDataURL(f)
   }
-  const create = async (): Promise<void> => {
-    if (!name.trim() || !dataUri) return
-    setBusy(true)
-    const r = await window.serverstudio.createEmoji(name.trim(), dataUri)
-    setBusy(false)
-    if (r.ok) {
-      setName('')
-      setDataUri('')
-      setFileName('')
-      void load()
-    } else setMsg(r.error ?? 'Échec')
+  const importQueue = async (): Promise<void> => {
+    const todo = queue.filter((q) => q.status !== 'ok' && q.name.trim().length >= 2)
+    if (todo.length === 0) return
+    let done = 0
+    for (const item of todo) {
+      setProgress(`${done + 1}/${todo.length}`)
+      const r = await window.serverstudio.createEmoji(item.name.trim(), item.dataUri)
+      setQueue((q) =>
+        q.map((x) => (x.key === item.key ? { ...x, status: r.ok ? 'ok' : 'error', error: r.error } : x))
+      )
+      done++
+      if (done < todo.length) await new Promise((res) => setTimeout(res, 1200))
+    }
+    setProgress(null)
+    setQueue((q) => q.filter((x) => x.status !== 'ok'))
+    void load()
+  }
+
+  const startRename = (em: SkEmoji): void => {
+    setEditId(em.id)
+    setEditName(em.name)
+  }
+  const saveRename = async (): Promise<void> => {
+    const id = editId
+    if (!id) return
+    setEditId(null)
+    const current = emojis.find((e) => e.id === id)
+    if (!current || editName.trim() === current.name) return
+    const r = await window.serverstudio.renameEmoji(id, editName.trim())
+    if (!r.ok) setMsg(r.error ?? 'Échec du renommage')
+    void load()
+  }
+  const copyCode = (em: SkEmoji): void => {
+    void navigator.clipboard.writeText(`<${em.animated ? 'a' : ''}:${em.name}:${em.id}>`)
+    setCopied(em.id)
+    setTimeout(() => setCopied((c) => (c === em.id ? null : c)), 1200)
   }
   const del = async (em: SkEmoji): Promise<void> => {
     if (!confirm(`Supprimer :${em.name}: ?`)) return
     await window.serverstudio.deleteEmoji(em.id)
     void load()
   }
+  const exportAll = async (): Promise<void> => {
+    setExporting(true)
+    const r = await window.serverstudio.exportEmojis()
+    setExporting(false)
+    setMsg(r.ok ? `${r.count} emoji(s) enregistrés dans ${r.dir}` : (r.error ?? 'Échec de l’export'))
+  }
+
+  const loadSource = async (gid: string): Promise<void> => {
+    setSrcGuild(gid)
+    setSrcSel(new Set())
+    setSrcEmojis([])
+    if (!gid) return
+    setSrcLoading(true)
+    setSrcEmojis(await window.serverstudio.listGuildEmojis(gid))
+    setSrcLoading(false)
+  }
+  const toggleSrc = (id: string): void =>
+    setSrcSel((prev) => {
+      const n = new Set(prev)
+      if (n.has(id)) n.delete(id)
+      else n.add(id)
+      return n
+    })
+  const copySelected = async (): Promise<void> => {
+    const todo = srcEmojis.filter((e) => srcSel.has(e.id))
+    const errors: string[] = []
+    for (let i = 0; i < todo.length; i++) {
+      const em = todo[i]
+      setProgress(`${i + 1}/${todo.length}`)
+      const r = await window.serverstudio.copyEmoji(em.id, em.animated, em.name)
+      if (!r.ok) errors.push(`${em.name} : ${r.error ?? 'échec'}`)
+      if (i < todo.length - 1) await new Promise((res) => setTimeout(res, 1200))
+    }
+    setProgress(null)
+    setSrcSel(new Set())
+    setMsg(errors.length ? `Copie terminée avec ${errors.length} échec(s). ${errors.join(' · ')}` : `${todo.length} emoji(s) copiés.`)
+    void load()
+  }
+  const otherGuilds = s.guilds.filter((g) => g.id !== s.guildId)
 
   return (
     <div className="grid gap-5 lg:grid-cols-[1fr_1.4fr]">
-      <Card>
-        <div className="mb-4 flex items-center gap-2 text-[13px] font-semibold text-ink">
-          <Smile className="size-4 text-accent" /> Ajouter un emoji
-        </div>
-        <div className="space-y-4">
-          <label className="flex cursor-pointer items-center justify-center gap-2 rounded-lg border border-dashed border-line/20 bg-raised/40 p-4 text-[12.5px] text-muted hover:text-ink">
-            <Upload className="size-4" />
-            {fileName || 'Choisir une image (PNG/GIF, ≤256 Ko)'}
-            <input type="file" accept="image/png,image/jpeg,image/gif" className="hidden" onChange={pick} />
-          </label>
-          {dataUri && (
-            <div className="flex items-center gap-3">
-              <img src={dataUri} alt="" className="size-12 rounded bg-black/20 object-contain" />
-              <span className="text-[12px] text-faint">aperçu</span>
+      <div className="space-y-5">
+        <Card>
+          <div className="mb-4 flex items-center gap-2 text-[13px] font-semibold text-ink">
+            <Smile className="size-4 text-accent" /> Ajouter des emojis
+          </div>
+          <div className="space-y-3">
+            <label className="flex cursor-pointer items-center justify-center gap-2 rounded-lg border border-dashed border-line/20 bg-raised/40 p-4 text-[12.5px] text-muted hover:text-ink">
+              <Upload className="size-4" />
+              Choisir une ou plusieurs images (PNG/JPG/GIF, 256 Ko max)
+              <input type="file" multiple accept="image/png,image/jpeg,image/gif" className="hidden" onChange={pick} />
+            </label>
+            {queue.length > 0 && (
+              <div className="max-h-64 space-y-1.5 overflow-y-auto pr-1">
+                {queue.map((q) => (
+                  <div key={q.key} className="flex items-center gap-2">
+                    <img src={q.dataUri} alt="" className="size-8 shrink-0 rounded bg-black/20 object-contain" />
+                    <input
+                      className={cx('input !py-1 text-[12px]', q.status === 'error' && '!border-danger/60')}
+                      value={q.name}
+                      title={q.error}
+                      disabled={busy}
+                      onChange={(e) =>
+                        setQueue((all) =>
+                          all.map((x) => (x.key === q.key ? { ...x, name: e.target.value, status: 'idle' } : x))
+                        )
+                      }
+                    />
+                    <button
+                      className="btn-ghost !px-1.5 !py-1"
+                      disabled={busy}
+                      onClick={() => setQueue((all) => all.filter((x) => x.key !== q.key))}
+                    >
+                      <X className="size-3.5" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+            {queue.some((q) => q.status === 'error') && (
+              <p className="text-[11.5px] text-danger">
+                Certains imports ont échoué (survole le nom pour voir l’erreur). Corrige puis relance.
+              </p>
+            )}
+            <button
+              className="btn-primary w-full"
+              disabled={busy || queue.every((q) => q.name.trim().length < 2)}
+              onClick={() => void importQueue()}
+            >
+              {busy ? <Loader2 className="size-4 animate-spin" /> : <Plus className="size-4" />}
+              {busy ? `Import ${progress}` : `Ajouter ${queue.length || ''}`}
+            </button>
+          </div>
+        </Card>
+
+        <Card>
+          <div className="mb-3 flex items-center gap-2 text-[13px] font-semibold text-ink">
+            <Copy className="size-4 text-accent" /> Copier depuis un autre serveur
+          </div>
+          {otherGuilds.length === 0 ? (
+            <p className="text-[12px] text-faint">Le compte connecté n’est sur aucun autre serveur.</p>
+          ) : (
+            <div className="space-y-3">
+              <select className="input" value={srcGuild} onChange={(e) => void loadSource(e.target.value)} disabled={busy}>
+                <option value="">Choisir un serveur source</option>
+                {otherGuilds.map((g) => (
+                  <option key={g.id} value={g.id}>
+                    {g.name}
+                  </option>
+                ))}
+              </select>
+              {srcLoading ? (
+                <div className="flex justify-center py-4">
+                  <Loader2 className="size-4 animate-spin text-faint" />
+                </div>
+              ) : srcGuild && srcEmojis.length === 0 ? (
+                <p className="text-[12px] text-faint">Aucun emoji sur ce serveur.</p>
+              ) : srcEmojis.length > 0 ? (
+                <>
+                  <div className="flex items-center justify-between text-[11.5px] text-faint">
+                    <span>{srcSel.size} sélectionné(s)</span>
+                    <button
+                      className="hover:text-ink"
+                      onClick={() =>
+                        setSrcSel(srcSel.size === srcEmojis.length ? new Set() : new Set(srcEmojis.map((e) => e.id)))
+                      }
+                    >
+                      {srcSel.size === srcEmojis.length ? 'Tout désélectionner' : 'Tout sélectionner'}
+                    </button>
+                  </div>
+                  <div className="grid max-h-56 grid-cols-[repeat(auto-fill,minmax(40px,1fr))] gap-1.5 overflow-y-auto pr-1">
+                    {srcEmojis.map((em) => (
+                      <button
+                        key={em.id}
+                        title={em.name}
+                        onClick={() => toggleSrc(em.id)}
+                        className={cx(
+                          'flex items-center justify-center rounded-md border p-1.5 transition',
+                          srcSel.has(em.id) ? 'border-accent bg-accent/15' : 'border-line/10 hover:border-line/30'
+                        )}
+                      >
+                        <img src={em.url} alt={em.name} className="size-6 object-contain" />
+                      </button>
+                    ))}
+                  </div>
+                  <button className="btn-primary w-full" disabled={busy || srcSel.size === 0} onClick={() => void copySelected()}>
+                    {busy ? <Loader2 className="size-4 animate-spin" /> : <Copy className="size-4" />}
+                    {busy ? `Copie ${progress}` : `Copier ${srcSel.size || ''} ici`}
+                  </button>
+                </>
+              ) : null}
             </div>
           )}
-          <Field label="Nom">
-            <input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="mon_emoji" />
-          </Field>
-          <button className="btn-primary w-full" disabled={busy || !name.trim() || !dataUri} onClick={create}>
-            {busy ? <Loader2 className="size-4 animate-spin" /> : <Plus className="size-4" />} Ajouter
-          </button>
-          {msg && <p className="text-[12px] text-muted">{msg}</p>}
-        </div>
-      </Card>
+        </Card>
+        {msg && <p className="break-words text-[12px] text-muted">{msg}</p>}
+      </div>
 
       <Card>
-        <div className="mb-3 flex items-center justify-between">
-          <span className="text-[11px] font-semibold uppercase tracking-[0.1em] text-faint">
-            Emojis ({emojis.length})
-          </span>
-          <button className="btn-ghost !px-2 !py-1" onClick={() => void load()}>
-            {loading ? <Loader2 className="size-3.5 animate-spin" /> : <RefreshCw className="size-3.5" />}
-          </button>
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-semibold uppercase tracking-[0.1em] text-faint">
+            <span>Emojis ({emojis.length})</span>
+            {slots && (
+              <span className="font-normal normal-case tracking-normal">
+                <span className={cx(staticCount >= slots.limit && 'text-danger')}>
+                  statiques {staticCount}/{slots.limit}
+                </span>
+                {' · '}
+                <span className={cx(animCount >= slots.limit && 'text-danger')}>
+                  animés {animCount}/{slots.limit}
+                </span>
+                {' · '}niveau {slots.tier} ({slots.boosts} boost{slots.boosts > 1 ? 's' : ''})
+              </span>
+            )}
+          </div>
+          <div className="flex items-center gap-1">
+            <button
+              className="btn-ghost !px-2 !py-1"
+              title="Télécharger tous les emojis"
+              disabled={exporting || emojis.length === 0}
+              onClick={() => void exportAll()}
+            >
+              {exporting ? <Loader2 className="size-3.5 animate-spin" /> : <Download className="size-3.5" />}
+            </button>
+            <button className="btn-ghost !px-2 !py-1" title="Rafraîchir" onClick={() => void load()}>
+              {loading ? <Loader2 className="size-3.5 animate-spin" /> : <RefreshCw className="size-3.5" />}
+            </button>
+          </div>
         </div>
+        {emojis.length > 0 && (
+          <div className="relative mb-3">
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-faint" />
+            <input
+              className="input !pl-8"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Rechercher par nom ou ID"
+            />
+          </div>
+        )}
         {emojis.length === 0 ? (
           <p className="py-6 text-center text-[12px] text-faint">Aucun emoji personnalisé.</p>
+        ) : shown.length === 0 ? (
+          <p className="py-6 text-center text-[12px] text-faint">Aucun résultat.</p>
         ) : (
-          <div className="grid grid-cols-[repeat(auto-fill,minmax(68px,1fr))] gap-2">
-            {emojis.map((em) => (
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(84px,1fr))] gap-2">
+            {shown.map((em) => (
               <div
                 key={em.id}
-                className="group relative flex flex-col items-center gap-1 rounded-lg border border-line/10 p-2"
+                className="group relative flex flex-col items-center gap-1 rounded-lg border border-line/10 p-2 pt-3"
               >
                 <img src={em.url} alt={em.name} className="size-8 object-contain" />
-                <span className="w-full truncate text-center text-[10px] text-faint">{em.name}</span>
-                <button
-                  className="btn-ghost absolute right-0.5 top-0.5 !px-1 !py-0.5 opacity-0 transition hover:!text-danger group-hover:opacity-100"
-                  onClick={() => void del(em)}
-                >
-                  <Trash2 className="size-3" />
-                </button>
+                {editId === em.id ? (
+                  <input
+                    autoFocus
+                    className="input !px-1 !py-0.5 text-center text-[10.5px]"
+                    value={editName}
+                    onChange={(e) => setEditName(e.target.value)}
+                    onBlur={() => void saveRename()}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') void saveRename()
+                      if (e.key === 'Escape') setEditId(null)
+                    }}
+                  />
+                ) : (
+                  <span className="w-full truncate text-center text-[10px] text-faint" title={em.name}>
+                    {em.name}
+                  </span>
+                )}
+                <div className="absolute inset-x-0.5 top-0.5 flex justify-between opacity-0 transition group-hover:opacity-100">
+                  <div className="flex">
+                    <button className="btn-ghost !px-1 !py-0.5" title="Renommer" onClick={() => startRename(em)}>
+                      <Pencil className="size-3" />
+                    </button>
+                    <button className="btn-ghost !px-1 !py-0.5" title="Copier le code" onClick={() => copyCode(em)}>
+                      {copied === em.id ? <Check className="size-3 text-accent" /> : <Copy className="size-3" />}
+                    </button>
+                  </div>
+                  <button
+                    className="btn-ghost !px-1 !py-0.5 hover:!text-danger"
+                    title="Supprimer"
+                    onClick={() => void del(em)}
+                  >
+                    <Trash2 className="size-3" />
+                  </button>
+                </div>
               </div>
             ))}
           </div>
