@@ -7,6 +7,7 @@ import {
   type SbActive,
   type SbCatalogItem,
   type SbFeature,
+  type SbFeatureAccount,
   type SbState
 } from '@shared/selfbot'
 import { MODULES } from '@shared/modules'
@@ -75,16 +76,36 @@ export function setupSelfbot(getWindow: () => BrowserWindow | null): () => void 
   }
 
   const features = (): SbFeature[] =>
-    registry.list().map((f) => ({
-      id: f.id,
-      nameKey: f.nameKey,
-      accountId: f.accountId,
-      enabled: f.enabled,
-      link: f.link,
-      tag: f.tag,
-      error: f.error,
-      activity: f.activity ?? null
-    }))
+    registry.list().map((f) => {
+      // Multi-account features report one entry per running account; legacy
+      // single-account features report none, so synthesize one from their
+      // bound account when it is on.
+      const accts: SbFeatureAccount[] = f.accounts
+        ? f.accounts.map((a) => ({
+            accountId: a.accountId,
+            enabled: a.enabled,
+            link: a.link,
+            tag: a.tag,
+            error: a.error,
+            activity: a.activity ?? null
+          }))
+        : f.accountId && f.enabled
+          ? [{ accountId: f.accountId, enabled: f.enabled, link: f.link, tag: f.tag, error: f.error, activity: f.activity ?? null }]
+          : []
+      // The selected account's view fills the top-level (legacy) fields.
+      const sel = activeAccountId ? accts.find((a) => a.accountId === activeAccountId) : undefined
+      return {
+        id: f.id,
+        nameKey: f.nameKey,
+        accountId: activeAccountId,
+        enabled: sel ? sel.enabled : false,
+        link: sel ? sel.link : 'offline',
+        tag: sel ? sel.tag : null,
+        error: sel ? sel.error : null,
+        activity: sel ? sel.activity : null,
+        accounts: accts
+      }
+    })
 
   // Every token script not wired into the hub yet, listed with a link to its page.
   const catalog = (): SbCatalogItem[] => {
@@ -132,21 +153,24 @@ export function setupSelfbot(getWindow: () => BrowserWindow | null): () => void 
 
   ipcMain.handle(SB.getState, (): SbState => state())
 
-  ipcMain.handle(SB.setEnabled, async (_e, id: string, on: boolean): Promise<SbState> => {
-    // Enabling binds the script to the active account first.
-    if (on) registry.setAccount(String(id), activeAccountId)
-    await registry.setEnabled(String(id), !!on)
+  ipcMain.handle(SB.setEnabled, async (_e, id: string, accountId: string | null, on: boolean): Promise<SbState> => {
+    // Phase 3: turn the script on/off for a specific account, independently of
+    // the others. Default to the account the panel is showing.
+    const target = (accountId || activeAccountId) ?? null
+    await registry.setEnabledFor(String(id), target, !!on)
     return state()
   })
 
   ipcMain.handle(SB.setActive, async (_e, accountId: string | null): Promise<SbState> => {
     const next = accountId || null
     if (next === activeAccountId) return state()
-    // Release the old preview hold; move every script onto the new account.
+    // Phase 3: selecting another account only changes which account the panel
+    // shows. Running scripts stay on their own accounts; nothing is moved (so we
+    // do NOT repoint features here, which for legacy single-account modules
+    // would have torn down and reconnected them on the new account).
     if (previewHeld && activeAccountId) hub.release(activeAccountId, PREVIEW)
     activeAccountId = next
     save()
-    for (const f of registry.list()) registry.setAccount(f.id, activeAccountId)
     if (previewHeld) await loginActive()
     push()
     return state()

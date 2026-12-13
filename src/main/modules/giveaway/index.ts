@@ -2,7 +2,7 @@ import { BrowserWindow, ipcMain } from 'electron'
 import { GW, GW_DEFAULT_CONFIG, GW_DELAY_CEIL, GW_DELAY_FLOOR, type GwAccountRef, type GwConfig, type GwEntry, type GwLink, type GwLog, type GwState } from '@shared/giveaway'
 import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
-import { makeConsumer } from '../../selfbot/consumer'
+import { makeMultiConsumer } from '../../selfbot/multiConsumer'
 import { createPerAccountStore } from '../../selfbot/perAccountStore'
 import GiveawayDriver from './giveaway.js'
 
@@ -10,18 +10,12 @@ const flog = moduleLog('giveaway')
 const MAX_LOGS = 80
 const MAX_ENTRIES = 50
 
-interface StatusEvent {
-  link: GwLink
-  tag: string | null
-  error: string | null
-}
 interface DriverLike {
   useClient(client: unknown): void
   dropClient(): void
   setConfig(config: GwConfig): void
   setEnabled(on: boolean): void
   disconnect(): void
-  on(event: 'status', cb: (s: StatusEvent) => void): void
   on(event: 'log', cb: (l: GwLog) => void): void
   on(event: 'joined', cb: (e: GwEntry) => void): void
   on(event: 'skipped', cb: () => void): void
@@ -57,55 +51,46 @@ interface Activity {
   joined: number
   skipped: number
   entries: GwEntry[]
+  logs: GwLog[]
 }
 
 export function setupGiveaway(getWindow: () => BrowserWindow | null): () => void {
-  // Per-account config + enabled (hub rework, Option B): each account keeps its
-  // own giveaway settings and activity.
+  // Per-account config + enabled (hub rework). Phase 3: each account runs its
+  // own giveaway joiner at the same time, with its own settings and activity.
   const store = createPerAccountStore<GwConfig>({
     module: 'giveaway',
     defaults: { ...GW_DEFAULT_CONFIG },
     sanitize: sanitizeConfig
   })
 
-  // Live activity counters, kept per account in memory (reset on restart).
+  // Live activity + logs, kept per account in memory (reset on restart).
   const activity = new Map<string, Activity>()
   const actFor = (id: string | null): Activity => {
-    if (!id) return { joined: 0, skipped: 0, entries: [] }
+    if (!id) return { joined: 0, skipped: 0, entries: [], logs: [] }
     let a = activity.get(id)
     if (!a) {
-      a = { joined: 0, skipped: 0, entries: [] }
+      a = { joined: 0, skipped: 0, entries: [], logs: [] }
       activity.set(id, a)
     }
     return a
   }
 
-  const driver = new (GiveawayDriver as unknown as { new (): DriverLike })()
-
-  let link: GwLink = 'offline'
-  let tag: string | null = null
-  let error: string | null = null
-  let logs: GwLog[] = []
-
   const currentId = (): string | null => store.getCurrentAccountId()
   const accounts = (): GwAccountRef[] =>
     listEntries().map((e) => ({ id: e.id, label: e.label, username: e.username }))
 
-  // Push the current account's config + enabled into the driver.
-  const applyToDriver = (): void => {
-    const id = currentId()
-    driver.setConfig(store.getConfig(id))
-    driver.setEnabled(store.getEnabled(id))
+  const send = (payload: GwState): void => {
+    getWindow()?.webContents.send(GW.event, payload)
   }
-  applyToDriver()
 
   const state = (): GwState => {
     const id = currentId()
     const a = actFor(id)
+    const s = multi.statusFor(id)
     return {
-      link,
-      tag,
-      error,
+      link: s.link as GwLink,
+      tag: s.tag,
+      error: s.error,
       accountId: id,
       accounts: accounts(),
       enabled: store.getEnabled(id),
@@ -113,89 +98,88 @@ export function setupGiveaway(getWindow: () => BrowserWindow | null): () => void
       joined: a.joined,
       skipped: a.skipped,
       entries: a.entries,
-      logs
+      logs: a.logs
     }
   }
 
-  const push = (): void => {
-    getWindow()?.webContents.send(GW.event, state())
+  // Push the page only when the event concerns the account the page is showing.
+  const pushIfSelected = (id: string): void => {
+    if (id === currentId()) send(state())
   }
 
-  driver.on('status', (s) => {
-    link = s.link
-    tag = s.tag
-    error = s.error
-    push()
-  })
-  driver.on('joined', (e) => {
-    const a = actFor(currentId())
-    a.joined += 1
-    a.entries = [e, ...a.entries].slice(0, MAX_ENTRIES)
-    push()
-  })
-  driver.on('skipped', () => {
-    actFor(currentId()).skipped += 1
-    push()
-  })
-  driver.on('log', (l) => {
-    logs = [l, ...logs].slice(0, MAX_LOGS)
-    if (l.level === 'error') flog.error(l.text)
-    else if (l.level === 'warn') flog.warn(l.text)
-    else flog.info(l.text)
-    push()
-  })
+  // Build a fresh driver bound to one account. Listeners are keyed by `id`, so
+  // every running account counts its own joins independently.
+  const createDriver = (id: string): DriverLike => {
+    const driver = new (GiveawayDriver as unknown as { new (): DriverLike })()
+    driver.on('joined', (e) => {
+      const a = actFor(id)
+      a.joined += 1
+      a.entries = [e, ...a.entries].slice(0, MAX_ENTRIES)
+      pushIfSelected(id)
+      multi.refresh()
+    })
+    driver.on('skipped', () => {
+      actFor(id).skipped += 1
+      pushIfSelected(id)
+    })
+    driver.on('log', (l) => {
+      const a = actFor(id)
+      a.logs = [l, ...a.logs].slice(0, MAX_LOGS)
+      if (l.level === 'error') flog.error(l.text)
+      else if (l.level === 'warn') flog.warn(l.text)
+      else flog.info(l.text)
+      pushIfSelected(id)
+    })
+    return driver
+  }
 
-  const consumer = makeConsumer({
+  const multi = makeMultiConsumer<GwConfig>({
     id: 'giveaway',
     nameKey: 'mod.giveaway.name',
-    getActivity: () => ({ count: actFor(currentId()).joined, labelKey: 'sbact.joined' }),
-    driver,
-    getAccountId: () => currentId(),
-    setAccountId: (id) => {
-      store.setCurrentAccountId(id)
-      // Load the newly selected account's own settings into the driver.
-      applyToDriver()
+    store,
+    createDriver,
+    onAttach: (id, driver) => (driver as DriverLike).setConfig(store.getConfig(id)),
+    onActiveChange: (id, driver, on) => {
+      ;(driver as DriverLike).setEnabled(on)
+      if (on) flog.info(`giveaway actif sur un compte`)
     },
-    onStatus: (l, tg, err) => {
-      link = l
-      tag = tg
-      error = err
-      if (l === 'online') flog.info(`compte connecté : ${tg ?? '?'}`)
-      else if (l === 'error') flog.error(`erreur : ${err ?? '?'}`)
-      push()
+    onStatus: (id, link, tag, error) => {
+      if (link === 'online') flog.info(`compte connecté : ${tag ?? '?'}`)
+      else if (link === 'error') flog.error(`erreur : ${error ?? '?'}`)
+      pushIfSelected(id)
     },
-    onActiveChange: (on) => {
-      store.setEnabled(currentId(), on)
-      driver.setEnabled(on)
-      push()
-    }
+    getActivity: (id) => ({ count: actFor(id).joined, labelKey: 'sbact.joined' })
   })
+
+  // Resume accounts that were enabled before the last restart.
+  void multi.resumeSaved()
 
   // ---- IPC ------------------------------------------------------------------
   ipcMain.handle(GW.getState, (): GwState => state())
   ipcMain.handle(GW.setAccount, (_e, id: string | null): GwState => {
-    consumer.setAccount(id || null)
+    // Selection only: show another account. The others keep running (Phase 3).
+    store.setCurrentAccountId(id || null)
+    send(state())
     return state()
   })
   ipcMain.handle(GW.connect, async (): Promise<GwState> => {
-    await consumer.connect()
-    driver.setEnabled(store.getEnabled(currentId()))
+    await multi.setEnabledFor(currentId(), true)
     return state()
   })
   ipcMain.handle(GW.disconnect, (): GwState => {
-    consumer.disconnect()
+    void multi.setEnabledFor(currentId(), false)
     return state()
   })
-  ipcMain.handle(GW.setEnabled, (_e, on: boolean): GwState => {
-    store.setEnabled(currentId(), !!on)
-    driver.setEnabled(!!on)
-    push()
+  ipcMain.handle(GW.setEnabled, async (_e, on: boolean): Promise<GwState> => {
+    await multi.setEnabledFor(currentId(), !!on)
     return state()
   })
   ipcMain.handle(GW.setConfig, (_e, patch: Partial<GwConfig>): GwState => {
-    store.patchConfig(currentId(), patch || {})
-    applyToDriver()
-    push()
+    const id = currentId()
+    store.patchConfig(id, patch || {})
+    const d = multi.driverFor(id) as DriverLike | null
+    if (d) d.setConfig(store.getConfig(id))
+    send(state())
     return state()
   })
   ipcMain.handle(GW.reset, (): GwState => {
@@ -203,20 +187,21 @@ export function setupGiveaway(getWindow: () => BrowserWindow | null): () => void
     a.joined = 0
     a.skipped = 0
     a.entries = []
-    push()
+    send(state())
+    multi.refresh()
     return state()
   })
   ipcMain.handle(GW.clearLog, (): GwState => {
-    logs = []
-    push()
+    actFor(currentId()).logs = []
+    send(state())
     return state()
   })
 
-  flog.info('module Giveaway Joiner prêt (config par compte)')
+  flog.info('module Giveaway Joiner prêt (multi-comptes)')
 
   return () => {
     try {
-      consumer.dispose()
+      multi.dispose()
     } catch {
       /* noop */
     }

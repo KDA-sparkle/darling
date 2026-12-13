@@ -66,7 +66,7 @@ export function SelfbotPage(): ReactNode {
   }, [])
 
   const setEnabled = (id: string, on: boolean): void => {
-    void window.selfbot.setEnabled(id, on).then(setState)
+    void window.selfbot.setEnabled(id, state.activeAccountId, on).then(setState)
   }
   const setActive = (accountId: string | null): void => {
     void window.selfbot.setActive(accountId).then(setState)
@@ -263,9 +263,17 @@ export function SelfbotPage(): ReactNode {
               <EmptyState icon={<PlugZap className="size-6" />} text={q ? t('sb.search.empty') : t('sb.noFeature')} />
             ) : (
               <div className="space-y-1">
-                {features.map((f) => (
+                {features.map((f) => {
+                  // How many OTHER accounts this script also runs on (Phase 3).
+                  const elsewhere = f.accounts.filter((a) => a.accountId !== state.activeAccountId).length
+                  return (
                   <Row key={f.id} label={t(f.nameKey)} hint={f.link === 'error' && f.error ? f.error : t(`sb.link.${f.link}`)}>
                     <div className="flex items-center gap-2.5">
+                      {elsewhere > 0 && (
+                        <span className="chip text-[11px] text-accent/80" title={t('sb.runningElsewhere', { n: elsewhere })}>
+                          +{elsewhere}
+                        </span>
+                      )}
                       {f.activity && f.activity.count > 0 && (
                         <span className="chip text-[11px] text-faint" title={t(f.activity.labelKey)}>
                           {f.activity.count} {t(f.activity.labelKey)}
@@ -283,7 +291,8 @@ export function SelfbotPage(): ReactNode {
                       <Toggle on={f.enabled} onChange={(v) => setEnabled(f.id, v)} label={t('sb.enable')} />
                     </div>
                   </Row>
-                ))}
+                  )
+                })}
               </div>
             )}
           </Card>

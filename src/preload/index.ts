@@ -1130,7 +1130,7 @@ safeExpose('reactlogger', reactlogger)
 
 const selfbot: SbApi = {
   getState: () => ipcRenderer.invoke(SB.getState),
-  setEnabled: (id, on) => ipcRenderer.invoke(SB.setEnabled, id, on),
+  setEnabled: (id, accountId, on) => ipcRenderer.invoke(SB.setEnabled, id, accountId, on),
   setActive: (accountId) => ipcRenderer.invoke(SB.setActive, accountId),
   login: () => ipcRenderer.invoke(SB.login),
   logout: () => ipcRenderer.invoke(SB.logout),

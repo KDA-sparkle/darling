@@ -49,18 +49,38 @@ export interface SbActivity {
   labelKey: string
 }
 
+/**
+ * One account's live state for a feature (Phase 3, multi-account). A feature can
+ * run on several accounts at once; this is its state on a single account.
+ */
+export interface SbFeatureAccount {
+  accountId: string
+  enabled: boolean
+  link: SbLink
+  tag: string | null
+  error: string | null
+  activity: SbActivity | null
+}
+
 /** A switchable feature wired to the hub. */
 export interface SbFeature {
   id: string
   /** i18n key for the display name (e.g. 'mod.reactlogger.name'). */
   nameKey: string
+  /** Legacy top-level fields: the SELECTED account's view of this feature. */
   accountId: string | null
   enabled: boolean
   link: SbLink
   tag: string | null
   error: string | null
-  /** Per-account activity summary, if the feature reports one. */
+  /** Per-account activity summary (selected account), if the feature reports one. */
   activity: SbActivity | null
+  /**
+   * Every account this feature is currently running on (Phase 3). Always
+   * includes the selected account when it is enabled there. Lets the panel show
+   * "also running on N other accounts" without switching the view.
+   */
+  accounts: SbFeatureAccount[]
 }
 
 /** A token script not yet wired into the hub: listed so every token script is
@@ -95,8 +115,9 @@ export const SB = {
 
 export interface SbApi {
   getState(): Promise<SbState>
-  setEnabled(id: string, on: boolean): Promise<SbState>
-  /** Point the hub at another vault account (moves running scripts to it). */
+  /** Turn a feature on/off for a given account (Phase 3: per account). */
+  setEnabled(id: string, accountId: string | null, on: boolean): Promise<SbState>
+  /** Select which account the panel shows. Other accounts keep running (Phase 3). */
   setActive(accountId: string | null): Promise<SbState>
   /** Connect the active account now (shows its profile card). */
   login(): Promise<SbState>

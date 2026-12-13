@@ -10,6 +10,16 @@ import type { SbActivity } from '@shared/selfbot'
  * feature keeps its own page for detailed config; this only covers account,
  * on/off and live status.
  */
+/** One account's live state for a feature (Phase 3, multi-account). */
+export interface SbPerAccountState {
+  accountId: string
+  enabled: boolean
+  link: HubLink
+  tag: string | null
+  error: string | null
+  activity?: SbActivity | null
+}
+
 export interface SbFeatureState {
   id: string
   /** i18n key for the display name, e.g. 'mod.reactlogger.name'. */
@@ -22,6 +32,12 @@ export interface SbFeatureState {
   error: string | null
   /** Optional per-account activity summary for the active account. */
   activity?: SbActivity | null
+  /**
+   * Multi-account features (Phase 3, via makeMultiConsumer) fill this with one
+   * entry per account they run on. Legacy single-account features leave it
+   * undefined; the panel then synthesizes a single entry from the fields above.
+   */
+  accounts?: SbPerAccountState[]
 }
 
 export interface SbFeatureEntry {
@@ -30,6 +46,12 @@ export interface SbFeatureEntry {
   get: () => SbFeatureState
   setEnabled: (on: boolean) => Promise<void> | void
   setAccount: (accountId: string | null) => void
+  /**
+   * Multi-account features expose this to toggle a specific account without
+   * disturbing the others. Legacy features omit it; the registry then falls
+   * back to setAccount + setEnabled (single active account at a time).
+   */
+  setEnabledFor?: (accountId: string | null, on: boolean) => Promise<void> | void
 }
 
 class SelfbotRegistry extends EventEmitter {
@@ -52,6 +74,23 @@ class SelfbotRegistry extends EventEmitter {
     const e = this.entries.get(id)
     if (!e) return
     await e.setEnabled(on)
+    this.emit('change')
+  }
+
+  /**
+   * Toggle a feature for one account (Phase 3). Multi-account features handle
+   * the account directly; legacy ones are pointed at the account first, then
+   * switched on/off (keeping the old single-active-account behavior for them).
+   */
+  async setEnabledFor(id: string, accountId: string | null, on: boolean): Promise<void> {
+    const e = this.entries.get(id)
+    if (!e) return
+    if (e.setEnabledFor) {
+      await e.setEnabledFor(accountId, on)
+    } else {
+      e.setAccount(accountId)
+      await e.setEnabled(on)
+    }
     this.emit('change')
   }
 

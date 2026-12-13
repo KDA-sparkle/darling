@@ -58,6 +58,14 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.22.0',
+    date: '2026-12-13',
+    items: [
+      { kind: 'feat', fr: 'Hub : plusieurs comptes peuvent faire tourner leurs scripts EN MÊME TEMPS. Changer le compte affiché ne coupe plus les scripts des autres comptes ; chacun garde ses réglages et son activité, en parallèle.', en: 'Hub: several accounts can now run their scripts AT THE SAME TIME. Switching the shown account no longer stops the other accounts’ scripts; each keeps its own settings and activity, in parallel.' },
+      { kind: 'feat', fr: 'Giveaway Joiner passe en multi-comptes : il entre dans les giveaways sur chaque compte activé, et reprend tout seul les comptes activés au démarrage de l’app. Un badge « +N » dans le hub montre sur combien d’autres comptes un script tourne.', en: 'Giveaway Joiner goes multi-account: it enters giveaways on every enabled account and auto-resumes the enabled accounts when the app starts. A "+N" badge in the hub shows how many other accounts a script runs on.' }
+    ]
+  },
+  {
     version: '1.21.0',
     date: '2026-12-13',
     items: [
