@@ -1,10 +1,9 @@
-import { app, BrowserWindow, ipcMain } from 'electron'
-import { join } from 'node:path'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { BrowserWindow, ipcMain } from 'electron'
 import { ST, type StAccountRef, type StConfig, type StEvent, type StLink, type StState } from '@shared/statustracker'
 import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
 import { makeConsumer } from '../../selfbot/consumer'
+import { createPerAccountStore } from '../../selfbot/perAccountStore'
 import StatusTrackerDriver from './track.js'
 
 const flog = moduleLog('statustracker')
@@ -12,6 +11,25 @@ const MAX_LOGS = 60
 const MAX_EVENTS = 50
 
 const DEFAULT_CONFIG: StConfig = { webhookUrl: '', targets: [], trackActivities: true }
+
+function cleanTargets(arr: unknown): string[] {
+  const out: string[] = []
+  if (Array.isArray(arr)) {
+    for (const raw of arr) {
+      const id = String(raw ?? '').replace(/[<@!>]/g, '').trim()
+      if (/^\d{5,25}$/.test(id) && !out.includes(id)) out.push(id)
+    }
+  }
+  return out.slice(0, 200)
+}
+
+function sanitize(c: StConfig): StConfig {
+  return {
+    webhookUrl: typeof c.webhookUrl === 'string' ? c.webhookUrl.trim() : '',
+    targets: cleanTargets(c.targets),
+    trackActivities: c.trackActivities !== false
+  }
+}
 
 interface LogEvent {
   level: string
@@ -28,45 +46,44 @@ interface DriverLike {
 }
 
 export function setupStatusTracker(getWindow: () => BrowserWindow | null): () => void {
-  const dir = join(app.getPath('userData'), 'statustracker')
-  const file = join(dir, 'config.json')
+  // Per-account config + event feed (hub rework, Option B).
+  const store = createPerAccountStore<StConfig>({
+    module: 'statustracker',
+    defaults: { ...DEFAULT_CONFIG },
+    sanitize
+  })
 
-  let accountId: string | null = null
-  let config: StConfig = { ...DEFAULT_CONFIG }
-  try {
-    if (existsSync(file)) {
-      const raw = JSON.parse(readFileSync(file, 'utf8'))
-      if (typeof raw.accountId === 'string') accountId = raw.accountId
-      if (raw.config && typeof raw.config === 'object') {
-        config = { ...DEFAULT_CONFIG, ...raw.config }
-        if (!Array.isArray(config.targets)) config.targets = []
-      }
+  const feed = new Map<string, StEvent[]>()
+  const eventsFor = (id: string | null): StEvent[] => {
+    if (!id) return []
+    let e = feed.get(id)
+    if (!e) {
+      e = []
+      feed.set(id, e)
     }
-  } catch (err) {
-    flog.warn(`config illisible : ${(err as Error).message}`)
-  }
-  const save = (): void => {
-    try {
-      if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
-      writeFileSync(file, JSON.stringify({ accountId, config }, null, 2), 'utf8')
-    } catch (err) {
-      flog.error(`sauvegarde échouée : ${(err as Error).message}`)
-    }
+    return e
   }
 
   const driver = new (StatusTrackerDriver as unknown as { new (): DriverLike })()
-  driver.setConfig(config)
 
   let link: StLink = 'offline'
   let tag: string | null = null
   let error: string | null = null
-  let events: StEvent[] = []
   let logs: StState['logs'] = []
 
+  const currentId = (): string | null => store.getCurrentAccountId()
   const accounts = (): StAccountRef[] =>
     listEntries().map((e) => ({ id: e.id, label: e.label, username: e.username }))
 
-  const state = (): StState => ({ link, tag, error, accountId, accounts: accounts(), config, events, logs })
+  const applyToDriver = (): void => {
+    driver.setConfig(store.getConfig(currentId()))
+  }
+  applyToDriver()
+
+  const state = (): StState => {
+    const id = currentId()
+    return { link, tag, error, accountId: id, accounts: accounts(), config: store.getConfig(id), events: eventsFor(id), logs }
+  }
 
   const push = (): void => {
     getWindow()?.webContents.send(ST.event, state())
@@ -77,7 +94,8 @@ export function setupStatusTracker(getWindow: () => BrowserWindow | null): () =>
     push()
   })
   driver.on('event', (e) => {
-    events = [e, ...events].slice(0, MAX_EVENTS)
+    const id = currentId()
+    if (id) feed.set(id, [e, ...eventsFor(id)].slice(0, MAX_EVENTS))
     push()
   })
 
@@ -85,10 +103,10 @@ export function setupStatusTracker(getWindow: () => BrowserWindow | null): () =>
     id: 'statustracker',
     nameKey: 'mod.statustracker.name',
     driver,
-    getAccountId: () => accountId,
+    getAccountId: () => currentId(),
     setAccountId: (id) => {
-      accountId = id
-      save()
+      store.setCurrentAccountId(id)
+      applyToDriver()
     },
     onStatus: (l, tg, err) => {
       link = l
@@ -106,10 +124,8 @@ export function setupStatusTracker(getWindow: () => BrowserWindow | null): () =>
     return state()
   })
   ipcMain.handle(ST.setConfig, (_e, patch: Partial<StConfig>): StState => {
-    config = { ...config, ...(patch || {}) }
-    if (!Array.isArray(config.targets)) config.targets = []
-    driver.setConfig(config)
-    save()
+    store.patchConfig(currentId(), patch || {})
+    applyToDriver()
     return state()
   })
   ipcMain.handle(ST.connect, async (): Promise<StState> => {
@@ -122,18 +138,18 @@ export function setupStatusTracker(getWindow: () => BrowserWindow | null): () =>
   })
   ipcMain.handle(ST.addTarget, (_e, userId: string): StState => {
     const id = String(userId || '').replace(/[<@!>]/g, '').trim()
-    if (/^\d{5,25}$/.test(id) && !config.targets.includes(id)) {
-      config = { ...config, targets: [...config.targets, id] }
-      driver.setConfig(config)
-      save()
+    const cfg = store.getConfig(currentId())
+    if (/^\d{5,25}$/.test(id) && !cfg.targets.includes(id)) {
+      store.patchConfig(currentId(), { targets: [...cfg.targets, id] })
+      applyToDriver()
     }
     return state()
   })
   ipcMain.handle(ST.removeTarget, (_e, userId: string): StState => {
     const id = String(userId || '').trim()
-    config = { ...config, targets: config.targets.filter((t) => t !== id) }
-    driver.setConfig(config)
-    save()
+    const cfg = store.getConfig(currentId())
+    store.patchConfig(currentId(), { targets: cfg.targets.filter((t) => t !== id) })
+    applyToDriver()
     return state()
   })
   ipcMain.handle(ST.test, async () => driver.test())
@@ -142,7 +158,7 @@ export function setupStatusTracker(getWindow: () => BrowserWindow | null): () =>
     return state()
   })
 
-  flog.info('module Status Tracker prêt')
+  flog.info('module Status Tracker prêt (config par compte)')
 
   return () => {
     try {

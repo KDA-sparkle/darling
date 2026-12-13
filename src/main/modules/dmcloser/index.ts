@@ -5,10 +5,63 @@ import { DC, type DcAccountRef, type DcAction, type DcEntry, type DcLink, type D
 import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
 import { makeConsumer } from '../../selfbot/consumer'
+import { createPerAccountStore } from '../../selfbot/perAccountStore'
 import DmCloserDriver from './closer.js'
 
 const flog = moduleLog('dmcloser')
 const MAX_LOGS = 80
+
+// Per account this module keeps an action + an entry list (the on/off flag is
+// the store's `enabled`). The shared types have no single config object, so we
+// wrap both in a local type stored per account (hub rework, Option B).
+interface Stored {
+  action: DcAction
+  entries: DcEntry[]
+}
+
+const DEFAULTS: Stored = { action: 'close', entries: [] }
+
+function cleanEntries(arr: unknown): DcEntry[] {
+  if (!Array.isArray(arr)) return []
+  const out: DcEntry[] = []
+  for (const raw of arr) {
+    const e = (raw || {}) as DcEntry
+    const id = String(e.id ?? '').trim()
+    if (/^\d{15,20}$/.test(id) && !out.some((x) => x.id === id)) {
+      out.push({ id, username: typeof e.username === 'string' ? e.username : null })
+    }
+  }
+  return out.slice(0, 500)
+}
+
+function sanitize(s: Stored): Stored {
+  return { action: s.action === 'block' ? 'block' : 'close', entries: cleanEntries(s.entries) }
+}
+
+// Convert the old flat file `{ accountId, enabled, action, entries }` into the
+// per-account store shape before the store loads it (the generic migration only
+// understands `{ accountId, enabled, config }` and would drop action/entries).
+function premigrate(): void {
+  const dir = join(app.getPath('userData'), 'dmcloser')
+  const file = join(dir, 'config.json')
+  try {
+    if (!existsSync(file)) return
+    const raw = JSON.parse(readFileSync(file, 'utf8'))
+    if (!raw || typeof raw !== 'object') return
+    if (raw.accounts && typeof raw.accounts === 'object') return // already new shape
+    const id = typeof raw.accountId === 'string' ? raw.accountId : null
+    const stored = sanitize({ action: raw.action, entries: raw.entries })
+    const next = {
+      accountId: id,
+      accounts: id ? { [id]: { enabled: raw.enabled === true, config: stored } } : {}
+    }
+    if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
+    writeFileSync(file, JSON.stringify(next, null, 2), 'utf8')
+    flog.info('config migrée vers le format par compte')
+  } catch (err) {
+    flog.warn(`pré-migration config : ${(err as Error).message}`)
+  }
+}
 
 interface StatusEvent {
   link: DcLink
@@ -36,62 +89,52 @@ interface DriverLike {
 }
 
 export function setupDmCloser(getWindow: () => BrowserWindow | null): () => void {
-  const dir = join(app.getPath('userData'), 'dmcloser')
-  const file = join(dir, 'config.json')
+  premigrate()
+  const store = createPerAccountStore<Stored>({
+    module: 'dmcloser',
+    defaults: { ...DEFAULTS },
+    sanitize
+  })
 
-  let accountId: string | null = null
-  let enabled = false
-  let action: DcAction = 'close'
-  let entries: DcEntry[] = []
-  try {
-    if (existsSync(file)) {
-      const raw = JSON.parse(readFileSync(file, 'utf8'))
-      if (typeof raw.accountId === 'string') accountId = raw.accountId
-      if (typeof raw.enabled === 'boolean') enabled = raw.enabled
-      if (raw.action === 'block' || raw.action === 'close') action = raw.action
-      if (Array.isArray(raw.entries)) {
-        entries = raw.entries
-          .filter((e: unknown) => e && typeof (e as DcEntry).id === 'string')
-          .map((e: DcEntry) => ({ id: e.id, username: e.username ?? null }))
-      }
-    }
-  } catch (err) {
-    flog.warn(`config illisible : ${(err as Error).message}`)
-  }
-  const save = (): void => {
-    try {
-      if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
-      writeFileSync(file, JSON.stringify({ accountId, enabled, action, entries }, null, 2), 'utf8')
-    } catch (err) {
-      flog.error(`sauvegarde échouée : ${(err as Error).message}`)
-    }
-  }
+  // Live counter, per account in memory (reset on restart).
+  const closed = new Map<string, number>()
 
   const driver = new (DmCloserDriver as unknown as { new (): DriverLike })()
-  driver.setAction(action)
-  driver.setIds(entries.map((e) => e.id))
 
   let link: DcLink = 'offline'
   let tag: string | null = null
   let error: string | null = null
-  let closed = 0
   let logs: DcLog[] = []
 
+  const currentId = (): string | null => store.getCurrentAccountId()
   const accounts = (): DcAccountRef[] =>
     listEntries().map((e) => ({ id: e.id, label: e.label, username: e.username }))
 
-  const state = (): DcState => ({
-    link,
-    tag,
-    error,
-    accountId,
-    accounts: accounts(),
-    enabled,
-    action,
-    entries,
-    closed,
-    logs
-  })
+  const applyToDriver = (): void => {
+    const id = currentId()
+    const s = store.getConfig(id)
+    driver.setAction(s.action)
+    driver.setIds(s.entries.map((e) => e.id))
+    driver.setEnabled(store.getEnabled(id))
+  }
+  applyToDriver()
+
+  const state = (): DcState => {
+    const id = currentId()
+    const s = store.getConfig(id)
+    return {
+      link,
+      tag,
+      error,
+      accountId: id,
+      accounts: accounts(),
+      enabled: store.getEnabled(id),
+      action: s.action,
+      entries: s.entries,
+      closed: id ? closed.get(id) ?? 0 : 0,
+      logs
+    }
+  }
 
   const push = (): void => {
     getWindow()?.webContents.send(DC.event, state())
@@ -106,7 +149,8 @@ export function setupDmCloser(getWindow: () => BrowserWindow | null): () => void
     push()
   })
   driver.on('closed', () => {
-    closed += 1
+    const id = currentId()
+    if (id) closed.set(id, (closed.get(id) ?? 0) + 1)
     push()
   })
   driver.on('log', (l) => {
@@ -123,10 +167,10 @@ export function setupDmCloser(getWindow: () => BrowserWindow | null): () => void
     id: 'dmcloser',
     nameKey: 'mod.dmcloser.name',
     driver,
-    getAccountId: () => accountId,
+    getAccountId: () => currentId(),
     setAccountId: (id) => {
-      accountId = id
-      save()
+      store.setCurrentAccountId(id)
+      applyToDriver()
     },
     onStatus: (l, tg, err) => {
       link = l
@@ -138,8 +182,7 @@ export function setupDmCloser(getWindow: () => BrowserWindow | null): () => void
     },
     // Panel toggle on = connect AND start closing; off = stop + disconnect.
     onActiveChange: (on) => {
-      enabled = on
-      save()
+      store.setEnabled(currentId(), on)
       driver.setEnabled(on)
       push()
     }
@@ -153,7 +196,7 @@ export function setupDmCloser(getWindow: () => BrowserWindow | null): () => void
   })
   ipcMain.handle(DC.connect, async (): Promise<DcState> => {
     await consumer.connect()
-    driver.setEnabled(enabled)
+    driver.setEnabled(store.getEnabled(currentId()))
     return state()
   })
   ipcMain.handle(DC.disconnect, (): DcState => {
@@ -161,34 +204,36 @@ export function setupDmCloser(getWindow: () => BrowserWindow | null): () => void
     return state()
   })
   ipcMain.handle(DC.setEnabled, (_e, on: boolean): DcState => {
-    enabled = !!on
-    save()
-    driver.setEnabled(enabled)
+    store.setEnabled(currentId(), !!on)
+    driver.setEnabled(!!on)
     push()
     return state()
   })
   ipcMain.handle(DC.setAction, (_e, a: DcAction): DcState => {
-    action = a === 'block' ? 'block' : 'close'
-    save()
-    driver.setAction(action)
+    const id = currentId()
+    const s = store.getConfig(id)
+    store.setConfig(id, { ...s, action: a === 'block' ? 'block' : 'close' })
+    driver.setAction(store.getConfig(id).action)
     push()
     return state()
   })
   ipcMain.handle(DC.addEntry, async (_e, userId: string): Promise<DcState> => {
-    const id = String(userId || '').trim()
-    if (id && /^[0-9]{15,20}$/.test(id) && !entries.some((x) => x.id === id)) {
-      const username = await driver.resolveName(id)
-      entries = [...entries, { id, username }]
-      save()
-      driver.setIds(entries.map((x) => x.id))
+    const gid = String(userId || '').trim()
+    const id = currentId()
+    const s = store.getConfig(id)
+    if (gid && /^[0-9]{15,20}$/.test(gid) && !s.entries.some((x) => x.id === gid)) {
+      const username = await driver.resolveName(gid)
+      store.setConfig(id, { ...s, entries: [...s.entries, { id: gid, username }] })
+      driver.setIds(store.getConfig(id).entries.map((x) => x.id))
       push()
     }
     return state()
   })
   ipcMain.handle(DC.removeEntry, (_e, userId: string): DcState => {
-    entries = entries.filter((x) => x.id !== String(userId))
-    save()
-    driver.setIds(entries.map((x) => x.id))
+    const id = currentId()
+    const s = store.getConfig(id)
+    store.setConfig(id, { ...s, entries: s.entries.filter((x) => x.id !== String(userId)) })
+    driver.setIds(store.getConfig(id).entries.map((x) => x.id))
     push()
     return state()
   })
@@ -198,11 +243,12 @@ export function setupDmCloser(getWindow: () => BrowserWindow | null): () => void
   })
   ipcMain.handle(DC.clearLog, (): DcState => {
     logs = []
-    closed = 0
+    const id = currentId()
+    if (id) closed.set(id, 0)
     return state()
   })
 
-  flog.info('module Auto DM Closer prêt')
+  flog.info('module Auto DM Closer prêt (config par compte)')
 
   return () => {
     try {

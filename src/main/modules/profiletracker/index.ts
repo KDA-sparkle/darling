@@ -1,10 +1,11 @@
 import { app, BrowserWindow, ipcMain, shell } from 'electron'
 import { join } from 'node:path'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { PT, type PtAccountRef, type PtChange, type PtConfig, type PtLink, type PtState } from '@shared/profiletracker'
 import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
 import { makeConsumer } from '../../selfbot/consumer'
+import { createPerAccountStore } from '../../selfbot/perAccountStore'
 import ProfileTrackerDriver from './watch.js'
 
 const flog = moduleLog('profiletracker')
@@ -12,6 +13,21 @@ const MAX_LOGS = 60
 const MAX_CHANGES = 50
 
 const DEFAULT_CONFIG: PtConfig = { targets: [] }
+
+function cleanTargets(arr: unknown): string[] {
+  const out: string[] = []
+  if (Array.isArray(arr)) {
+    for (const raw of arr) {
+      const id = String(raw ?? '').replace(/[<@!>]/g, '').trim()
+      if (/^\d{5,25}$/.test(id) && !out.includes(id)) out.push(id)
+    }
+  }
+  return out.slice(0, 200)
+}
+
+function sanitize(c: PtConfig): PtConfig {
+  return { targets: cleanTargets(c.targets) }
+}
 
 interface LogEvent {
   level: string
@@ -34,45 +50,46 @@ interface DriverLike {
 
 export function setupProfileTracker(getWindow: () => BrowserWindow | null): () => void {
   const dir = join(app.getPath('userData'), 'profiletracker')
-  const file = join(dir, 'config.json')
   const avatarsDir = join(dir, 'avatars')
 
-  let accountId: string | null = null
-  let config: PtConfig = { ...DEFAULT_CONFIG }
-  try {
-    if (existsSync(file)) {
-      const raw = JSON.parse(readFileSync(file, 'utf8'))
-      if (typeof raw.accountId === 'string') accountId = raw.accountId
-      if (raw.config && typeof raw.config === 'object') {
-        config = { ...DEFAULT_CONFIG, ...raw.config }
-        if (!Array.isArray(config.targets)) config.targets = []
-      }
+  // Per-account config + change feed (hub rework, Option B).
+  const store = createPerAccountStore<PtConfig>({
+    module: 'profiletracker',
+    defaults: { ...DEFAULT_CONFIG },
+    sanitize
+  })
+
+  const feed = new Map<string, PtChange[]>()
+  const changesFor = (id: string | null): PtChange[] => {
+    if (!id) return []
+    let c = feed.get(id)
+    if (!c) {
+      c = []
+      feed.set(id, c)
     }
-  } catch (err) {
-    flog.warn(`config illisible : ${(err as Error).message}`)
-  }
-  const save = (): void => {
-    try {
-      if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
-      writeFileSync(file, JSON.stringify({ accountId, config }, null, 2), 'utf8')
-    } catch (err) {
-      flog.error(`sauvegarde échouée : ${(err as Error).message}`)
-    }
+    return c
   }
 
   const driver = new (ProfileTrackerDriver as unknown as { new (): DriverLike })()
-  driver.setConfig(config)
 
   let link: PtLink = 'offline'
   let tag: string | null = null
   let error: string | null = null
-  let changes: PtChange[] = []
   let logs: PtState['logs'] = []
 
+  const currentId = (): string | null => store.getCurrentAccountId()
   const accounts = (): PtAccountRef[] =>
     listEntries().map((e) => ({ id: e.id, label: e.label, username: e.username }))
 
-  const state = (): PtState => ({ link, tag, error, accountId, accounts: accounts(), config, changes, logs })
+  const applyToDriver = (): void => {
+    driver.setConfig(store.getConfig(currentId()))
+  }
+  applyToDriver()
+
+  const state = (): PtState => {
+    const id = currentId()
+    return { link, tag, error, accountId: id, accounts: accounts(), config: store.getConfig(id), changes: changesFor(id), logs }
+  }
 
   const push = (): void => {
     getWindow()?.webContents.send(PT.event, state())
@@ -110,7 +127,8 @@ export function setupProfileTracker(getWindow: () => BrowserWindow | null): () =
       newUrl: c.newUrl,
       at: Date.now()
     }
-    changes = [change, ...changes].slice(0, MAX_CHANGES)
+    const id = currentId()
+    if (id) feed.set(id, [change, ...changesFor(id)].slice(0, MAX_CHANGES))
     push()
     void saveImage(c.oldUrl, c.userId, 'ancien')
     void saveImage(c.newUrl, c.userId, 'nouveau')
@@ -120,10 +138,10 @@ export function setupProfileTracker(getWindow: () => BrowserWindow | null): () =
     id: 'profiletracker',
     nameKey: 'mod.profiletracker.name',
     driver,
-    getAccountId: () => accountId,
+    getAccountId: () => currentId(),
     setAccountId: (id) => {
-      accountId = id
-      save()
+      store.setCurrentAccountId(id)
+      applyToDriver()
     },
     onStatus: (l, tg, err) => {
       link = l
@@ -141,10 +159,8 @@ export function setupProfileTracker(getWindow: () => BrowserWindow | null): () =
     return state()
   })
   ipcMain.handle(PT.setConfig, (_e, patch: Partial<PtConfig>): PtState => {
-    config = { ...config, ...(patch || {}) }
-    if (!Array.isArray(config.targets)) config.targets = []
-    driver.setConfig(config)
-    save()
+    store.patchConfig(currentId(), patch || {})
+    applyToDriver()
     return state()
   })
   ipcMain.handle(PT.connect, async (): Promise<PtState> => {
@@ -157,18 +173,18 @@ export function setupProfileTracker(getWindow: () => BrowserWindow | null): () =
   })
   ipcMain.handle(PT.addTarget, (_e, userId: string): PtState => {
     const id = String(userId || '').replace(/[<@!>]/g, '').trim()
-    if (/^\d{5,25}$/.test(id) && !config.targets.includes(id)) {
-      config = { ...config, targets: [...config.targets, id] }
-      driver.setConfig(config)
-      save()
+    const cfg = store.getConfig(currentId())
+    if (/^\d{5,25}$/.test(id) && !cfg.targets.includes(id)) {
+      store.patchConfig(currentId(), { targets: [...cfg.targets, id] })
+      applyToDriver()
     }
     return state()
   })
   ipcMain.handle(PT.removeTarget, (_e, userId: string): PtState => {
     const id = String(userId || '').trim()
-    config = { ...config, targets: config.targets.filter((t) => t !== id) }
-    driver.setConfig(config)
-    save()
+    const cfg = store.getConfig(currentId())
+    store.patchConfig(currentId(), { targets: cfg.targets.filter((t) => t !== id) })
+    applyToDriver()
     return state()
   })
   ipcMain.handle(PT.reveal, (): { ok: boolean } => {
@@ -183,7 +199,7 @@ export function setupProfileTracker(getWindow: () => BrowserWindow | null): () =
     return state()
   })
 
-  flog.info('module Profile Tracker prêt')
+  flog.info('module Profile Tracker prêt (config par compte)')
 
   return () => {
     try {

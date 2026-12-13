@@ -1,10 +1,9 @@
-import { app, BrowserWindow, ipcMain } from 'electron'
-import { join } from 'node:path'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { BrowserWindow, ipcMain } from 'electron'
 import { RL, type RlAccountRef, type RlConfig, type RlEvent, type RlLink, type RlState } from '@shared/reactlogger'
 import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
 import { makeConsumer } from '../../selfbot/consumer'
+import { createPerAccountStore } from '../../selfbot/perAccountStore'
 import ReactionLoggerDriver from './react.js'
 
 const flog = moduleLog('reactlogger')
@@ -12,6 +11,26 @@ const MAX_LOGS = 60
 const MAX_EVENTS = 80
 
 const DEFAULT_CONFIG: RlConfig = { webhookUrl: '', mode: 'all', channels: [], logRemove: false }
+
+function cleanId(raw: string): string {
+  return String(raw || '').replace(/[<@!#&>]/g, '').trim()
+}
+
+function sanitize(c: RlConfig): RlConfig {
+  const channels: string[] = []
+  if (Array.isArray(c.channels)) {
+    for (const raw of c.channels) {
+      const id = cleanId(String(raw ?? ''))
+      if (/^\d{5,25}$/.test(id) && !channels.includes(id)) channels.push(id)
+    }
+  }
+  return {
+    webhookUrl: typeof c.webhookUrl === 'string' ? c.webhookUrl.trim() : '',
+    mode: c.mode === 'monitored' ? 'monitored' : 'all',
+    channels: channels.slice(0, 100),
+    logRemove: c.logRemove === true
+  }
+}
 
 interface LogEvent {
   level: string
@@ -27,50 +46,45 @@ interface DriverLike {
   on(event: 'reaction', cb: (e: RlEvent) => void): void
 }
 
-function cleanId(raw: string): string {
-  return String(raw || '').replace(/[<@!#&>]/g, '').trim()
-}
-
 export function setupReactLogger(getWindow: () => BrowserWindow | null): () => void {
-  const dir = join(app.getPath('userData'), 'reactlogger')
-  const file = join(dir, 'config.json')
-
-  let accountId: string | null = null
-  let config: RlConfig = { ...DEFAULT_CONFIG }
-  try {
-    if (existsSync(file)) {
-      const raw = JSON.parse(readFileSync(file, 'utf8'))
-      if (typeof raw.accountId === 'string') accountId = raw.accountId
-      if (raw.config && typeof raw.config === 'object') {
-        config = { ...DEFAULT_CONFIG, ...raw.config }
-        if (!Array.isArray(config.channels)) config.channels = []
-      }
-    }
-  } catch (err) {
-    flog.warn(`config illisible : ${(err as Error).message}`)
-  }
-  const save = (): void => {
-    try {
-      if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
-      writeFileSync(file, JSON.stringify({ accountId, config }, null, 2), 'utf8')
-    } catch (err) {
-      flog.error(`sauvegarde échouée : ${(err as Error).message}`)
-    }
-  }
+  // Per-account config (hub rework, Option B).
+  const store = createPerAccountStore<RlConfig>({
+    module: 'reactlogger',
+    defaults: { ...DEFAULT_CONFIG },
+    sanitize
+  })
 
   const driver = new (ReactionLoggerDriver as unknown as { new (): DriverLike })()
-  driver.setConfig(config)
 
   let link: RlLink = 'offline'
   let tag: string | null = null
   let error: string | null = null
-  let events: RlEvent[] = []
+  // Live reaction feed, kept per account in memory (reset on restart).
+  const feed = new Map<string, RlEvent[]>()
   let logs: RlState['logs'] = []
 
+  const currentId = (): string | null => store.getCurrentAccountId()
+  const eventsFor = (id: string | null): RlEvent[] => {
+    if (!id) return []
+    let e = feed.get(id)
+    if (!e) {
+      e = []
+      feed.set(id, e)
+    }
+    return e
+  }
   const accounts = (): RlAccountRef[] =>
     listEntries().map((e) => ({ id: e.id, label: e.label, username: e.username }))
 
-  const state = (): RlState => ({ link, tag, error, accountId, accounts: accounts(), config, events, logs })
+  const applyToDriver = (): void => {
+    driver.setConfig(store.getConfig(currentId()))
+  }
+  applyToDriver()
+
+  const state = (): RlState => {
+    const id = currentId()
+    return { link, tag, error, accountId: id, accounts: accounts(), config: store.getConfig(id), events: eventsFor(id), logs }
+  }
 
   const push = (): void => {
     getWindow()?.webContents.send(RL.event, state())
@@ -81,7 +95,8 @@ export function setupReactLogger(getWindow: () => BrowserWindow | null): () => v
     push()
   })
   driver.on('reaction', (e) => {
-    events = [e, ...events].slice(0, MAX_EVENTS)
+    const id = currentId()
+    if (id) feed.set(id, [e, ...eventsFor(id)].slice(0, MAX_EVENTS))
     push()
   })
 
@@ -91,10 +106,10 @@ export function setupReactLogger(getWindow: () => BrowserWindow | null): () => v
     id: 'reactlogger',
     nameKey: 'mod.reactlogger.name',
     driver,
-    getAccountId: () => accountId,
+    getAccountId: () => currentId(),
     setAccountId: (id) => {
-      accountId = id
-      save()
+      store.setCurrentAccountId(id)
+      applyToDriver()
     },
     onStatus: (l, tg, err) => {
       link = l
@@ -112,10 +127,8 @@ export function setupReactLogger(getWindow: () => BrowserWindow | null): () => v
     return state()
   })
   ipcMain.handle(RL.setConfig, (_e, patch: Partial<RlConfig>): RlState => {
-    config = { ...config, ...(patch || {}) }
-    if (!Array.isArray(config.channels)) config.channels = []
-    driver.setConfig(config)
-    save()
+    store.patchConfig(currentId(), patch || {})
+    applyToDriver()
     return state()
   })
   ipcMain.handle(RL.connect, async (): Promise<RlState> => {
@@ -128,23 +141,24 @@ export function setupReactLogger(getWindow: () => BrowserWindow | null): () => v
   })
   ipcMain.handle(RL.addChannel, (_e, channelId: string): RlState => {
     const id = cleanId(channelId)
-    if (/^\d{5,25}$/.test(id) && !config.channels.includes(id)) {
-      config = { ...config, channels: [...config.channels, id] }
-      driver.setConfig(config)
-      save()
+    const cfg = store.getConfig(currentId())
+    if (/^\d{5,25}$/.test(id) && !cfg.channels.includes(id)) {
+      store.patchConfig(currentId(), { channels: [...cfg.channels, id] })
+      applyToDriver()
     }
     return state()
   })
   ipcMain.handle(RL.removeChannel, (_e, channelId: string): RlState => {
     const id = String(channelId || '').trim()
-    config = { ...config, channels: config.channels.filter((c) => c !== id) }
-    driver.setConfig(config)
-    save()
+    const cfg = store.getConfig(currentId())
+    store.patchConfig(currentId(), { channels: cfg.channels.filter((c) => c !== id) })
+    applyToDriver()
     return state()
   })
   ipcMain.handle(RL.test, async () => driver.test())
   ipcMain.handle(RL.clearFeed, (): RlState => {
-    events = []
+    const id = currentId()
+    if (id) feed.set(id, [])
     return state()
   })
   ipcMain.handle(RL.clearLog, (): RlState => {
@@ -152,7 +166,7 @@ export function setupReactLogger(getWindow: () => BrowserWindow | null): () => v
     return state()
   })
 
-  flog.info('module Reaction Logger prêt')
+  flog.info('module Reaction Logger prêt (config par compte)')
 
   return () => {
     try {

@@ -1,6 +1,4 @@
-import { app, BrowserWindow, ipcMain } from 'electron'
-import { join } from 'node:path'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { BrowserWindow, ipcMain } from 'electron'
 import {
   WG,
   WG_DEFAULT_CONFIG,
@@ -13,6 +11,7 @@ import {
 import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
 import { makeConsumer } from '../../selfbot/consumer'
+import { createPerAccountStore } from '../../selfbot/perAccountStore'
 import GuardDriver from './guard.js'
 
 const flog = moduleLog('welcome')
@@ -48,30 +47,31 @@ interface DriverLike {
   on(event: 'log', cb: (l: LogEvent) => void): void
 }
 
-export function setupWelcome(getWindow: () => BrowserWindow | null): () => void {
-  const dir = join(app.getPath('userData'), 'welcome')
-  const file = join(dir, 'config.json')
+interface Stats {
+  guildName: string | null
+  raidActive: boolean
+  recentJoins: number
+  greeted: number
+  actioned: number
+}
+const ZERO_STATS: Stats = { guildName: null, raidActive: false, recentJoins: 0, greeted: 0, actioned: 0 }
 
-  let accountId: string | null = null
-  let config: WgConfig = { ...WG_DEFAULT_CONFIG }
-  try {
-    if (existsSync(file)) {
-      const raw = JSON.parse(readFileSync(file, 'utf8'))
-      if (raw && typeof raw.accountId === 'string') accountId = raw.accountId
-      if (raw && raw.config && typeof raw.config === 'object') {
-        config = { ...WG_DEFAULT_CONFIG, ...raw.config }
-      }
+export function setupWelcome(getWindow: () => BrowserWindow | null): () => void {
+  // Per-account config + live stats (hub rework, Option B).
+  const store = createPerAccountStore<WgConfig>({
+    module: 'welcome',
+    defaults: { ...WG_DEFAULT_CONFIG }
+  })
+
+  const statsMap = new Map<string, Stats>()
+  const statsFor = (id: string | null): Stats => {
+    if (!id) return { ...ZERO_STATS }
+    let s = statsMap.get(id)
+    if (!s) {
+      s = { ...ZERO_STATS }
+      statsMap.set(id, s)
     }
-  } catch (err) {
-    flog.warn(`config illisible : ${(err as Error).message}`)
-  }
-  const save = (): void => {
-    try {
-      if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
-      writeFileSync(file, JSON.stringify({ accountId, config }, null, 2), 'utf8')
-    } catch (err) {
-      flog.error(`sauvegarde échouée : ${(err as Error).message}`)
-    }
+    return s
   }
 
   const driver = new (GuardDriver as unknown as { new (): DriverLike })()
@@ -79,30 +79,34 @@ export function setupWelcome(getWindow: () => BrowserWindow | null): () => void 
   let link: WgLink = 'offline'
   let tag: string | null = null
   let error: string | null = null
-  let guildName: string | null = null
-  let raidActive = false
-  let recentJoins = 0
-  let greeted = 0
-  let actioned = 0
   let logs: WgLog[] = []
 
+  const currentId = (): string | null => store.getCurrentAccountId()
   const accounts = (): WgAccountRef[] =>
     listEntries().map((e) => ({ id: e.id, label: e.label, username: e.username }))
 
-  const state = (): WgState => ({
-    link,
-    tag,
-    error,
-    accountId,
-    accounts: accounts(),
-    config,
-    guildName,
-    raidActive,
-    recentJoins,
-    greeted,
-    actioned,
-    logs
-  })
+  const applyToDriver = (): void => {
+    driver.setConfig(store.getConfig(currentId()))
+  }
+
+  const state = (): WgState => {
+    const id = currentId()
+    const s = statsFor(id)
+    return {
+      link,
+      tag,
+      error,
+      accountId: id,
+      accounts: accounts(),
+      config: store.getConfig(id),
+      guildName: s.guildName,
+      raidActive: s.raidActive,
+      recentJoins: s.recentJoins,
+      greeted: s.greeted,
+      actioned: s.actioned,
+      logs
+    }
+  }
 
   const push = (): void => {
     getWindow()?.webContents.send(WG.event, state())
@@ -117,11 +121,12 @@ export function setupWelcome(getWindow: () => BrowserWindow | null): () => void 
     push()
   })
   driver.on('stats', (s) => {
-    guildName = s.guildName
-    raidActive = s.raidActive
-    recentJoins = s.recentJoins
-    greeted = s.greeted
-    actioned = s.actioned
+    const st = statsFor(currentId())
+    st.guildName = s.guildName
+    st.raidActive = s.raidActive
+    st.recentJoins = s.recentJoins
+    st.greeted = s.greeted
+    st.actioned = s.actioned
     push()
   })
   driver.on('log', (l) => {
@@ -133,7 +138,7 @@ export function setupWelcome(getWindow: () => BrowserWindow | null): () => void 
   })
 
   // Apply the loaded config to the driver up front (guild name resolves on connect).
-  driver.setConfig(config)
+  applyToDriver()
 
   // Shared connection: acquire / release the account's single selfbot login
   // through the hub, and appear as an on/off script in the Selfbot panel.
@@ -141,10 +146,10 @@ export function setupWelcome(getWindow: () => BrowserWindow | null): () => void 
     id: 'welcome',
     nameKey: 'mod.welcome.name',
     driver,
-    getAccountId: () => accountId,
+    getAccountId: () => currentId(),
     setAccountId: (id) => {
-      accountId = id
-      save()
+      store.setCurrentAccountId(id)
+      applyToDriver()
     },
     onStatus: (l, tg, err) => {
       link = l
@@ -175,9 +180,8 @@ export function setupWelcome(getWindow: () => BrowserWindow | null): () => void 
   })
 
   ipcMain.handle(WG.setConfig, (_e, patch: Partial<WgConfig>): WgState => {
-    config = { ...config, ...(patch || {}) }
-    save()
-    driver.setConfig(config)
+    store.patchConfig(currentId(), patch || {})
+    applyToDriver()
     return state()
   })
 
@@ -202,7 +206,7 @@ export function setupWelcome(getWindow: () => BrowserWindow | null): () => void 
     return state()
   })
 
-  flog.info('module Accueil & anti-raid prêt')
+  flog.info('module Accueil & anti-raid prêt (config par compte)')
 
   return () => {
     try {

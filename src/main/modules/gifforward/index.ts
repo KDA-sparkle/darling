@@ -1,10 +1,9 @@
-import { app, BrowserWindow, ipcMain } from 'electron'
-import { join } from 'node:path'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { BrowserWindow, ipcMain } from 'electron'
 import { GF, type GfAccountRef, type GfConfig, type GfLink, type GfState } from '@shared/gifforward'
 import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
 import { makeConsumer } from '../../selfbot/consumer'
+import { createPerAccountStore } from '../../selfbot/perAccountStore'
 import GifForwardDriver from './gif.js'
 
 const flog = moduleLog('gifforward')
@@ -16,6 +15,28 @@ const DEFAULT_CONFIG: GfConfig = {
   includeAttachments: true,
   includeSource: true,
   ignoredChannelIds: []
+}
+
+function cleanIdList(arr: unknown): string[] {
+  const out: string[] = []
+  if (Array.isArray(arr)) {
+    for (const raw of arr) {
+      const id = String(raw ?? '').trim()
+      if (/^\d{5,25}$/.test(id) && !out.includes(id)) out.push(id)
+    }
+  }
+  return out.slice(0, 200)
+}
+
+function sanitize(c: GfConfig): GfConfig {
+  const fwd = String(c.forwardChannelId ?? '').replace(/[<#>]/g, '').trim()
+  return {
+    enabled: c.enabled !== false,
+    forwardChannelId: /^\d{5,25}$/.test(fwd) ? fwd : '',
+    includeAttachments: c.includeAttachments !== false,
+    includeSource: c.includeSource !== false,
+    ignoredChannelIds: cleanIdList(c.ignoredChannelIds)
+  }
 }
 
 interface LogEvent {
@@ -32,45 +53,40 @@ interface DriverLike {
 }
 
 export function setupGifForward(getWindow: () => BrowserWindow | null): () => void {
-  const dir = join(app.getPath('userData'), 'gifforward')
-  const file = join(dir, 'config.json')
+  // Per-account config + activity (hub rework, Option B).
+  const store = createPerAccountStore<GfConfig>({
+    module: 'gifforward',
+    defaults: { ...DEFAULT_CONFIG },
+    sanitize
+  })
 
-  let accountId: string | null = null
-  let config: GfConfig = { ...DEFAULT_CONFIG }
-  try {
-    if (existsSync(file)) {
-      const raw = JSON.parse(readFileSync(file, 'utf8'))
-      if (typeof raw.accountId === 'string') accountId = raw.accountId
-      if (raw.config && typeof raw.config === 'object') {
-        config = { ...DEFAULT_CONFIG, ...raw.config }
-        if (!Array.isArray(config.ignoredChannelIds)) config.ignoredChannelIds = []
-      }
-    }
-  } catch (err) {
-    flog.warn(`config illisible : ${(err as Error).message}`)
-  }
-  const save = (): void => {
-    try {
-      if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
-      writeFileSync(file, JSON.stringify({ accountId, config }, null, 2), 'utf8')
-    } catch (err) {
-      flog.error(`sauvegarde échouée : ${(err as Error).message}`)
-    }
-  }
+  // Live counter, per account in memory.
+  const forwarded = new Map<string, number>()
 
   const driver = new (GifForwardDriver as unknown as { new (): DriverLike })()
-  driver.setConfig(config)
 
   let link: GfLink = 'offline'
   let tag: string | null = null
   let error: string | null = null
-  let forwarded = 0
   let logs: GfState['logs'] = []
 
+  const currentId = (): string | null => store.getCurrentAccountId()
   const accounts = (): GfAccountRef[] =>
     listEntries().map((e) => ({ id: e.id, label: e.label, username: e.username }))
 
-  const state = (): GfState => ({ link, tag, error, accountId, accounts: accounts(), config, forwarded, logs })
+  const applyToDriver = (): void => {
+    driver.setConfig(store.getConfig(currentId()))
+  }
+  // config.enabled stays the driver's source of truth; mirror it into the store
+  // flag so the hub's per-account view matches (and catch up old files).
+  const id0 = currentId()
+  if (id0) store.setEnabled(id0, store.getConfig(id0).enabled !== false)
+  applyToDriver()
+
+  const state = (): GfState => {
+    const id = currentId()
+    return { link, tag, error, accountId: id, accounts: accounts(), config: store.getConfig(id), forwarded: id ? forwarded.get(id) ?? 0 : 0, logs }
+  }
 
   const push = (): void => {
     getWindow()?.webContents.send(GF.event, state())
@@ -81,7 +97,8 @@ export function setupGifForward(getWindow: () => BrowserWindow | null): () => vo
     push()
   })
   driver.on('count', () => {
-    forwarded += 1
+    const id = currentId()
+    if (id) forwarded.set(id, (forwarded.get(id) ?? 0) + 1)
     push()
   })
 
@@ -90,10 +107,10 @@ export function setupGifForward(getWindow: () => BrowserWindow | null): () => vo
     id: 'gifforward',
     nameKey: 'mod.gifforward.name',
     driver,
-    getAccountId: () => accountId,
+    getAccountId: () => currentId(),
     setAccountId: (id) => {
-      accountId = id
-      save()
+      store.setCurrentAccountId(id)
+      applyToDriver()
     },
     onStatus: (l, tg, err) => {
       link = l
@@ -101,6 +118,13 @@ export function setupGifForward(getWindow: () => BrowserWindow | null): () => vo
       error = err
       if (l === 'online') flog.info(`compte connecté : ${tg ?? '?'}`)
       else if (l === 'error') flog.error(`erreur : ${err ?? '?'}`)
+      push()
+    },
+    onActiveChange: (on) => {
+      const id = currentId()
+      store.patchConfig(id, { enabled: on })
+      store.setEnabled(id, on)
+      applyToDriver()
       push()
     }
   })
@@ -111,10 +135,10 @@ export function setupGifForward(getWindow: () => BrowserWindow | null): () => vo
     return state()
   })
   ipcMain.handle(GF.setConfig, (_e, patch: Partial<GfConfig>): GfState => {
-    config = { ...config, ...(patch || {}) }
-    if (!Array.isArray(config.ignoredChannelIds)) config.ignoredChannelIds = []
-    driver.setConfig(config)
-    save()
+    const id = currentId()
+    const cfg = store.patchConfig(id, patch || {})
+    store.setEnabled(id, cfg.enabled !== false)
+    applyToDriver()
     return state()
   })
   ipcMain.handle(GF.connect, async (): Promise<GfState> => {
@@ -127,18 +151,18 @@ export function setupGifForward(getWindow: () => BrowserWindow | null): () => vo
   })
   ipcMain.handle(GF.addIgnore, (_e, channelId: string): GfState => {
     const id = String(channelId || '').trim()
-    if (/^\d{5,25}$/.test(id) && !config.ignoredChannelIds.includes(id)) {
-      config = { ...config, ignoredChannelIds: [...config.ignoredChannelIds, id] }
-      driver.setConfig(config)
-      save()
+    const cfg = store.getConfig(currentId())
+    if (/^\d{5,25}$/.test(id) && !cfg.ignoredChannelIds.includes(id)) {
+      store.patchConfig(currentId(), { ignoredChannelIds: [...cfg.ignoredChannelIds, id] })
+      applyToDriver()
     }
     return state()
   })
   ipcMain.handle(GF.removeIgnore, (_e, channelId: string): GfState => {
     const id = String(channelId || '').trim()
-    config = { ...config, ignoredChannelIds: config.ignoredChannelIds.filter((c) => c !== id) }
-    driver.setConfig(config)
-    save()
+    const cfg = store.getConfig(currentId())
+    store.patchConfig(currentId(), { ignoredChannelIds: cfg.ignoredChannelIds.filter((c) => c !== id) })
+    applyToDriver()
     return state()
   })
   ipcMain.handle(GF.clearLog, (): GfState => {
@@ -146,7 +170,7 @@ export function setupGifForward(getWindow: () => BrowserWindow | null): () => vo
     return state()
   })
 
-  flog.info('module GIF Forwarder prêt')
+  flog.info('module GIF Forwarder prêt (config par compte)')
 
   return () => {
     try {

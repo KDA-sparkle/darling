@@ -1,10 +1,9 @@
-import { app, BrowserWindow, ipcMain } from 'electron'
-import { join } from 'node:path'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { HP, type HpAccountRef, type HpConfig, type HpIncident, type HpLink, type HpState } from '@shared/honeypot'
+import { BrowserWindow, ipcMain } from 'electron'
+import { HP, type HpAccountRef, type HpAction, type HpConfig, type HpIncident, type HpLink, type HpState } from '@shared/honeypot'
 import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
 import { makeConsumer } from '../../selfbot/consumer'
+import { createPerAccountStore } from '../../selfbot/perAccountStore'
 import HoneypotDriver from './trap.js'
 
 const flog = moduleLog('honeypot')
@@ -21,6 +20,35 @@ const DEFAULT_CONFIG: HpConfig = {
   ignoreAdmins: true
 }
 
+const ACTIONS: HpAction[] = ['log', 'delete', 'timeout', 'kick', 'ban']
+
+function cleanId(raw: string): string {
+  return String(raw || '').replace(/[<@!#&>]/g, '').trim()
+}
+
+function cleanIdList(arr: unknown): string[] {
+  const out: string[] = []
+  if (Array.isArray(arr)) {
+    for (const raw of arr) {
+      const id = cleanId(String(raw ?? ''))
+      if (/^\d{5,25}$/.test(id) && !out.includes(id)) out.push(id)
+    }
+  }
+  return out.slice(0, 200)
+}
+
+function sanitize(c: HpConfig): HpConfig {
+  return {
+    webhookUrl: typeof c.webhookUrl === 'string' ? c.webhookUrl.trim() : '',
+    channels: cleanIdList(c.channels),
+    action: ACTIONS.includes(c.action) ? c.action : 'log',
+    timeoutMinutes: Math.max(1, Math.min(10080, Number(c.timeoutMinutes) || 60)),
+    whitelistUsers: cleanIdList(c.whitelistUsers),
+    whitelistRoles: cleanIdList(c.whitelistRoles),
+    ignoreAdmins: c.ignoreAdmins !== false
+  }
+}
+
 interface LogEvent {
   level: string
   text: string
@@ -35,65 +63,63 @@ interface DriverLike {
   on(event: 'incident', cb: (e: HpIncident) => void): void
 }
 
-function cleanId(raw: string): string {
-  return String(raw || '').replace(/[<@!#&>]/g, '').trim()
+interface Activity {
+  incidents: HpIncident[]
+  triggered: number
+  actioned: number
 }
 
 export function setupHoneypot(getWindow: () => BrowserWindow | null): () => void {
-  const dir = join(app.getPath('userData'), 'honeypot')
-  const file = join(dir, 'config.json')
+  // Per-account config + incidents (hub rework, Option B).
+  const store = createPerAccountStore<HpConfig>({
+    module: 'honeypot',
+    defaults: { ...DEFAULT_CONFIG },
+    sanitize
+  })
 
-  let accountId: string | null = null
-  let config: HpConfig = { ...DEFAULT_CONFIG }
-  try {
-    if (existsSync(file)) {
-      const raw = JSON.parse(readFileSync(file, 'utf8'))
-      if (typeof raw.accountId === 'string') accountId = raw.accountId
-      if (raw.config && typeof raw.config === 'object') {
-        config = { ...DEFAULT_CONFIG, ...raw.config }
-        if (!Array.isArray(config.channels)) config.channels = []
-        if (!Array.isArray(config.whitelistUsers)) config.whitelistUsers = []
-        if (!Array.isArray(config.whitelistRoles)) config.whitelistRoles = []
-      }
+  const activity = new Map<string, Activity>()
+  const actFor = (id: string | null): Activity => {
+    if (!id) return { incidents: [], triggered: 0, actioned: 0 }
+    let a = activity.get(id)
+    if (!a) {
+      a = { incidents: [], triggered: 0, actioned: 0 }
+      activity.set(id, a)
     }
-  } catch (err) {
-    flog.warn(`config illisible : ${(err as Error).message}`)
-  }
-  const save = (): void => {
-    try {
-      if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
-      writeFileSync(file, JSON.stringify({ accountId, config }, null, 2), 'utf8')
-    } catch (err) {
-      flog.error(`sauvegarde échouée : ${(err as Error).message}`)
-    }
+    return a
   }
 
   const driver = new (HoneypotDriver as unknown as { new (): DriverLike })()
-  driver.setConfig(config)
 
   let link: HpLink = 'offline'
   let tag: string | null = null
   let error: string | null = null
-  let incidents: HpIncident[] = []
-  let triggered = 0
-  let actioned = 0
   let logs: HpState['logs'] = []
 
+  const currentId = (): string | null => store.getCurrentAccountId()
   const accounts = (): HpAccountRef[] =>
     listEntries().map((e) => ({ id: e.id, label: e.label, username: e.username }))
 
-  const state = (): HpState => ({
-    link,
-    tag,
-    error,
-    accountId,
-    accounts: accounts(),
-    config,
-    incidents,
-    triggered,
-    actioned,
-    logs
-  })
+  const applyToDriver = (): void => {
+    driver.setConfig(store.getConfig(currentId()))
+  }
+  applyToDriver()
+
+  const state = (): HpState => {
+    const id = currentId()
+    const a = actFor(id)
+    return {
+      link,
+      tag,
+      error,
+      accountId: id,
+      accounts: accounts(),
+      config: store.getConfig(id),
+      incidents: a.incidents,
+      triggered: a.triggered,
+      actioned: a.actioned,
+      logs
+    }
+  }
 
   const push = (): void => {
     getWindow()?.webContents.send(HP.event, state())
@@ -104,9 +130,10 @@ export function setupHoneypot(getWindow: () => BrowserWindow | null): () => void
     push()
   })
   driver.on('incident', (e) => {
-    incidents = [e, ...incidents].slice(0, MAX_INCIDENTS)
-    triggered += 1
-    if (e.ok && e.action !== 'log') actioned += 1
+    const a = actFor(currentId())
+    a.incidents = [e, ...a.incidents].slice(0, MAX_INCIDENTS)
+    a.triggered += 1
+    if (e.ok && e.action !== 'log') a.actioned += 1
     push()
   })
 
@@ -114,10 +141,10 @@ export function setupHoneypot(getWindow: () => BrowserWindow | null): () => void
     id: 'honeypot',
     nameKey: 'mod.honeypot.name',
     driver,
-    getAccountId: () => accountId,
+    getAccountId: () => currentId(),
     setAccountId: (id) => {
-      accountId = id
-      save()
+      store.setCurrentAccountId(id)
+      applyToDriver()
     },
     onStatus: (l, tg, err) => {
       link = l
@@ -135,12 +162,8 @@ export function setupHoneypot(getWindow: () => BrowserWindow | null): () => void
     return state()
   })
   ipcMain.handle(HP.setConfig, (_e, patch: Partial<HpConfig>): HpState => {
-    config = { ...config, ...(patch || {}) }
-    if (!Array.isArray(config.channels)) config.channels = []
-    if (!Array.isArray(config.whitelistUsers)) config.whitelistUsers = []
-    if (!Array.isArray(config.whitelistRoles)) config.whitelistRoles = []
-    driver.setConfig(config)
-    save()
+    store.patchConfig(currentId(), patch || {})
+    applyToDriver()
     return state()
   })
   ipcMain.handle(HP.connect, async (): Promise<HpState> => {
@@ -153,25 +176,26 @@ export function setupHoneypot(getWindow: () => BrowserWindow | null): () => void
   })
   ipcMain.handle(HP.addChannel, (_e, channelId: string): HpState => {
     const id = cleanId(channelId)
-    if (/^\d{5,25}$/.test(id) && !config.channels.includes(id)) {
-      config = { ...config, channels: [...config.channels, id] }
-      driver.setConfig(config)
-      save()
+    const cfg = store.getConfig(currentId())
+    if (/^\d{5,25}$/.test(id) && !cfg.channels.includes(id)) {
+      store.patchConfig(currentId(), { channels: [...cfg.channels, id] })
+      applyToDriver()
     }
     return state()
   })
   ipcMain.handle(HP.removeChannel, (_e, channelId: string): HpState => {
     const id = String(channelId || '').trim()
-    config = { ...config, channels: config.channels.filter((c) => c !== id) }
-    driver.setConfig(config)
-    save()
+    const cfg = store.getConfig(currentId())
+    store.patchConfig(currentId(), { channels: cfg.channels.filter((c) => c !== id) })
+    applyToDriver()
     return state()
   })
   ipcMain.handle(HP.test, async () => driver.test())
   ipcMain.handle(HP.clearIncidents, (): HpState => {
-    incidents = []
-    triggered = 0
-    actioned = 0
+    const a = actFor(currentId())
+    a.incidents = []
+    a.triggered = 0
+    a.actioned = 0
     return state()
   })
   ipcMain.handle(HP.clearLog, (): HpState => {
@@ -179,7 +203,7 @@ export function setupHoneypot(getWindow: () => BrowserWindow | null): () => void
     return state()
   })
 
-  flog.info('module Honeypot prêt')
+  flog.info('module Honeypot prêt (config par compte)')
 
   return () => {
     try {

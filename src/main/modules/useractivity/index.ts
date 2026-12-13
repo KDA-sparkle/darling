@@ -1,10 +1,9 @@
-import { app, BrowserWindow, ipcMain } from 'electron'
-import { join } from 'node:path'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { BrowserWindow, ipcMain } from 'electron'
 import { UAT, type UatAccountRef, type UatConfig, type UatEvent, type UatLink, type UatState } from '@shared/useractivity'
 import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
 import { makeConsumer } from '../../selfbot/consumer'
+import { createPerAccountStore } from '../../selfbot/perAccountStore'
 import UserActivityDriver from './watch.js'
 
 const flog = moduleLog('useractivity')
@@ -22,6 +21,30 @@ const DEFAULT_CONFIG: UatConfig = {
   trackVoice: true
 }
 
+function cleanIdList(arr: unknown): string[] {
+  const out: string[] = []
+  if (Array.isArray(arr)) {
+    for (const raw of arr) {
+      const id = String(raw ?? '').replace(/[<@!#&>]/g, '').trim()
+      if (/^\d{5,25}$/.test(id) && !out.includes(id)) out.push(id)
+    }
+  }
+  return out.slice(0, 200)
+}
+
+function sanitize(c: UatConfig): UatConfig {
+  return {
+    webhookUrl: typeof c.webhookUrl === 'string' ? c.webhookUrl.trim() : '',
+    targets: cleanIdList(c.targets),
+    excludeServers: cleanIdList(c.excludeServers),
+    trackMessages: c.trackMessages !== false,
+    trackEdits: c.trackEdits !== false,
+    trackDeletes: c.trackDeletes !== false,
+    trackReactions: c.trackReactions === true,
+    trackVoice: c.trackVoice !== false
+  }
+}
+
 interface LogEvent {
   level: string
   text: string
@@ -37,46 +60,44 @@ interface DriverLike {
 }
 
 export function setupUserActivity(getWindow: () => BrowserWindow | null): () => void {
-  const dir = join(app.getPath('userData'), 'useractivity')
-  const file = join(dir, 'config.json')
+  // Per-account config + activity feed (hub rework, Option B).
+  const store = createPerAccountStore<UatConfig>({
+    module: 'useractivity',
+    defaults: { ...DEFAULT_CONFIG },
+    sanitize
+  })
 
-  let accountId: string | null = null
-  let config: UatConfig = { ...DEFAULT_CONFIG }
-  try {
-    if (existsSync(file)) {
-      const raw = JSON.parse(readFileSync(file, 'utf8'))
-      if (typeof raw.accountId === 'string') accountId = raw.accountId
-      if (raw.config && typeof raw.config === 'object') {
-        config = { ...DEFAULT_CONFIG, ...raw.config }
-        if (!Array.isArray(config.targets)) config.targets = []
-        if (!Array.isArray(config.excludeServers)) config.excludeServers = []
-      }
+  const feed = new Map<string, UatEvent[]>()
+  const eventsFor = (id: string | null): UatEvent[] => {
+    if (!id) return []
+    let e = feed.get(id)
+    if (!e) {
+      e = []
+      feed.set(id, e)
     }
-  } catch (err) {
-    flog.warn(`config illisible : ${(err as Error).message}`)
-  }
-  const save = (): void => {
-    try {
-      if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
-      writeFileSync(file, JSON.stringify({ accountId, config }, null, 2), 'utf8')
-    } catch (err) {
-      flog.error(`sauvegarde échouée : ${(err as Error).message}`)
-    }
+    return e
   }
 
   const driver = new (UserActivityDriver as unknown as { new (): DriverLike })()
-  driver.setConfig(config)
 
   let link: UatLink = 'offline'
   let tag: string | null = null
   let error: string | null = null
-  let events: UatEvent[] = []
   let logs: UatState['logs'] = []
 
+  const currentId = (): string | null => store.getCurrentAccountId()
   const accounts = (): UatAccountRef[] =>
     listEntries().map((e) => ({ id: e.id, label: e.label, username: e.username }))
 
-  const state = (): UatState => ({ link, tag, error, accountId, accounts: accounts(), config, events, logs })
+  const applyToDriver = (): void => {
+    driver.setConfig(store.getConfig(currentId()))
+  }
+  applyToDriver()
+
+  const state = (): UatState => {
+    const id = currentId()
+    return { link, tag, error, accountId: id, accounts: accounts(), config: store.getConfig(id), events: eventsFor(id), logs }
+  }
 
   const push = (): void => {
     getWindow()?.webContents.send(UAT.event, state())
@@ -87,7 +108,8 @@ export function setupUserActivity(getWindow: () => BrowserWindow | null): () => 
     push()
   })
   driver.on('activity', (e) => {
-    events = [e, ...events].slice(0, MAX_EVENTS)
+    const id = currentId()
+    if (id) feed.set(id, [e, ...eventsFor(id)].slice(0, MAX_EVENTS))
     push()
   })
 
@@ -95,10 +117,10 @@ export function setupUserActivity(getWindow: () => BrowserWindow | null): () => 
     id: 'useractivity',
     nameKey: 'mod.useractivity.name',
     driver,
-    getAccountId: () => accountId,
+    getAccountId: () => currentId(),
     setAccountId: (id) => {
-      accountId = id
-      save()
+      store.setCurrentAccountId(id)
+      applyToDriver()
     },
     onStatus: (l, tg, err) => {
       link = l
@@ -116,11 +138,8 @@ export function setupUserActivity(getWindow: () => BrowserWindow | null): () => 
     return state()
   })
   ipcMain.handle(UAT.setConfig, (_e, patch: Partial<UatConfig>): UatState => {
-    config = { ...config, ...(patch || {}) }
-    if (!Array.isArray(config.targets)) config.targets = []
-    if (!Array.isArray(config.excludeServers)) config.excludeServers = []
-    driver.setConfig(config)
-    save()
+    store.patchConfig(currentId(), patch || {})
+    applyToDriver()
     return state()
   })
   ipcMain.handle(UAT.connect, async (): Promise<UatState> => {
@@ -133,23 +152,24 @@ export function setupUserActivity(getWindow: () => BrowserWindow | null): () => 
   })
   ipcMain.handle(UAT.addTarget, (_e, userId: string): UatState => {
     const id = String(userId || '').replace(/[<@!>]/g, '').trim()
-    if (/^\d{5,25}$/.test(id) && !config.targets.includes(id)) {
-      config = { ...config, targets: [...config.targets, id] }
-      driver.setConfig(config)
-      save()
+    const cfg = store.getConfig(currentId())
+    if (/^\d{5,25}$/.test(id) && !cfg.targets.includes(id)) {
+      store.patchConfig(currentId(), { targets: [...cfg.targets, id] })
+      applyToDriver()
     }
     return state()
   })
   ipcMain.handle(UAT.removeTarget, (_e, userId: string): UatState => {
     const id = String(userId || '').trim()
-    config = { ...config, targets: config.targets.filter((t) => t !== id) }
-    driver.setConfig(config)
-    save()
+    const cfg = store.getConfig(currentId())
+    store.patchConfig(currentId(), { targets: cfg.targets.filter((t) => t !== id) })
+    applyToDriver()
     return state()
   })
   ipcMain.handle(UAT.test, async () => driver.test())
   ipcMain.handle(UAT.clearFeed, (): UatState => {
-    events = []
+    const id = currentId()
+    if (id) feed.set(id, [])
     return state()
   })
   ipcMain.handle(UAT.clearLog, (): UatState => {
@@ -157,7 +177,7 @@ export function setupUserActivity(getWindow: () => BrowserWindow | null): () => 
     return state()
   })
 
-  flog.info('module User Activity Tracker prêt')
+  flog.info('module User Activity Tracker prêt (config par compte)')
 
   return () => {
     try {

@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.9.0',
+    date: '2026-12-13',
+    items: [
+      { kind: 'feat', fr: 'Refonte du hub par compte, suite : Server Message Logger, Reaction Logger, Honeypot, GIF Forwarder, Server Activity Viewer, Status Tracker, User Activity Tracker, Scam Detector, Profile Tracker, Auto DM Closer, Accueil & anti-raid et Auto-accept amis gardent maintenant leurs réglages propres à chaque compte, avec leurs cibles, salons surveillés, compteurs et historiques séparés. Tes réglages actuels sont repris sur le compte déjà choisi.', en: 'Per-account hub rework, continued: Server Message Logger, Reaction Logger, Honeypot, GIF Forwarder, Server Activity Viewer, Status Tracker, User Activity Tracker, Scam Detector, Profile Tracker, Auto DM Closer, Welcome & anti-raid and Auto Friend Accept now keep their own settings for each account, with their targets, watched channels, counters and history kept separate. Your current settings are carried over to the account already selected.' }
+    ]
+  },
+  {
     version: '1.8.0',
     date: '2026-12-13',
     items: [

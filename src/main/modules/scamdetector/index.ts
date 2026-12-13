@@ -1,6 +1,4 @@
-import { app, BrowserWindow, ipcMain } from 'electron'
-import { join } from 'node:path'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { BrowserWindow, ipcMain } from 'electron'
 import {
   SD,
   type SdAccountRef,
@@ -13,6 +11,7 @@ import {
 import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
 import { makeConsumer } from '../../selfbot/consumer'
+import { createPerAccountStore } from '../../selfbot/perAccountStore'
 import ScamDetectorDriver from './scam.js'
 
 const flog = moduleLog('scamdetector')
@@ -31,6 +30,19 @@ const DEFAULT_CONFIG: SdConfig = {
 }
 const ZERO_STATS: SdStats = { scanned: 0, caught: 0, deleted: 0, blocked: 0, kicked: 0, banned: 0 }
 
+function sanitize(c: SdConfig): SdConfig {
+  return {
+    enabled: c.enabled !== false,
+    minChannels: Math.max(2, Math.min(50, Number(c.minChannels) || 3)),
+    windowSeconds: Math.max(3, Math.min(300, Number(c.windowSeconds) || 15)),
+    minAttachments: Math.max(0, Math.min(50, Number(c.minAttachments) || 4)),
+    autoBlock: c.autoBlock !== false,
+    autoDelete: c.autoDelete !== false,
+    autoKick: c.autoKick === true,
+    autoBan: c.autoBan === true
+  }
+}
+
 interface LogEvent {
   level: string
   text: string
@@ -45,54 +57,53 @@ interface DriverLike {
   on(event: 'incident', cb: (i: SdIncident) => void): void
 }
 
-export function setupScamDetector(getWindow: () => BrowserWindow | null): () => void {
-  const dir = join(app.getPath('userData'), 'scamdetector')
-  const file = join(dir, 'config.json')
+interface Activity {
+  stats: SdStats
+  incidents: SdIncident[]
+}
 
-  let accountId: string | null = null
-  let config: SdConfig = { ...DEFAULT_CONFIG }
-  try {
-    if (existsSync(file)) {
-      const raw = JSON.parse(readFileSync(file, 'utf8'))
-      if (typeof raw.accountId === 'string') accountId = raw.accountId
-      if (raw.config && typeof raw.config === 'object') config = { ...DEFAULT_CONFIG, ...raw.config }
+export function setupScamDetector(getWindow: () => BrowserWindow | null): () => void {
+  // Per-account config + stats/incidents (hub rework, Option B).
+  const store = createPerAccountStore<SdConfig>({
+    module: 'scamdetector',
+    defaults: { ...DEFAULT_CONFIG },
+    sanitize
+  })
+
+  const activity = new Map<string, Activity>()
+  const actFor = (id: string | null): Activity => {
+    if (!id) return { stats: { ...ZERO_STATS }, incidents: [] }
+    let a = activity.get(id)
+    if (!a) {
+      a = { stats: { ...ZERO_STATS }, incidents: [] }
+      activity.set(id, a)
     }
-  } catch (err) {
-    flog.warn(`config illisible : ${(err as Error).message}`)
-  }
-  const save = (): void => {
-    try {
-      if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
-      writeFileSync(file, JSON.stringify({ accountId, config }, null, 2), 'utf8')
-    } catch (err) {
-      flog.error(`sauvegarde échouée : ${(err as Error).message}`)
-    }
+    return a
   }
 
   const driver = new (ScamDetectorDriver as unknown as { new (): DriverLike })()
-  driver.setConfig(config)
 
   let link: SdLink = 'offline'
   let tag: string | null = null
   let error: string | null = null
-  let stats: SdStats = { ...ZERO_STATS }
-  let incidents: SdIncident[] = []
   let logs: SdState['logs'] = []
 
+  const currentId = (): string | null => store.getCurrentAccountId()
   const accounts = (): SdAccountRef[] =>
     listEntries().map((e) => ({ id: e.id, label: e.label, username: e.username }))
 
-  const state = (): SdState => ({
-    link,
-    tag,
-    error,
-    accountId,
-    accounts: accounts(),
-    config,
-    stats,
-    incidents,
-    logs
-  })
+  const applyToDriver = (): void => {
+    driver.setConfig(store.getConfig(currentId()))
+  }
+  const id0 = currentId()
+  if (id0) store.setEnabled(id0, store.getConfig(id0).enabled !== false)
+  applyToDriver()
+
+  const state = (): SdState => {
+    const id = currentId()
+    const a = actFor(id)
+    return { link, tag, error, accountId: id, accounts: accounts(), config: store.getConfig(id), stats: a.stats, incidents: a.incidents, logs }
+  }
 
   const push = (): void => {
     getWindow()?.webContents.send(SD.event, state())
@@ -103,11 +114,12 @@ export function setupScamDetector(getWindow: () => BrowserWindow | null): () => 
     push()
   })
   driver.on('stats', (s) => {
-    stats = s
+    actFor(currentId()).stats = s
     push()
   })
   driver.on('incident', (i) => {
-    incidents = [i, ...incidents].slice(0, MAX_INCIDENTS)
+    const a = actFor(currentId())
+    a.incidents = [i, ...a.incidents].slice(0, MAX_INCIDENTS)
     push()
   })
 
@@ -115,10 +127,10 @@ export function setupScamDetector(getWindow: () => BrowserWindow | null): () => 
     id: 'scamdetector',
     nameKey: 'mod.scamdetector.name',
     driver,
-    getAccountId: () => accountId,
+    getAccountId: () => currentId(),
     setAccountId: (id) => {
-      accountId = id
-      save()
+      store.setCurrentAccountId(id)
+      applyToDriver()
     },
     onStatus: (l, tg, err) => {
       link = l
@@ -126,6 +138,13 @@ export function setupScamDetector(getWindow: () => BrowserWindow | null): () => 
       error = err
       if (l === 'online') flog.info(`compte connecté : ${tg ?? '?'}`)
       else if (l === 'error') flog.error(`erreur : ${err ?? '?'}`)
+      push()
+    },
+    onActiveChange: (on) => {
+      const id = currentId()
+      store.patchConfig(id, { enabled: on })
+      store.setEnabled(id, on)
+      applyToDriver()
       push()
     }
   })
@@ -136,9 +155,10 @@ export function setupScamDetector(getWindow: () => BrowserWindow | null): () => 
     return state()
   })
   ipcMain.handle(SD.setConfig, (_e, patch: Partial<SdConfig>): SdState => {
-    config = { ...config, ...(patch || {}) }
-    driver.setConfig(config)
-    save()
+    const id = currentId()
+    const cfg = store.patchConfig(id, patch || {})
+    store.setEnabled(id, cfg.enabled !== false)
+    applyToDriver()
     return state()
   })
   ipcMain.handle(SD.connect, async (): Promise<SdState> => {
@@ -150,7 +170,7 @@ export function setupScamDetector(getWindow: () => BrowserWindow | null): () => 
     return state()
   })
   ipcMain.handle(SD.clearIncidents, (): SdState => {
-    incidents = []
+    actFor(currentId()).incidents = []
     return state()
   })
   ipcMain.handle(SD.clearLog, (): SdState => {
@@ -158,7 +178,7 @@ export function setupScamDetector(getWindow: () => BrowserWindow | null): () => 
     return state()
   })
 
-  flog.info('module Scam Detector prêt')
+  flog.info('module Scam Detector prêt (config par compte)')
 
   return () => {
     try {

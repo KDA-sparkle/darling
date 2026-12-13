@@ -5,10 +5,48 @@ import { AF, type AfAccountRef, type AfLink, type AfLog, type AfState } from '@s
 import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
 import { makeConsumer } from '../../selfbot/consumer'
+import { createPerAccountStore } from '../../selfbot/perAccountStore'
 import AutoFriendDriver from './friend.js'
 
 const flog = moduleLog('autofriend')
 const MAX_LOGS = 80
+const DEFAULT_MESSAGE = 'Salut ! Merci pour l’ajout 👋'
+
+// Per account this module keeps a welcome message (the on/off flag is the
+// store's `enabled`). No shared config object, so we wrap it locally and store
+// it per account (hub rework, Option B).
+interface Stored {
+  message: string
+}
+const DEFAULTS: Stored = { message: DEFAULT_MESSAGE }
+
+function sanitize(s: Stored): Stored {
+  return { message: typeof s.message === 'string' ? s.message.slice(0, 2000) : DEFAULT_MESSAGE }
+}
+
+// Convert the old flat file `{ accountId, enabled, message }` into the
+// per-account store shape before the store loads it.
+function premigrate(): void {
+  const dir = join(app.getPath('userData'), 'autofriend')
+  const file = join(dir, 'config.json')
+  try {
+    if (!existsSync(file)) return
+    const raw = JSON.parse(readFileSync(file, 'utf8'))
+    if (!raw || typeof raw !== 'object') return
+    if (raw.accounts && typeof raw.accounts === 'object') return // already new shape
+    const id = typeof raw.accountId === 'string' ? raw.accountId : null
+    const stored = sanitize({ message: typeof raw.message === 'string' ? raw.message : DEFAULT_MESSAGE })
+    const next = {
+      accountId: id,
+      accounts: id ? { [id]: { enabled: raw.enabled === true, config: stored } } : {}
+    }
+    if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
+    writeFileSync(file, JSON.stringify(next, null, 2), 'utf8')
+    flog.info('config migrée vers le format par compte')
+  } catch (err) {
+    flog.warn(`pré-migration config : ${(err as Error).message}`)
+  }
+}
 
 interface StatusEvent {
   link: AfLink
@@ -32,54 +70,48 @@ interface DriverLike {
 }
 
 export function setupAutoFriend(getWindow: () => BrowserWindow | null): () => void {
-  const dir = join(app.getPath('userData'), 'autofriend')
-  const file = join(dir, 'config.json')
+  premigrate()
+  const store = createPerAccountStore<Stored>({
+    module: 'autofriend',
+    defaults: { ...DEFAULTS },
+    sanitize
+  })
 
-  let accountId: string | null = null
-  let enabled = false
-  let message = 'Salut ! Merci pour l’ajout 👋'
-  try {
-    if (existsSync(file)) {
-      const raw = JSON.parse(readFileSync(file, 'utf8'))
-      if (typeof raw.accountId === 'string') accountId = raw.accountId
-      if (typeof raw.enabled === 'boolean') enabled = raw.enabled
-      if (typeof raw.message === 'string') message = raw.message
-    }
-  } catch (err) {
-    flog.warn(`config illisible : ${(err as Error).message}`)
-  }
-  const save = (): void => {
-    try {
-      if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
-      writeFileSync(file, JSON.stringify({ accountId, enabled, message }, null, 2), 'utf8')
-    } catch (err) {
-      flog.error(`sauvegarde échouée : ${(err as Error).message}`)
-    }
-  }
+  // Live counter, per account in memory (reset on restart).
+  const accepted = new Map<string, number>()
 
   const driver = new (AutoFriendDriver as unknown as { new (): DriverLike })()
-  driver.setMessage(message)
 
   let link: AfLink = 'offline'
   let tag: string | null = null
   let error: string | null = null
-  let accepted = 0
   let logs: AfLog[] = []
 
+  const currentId = (): string | null => store.getCurrentAccountId()
   const accounts = (): AfAccountRef[] =>
     listEntries().map((e) => ({ id: e.id, label: e.label, username: e.username }))
 
-  const state = (): AfState => ({
-    link,
-    tag,
-    error,
-    accountId,
-    accounts: accounts(),
-    enabled,
-    message,
-    accepted,
-    logs
-  })
+  const applyToDriver = (): void => {
+    const id = currentId()
+    driver.setMessage(store.getConfig(id).message)
+    driver.setEnabled(store.getEnabled(id))
+  }
+  applyToDriver()
+
+  const state = (): AfState => {
+    const id = currentId()
+    return {
+      link,
+      tag,
+      error,
+      accountId: id,
+      accounts: accounts(),
+      enabled: store.getEnabled(id),
+      message: store.getConfig(id).message,
+      accepted: id ? accepted.get(id) ?? 0 : 0,
+      logs
+    }
+  }
 
   const push = (): void => {
     getWindow()?.webContents.send(AF.event, state())
@@ -94,7 +126,8 @@ export function setupAutoFriend(getWindow: () => BrowserWindow | null): () => vo
     push()
   })
   driver.on('accepted', () => {
-    accepted += 1
+    const id = currentId()
+    if (id) accepted.set(id, (accepted.get(id) ?? 0) + 1)
     push()
   })
   driver.on('log', (l) => {
@@ -111,10 +144,10 @@ export function setupAutoFriend(getWindow: () => BrowserWindow | null): () => vo
     id: 'autofriend',
     nameKey: 'mod.autofriend.name',
     driver,
-    getAccountId: () => accountId,
+    getAccountId: () => currentId(),
     setAccountId: (id) => {
-      accountId = id
-      save()
+      store.setCurrentAccountId(id)
+      applyToDriver()
     },
     onStatus: (l, tg, err) => {
       link = l
@@ -126,8 +159,7 @@ export function setupAutoFriend(getWindow: () => BrowserWindow | null): () => vo
     },
     // Panel toggle on = connect AND start accepting; off = stop + disconnect.
     onActiveChange: (on) => {
-      enabled = on
-      save()
+      store.setEnabled(currentId(), on)
       driver.setEnabled(on)
       push()
     }
@@ -141,7 +173,7 @@ export function setupAutoFriend(getWindow: () => BrowserWindow | null): () => vo
   })
   ipcMain.handle(AF.connect, async (): Promise<AfState> => {
     await consumer.connect()
-    driver.setEnabled(enabled)
+    driver.setEnabled(store.getEnabled(currentId()))
     return state()
   })
   ipcMain.handle(AF.disconnect, (): AfState => {
@@ -149,26 +181,26 @@ export function setupAutoFriend(getWindow: () => BrowserWindow | null): () => vo
     return state()
   })
   ipcMain.handle(AF.setEnabled, (_e, on: boolean): AfState => {
-    enabled = !!on
-    save()
-    driver.setEnabled(enabled)
+    store.setEnabled(currentId(), !!on)
+    driver.setEnabled(!!on)
     push()
     return state()
   })
   ipcMain.handle(AF.setMessage, (_e, m: string): AfState => {
-    message = String(m || '')
-    save()
-    driver.setMessage(message)
+    const id = currentId()
+    store.setConfig(id, { message: String(m || '') })
+    driver.setMessage(store.getConfig(id).message)
     push()
     return state()
   })
   ipcMain.handle(AF.clearLog, (): AfState => {
     logs = []
-    accepted = 0
+    const id = currentId()
+    if (id) accepted.set(id, 0)
     return state()
   })
 
-  flog.info('module Auto-accept amis prêt')
+  flog.info('module Auto-accept amis prêt (config par compte)')
 
   return () => {
     try {

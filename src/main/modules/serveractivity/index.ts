@@ -1,10 +1,9 @@
-import { app, BrowserWindow, ipcMain } from 'electron'
-import { join } from 'node:path'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { BrowserWindow, ipcMain } from 'electron'
 import { SAV, type SavAccountRef, type SavConfig, type SavEvent, type SavGuild, type SavLink, type SavState } from '@shared/serveractivity'
 import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
 import { makeConsumer } from '../../selfbot/consumer'
+import { createPerAccountStore } from '../../selfbot/perAccountStore'
 import ServerActivityDriver from './watch.js'
 
 const flog = moduleLog('serveractivity')
@@ -20,6 +19,20 @@ const DEFAULT_CONFIG: SavConfig = {
   trackMessages: false,
   trackChannels: true,
   trackRoles: true
+}
+
+function sanitize(c: SavConfig): SavConfig {
+  const sid = String(c.serverId ?? '').replace(/\D/g, '')
+  return {
+    serverId: /^\d{5,25}$/.test(sid) ? sid : '',
+    webhookUrl: typeof c.webhookUrl === 'string' ? c.webhookUrl.trim() : '',
+    trackJoins: c.trackJoins !== false,
+    trackLeaves: c.trackLeaves !== false,
+    trackBans: c.trackBans !== false,
+    trackMessages: c.trackMessages === true,
+    trackChannels: c.trackChannels !== false,
+    trackRoles: c.trackRoles !== false
+  }
 }
 
 interface LogEvent {
@@ -39,43 +52,45 @@ interface DriverLike {
 }
 
 export function setupServerActivity(getWindow: () => BrowserWindow | null): () => void {
-  const dir = join(app.getPath('userData'), 'serveractivity')
-  const file = join(dir, 'config.json')
+  // Per-account config + activity feed (hub rework, Option B).
+  const store = createPerAccountStore<SavConfig>({
+    module: 'serveractivity',
+    defaults: { ...DEFAULT_CONFIG },
+    sanitize
+  })
 
-  let accountId: string | null = null
-  let config: SavConfig = { ...DEFAULT_CONFIG }
-  try {
-    if (existsSync(file)) {
-      const raw = JSON.parse(readFileSync(file, 'utf8'))
-      if (typeof raw.accountId === 'string') accountId = raw.accountId
-      if (raw.config && typeof raw.config === 'object') config = { ...DEFAULT_CONFIG, ...raw.config }
+  const feed = new Map<string, SavEvent[]>()
+  const eventsFor = (id: string | null): SavEvent[] => {
+    if (!id) return []
+    let e = feed.get(id)
+    if (!e) {
+      e = []
+      feed.set(id, e)
     }
-  } catch (err) {
-    flog.warn(`config illisible : ${(err as Error).message}`)
-  }
-  const save = (): void => {
-    try {
-      if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
-      writeFileSync(file, JSON.stringify({ accountId, config }, null, 2), 'utf8')
-    } catch (err) {
-      flog.error(`sauvegarde échouée : ${(err as Error).message}`)
-    }
+    return e
   }
 
   const driver = new (ServerActivityDriver as unknown as { new (): DriverLike })()
-  driver.setConfig(config)
 
   let link: SavLink = 'offline'
   let tag: string | null = null
   let error: string | null = null
   let guilds: SavGuild[] = []
-  let events: SavEvent[] = []
   let logs: SavState['logs'] = []
 
+  const currentId = (): string | null => store.getCurrentAccountId()
   const accounts = (): SavAccountRef[] =>
     listEntries().map((e) => ({ id: e.id, label: e.label, username: e.username }))
 
-  const state = (): SavState => ({ link, tag, error, accountId, accounts: accounts(), guilds, config, events, logs })
+  const applyToDriver = (): void => {
+    driver.setConfig(store.getConfig(currentId()))
+  }
+  applyToDriver()
+
+  const state = (): SavState => {
+    const id = currentId()
+    return { link, tag, error, accountId: id, accounts: accounts(), guilds, config: store.getConfig(id), events: eventsFor(id), logs }
+  }
 
   const push = (): void => {
     getWindow()?.webContents.send(SAV.event, state())
@@ -90,7 +105,8 @@ export function setupServerActivity(getWindow: () => BrowserWindow | null): () =
     push()
   })
   driver.on('activity', (e) => {
-    events = [e, ...events].slice(0, MAX_EVENTS)
+    const id = currentId()
+    if (id) feed.set(id, [e, ...eventsFor(id)].slice(0, MAX_EVENTS))
     push()
   })
 
@@ -98,10 +114,10 @@ export function setupServerActivity(getWindow: () => BrowserWindow | null): () =
     id: 'serveractivity',
     nameKey: 'mod.serveractivity.name',
     driver,
-    getAccountId: () => accountId,
+    getAccountId: () => currentId(),
     setAccountId: (id) => {
-      accountId = id
-      save()
+      store.setCurrentAccountId(id)
+      applyToDriver()
     },
     onStatus: (l, tg, err) => {
       link = l
@@ -120,9 +136,8 @@ export function setupServerActivity(getWindow: () => BrowserWindow | null): () =
     return state()
   })
   ipcMain.handle(SAV.setConfig, (_e, patch: Partial<SavConfig>): SavState => {
-    config = { ...config, ...(patch || {}) }
-    driver.setConfig(config)
-    save()
+    store.patchConfig(currentId(), patch || {})
+    applyToDriver()
     return state()
   })
   ipcMain.handle(SAV.connect, async (): Promise<SavState> => {
@@ -139,7 +154,8 @@ export function setupServerActivity(getWindow: () => BrowserWindow | null): () =
   })
   ipcMain.handle(SAV.test, async () => driver.test())
   ipcMain.handle(SAV.clearFeed, (): SavState => {
-    events = []
+    const id = currentId()
+    if (id) feed.set(id, [])
     return state()
   })
   ipcMain.handle(SAV.clearLog, (): SavState => {
@@ -147,7 +163,7 @@ export function setupServerActivity(getWindow: () => BrowserWindow | null): () =
     return state()
   })
 
-  flog.info('module Server Activity Viewer prêt')
+  flog.info('module Server Activity Viewer prêt (config par compte)')
 
   return () => {
     try {
