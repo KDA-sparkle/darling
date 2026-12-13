@@ -85,6 +85,7 @@ import { setupIdCollector } from './modules/idcollector'
 import { setupGiveaway } from './modules/giveaway'
 import { setupCmdRunner } from './modules/cmdrunner'
 import { setupCmdLib } from './modules/cmdlib'
+import { setupMsgWiper } from './modules/msgwiper'
 import { setupUpdater } from './updater'
 import { setupTokenLogin } from './token-login'
 
@@ -166,6 +167,7 @@ let stopIdCollector: (() => void) | null = null
 let stopGiveaway: (() => void) | null = null
 let stopCmdRunner: (() => void) | null = null
 let stopCmdLib: (() => void) | null = null
+let stopMsgWiper: (() => void) | null = null
 let stopUpdater: (() => void) | null = null
 let stopTokenLogin: (() => void) | null = null
 
@@ -329,6 +331,7 @@ if (!gotLock) {
     stopGiveaway = guard('giveaway', () => setupGiveaway(() => mainWindow))
     stopCmdRunner = guard('cmdrunner', () => setupCmdRunner(() => mainWindow))
     stopCmdLib = guard('cmdlib', () => setupCmdLib(() => mainWindow))
+    stopMsgWiper = guard('msgwiper', () => setupMsgWiper(() => mainWindow))
     stopUpdater = guard('updater', () => setupUpdater(() => mainWindow))
     stopTokenLogin = guard('tokenlogin', () => setupTokenLogin(() => mainWindow))
     logStep('modules ready, creating window')
@@ -418,6 +421,7 @@ if (!gotLock) {
     stopGiveaway?.()
     stopCmdRunner?.()
     stopCmdLib?.()
+    stopMsgWiper?.()
     stopUpdater?.()
     stopTokenLogin?.()
     try {

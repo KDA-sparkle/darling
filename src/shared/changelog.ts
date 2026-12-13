@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.2.0',
+    date: '2026-12-13',
+    items: [
+      { kind: 'feat', fr: 'Nouveau module Effaceur de messages : supprime tes propres messages sur la portée de ton choix (un salon, un serveur entier, ou tous tes MP), avec fenêtre de dates, plafond de sécurité, liste blanche de salons à épargner et suppression prudente avec pauses anti-limite. Il ne touche que TES messages. Progression en direct et arrêt à tout moment.', en: 'New Message Wiper module: deletes your own messages across the scope you pick (a channel, a whole server, or all your DMs), with a date window, a safety cap, a whitelist of channels to spare and careful rate-limited deletion. It only ever touches your messages. Live progress and stop-anytime.' }
+    ]
+  },
+  {
     version: '1.1.0',
     date: '2026-12-13',
     items: [

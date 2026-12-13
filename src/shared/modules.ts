@@ -82,6 +82,7 @@ export type ModuleId =
   | 'giveaway'
   | 'cmdrunner'
   | 'cmdlib'
+  | 'msgwiper'
   | 'selfbot'
   | 'bothub'
 
@@ -881,6 +882,16 @@ export const MODULES: ModuleMeta[] = [
     group: 'tools',
     needsToken: true,
     origin: 'Enhanced Command Viewer',
+    status: 'ready'
+  },
+  {
+    id: 'msgwiper',
+    nameKey: 'mod.msgwiper.name',
+    descKey: 'mod.msgwiper.desc',
+    icon: 'Flame',
+    group: 'tools',
+    needsToken: true,
+    origin: 'Message Wiper',
     status: 'ready'
   },
   {

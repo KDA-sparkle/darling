@@ -94,6 +94,7 @@ import { IdCollectorPage } from '../pages/IdCollectorPage'
 import { GiveawayPage } from '../pages/GiveawayPage'
 import { CmdRunnerPage } from '../pages/CmdRunnerPage'
 import { CmdLibPage } from '../pages/CmdLibPage'
+import { MsgWiperPage } from '../pages/MsgWiperPage'
 import { SelfbotPage } from '../pages/SelfbotPage'
 import { BotHubPage } from '../pages/BotHubPage'
 
@@ -184,6 +185,7 @@ export function Shell(): ReactNode {
   else if (route === 'giveaway') page = <GiveawayPage />
   else if (route === 'cmdrunner') page = <CmdRunnerPage />
   else if (route === 'cmdlib') page = <CmdLibPage />
+  else if (route === 'msgwiper') page = <MsgWiperPage />
   else if (route === 'selfbot') page = <SelfbotPage />
   else if (route === 'bothub') page = <BotHubPage />
   else if (route === 'tickets') page = <Tickets />

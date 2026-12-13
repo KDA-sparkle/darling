@@ -77,6 +77,7 @@ import { IDC, type IdcApi, type IdcState } from '@shared/idcollector'
 import { GW, type GwApi, type GwState } from '@shared/giveaway'
 import { CR, type CrApi, type CrState } from '@shared/cmdrunner'
 import { CLIB, type ClibApi, type ClibState } from '@shared/cmdlib'
+import { MW, type MwApi, type MwState } from '@shared/msgwiper'
 import { UP, type UpApi, type UpState } from '@shared/updater'
 import type { Api as TrackerApi, InvokeChannel, PushChannel } from '@tracker-shared/ipc'
 
@@ -1403,6 +1404,23 @@ const cmdlib: ClibApi = {
   }
 }
 safeExpose('cmdlib', cmdlib)
+
+const msgwiper: MwApi = {
+  getState: () => ipcRenderer.invoke(MW.getState),
+  setAccount: (id) => ipcRenderer.invoke(MW.setAccount, id),
+  connect: () => ipcRenderer.invoke(MW.connect),
+  disconnect: () => ipcRenderer.invoke(MW.disconnect),
+  setConfig: (patch) => ipcRenderer.invoke(MW.setConfig, patch),
+  run: () => ipcRenderer.invoke(MW.run),
+  stop: () => ipcRenderer.invoke(MW.stop),
+  clearLog: () => ipcRenderer.invoke(MW.clearLog),
+  onEvent: (cb) => {
+    const handler = (_e: IpcRendererEvent, s: MwState): void => cb(s)
+    ipcRenderer.on(MW.event, handler)
+    return () => ipcRenderer.removeListener(MW.event, handler)
+  }
+}
+safeExpose('msgwiper', msgwiper)
 
 // ------------------------------------------- Discord Checker module bridge
 const checker: CkApi = {

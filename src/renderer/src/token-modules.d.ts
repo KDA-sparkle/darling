@@ -73,6 +73,7 @@ import type { IdcApi } from '@shared/idcollector'
 import type { GwApi } from '@shared/giveaway'
 import type { CrApi } from '@shared/cmdrunner'
 import type { ClibApi } from '@shared/cmdlib'
+import type { MwApi } from '@shared/msgwiper'
 import type { UpApi } from '@shared/updater'
 
 declare global {
@@ -152,6 +153,7 @@ declare global {
     giveaway: GwApi
     cmdrunner: CrApi
     cmdlib: ClibApi
+    msgwiper: MwApi
     updater: UpApi
   }
 }
