@@ -3,6 +3,13 @@ import { Client } from 'discord.js-selfbot-v13'
 
 const CONNECT_TIMEOUT_MS = 75000
 
+/** ids of a real Discord message, for a clickable link in the app (null in DMs for guildId). */
+function msgRef(m) {
+  if (!m || !m.id) return {}
+  const channelId = m.channelId || (m.channel && m.channel.id) || null
+  return { guildId: m.guild ? String(m.guild.id) : m.guildId ? String(m.guildId) : null, channelId: channelId ? String(channelId) : null, messageId: String(m.id) }
+}
+
 /**
  * Keeps ONE selfbot account connected. Discord.js caches messages; when a cached
  * message that pinged you (or a DM) is deleted, it posts an alert to a webhook.
@@ -23,8 +30,9 @@ class GhostPingDriver extends EventEmitter {
     this._onDelete = null
   }
 
-  log(level, text) {
-    this.emit('log', { level, text, at: Date.now() })
+  /** `ref` = optional message ids (see msgRef) so the app can link to the message. */
+  log(level, text, ref) {
+    this.emit('log', { level, text, at: Date.now(), ...(ref || {}) })
   }
 
   isOnline() {
@@ -119,7 +127,7 @@ class GhostPingDriver extends EventEmitter {
     const r = await this.postWebhook({ username: 'Ghost Ping Logger', embeds: [this.buildEmbed(reason, message)] })
     if (r.ok) {
       this.emit('count')
-      this.log('ok', `${reason} : ${message.author.tag || message.author.id}`)
+      this.log('ok', `${reason} : ${message.author.tag || message.author.id}`, msgRef(message))
     } else {
       this.log('error', `webhook : ${r.error}`)
     }

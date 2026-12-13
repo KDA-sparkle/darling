@@ -3,6 +3,13 @@ import { Client } from 'discord.js-selfbot-v13'
 
 const CONNECT_TIMEOUT_MS = 75000
 
+/** ids of a real Discord message, for a clickable link in the app (null in DMs for guildId). */
+function msgRef(m) {
+  if (!m || !m.id) return {}
+  const channelId = m.channelId || (m.channel && m.channel.id) || null
+  return { guildId: m.guild ? String(m.guild.id) : m.guildId ? String(m.guildId) : null, channelId: channelId ? String(channelId) : null, messageId: String(m.id) }
+}
+
 /**
  * Keeps ONE selfbot account connected and mirrors incoming DMs (plus deleted /
  * edited ones) to a Discord webhook. Emits 'status', 'log', 'count'.
@@ -17,8 +24,9 @@ class DmLoggerDriver extends EventEmitter {
     this._onUpdate = null
   }
 
-  log(level, text) {
-    this.emit('log', { level, text, at: Date.now() })
+  /** `ref` = optional message ids (see msgRef) so the app can link to the message. */
+  log(level, text, ref) {
+    this.emit('log', { level, text, at: Date.now(), ...(ref || {}) })
   }
 
   isOnline() {
@@ -71,14 +79,14 @@ class DmLoggerDriver extends EventEmitter {
     return embed
   }
 
-  async send(title, color, author, content, when, username) {
+  async send(title, color, author, content, when, username, message) {
     const r = await this.postWebhook({
       username: username || 'DM Logger',
       embeds: [this.buildEmbed(title, color, author, content, when)]
     })
     if (r.ok) {
       this.emit('count')
-      this.log('ok', `${title} : ${author.tag || author.id}`)
+      this.log('ok', `${title} : ${author.tag || author.id}`, msgRef(message))
     } else {
       this.log('error', `webhook : ${r.error}`)
     }
@@ -99,7 +107,7 @@ class DmLoggerDriver extends EventEmitter {
         if (!this.isDm(message)) return
         if (!this.config.logReceived) return
         if (!this.config.logSelf && message.author && message.author.id === me) return
-        await this.send('DM reçu', 0x5865f2, message.author, message.content || '', Date.parse(message.createdAt) || Date.now())
+        await this.send('DM reçu', 0x5865f2, message.author, message.content || '', Date.parse(message.createdAt) || Date.now(), undefined, message)
       } catch {
         /* noop */
       }
@@ -110,7 +118,7 @@ class DmLoggerDriver extends EventEmitter {
         if (!this.config.logDeleted) return
         if (!message.author) return
         if (!this.config.logSelf && message.author.id === me) return
-        await this.send('DM supprimé', 0xef4444, message.author, message.content || '*Non mis en cache*', Date.now())
+        await this.send('DM supprimé', 0xef4444, message.author, message.content || '*Non mis en cache*', Date.now(), undefined, message)
       } catch {
         /* noop */
       }
@@ -123,7 +131,7 @@ class DmLoggerDriver extends EventEmitter {
         if (!this.config.logSelf && after.author.id === me) return
         if (before && before.content === after.content) return
         const txt = `**Avant** : ${(before && before.content) || '*vide*'}\n**Après** : ${after.content || '*vide*'}`
-        await this.send('DM édité', 0xf59e0b, after.author, txt, Date.now())
+        await this.send('DM édité', 0xf59e0b, after.author, txt, Date.now(), undefined, after)
       } catch {
         /* noop */
       }

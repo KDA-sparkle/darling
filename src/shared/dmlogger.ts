@@ -4,9 +4,12 @@
 // Drives a Discord *user* token through discord.js-selfbot-v13 (ToS, ban risk)
 // → needsToken:true. The webhook URL is posted to from the main process only.
 
+import type { MsgRef } from './msgLink'
+
 export type DlLink = 'offline' | 'connecting' | 'online' | 'error'
 
-export interface DlLog {
+/** A log line; the optional ids (MsgRef) point at the logged message, for a clickable link. */
+export interface DlLog extends MsgRef {
   text: string
   at: number
   level: string

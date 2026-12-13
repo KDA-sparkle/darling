@@ -79,7 +79,7 @@ export function setupDmLogger(getWindow: () => BrowserWindow | null): () => void
   }
 
   driver.on('log', (l) => {
-    logs = [{ level: l.level, text: l.text, at: l.at }, ...logs].slice(0, MAX_LOGS)
+    logs = [{ ...l }, ...logs].slice(0, MAX_LOGS) // keeps the message link ids sent by the driver
     push()
   })
   driver.on('count', () => {

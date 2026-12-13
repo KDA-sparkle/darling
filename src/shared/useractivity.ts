@@ -4,6 +4,8 @@
 // a webhook. Drives a Discord *user* token through discord.js-selfbot-v13 (ToS,
 // ban risk) → needsToken:true. Surveillance of other people.
 
+import type { MsgRef } from './msgLink'
+
 export type UatLink = 'offline' | 'connecting' | 'online' | 'error'
 
 export interface UatLog {
@@ -31,7 +33,8 @@ export interface UatConfig {
 
 export type UatKind = 'message' | 'edit' | 'delete' | 'reaction' | 'voice'
 
-export interface UatEvent {
+/** Message/edit/delete/reaction kinds carry the link ids; voice has none. */
+export interface UatEvent extends MsgRef {
   id: string
   userId: string
   userName: string

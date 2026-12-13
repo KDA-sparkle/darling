@@ -4,6 +4,7 @@ import { Power, RefreshCw, Rss, Send, Trash2 } from 'lucide-react'
 import { useApp } from '../lib/store'
 import { cx } from '../lib/format'
 import { Card, SectionTitle, Field, Row, Toggle, ConsoleBox, EmptyState } from '../components/ui'
+import { MsgLink } from '../components/MsgLink'
 import type { SavKind, SavState } from '@shared/serveractivity'
 
 const EMPTY: SavState = {
@@ -193,6 +194,9 @@ export function ServerActivityPage(): ReactNode {
                       <div className="truncate text-[13px] font-medium text-ink">{ev.actor}</div>
                       <div className="truncate text-[11.5px] text-muted">{ev.detail}</div>
                     </div>
+                    {ev.messageId ? (
+                      <MsgLink guildId={ev.guildId} channelId={ev.channelId} messageId={ev.messageId} className="shrink-0 text-[11px]" />
+                    ) : null}
                     <span className="shrink-0 text-[11px] text-faint">{new Date(ev.at).toLocaleTimeString()}</span>
                   </div>
                 ))}

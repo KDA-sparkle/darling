@@ -3,6 +3,13 @@ import { Client } from 'discord.js-selfbot-v13'
 
 const CONNECT_TIMEOUT_MS = 75000
 
+/** ids of a real Discord message, for a clickable link in the app (null in DMs for guildId). */
+function msgRef(m) {
+  if (!m || !m.id) return {}
+  const channelId = m.channelId || (m.channel && m.channel.id) || null
+  return { guildId: m.guild ? String(m.guild.id) : m.guildId ? String(m.guildId) : null, channelId: channelId ? String(channelId) : null, messageId: String(m.id) }
+}
+
 /**
  * Keeps ONE selfbot account connected and mirrors deleted / edited / bulk-deleted
  * messages from monitored servers (and optionally DMs) to a webhook.
@@ -19,8 +26,9 @@ class MsgLoggerDriver extends EventEmitter {
     this._onBulk = null
   }
 
-  log(level, text) {
-    this.emit('log', { level, text, at: Date.now() })
+  /** `ref` = optional message ids (see msgRef) so the app can link to the message. */
+  log(level, text, ref) {
+    this.emit('log', { level, text, at: Date.now(), ...(ref || {}) })
   }
 
   isOnline() {
@@ -105,7 +113,7 @@ class MsgLoggerDriver extends EventEmitter {
     const r = await this.postWebhook({ username: 'Server Message Logger', embeds: [embed] })
     if (r.ok) {
       this.emit('count')
-      this.log('ok', `${title} : ${(author && (author.tag || author.id)) || '?'}`)
+      this.log('ok', `${title} : ${(author && (author.tag || author.id)) || '?'}`, msgRef(message))
     } else {
       this.log('error', `webhook : ${r.error}`)
     }

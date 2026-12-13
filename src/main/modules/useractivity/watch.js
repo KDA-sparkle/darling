@@ -4,6 +4,13 @@ import { Client } from 'discord.js-selfbot-v13'
 const CONNECT_TIMEOUT_MS = 75000
 const KIND_COLOR = { message: 0x5865f2, edit: 0xfaa61a, delete: 0xf04747, reaction: 0xeb459e, voice: 0x43b581 }
 
+/** ids of a real Discord message, for a clickable link in the app (null in DMs for guildId). */
+function msgRef(m) {
+  if (!m || !m.id) return {}
+  const channelId = m.channelId || (m.channel && m.channel.id) || null
+  return { guildId: m.guild ? String(m.guild.id) : m.guildId ? String(m.guildId) : null, channelId: channelId ? String(channelId) : null, messageId: String(m.id) }
+}
+
 /**
  * Keeps ONE selfbot account connected and logs activity of chosen users across
  * shared servers. Emits 'status','log','activity'.
@@ -65,7 +72,7 @@ class UserActivityDriver extends EventEmitter {
     return guildId && this.config.excludeServers.includes(String(guildId))
   }
 
-  async report(kind, user, detail, guild) {
+  async report(kind, user, detail, guild, message) {
     const info = {
       id: `${user && user.id ? user.id : '?'}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       userId: String(user && user.id ? user.id : '?'),
@@ -73,7 +80,8 @@ class UserActivityDriver extends EventEmitter {
       kind,
       detail: String(detail || '').slice(0, 300),
       guildName: (guild && guild.name) || 'DM',
-      at: Date.now()
+      at: Date.now(),
+      ...msgRef(message)
     }
     this.emit('activity', info)
     this.log('ok', `${info.userName} · ${kind} · ${info.guildName}`)
@@ -104,7 +112,7 @@ class UserActivityDriver extends EventEmitter {
         if (!m || !m.author || !this.isTarget(m.author.id)) return
         if (this.guildExcluded(m.guild && m.guild.id)) return
         if (!this.config.trackMessages) return
-        this.report('message', m.author, m.content || '(pièce jointe)', m.guild)
+        this.report('message', m.author, m.content || '(pièce jointe)', m.guild, m)
       } catch {
         /* noop */
       }
@@ -115,7 +123,7 @@ class UserActivityDriver extends EventEmitter {
         if (!m || !m.author || !this.isTarget(m.author.id)) return
         if (this.guildExcluded(m.guild && m.guild.id)) return
         if (!this.config.trackEdits) return
-        this.report('edit', m.author, `${(oldM && oldM.content) || ''} → ${(newM && newM.content) || ''}`, m.guild)
+        this.report('edit', m.author, `${(oldM && oldM.content) || ''} → ${(newM && newM.content) || ''}`, m.guild, m)
       } catch {
         /* noop */
       }
@@ -125,7 +133,7 @@ class UserActivityDriver extends EventEmitter {
         if (!m || !m.author || !this.isTarget(m.author.id)) return
         if (this.guildExcluded(m.guild && m.guild.id)) return
         if (!this.config.trackDeletes) return
-        this.report('delete', m.author, m.content || '(vide)', m.guild)
+        this.report('delete', m.author, m.content || '(vide)', m.guild, m)
       } catch {
         /* noop */
       }
@@ -137,7 +145,7 @@ class UserActivityDriver extends EventEmitter {
         if (this.guildExcluded(g && g.id)) return
         if (!this.config.trackReactions) return
         const emoji = reaction && reaction.emoji ? reaction.emoji.name || reaction.emoji.id : '?'
-        this.report('reaction', user, `réaction ${emoji}`, g)
+        this.report('reaction', user, `réaction ${emoji}`, g, reaction && reaction.message)
       } catch {
         /* noop */
       }

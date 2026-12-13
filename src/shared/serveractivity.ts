@@ -3,6 +3,8 @@
 // roles), optionally to a webhook. Drives a Discord *user* token through
 // discord.js-selfbot-v13 (ToS, ban risk) → needsToken:true.
 
+import type { MsgRef } from './msgLink'
+
 export type SavLink = 'offline' | 'connecting' | 'online' | 'error'
 
 export interface SavLog {
@@ -35,7 +37,8 @@ export interface SavConfig {
 
 export type SavKind = 'join' | 'leave' | 'ban' | 'message' | 'edit' | 'delete' | 'channel' | 'role'
 
-export interface SavEvent {
+/** Message kinds (message/edit/delete) carry the link ids; the others have none. */
+export interface SavEvent extends MsgRef {
   id: string
   kind: SavKind
   actor: string

@@ -4,6 +4,7 @@ import { Ghost, Power, Send, Trash2 } from 'lucide-react'
 import { useApp } from '../lib/store'
 import { cx } from '../lib/format'
 import { Card, SectionTitle, Field, ConsoleBox, EmptyState, Row, Toggle } from '../components/ui'
+import { MsgLink } from '../components/MsgLink'
 import type { GpState } from '@shared/ghostping'
 
 const EMPTY: GpState = {
@@ -161,6 +162,12 @@ export function GhostPingPage(): ReactNode {
                 <div key={i} className={cx(l.level === 'error' && 'text-rose-400', l.level === 'warn' && 'text-amber-400', l.level === 'love' && 'text-accent')}>
                   <span className="text-faint">{new Date(l.at).toLocaleTimeString()} </span>
                   {l.text}
+                  {l.messageId ? (
+                    <>
+                      {' '}
+                      <MsgLink guildId={l.guildId} channelId={l.channelId} messageId={l.messageId} className="text-[11px]" />
+                    </>
+                  ) : null}
                 </div>
               ))
             )}

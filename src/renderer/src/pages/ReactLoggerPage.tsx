@@ -4,6 +4,7 @@ import { Plus, Power, Send, SmilePlus, Trash2, X } from 'lucide-react'
 import { useApp } from '../lib/store'
 import { cx } from '../lib/format'
 import { Card, SectionTitle, Field, Row, Toggle, Segmented, ConsoleBox, EmptyState } from '../components/ui'
+import { MsgLink } from '../components/MsgLink'
 import type { RlMode, RlState } from '@shared/reactlogger'
 
 const EMPTY: RlState = {
@@ -194,6 +195,9 @@ export function ReactLoggerPage(): ReactNode {
                         #{ev.channelName} · {ev.guildName}
                       </div>
                     </div>
+                    {ev.messageId ? (
+                      <MsgLink guildId={ev.guildId} channelId={ev.channelId} messageId={ev.messageId} className="shrink-0 text-[11px]" />
+                    ) : null}
                     <span className="shrink-0 text-[11px] text-faint">{new Date(ev.at).toLocaleTimeString()}</span>
                   </div>
                 ))}

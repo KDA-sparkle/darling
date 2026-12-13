@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.13.0',
+    date: '2026-12-13',
+    items: [
+      { kind: 'feat', fr: 'Liens de message cliquables dans 6 autres modules : Journal des réactions, Activité du serveur, Suivi d’activité (utilisateur), Server Message Logger, DM Logger et Ghost Ping Logger. Un clic sur « Ouvrir le message » dans le flux ou le journal t’emmène au message dans Discord (pour un message supprimé, à l’endroit où il était dans le salon). Les événements sans message précis (vocal, arrivées, rôles, statuts) n’ont pas de lien.', en: 'Clickable message links in 6 more modules: Reaction Logger, Server Activity Viewer, User Activity Tracker, Server Message Logger, DM Logger and Ghost Ping Logger. Clicking "Open message" in the feed or log takes you to the message in Discord (for a deleted message, to where it was in the channel). Events with no specific message (voice, joins, roles, statuses) have no link.' }
+    ]
+  },
+  {
     version: '1.12.0',
     date: '2026-12-13',
     items: [

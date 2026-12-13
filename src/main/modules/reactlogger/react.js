@@ -3,6 +3,13 @@ import { Client } from 'discord.js-selfbot-v13'
 
 const CONNECT_TIMEOUT_MS = 75000
 
+/** ids of a real Discord message, for a clickable link in the app (null in DMs for guildId). */
+function msgRef(m) {
+  if (!m || !m.id) return {}
+  const channelId = m.channelId || (m.channel && m.channel.id) || null
+  return { guildId: m.guild ? String(m.guild.id) : m.guildId ? String(m.guildId) : null, channelId: channelId ? String(channelId) : null, messageId: String(m.id) }
+}
+
 /**
  * Keeps ONE selfbot account connected and logs reactions (add / remove) either
  * everywhere or only in chosen channels. Emits 'status','log','reaction'.
@@ -64,7 +71,8 @@ class ReactionLoggerDriver extends EventEmitter {
       channelName: (channel && channel.name) || 'DM',
       guildName: (guild && guild.name) || 'DM',
       removed: !!removed,
-      at: Date.now()
+      at: Date.now(),
+      ...msgRef(msg)
     }
     this.emit('reaction', info)
     this.log('ok', `${info.userName} ${removed ? 'a retiré' : 'a ajouté'} ${info.emoji} dans #${info.channelName}`)

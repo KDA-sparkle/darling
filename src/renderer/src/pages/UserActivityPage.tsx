@@ -4,6 +4,7 @@ import { Footprints, Plus, Power, Send, Trash2, X } from 'lucide-react'
 import { useApp } from '../lib/store'
 import { cx } from '../lib/format'
 import { Card, SectionTitle, Field, Row, Toggle, ConsoleBox, EmptyState } from '../components/ui'
+import { MsgLink } from '../components/MsgLink'
 import type { UatKind, UatState } from '@shared/useractivity'
 
 const EMPTY: UatState = {
@@ -228,6 +229,9 @@ export function UserActivityPage(): ReactNode {
                         {ev.detail} · {ev.guildName}
                       </div>
                     </div>
+                    {ev.messageId ? (
+                      <MsgLink guildId={ev.guildId} channelId={ev.channelId} messageId={ev.messageId} className="shrink-0 text-[11px]" />
+                    ) : null}
                     <span className="shrink-0 text-[11px] text-faint">{new Date(ev.at).toLocaleTimeString()}</span>
                   </div>
                 ))}

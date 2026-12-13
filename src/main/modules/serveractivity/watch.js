@@ -13,6 +13,13 @@ const KIND_COLOR = {
   role: 0xeb459e
 }
 
+/** ids of a real Discord message, for a clickable link in the app (null in DMs for guildId). */
+function msgRef(m) {
+  if (!m || !m.id) return {}
+  const channelId = m.channelId || (m.channel && m.channel.id) || null
+  return { guildId: m.guild ? String(m.guild.id) : m.guildId ? String(m.guildId) : null, channelId: channelId ? String(channelId) : null, messageId: String(m.id) }
+}
+
 /**
  * Keeps ONE selfbot account connected and streams live events of a chosen server.
  * Emits 'status','log','guilds','activity'.
@@ -81,13 +88,14 @@ class ServerActivityDriver extends EventEmitter {
     return guildId && String(guildId) === String(this.config.serverId)
   }
 
-  async report(kind, actor, detail) {
+  async report(kind, actor, detail, message) {
     const info = {
       id: `${kind}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       kind,
       actor: String(actor || '?'),
       detail: String(detail || '').slice(0, 300),
-      at: Date.now()
+      at: Date.now(),
+      ...msgRef(message)
     }
     this.emit('activity', info)
     this.log('ok', `${kind} · ${info.actor} · ${info.detail}`)
@@ -138,7 +146,7 @@ class ServerActivityDriver extends EventEmitter {
     h.msg = (m) => {
       try {
         if (!this.config.trackMessages || !m || !m.author || !this.inScope(m.guild && m.guild.id)) return
-        this.report('message', name(m.author), `#${(m.channel && m.channel.name) || '?'} : ${m.content || '(pièce jointe)'}`)
+        this.report('message', name(m.author), `#${(m.channel && m.channel.name) || '?'} : ${m.content || '(pièce jointe)'}`, m)
       } catch {
         /* noop */
       }
@@ -147,7 +155,7 @@ class ServerActivityDriver extends EventEmitter {
       try {
         const m = newM || oldM
         if (!this.config.trackMessages || !m || !m.author || !this.inScope(m.guild && m.guild.id)) return
-        this.report('edit', name(m.author), `a modifié dans #${(m.channel && m.channel.name) || '?'}`)
+        this.report('edit', name(m.author), `a modifié dans #${(m.channel && m.channel.name) || '?'}`, m)
       } catch {
         /* noop */
       }
@@ -155,7 +163,7 @@ class ServerActivityDriver extends EventEmitter {
     h.del = (m) => {
       try {
         if (!this.config.trackMessages || !m || !this.inScope(m.guild && m.guild.id)) return
-        this.report('delete', name(m.author), `message supprimé dans #${(m.channel && m.channel.name) || '?'}`)
+        this.report('delete', name(m.author), `message supprimé dans #${(m.channel && m.channel.name) || '?'}`, m)
       } catch {
         /* noop */
       }

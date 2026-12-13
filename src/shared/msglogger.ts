@@ -5,9 +5,12 @@
 // Drives a Discord *user* token through discord.js-selfbot-v13 (ToS, ban risk)
 // → needsToken:true. Server-side counterpart of the DM Logger.
 
+import type { MsgRef } from './msgLink'
+
 export type MlLink = 'offline' | 'connecting' | 'online' | 'error'
 
-export interface MlLog {
+/** A log line; the optional ids (MsgRef) point at the logged message, for a clickable link. */
+export interface MlLog extends MsgRef {
   text: string
   at: number
   level: string

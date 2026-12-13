@@ -3,6 +3,8 @@
 // set of channels, optionally to a webhook. Drives a Discord *user* token through
 // discord.js-selfbot-v13 (ToS, ban risk) → needsToken:true.
 
+import type { MsgRef } from './msgLink'
+
 export type RlLink = 'offline' | 'connecting' | 'online' | 'error'
 
 export type RlMode = 'all' | 'monitored'
@@ -26,7 +28,8 @@ export interface RlConfig {
   logRemove: boolean
 }
 
-export interface RlEvent {
+/** A reaction, on a real message: the link ids come from MsgRef. */
+export interface RlEvent extends MsgRef {
   id: string
   userName: string
   emoji: string
