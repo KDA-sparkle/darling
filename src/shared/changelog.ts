@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '0.92.0',
+    date: '2026-12-13',
+    items: [
+      { kind: 'feat', fr: 'Nouveau module Garde des sessions : surveille les connexions actives de ton compte et repère les sessions inconnues. Mode alerte seule (dry-run) ou déconnexion auto, liste de confiance par appareil, auto-confiance des sessions existantes au premier lancement, historique. Si Discord demande la 2FA pour déconnecter, tu entres un code à usage unique (aucun secret 2FA stocké, par sécurité).', en: 'New Session Guard module: watches your account’s active logins and spots unrecognized sessions. Alert-only (dry-run) or auto-logout, a per-device trusted list, auto-trust of existing sessions on first run, and history. If Discord asks for 2FA to log a session out, you enter a one-shot code (no 2FA secret is stored, on purpose).' }
+    ]
+  },
+  {
     version: '0.91.0',
     date: '2026-12-13',
     items: [

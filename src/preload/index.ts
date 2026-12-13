@@ -67,6 +67,7 @@ import { ARP, type ArpApi, type ArpState } from '@shared/autoresponder'
 import { DP, type DpApi, type DpState } from '@shared/dmpurge'
 import { PS, type PsApi, type PsState } from '@shared/privacysweep'
 import { TR, type TrApi, type TrState } from '@shared/ticketreply'
+import { SG, type SgApi, type SgState } from '@shared/sessionguard'
 import { UP, type UpApi, type UpState } from '@shared/updater'
 import type { Api as TrackerApi, InvokeChannel, PushChannel } from '@tracker-shared/ipc'
 
@@ -1220,6 +1221,29 @@ const ticketreply: TrApi = {
   }
 }
 safeExpose('ticketreply', ticketreply)
+
+const sessionguard: SgApi = {
+  getState: () => ipcRenderer.invoke(SG.getState),
+  setAccount: (id) => ipcRenderer.invoke(SG.setAccount, id),
+  connect: () => ipcRenderer.invoke(SG.connect),
+  disconnect: () => ipcRenderer.invoke(SG.disconnect),
+  setEnabled: (on) => ipcRenderer.invoke(SG.setEnabled, on),
+  setConfig: (patch) => ipcRenderer.invoke(SG.setConfig, patch),
+  listSessions: () => ipcRenderer.invoke(SG.listSessions),
+  trust: (hash) => ipcRenderer.invoke(SG.trust, hash),
+  untrust: (hash) => ipcRenderer.invoke(SG.untrust, hash),
+  trustAll: () => ipcRenderer.invoke(SG.trustAll),
+  untrustAll: () => ipcRenderer.invoke(SG.untrustAll),
+  submitMfa: (code) => ipcRenderer.invoke(SG.submitMfa, code),
+  clearHistory: () => ipcRenderer.invoke(SG.clearHistory),
+  clearLog: () => ipcRenderer.invoke(SG.clearLog),
+  onEvent: (cb) => {
+    const handler = (_e: IpcRendererEvent, s: SgState): void => cb(s)
+    ipcRenderer.on(SG.event, handler)
+    return () => ipcRenderer.removeListener(SG.event, handler)
+  }
+}
+safeExpose('sessionguard', sessionguard)
 
 // ------------------------------------------- Discord Checker module bridge
 const checker: CkApi = {

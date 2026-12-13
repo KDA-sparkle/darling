@@ -72,6 +72,7 @@ export type ModuleId =
   | 'dmpurge'
   | 'privacysweep'
   | 'ticketreply'
+  | 'sessionguard'
   | 'selfbot'
   | 'bothub'
 
@@ -771,6 +772,16 @@ export const MODULES: ModuleMeta[] = [
     group: 'automation',
     needsToken: true,
     origin: 'Ticket Replier',
+    status: 'ready'
+  },
+  {
+    id: 'sessionguard',
+    nameKey: 'mod.sessionguard.name',
+    descKey: 'mod.sessionguard.desc',
+    icon: 'ShieldCheck',
+    group: 'tools',
+    needsToken: true,
+    origin: 'Session Guard',
     status: 'ready'
   },
   {

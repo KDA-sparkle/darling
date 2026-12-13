@@ -63,6 +63,7 @@ import type { ArpApi } from '@shared/autoresponder'
 import type { DpApi } from '@shared/dmpurge'
 import type { PsApi } from '@shared/privacysweep'
 import type { TrApi } from '@shared/ticketreply'
+import type { SgApi } from '@shared/sessionguard'
 import type { UpApi } from '@shared/updater'
 
 declare global {
@@ -132,6 +133,7 @@ declare global {
     dmpurge: DpApi
     privacysweep: PsApi
     ticketreply: TrApi
+    sessionguard: SgApi
     updater: UpApi
   }
 }
