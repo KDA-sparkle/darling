@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '0.95.0',
+    date: '2026-12-13',
+    items: [
+      { kind: 'feat', fr: 'Nouveau module Farm UwU : lance les commandes OwO (hunt, battle, daily, sell) à intervalles aléatoires et réglables dans un salon choisi. Détection de captcha intégrée : le farm se met en pause et te prévient, puis reprend tout seul une fois le captcha résolu (reprise manuelle possible). Compteurs en direct.', en: 'New UwU Farm module: runs OwO commands (hunt, battle, daily, sell) on randomized, tunable timers in a chosen channel. Built-in captcha detection: the farm pauses and alerts you, then auto-resumes once the captcha is solved (manual resume too). Live counters.' }
+    ]
+  },
+  {
     version: '0.94.0',
     date: '2026-12-13',
     items: [

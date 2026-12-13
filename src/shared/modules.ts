@@ -75,6 +75,7 @@ export type ModuleId =
   | 'sessionguard'
   | 'valorant'
   | 'steamkey'
+  | 'uwufarm'
   | 'selfbot'
   | 'bothub'
 
@@ -804,6 +805,16 @@ export const MODULES: ModuleMeta[] = [
     group: 'tools',
     needsToken: true,
     origin: 'Steam Key Redeemer',
+    status: 'ready'
+  },
+  {
+    id: 'uwufarm',
+    nameKey: 'mod.uwufarm.name',
+    descKey: 'mod.uwufarm.desc',
+    icon: 'Sparkles',
+    group: 'automation',
+    needsToken: true,
+    origin: 'UwU Farm',
     status: 'ready'
   },
   {

@@ -70,6 +70,7 @@ import { TR, type TrApi, type TrState } from '@shared/ticketreply'
 import { SG, type SgApi, type SgState } from '@shared/sessionguard'
 import { VL, type VlApi } from '@shared/valorant'
 import { SKR, type SkrApi, type SkrState } from '@shared/steamkey'
+import { UW, type UwApi, type UwState } from '@shared/uwufarm'
 import { UP, type UpApi, type UpState } from '@shared/updater'
 import type { Api as TrackerApi, InvokeChannel, PushChannel } from '@tracker-shared/ipc'
 
@@ -1270,6 +1271,23 @@ const steamkey: SkrApi = {
   }
 }
 safeExpose('steamkey', steamkey)
+
+const uwufarm: UwApi = {
+  getState: () => ipcRenderer.invoke(UW.getState),
+  setAccount: (id) => ipcRenderer.invoke(UW.setAccount, id),
+  connect: () => ipcRenderer.invoke(UW.connect),
+  disconnect: () => ipcRenderer.invoke(UW.disconnect),
+  setEnabled: (on) => ipcRenderer.invoke(UW.setEnabled, on),
+  setConfig: (patch) => ipcRenderer.invoke(UW.setConfig, patch),
+  resume: () => ipcRenderer.invoke(UW.resume),
+  clearLog: () => ipcRenderer.invoke(UW.clearLog),
+  onEvent: (cb) => {
+    const handler = (_e: IpcRendererEvent, s: UwState): void => cb(s)
+    ipcRenderer.on(UW.event, handler)
+    return () => ipcRenderer.removeListener(UW.event, handler)
+  }
+}
+safeExpose('uwufarm', uwufarm)
 
 // ------------------------------------------- Discord Checker module bridge
 const checker: CkApi = {
