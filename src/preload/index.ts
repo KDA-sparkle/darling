@@ -63,6 +63,7 @@ import { TYP, type TypApi, type TypState } from '@shared/typingsim'
 import { RN, type RnApi, type RnState } from '@shared/randomnick'
 import { AD, type AdApi, type AdState } from '@shared/autodelete'
 import { PA, type PaApi, type PaState } from '@shared/pingread'
+import { ARP, type ArpApi, type ArpState } from '@shared/autoresponder'
 import { UP, type UpApi, type UpState } from '@shared/updater'
 import type { Api as TrackerApi, InvokeChannel, PushChannel } from '@tracker-shared/ipc'
 
@@ -1143,6 +1144,26 @@ const pingread: PaApi = {
   }
 }
 safeExpose('pingread', pingread)
+
+const autoresponder: ArpApi = {
+  getState: () => ipcRenderer.invoke(ARP.getState),
+  setAccount: (id) => ipcRenderer.invoke(ARP.setAccount, id),
+  connect: () => ipcRenderer.invoke(ARP.connect),
+  disconnect: () => ipcRenderer.invoke(ARP.disconnect),
+  setEnabled: (on) => ipcRenderer.invoke(ARP.setEnabled, on),
+  setGlobals: (patch) => ipcRenderer.invoke(ARP.setGlobals, patch),
+  saveRule: (rule) => ipcRenderer.invoke(ARP.saveRule, rule),
+  deleteRule: (id) => ipcRenderer.invoke(ARP.deleteRule, id),
+  toggleRule: (id) => ipcRenderer.invoke(ARP.toggleRule, id),
+  clearStats: () => ipcRenderer.invoke(ARP.clearStats),
+  clearLog: () => ipcRenderer.invoke(ARP.clearLog),
+  onEvent: (cb) => {
+    const handler = (_e: IpcRendererEvent, s: ArpState): void => cb(s)
+    ipcRenderer.on(ARP.event, handler)
+    return () => ipcRenderer.removeListener(ARP.event, handler)
+  }
+}
+safeExpose('autoresponder', autoresponder)
 
 // ------------------------------------------- Discord Checker module bridge
 const checker: CkApi = {

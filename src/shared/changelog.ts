@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '0.89.0',
+    date: '2026-12-13',
+    items: [
+      { kind: 'feat', fr: 'Nouveau module Réponse auto : réponds tout seul aux messages selon des règles. Correspondance par mot-clé, exact, commence/finit par, regex, tous les mots ou au moins un ; rotation de réponses avec variables ({user}, {choose:a|b}, {random:1-10}...), cooldowns global / par règle / par personne, simulation de frappe, filtres de portée (serveur, salon, MP) et réactions emoji.', en: 'New Auto Responder module: auto-reply to messages by rule. Keyword, exact, starts/ends with, regex, all-of or any-of matching; response rotation with variables ({user}, {choose:a|b}, {random:1-10}...), global / per-rule / per-user cooldowns, typing simulation, scope filters (server, channel, DMs) and emoji reactions.' }
+    ]
+  },
+  {
     version: '0.88.0',
     date: '2026-12-13',
     items: [

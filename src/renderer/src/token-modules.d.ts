@@ -59,6 +59,7 @@ import type { TypApi } from '@shared/typingsim'
 import type { RnApi } from '@shared/randomnick'
 import type { AdApi } from '@shared/autodelete'
 import type { PaApi } from '@shared/pingread'
+import type { ArpApi } from '@shared/autoresponder'
 import type { UpApi } from '@shared/updater'
 
 declare global {
@@ -124,6 +125,7 @@ declare global {
     randomnick: RnApi
     autodelete: AdApi
     pingread: PaApi
+    autoresponder: ArpApi
     updater: UpApi
   }
 }

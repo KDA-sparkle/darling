@@ -68,6 +68,7 @@ export type ModuleId =
   | 'randomnick'
   | 'autodelete'
   | 'pingread'
+  | 'autoresponder'
   | 'selfbot'
   | 'bothub'
 
@@ -727,6 +728,16 @@ export const MODULES: ModuleMeta[] = [
     group: 'automation',
     needsToken: true,
     origin: 'Ping Auto Read',
+    status: 'ready'
+  },
+  {
+    id: 'autoresponder',
+    nameKey: 'mod.autoresponder.name',
+    descKey: 'mod.autoresponder.desc',
+    icon: 'MessageSquare',
+    group: 'automation',
+    needsToken: true,
+    origin: 'Auto Responder',
     status: 'ready'
   },
   {
