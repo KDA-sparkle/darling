@@ -38,6 +38,7 @@ import {
   setEnabled as storeSetEnabled
 } from './store'
 import { beginPair, unpair } from './pairing'
+import { writeFixed } from './transport'
 
 // GUILDS | GUILD_MESSAGES | MESSAGE_CONTENT (the last is privileged; needed to read command content).
 const INTENTS = (1 << 0) | (1 << 9) | (1 << 15)
@@ -80,7 +81,6 @@ async function writeState(): Promise<void> {
   if (!p) return
   const msg: LinkMessage = { t: 'state', snapshot: buildSnapshot(), at: Date.now() }
   const env = seal(p.key, JSON.stringify(msg), { v: LINK_PROTOCOL_VERSION, from: 'host', seq: nextOutSeq() })
-  const { writeFixed } = await import('./transport')
   await writeFixed(p, p.stateMessageId, env).catch(() => {})
   lastEditAt = Date.now()
 }
@@ -110,7 +110,6 @@ async function writeAcks(): Promise<void> {
   if (!p) return
   const msg: LinkMessage = { t: 'acks', items: acks.slice(-LINK_ACK_KEEP), at: Date.now() }
   const env = seal(p.key, JSON.stringify(msg), { v: LINK_PROTOCOL_VERSION, from: 'host', seq: nextOutSeq() })
-  const { writeFixed } = await import('./transport')
   await writeFixed(p, p.ackMessageId, env).catch(() => {})
 }
 
