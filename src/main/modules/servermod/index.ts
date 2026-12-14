@@ -23,18 +23,29 @@ import {
   type SvmState
 } from '@shared/servermod'
 import type { BhLink } from '@shared/bots'
-import { botHub, type BotAuditEntry, type BotGuildInfo, type BotLink, type BotMemberAdd, type BotMessage } from '../../bots/hub'
+import {
+  botHub,
+  type BotAuditEntry,
+  type BotGuildInfo,
+  type BotLink,
+  type BotMemberAdd,
+  type BotMemberUpdate,
+  type BotMessage,
+  type BotMessageDelete,
+  type BotMessageUpdate,
+  type BotVoiceState
+} from '../../bots/hub'
 import { botRegistry } from '../../bots/registry'
 import { addBotValidated, listBots, revealBot, removeBot as vaultRemoveBot } from '../../bots/vault'
 import { moduleLog } from '../../logging'
 
 const DISCORD_API = 'https://discord.com/api/v10'
 
-// GUILDS | GUILD_MEMBERS | GUILD_MODERATION | GUILD_MESSAGES | MESSAGE_CONTENT.
-// GUILD_MODERATION (1<<2) carries GUILD_AUDIT_LOG_ENTRY_CREATE, the backbone of
-// the antiraid (it names who performed each server action). MESSAGE_CONTENT and
-// GUILD_MEMBERS are privileged and must be enabled in the Discord dev portal.
-const INTENTS = (1 << 0) | (1 << 1) | (1 << 2) | (1 << 9) | (1 << 15)
+// GUILDS | GUILD_MEMBERS | GUILD_MODERATION | GUILD_VOICE_STATES | GUILD_MESSAGES
+// | MESSAGE_CONTENT. GUILD_MODERATION (1<<2) carries GUILD_AUDIT_LOG_ENTRY_CREATE
+// (antiraid + modlog); GUILD_VOICE_STATES (1<<7) powers voicelog. MESSAGE_CONTENT
+// and GUILD_MEMBERS are privileged and must be enabled in the Discord dev portal.
+const INTENTS = (1 << 0) | (1 << 1) | (1 << 2) | (1 << 7) | (1 << 9) | (1 << 15)
 
 const PERM_ADMIN = 1n << 3n
 const SEND_MESSAGES = 1n << 11n
@@ -117,6 +128,10 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
   const msgTimes = new Map<string, number[]>()
   const strikeHits = new Map<string, number[]>() // timestamps, one per strike weight unit
   const lastPunish = new Map<string, number>() // highest punishment strike-threshold already applied
+  // log runtime state
+  const msgCache = new Map<string, { channelId: string; authorId: string; authorName: string; content: string }>() // messageId -> snapshot, for message log
+  const voicePrev = new Map<string, string | null>() // `${botId}:${userId}` -> current voice channel
+  const memberPrev = new Map<string, { roles: Set<string>; premium: boolean }>() // `${botId}:${guildId}:${userId}` baseline for role/boost diff
   let currentBotId: string | null = null
   let logs: SvmLog[] = []
 
@@ -497,6 +512,18 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
     if (!cfg.enabled) return
     const guildName = guildNameOf(botId, e.guildId)
 
+    // Modlog: report the moderation action (whoever did it), independent of antiraid.
+    if (cfg.modLogChannelId) {
+      const label = MODLOG_LABEL[e.actionType]
+      if (label) {
+        const parts: string[] = []
+        if (e.userId) parts.push(`**Par :** <@${e.userId}>`)
+        if (e.targetId) parts.push(`**Cible :** <@${e.targetId}> (\`${e.targetId}\`)`)
+        if (e.reason) parts.push(`**Raison :** ${e.reason}`)
+        await postEmbed(botId, cfg.modLogChannelId, label, parts.join('\n') || '—')
+      }
+    }
+
     // Blacklist-rank: a listed member must never gain roles.
     if (e.actionType === 25 && cfg.blrank !== 'off' && e.targetId && cfg.blrankIds.includes(e.targetId)) {
       await ensureGuildMeta(botId, e.guildId)
@@ -550,6 +577,114 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
     }
   }
 
+  // ---- logs -----------------------------------------------------------------
+  const EMBED_COLOR = 0x8b5cf6
+  const postEmbed = async (botId: string, channelId: string, title: string, desc: string, color = EMBED_COLOR): Promise<void> => {
+    try {
+      await rest(botId, `/channels/${channelId}/messages`, {
+        method: 'POST',
+        body: { embeds: [{ title: title.slice(0, 250), description: desc.slice(0, 4000), color, timestamp: new Date().toISOString() }], allowed_mentions: { parse: [] } }
+      })
+    } catch {
+      /* ignore */
+    }
+  }
+
+  // Human-readable label for the moderation actions a modlog reports.
+  const MODLOG_LABEL: Record<number, string> = {
+    20: '👢 Expulsion',
+    22: '🔨 Bannissement',
+    23: '♻️ Débannissement',
+    24: '✏️ Membre modifié',
+    25: '🎭 Rôles d’un membre modifiés',
+    10: '➕ Salon créé',
+    12: '➖ Salon supprimé',
+    30: '➕ Rôle créé',
+    32: '➖ Rôle supprimé',
+    40: '📨 Invitation créée',
+    72: '🗑️ Message supprimé (modération)',
+    73: '🧹 Messages supprimés en masse'
+  }
+
+  const cacheMsg = (m: BotMessage): void => {
+    msgCache.set(m.id, { channelId: m.channelId, authorId: m.authorId, authorName: m.authorName, content: m.content })
+    if (msgCache.size > 5000) {
+      const first = msgCache.keys().next().value
+      if (first) msgCache.delete(first)
+    }
+  }
+
+  const handleMessageDelete = async (botId: string, del: BotMessageDelete): Promise<void> => {
+    if (!del.guildId) return
+    const cfg = cfgOf(botId, del.guildId)
+    if (!cfg.enabled || !cfg.messageLogChannelId) return
+    if (cfg.noLogChannelIds.includes(del.channelId)) return
+    const cached = msgCache.get(del.id)
+    msgCache.delete(del.id)
+    const who = cached ? `<@${cached.authorId}>` : 'inconnu'
+    const body = cached?.content ? `>>> ${cached.content.slice(0, 1800)}` : '*(contenu non mis en cache)*'
+    await postEmbed(botId, cfg.messageLogChannelId, '🗑️ Message supprimé', `**Auteur :** ${who}\n**Salon :** <#${del.channelId}>\n${body}`, 0xf43f5e)
+  }
+
+  const handleMessageUpdate = async (botId: string, upd: BotMessageUpdate): Promise<void> => {
+    if (!upd.guildId || !upd.content) return
+    const cfg = cfgOf(botId, upd.guildId)
+    if (!cfg.enabled || !cfg.messageLogChannelId) return
+    if (cfg.noLogChannelIds.includes(upd.channelId)) return
+    const cached = msgCache.get(upd.id)
+    if (cached && cached.content === upd.content) return
+    const before = cached?.content ? cached.content.slice(0, 900) : '*(non mis en cache)*'
+    if (cached) cached.content = upd.content
+    const who = upd.authorId ? `<@${upd.authorId}>` : cached ? `<@${cached.authorId}>` : 'inconnu'
+    await postEmbed(botId, cfg.messageLogChannelId, '✏️ Message édité', `**Auteur :** ${who}\n**Salon :** <#${upd.channelId}>\n**Avant :** ${before}\n**Après :** ${upd.content.slice(0, 900)}`, 0xf59e0b)
+  }
+
+  const handleVoiceState = async (botId: string, vs: BotVoiceState): Promise<void> => {
+    if (!vs.guildId) return
+    const key = `${botId}:${vs.userId}`
+    const prev = voicePrev.get(key) ?? null
+    voicePrev.set(key, vs.channelId)
+    if (prev === vs.channelId) return
+    const cfg = cfgOf(botId, vs.guildId)
+    if (!cfg.enabled || !cfg.voiceLogChannelId) return
+    let text: string
+    if (!prev && vs.channelId) text = `🔊 <@${vs.userId}> a rejoint <#${vs.channelId}>`
+    else if (prev && !vs.channelId) text = `🔇 <@${vs.userId}> a quitté <#${prev}>`
+    else text = `↔️ <@${vs.userId}> est passé de <#${prev}> à <#${vs.channelId}>`
+    const touched = vs.channelId ?? prev
+    if (touched && cfg.noLogChannelIds.includes(touched)) return
+    await postEmbed(botId, cfg.voiceLogChannelId, 'Vocal', text, 0x38bdf8)
+  }
+
+  const handleMemberUpdate = async (botId: string, mu: BotMemberUpdate): Promise<void> => {
+    const cfg = cfgOf(botId, mu.guildId)
+    const key = `${botId}:${mu.guildId}:${mu.userId}`
+    const prev = memberPrev.get(key)
+    const nowRoles = new Set(mu.roles)
+    const nowPremium = !!mu.premiumSince
+    memberPrev.set(key, { roles: nowRoles, premium: nowPremium })
+    if (!cfg.enabled || !prev) return // first sighting only seeds the baseline
+
+    if (cfg.roleLogChannelId) {
+      const added = mu.roles.filter((r) => !prev.roles.has(r))
+      const removed = [...prev.roles].filter((r) => !nowRoles.has(r))
+      const roles = rolesByGuild.get(`${botId}:${mu.guildId}`)
+      const nameOf = (id: string): string => roles?.get(id)?.name ?? id
+      if (added.length) await postEmbed(botId, cfg.roleLogChannelId, '🎭 Rôle ajouté', `<@${mu.userId}> a reçu : ${added.map((r) => `\`${nameOf(r)}\``).join(', ')}`, 0x22c55e)
+      if (removed.length) await postEmbed(botId, cfg.roleLogChannelId, '🎭 Rôle retiré', `<@${mu.userId}> a perdu : ${removed.map((r) => `\`${nameOf(r)}\``).join(', ')}`, 0xf43f5e)
+    }
+
+    if (nowPremium !== prev.premium) {
+      const gn = guildNameOf(botId, mu.guildId) ?? 'le serveur'
+      if (nowPremium && cfg.boostLogChannelId) await postEmbed(botId, cfg.boostLogChannelId, '💜 Nouveau boost', `<@${mu.userId}> vient de booster ${gn} !`, 0xec4899)
+      if (!nowPremium && cfg.boostLogChannelId) await postEmbed(botId, cfg.boostLogChannelId, '💔 Boost perdu', `<@${mu.userId}> ne booste plus ${gn}.`, 0x94a3b8)
+      if (nowPremium && cfg.boostEmbed && cfg.boostLogChannelId) {
+        const txt = cfg.boostEmbedText.replace(/\{user\}/g, `<@${mu.userId}>`).replace(/\{guild\}/g, gn)
+        await postEmbed(botId, cfg.boostLogChannelId, '🎉 Merci du boost', txt, 0xec4899)
+      }
+    }
+  }
+
   // ---- command handling -----------------------------------------------------
   const HELP = [
     '**Modération** — préfixe configurable',
@@ -563,7 +698,8 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
     '**Automod** `antispam on/off | <n>/<sec>` · `antilink on/off | invite/all` · `antimassmention on/off | <n>` · `antibadword on/off` · `badword add/del/list` · `clear badwords`',
     '**Strikes** `strike [<spam/link/mention/badword> <n>]` · `punish` · `add punish <strikes> <mute/kick/ban> [durée]` · `del punish <n>` · `punish setup`',
     '**Antiraid** `secur [off/on/max]` · `antitoken on/off/lock | <n>/<durée>` · `creation limit <durée>` · `antiupdate/antichannel/antirole/antiwebhook/antiunban/antibot off/on/max` · `antiban/antieveryone/antideco off/on/max | <n>/<durée>` · `antirole danger/all`',
-    '**Antiraid** `blrank on/off/max | danger/all | add/del <membre>` · `punition <protection/all> <derank/kick/ban>` · `wl <membre>` · `unwl <membre>` · `clear wl` · `clear webhooks` · `raidlog on/off [salon]` · `raidping <rôles>`'
+    '**Antiraid** `blrank on/off/max | danger/all | add/del <membre>` · `punition <protection/all> <derank/kick/ban>` · `wl <membre>` · `unwl <membre>` · `clear wl` · `clear webhooks` · `raidlog on/off [salon]` · `raidping <rôles>`',
+    '**Logs** `modlog/messagelog/voicelog/rolelog/boostlog on/off [salon]` · `nolog add/del [salon]` · `autoconfiglog` · `boost embed on/off/test` · `set boostembed <texte>`'
   ].join('\n')
 
   const handleMessage = async (botId: string, m: BotMessage): Promise<void> => {
@@ -571,6 +707,7 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
     const guildId = m.guildId
     const cfg = cfgOf(botId, guildId)
     if (!cfg.enabled) return
+    if (cfg.messageLogChannelId) cacheMsg(m) // snapshot for delete/edit logging
     await runAutomod(botId, guildId, guildsByBot.get(botId)?.find((g) => g.id === guildId)?.name ?? null, cfg, m)
     // antiraid: rate-limited @everyone / @here abuse.
     if (cfg.raid.antieveryone !== 'off' && m.mentionEveryone) {
@@ -629,6 +766,12 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
       rest0 = rest0.slice(1)
     } else if (cmd === 'security') {
       cmd = 'secur'
+    } else if (cmd === 'boost' && rest0[0]?.toLowerCase() === 'embed') {
+      cmd = 'boostembed'
+      rest0 = rest0.slice(1)
+    } else if (cmd === 'set' && rest0[0]?.toLowerCase() === 'boostembed') {
+      cmd = 'setboostembed'
+      rest0 = rest0.slice(1)
     }
 
     const guildName = guildsByBot.get(botId)?.find((g) => g.id === guildId)?.name ?? null
@@ -1218,6 +1361,102 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
           break
         }
 
+        // ---- logs ----
+        case 'modlog':
+        case 'messagelog':
+        case 'voicelog':
+        case 'rolelog':
+        case 'boostlog': {
+          const field = (
+            {
+              modlog: 'modLogChannelId',
+              messagelog: 'messageLogChannelId',
+              voicelog: 'voiceLogChannelId',
+              rolelog: 'roleLogChannelId',
+              boostlog: 'boostLogChannelId'
+            } as const
+          )[cmd]
+          const sub = (rest0[0] || '').toLowerCase()
+          if (sub === 'settings') {
+            await reply(botId, m.channelId, `${cmd} : ${cfg[field] ? `<#${cfg[field]}>` : 'off'}`)
+            break
+          }
+          const v = onoff(rest0[0])
+          if (v === true) {
+            const ch = /(\d{15,25})/.exec(rest0.slice(1).join(' '))?.[1] ?? m.channelId
+            const patch: Partial<SvmGuildConfig> = { [field]: ch }
+            patchCfg(botId, guildId, patch)
+            await reply(botId, m.channelId, `✅ ${cmd} : <#${ch}>`)
+          } else if (v === false) {
+            const patch: Partial<SvmGuildConfig> = { [field]: null }
+            patchCfg(botId, guildId, patch)
+            await reply(botId, m.channelId, `✅ ${cmd} désactivé.`)
+          } else {
+            await reply(botId, m.channelId, `Usage : \`${cmd} on/off [salon]\``)
+          }
+          break
+        }
+        case 'nolog': {
+          const sub = (rest0[0] || '').toLowerCase()
+          const ch = /(\d{15,25})/.exec(rest0.slice(1).join(' '))?.[1] ?? m.channelId
+          if (sub === 'add') {
+            if (!cfg.noLogChannelIds.includes(ch)) patchCfg(botId, guildId, { noLogChannelIds: [...cfg.noLogChannelIds, ch] })
+            await reply(botId, m.channelId, `✅ <#${ch}> ne sera plus loggé.`)
+          } else if (sub === 'del') {
+            patchCfg(botId, guildId, { noLogChannelIds: cfg.noLogChannelIds.filter((x) => x !== ch) })
+            await reply(botId, m.channelId, `✅ <#${ch}> loggé à nouveau.`)
+          } else {
+            await reply(botId, m.channelId, cfg.noLogChannelIds.length ? `Salons sans logs : ${cfg.noLogChannelIds.map((x) => `<#${x}>`).join(' ')}` : 'Usage : `nolog add/del [salon]`')
+          }
+          break
+        }
+        case 'autoconfiglog': {
+          const specs: { key: keyof SvmGuildConfig; name: string }[] = [
+            { key: 'modLogChannelId', name: 'mod-logs' },
+            { key: 'messageLogChannelId', name: 'message-logs' },
+            { key: 'voiceLogChannelId', name: 'voice-logs' },
+            { key: 'roleLogChannelId', name: 'role-logs' },
+            { key: 'boostLogChannelId', name: 'boost-logs' },
+            { key: 'raidLogChannelId', name: 'raid-logs' }
+          ]
+          const patch: Partial<SvmGuildConfig> = {}
+          let n = 0
+          for (const spec of specs) {
+            const r = await rest(botId, `/guilds/${guildId}/channels`, { method: 'POST', body: { name: spec.name, type: 0 }, reason: 'autoconfiglog' })
+            if (r && r.ok) {
+              const ch = (await r.json()) as { id: string }
+              ;(patch as Record<string, string>)[spec.key] = ch.id
+              n++
+            }
+          }
+          if (n) patchCfg(botId, guildId, patch)
+          await reply(botId, m.channelId, n ? `✅ ${n} salon(s) de logs créés et configurés.` : '❌ Création impossible (permissions ?).')
+          break
+        }
+        case 'boostembed': {
+          const sub = (rest0[0] || '').toLowerCase()
+          if (sub === 'test') {
+            const gn = guildName ?? 'le serveur'
+            const txt = cfg.boostEmbedText.replace(/\{user\}/g, `<@${m.authorId}>`).replace(/\{guild\}/g, gn)
+            const target = cfg.boostLogChannelId ?? m.channelId
+            await postEmbed(botId, target, '🎉 Merci du boost', txt, 0xec4899)
+            await reply(botId, m.channelId, '✅ Embed de boost envoyé (test).')
+          } else {
+            const v = onoff(rest0[0])
+            if (v === null) return void (await reply(botId, m.channelId, 'Usage : `boost embed on/off` ou `boost embed test`'))
+            patchCfg(botId, guildId, { boostEmbed: v })
+            await reply(botId, m.channelId, `✅ Embed de boost ${v ? 'activé' : 'désactivé'}.`)
+          }
+          break
+        }
+        case 'setboostembed': {
+          const txt = argStr.trim()
+          if (!txt) return void (await reply(botId, m.channelId, 'Usage : `set boostembed <texte>` — {user} et {guild} sont remplacés.'))
+          patchCfg(botId, guildId, { boostEmbedText: txt.slice(0, 1000), boostEmbed: true })
+          await reply(botId, m.channelId, '✅ Texte de l’embed de boost mis à jour.')
+          break
+        }
+
         default:
           // unknown command: stay silent (another module or the prefix may differ)
           break
@@ -1240,6 +1479,10 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
         emit()
       },
       onMessage: (msg) => void handleMessage(botId, msg),
+      onMessageDelete: (del) => void handleMessageDelete(botId, del),
+      onMessageUpdate: (upd) => void handleMessageUpdate(botId, upd),
+      onVoiceState: (vs) => void handleVoiceState(botId, vs),
+      onMemberUpdate: (mu) => void handleMemberUpdate(botId, mu),
       onMemberAdd: (mem) => void handleMemberAdd(botId, mem),
       onAuditLog: (entry) => void handleAudit(botId, entry),
       onStatus: (link, detail) => {

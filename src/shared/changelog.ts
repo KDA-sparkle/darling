@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.37.0',
+    date: '2026-12-14',
+    items: [
+      { kind: 'feat', fr: 'Gestion (bot) vague 4 — Logs, par serveur. Le bot peut journaliser dans les salons de ton choix : modération (via le journal d\'audit), messages supprimés et édités (avec le contenu d\'avant), activité vocale (arrivées/départs/déplacements), changements de rôles, boosts gagnés/perdus. Exclusion de salons avec « nolog », création automatique de tous les salons de logs avec « autoconfiglog », et embed de remerciement personnalisable au boost ({user}/{guild}). Commandes : modlog/messagelog/voicelog/rolelog/boostlog on/off [salon], nolog add/del, autoconfiglog, boost embed on/off/test, set boostembed. Réglable aussi depuis la page.', en: 'Server Manager (bot) wave 4 — Logs, per server. The bot can log to channels of your choice: moderation (from the audit log), deleted and edited messages (with the previous content), voice activity (joins/leaves/moves), role changes, boosts gained/lost. Exclude channels with "nolog", auto-create every log channel with "autoconfiglog", and a customisable boost thank-you embed ({user}/{guild}). Commands: modlog/messagelog/voicelog/rolelog/boostlog on/off [channel], nolog add/del, autoconfiglog, boost embed on/off/test, set boostembed. Also configurable from the page.' }
+    ]
+  },
+  {
     version: '1.36.0',
     date: '2026-12-14',
     items: [

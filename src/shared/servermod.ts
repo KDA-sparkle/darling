@@ -149,6 +149,24 @@ export interface SvmGuildConfig {
   raidLogChannelId: string | null
   /** Roles pinged when a raid is detected. */
   raidPingRoleIds: string[]
+
+  // ---- logs ----
+  /** Moderation actions (kick/ban/timeout/role/channel edits...). */
+  modLogChannelId: string | null
+  /** Deleted and edited messages. */
+  messageLogChannelId: string | null
+  /** Voice joins / leaves / moves. */
+  voiceLogChannelId: string | null
+  /** Role grants / removals on members. */
+  roleLogChannelId: string | null
+  /** New and lost server boosts. */
+  boostLogChannelId: string | null
+  /** Channels excluded from message and voice logs. */
+  noLogChannelIds: string[]
+  /** Post a celebratory embed when someone boosts. */
+  boostEmbed: boolean
+  /** Custom boost embed text; {user} and {guild} are substituted. */
+  boostEmbedText: string
 }
 
 export const SVM_DEFAULT_RAID = (): Record<SvmRaidFn, SvmGuardLevel> => ({
@@ -294,5 +312,13 @@ export const SVM_DEFAULT_CONFIG = (guildId: string): SvmGuildConfig => ({
   whitelistIds: [],
   raidPunish: SVM_DEFAULT_RAID_PUNISH(),
   raidLogChannelId: null,
-  raidPingRoleIds: []
+  raidPingRoleIds: [],
+  modLogChannelId: null,
+  messageLogChannelId: null,
+  voiceLogChannelId: null,
+  roleLogChannelId: null,
+  boostLogChannelId: null,
+  noLogChannelIds: [],
+  boostEmbed: false,
+  boostEmbedText: '💜 Merci {user} pour le boost de {guild} !'
 })

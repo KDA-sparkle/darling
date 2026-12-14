@@ -106,12 +106,57 @@ export interface BotAuditEntry {
   reason: string | null
 }
 
+/** A deleted message, op 0 MESSAGE_DELETE (only ids are given by the gateway). */
+export interface BotMessageDelete {
+  id: string
+  channelId: string
+  guildId: string | null
+}
+
+/** An edited message, op 0 MESSAGE_UPDATE. `content` needs MESSAGE_CONTENT. */
+export interface BotMessageUpdate {
+  id: string
+  channelId: string
+  guildId: string | null
+  authorId: string | null
+  content: string
+}
+
+/** A voice-state change, op 0 VOICE_STATE_UPDATE; `channelId` null = left. */
+export interface BotVoiceState {
+  guildId: string | null
+  userId: string
+  channelId: string | null
+}
+
+/** A member change, op 0 GUILD_MEMBER_UPDATE (roles, boost, nick). */
+export interface BotMemberUpdate {
+  guildId: string
+  userId: string
+  username: string
+  nick: string | null
+  roles: string[]
+  premiumSince: string | null
+}
+
+/** A member who left or was removed, op 0 GUILD_MEMBER_REMOVE. */
+export interface BotMemberRemove {
+  guildId: string
+  userId: string
+  username: string
+}
+
 export interface BotHandlers {
   onReady?: (self: BotSelf) => void
   onGuilds?: (guilds: BotGuildInfo[]) => void
   onMemberAdd?: (m: BotMemberAdd) => void
+  onMemberUpdate?: (m: BotMemberUpdate) => void
+  onMemberRemove?: (m: BotMemberRemove) => void
   onInteraction?: (i: BotInteraction) => void
   onMessage?: (m: BotMessage) => void
+  onMessageDelete?: (m: BotMessageDelete) => void
+  onMessageUpdate?: (m: BotMessageUpdate) => void
+  onVoiceState?: (v: BotVoiceState) => void
   onAuditLog?: (e: BotAuditEntry) => void
   onStatus?: (link: BotLink, detail: string | null) => void
 }
@@ -484,6 +529,59 @@ class BotHub extends EventEmitter {
         reason: typeof d['reason'] === 'string' ? (d['reason'] as string) : null
       }
       for (const cons of c.consumers.values()) cons.handlers.onAuditLog?.(entry)
+    } else if (name === 'MESSAGE_DELETE') {
+      if (typeof d['id'] !== 'string' || typeof d['channel_id'] !== 'string') return
+      const del: BotMessageDelete = {
+        id: d['id'] as string,
+        channelId: d['channel_id'] as string,
+        guildId: typeof d['guild_id'] === 'string' ? (d['guild_id'] as string) : null
+      }
+      for (const cons of c.consumers.values()) cons.handlers.onMessageDelete?.(del)
+    } else if (name === 'MESSAGE_UPDATE') {
+      if (typeof d['id'] !== 'string' || typeof d['channel_id'] !== 'string') return
+      const author = d['author'] as Json | undefined
+      const upd: BotMessageUpdate = {
+        id: d['id'] as string,
+        channelId: d['channel_id'] as string,
+        guildId: typeof d['guild_id'] === 'string' ? (d['guild_id'] as string) : null,
+        authorId: author && typeof author['id'] === 'string' ? (author['id'] as string) : null,
+        content: typeof d['content'] === 'string' ? (d['content'] as string) : ''
+      }
+      for (const cons of c.consumers.values()) cons.handlers.onMessageUpdate?.(upd)
+    } else if (name === 'VOICE_STATE_UPDATE') {
+      const user = d['user_id']
+      if (typeof user !== 'string') return
+      const vs: BotVoiceState = {
+        guildId: typeof d['guild_id'] === 'string' ? (d['guild_id'] as string) : null,
+        userId: user,
+        channelId: typeof d['channel_id'] === 'string' ? (d['channel_id'] as string) : null
+      }
+      for (const cons of c.consumers.values()) cons.handlers.onVoiceState?.(vs)
+    } else if (name === 'GUILD_MEMBER_UPDATE') {
+      const guildId = typeof d['guild_id'] === 'string' ? (d['guild_id'] as string) : null
+      const user = d['user'] as Json | undefined
+      if (!guildId || !user || typeof user['id'] !== 'string') return
+      const upd: BotMemberUpdate = {
+        guildId,
+        userId: user['id'] as string,
+        username: String(user['username'] ?? 'membre'),
+        nick: typeof d['nick'] === 'string' ? (d['nick'] as string) : null,
+        roles: Array.isArray(d['roles']) ? (d['roles'] as string[]) : [],
+        premiumSince: typeof d['premium_since'] === 'string' ? (d['premium_since'] as string) : null
+      }
+      for (const cons of c.consumers.values()) cons.handlers.onMemberUpdate?.(upd)
+    } else if (name === 'GUILD_MEMBER_REMOVE') {
+      const guildId = typeof d['guild_id'] === 'string' ? (d['guild_id'] as string) : null
+      const user = d['user'] as Json | undefined
+      if (!guildId || !user || typeof user['id'] !== 'string') return
+      const prev = c.counts.get(guildId)
+      if (prev != null) {
+        c.counts.set(guildId, Math.max(0, prev - 1))
+        const g = c.guilds.get(guildId)
+        if (g) g.memberCount = Math.max(0, prev - 1)
+      }
+      const rem: BotMemberRemove = { guildId, userId: user['id'] as string, username: String(user['username'] ?? 'membre') }
+      for (const cons of c.consumers.values()) cons.handlers.onMemberRemove?.(rem)
     }
   }
 

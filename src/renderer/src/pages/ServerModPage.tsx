@@ -305,6 +305,40 @@ function GuildCard({ botId, guild, cfg, refresh }: { botId: string; guild: SvmGu
 
             <p className="text-[11px] text-faint">{t('svm.cfg.raidHint', { wl: String(cfg.whitelistIds.length), bl: String(cfg.blrankIds.length) })}</p>
           </div>
+
+          <div className="space-y-3 rounded-lg border border-line/10 bg-white/[0.02] p-3">
+            <div className="text-[11px] font-semibold uppercase tracking-[0.1em] text-faint">{t('svm.cfg.logsSection')}</div>
+            {(
+              [
+                ['modLogChannelId', 'svm.cfg.modLog'],
+                ['messageLogChannelId', 'svm.cfg.messageLog'],
+                ['voiceLogChannelId', 'svm.cfg.voiceLog'],
+                ['roleLogChannelId', 'svm.cfg.roleLog'],
+                ['boostLogChannelId', 'svm.cfg.boostLog']
+              ] as const
+            ).map(([key, label]) => (
+              <Field key={key} label={t(label)}>
+                <select className="input" value={(cfg[key] as string | null) ?? ''} onChange={(e) => patch({ [key]: e.target.value || null })}>
+                  <option value="">{t('svm.cfg.none')}</option>
+                  {(channels ?? []).map((c) => (
+                    <option key={c.id} value={c.id}>
+                      #{c.name}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+            ))}
+            <div className="flex items-center justify-between">
+              <span className="text-[12px] text-muted">{t('svm.cfg.boostEmbed')}</span>
+              <Toggle on={cfg.boostEmbed} onChange={(v) => patch({ boostEmbed: v })} />
+            </div>
+            {cfg.boostEmbed && (
+              <Field label={t('svm.cfg.boostEmbedText')}>
+                <input className="input" defaultValue={cfg.boostEmbedText} onBlur={(e) => patch({ boostEmbedText: e.target.value.slice(0, 1000) })} placeholder="💜 Merci {user} pour le boost de {guild} !" />
+              </Field>
+            )}
+            <p className="text-[11px] text-faint">{t('svm.cfg.boostEmbedHint')}</p>
+          </div>
         </div>
       )}
     </div>
