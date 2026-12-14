@@ -167,6 +167,20 @@ export interface SvmGuildConfig {
   boostEmbed: boolean
   /** Custom boost embed text; {user} and {guild} are substituted. */
   boostEmbedText: string
+
+  // ---- community & tools ----
+  /** Embed accent colour for this guild's bot messages. */
+  embedColor: number
+  /** Let non-staff use the "public" utility commands. */
+  publicCommands: boolean
+  /** Roles never stripped by derank (and antiraid derank). */
+  noderankRoleIds: string[]
+  /** Channels where only images/attachments are allowed (selfie channels). */
+  picOnlyChannelIds: string[]
+  /** Where suggestions are posted, or null. */
+  suggestionChannelId: string | null
+  /** "Join to create" hub voice channel for temp voice, or null. */
+  tempvocHubId: string | null
 }
 
 export const SVM_DEFAULT_RAID = (): Record<SvmRaidFn, SvmGuardLevel> => ({
@@ -320,5 +334,11 @@ export const SVM_DEFAULT_CONFIG = (guildId: string): SvmGuildConfig => ({
   boostLogChannelId: null,
   noLogChannelIds: [],
   boostEmbed: false,
-  boostEmbedText: '💜 Merci {user} pour le boost de {guild} !'
+  boostEmbedText: '💜 Merci {user} pour le boost de {guild} !',
+  embedColor: 0x8b5cf6,
+  publicCommands: false,
+  noderankRoleIds: [],
+  picOnlyChannelIds: [],
+  suggestionChannelId: null,
+  tempvocHubId: null
 })

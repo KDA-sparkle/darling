@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.38.0',
+    date: '2026-12-14',
+    items: [
+      { kind: 'feat', fr: 'Gestion (bot) vague 5 — Communauté & outils : le portage de Gestion V2 est complet. Utilitaires (serverinfo, user/member, role, channel, pic/banner, server pic/banner, snipe, emoji, boosters, alladmins, allbots, botadmins, rolemembers). Modération+ (cmute/tempcmute/uncmute, mutelist, unmuteall, noderank, massiverole/unmassiverole, piconly, public, perms + set/del perm, clear perms). Bot control (set name/pic/profil, theme, activité stream/playto/watch/listen/compet, remove activity, online/idle/dnd/invisible, server list, invite/leave, mp, mainprefix, blacklist bl/unbl/blinfo/bl list/clear bl). Communauté : menus de rôles à boutons (rolemenu), suggestions avec votes + leaderboard, rappels programmés (reminder), vocaux temporaires (tempvoc), commandes custom, backups d’émojis (create/list/load/delete). Tout reste par serveur et s’active d’un coup via le toggle Gestion.', en: 'Server Manager (bot) wave 5 — Community & tools: the Gestion V2 port is complete. Utilities (serverinfo, user/member, role, channel, pic/banner, server pic/banner, snipe, emoji, boosters, alladmins, allbots, botadmins, rolemembers). Moderation+ (cmute/tempcmute/uncmute, mutelist, unmuteall, noderank, massiverole/unmassiverole, piconly, public, perms + set/del perm, clear perms). Bot control (set name/pic/profil, theme, stream/playto/watch/listen/compet activity, remove activity, online/idle/dnd/invisible, server list, invite/leave, mp, mainprefix, blacklist bl/unbl/blinfo/bl list/clear bl). Community: button role menus (rolemenu), suggestions with votes + leaderboard, scheduled reminders, temporary voice channels (tempvoc), custom commands, emoji backups (create/list/load/delete). Everything stays per-server and turns on at once with the Gestion toggle.' }
+    ]
+  },
+  {
     version: '1.37.0',
     date: '2026-12-14',
     items: [

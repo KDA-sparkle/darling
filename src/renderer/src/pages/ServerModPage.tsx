@@ -339,6 +339,37 @@ function GuildCard({ botId, guild, cfg, refresh }: { botId: string; guild: SvmGu
             )}
             <p className="text-[11px] text-faint">{t('svm.cfg.boostEmbedHint')}</p>
           </div>
+
+          <div className="space-y-3 rounded-lg border border-line/10 bg-white/[0.02] p-3">
+            <div className="text-[11px] font-semibold uppercase tracking-[0.1em] text-faint">{t('svm.cfg.community')}</div>
+            <div className="flex items-center justify-between">
+              <span className="text-[12px] text-muted">{t('svm.cfg.publicCommands')}</span>
+              <Toggle on={cfg.publicCommands} onChange={(v) => patch({ publicCommands: v })} />
+            </div>
+            <div className="flex items-center justify-between">
+              <span className="text-[12px] text-muted">{t('svm.cfg.embedColor')}</span>
+              <input
+                type="color"
+                className="h-7 w-10 cursor-pointer rounded border border-line/10 bg-transparent"
+                value={`#${(cfg.embedColor >>> 0).toString(16).padStart(6, '0').slice(-6)}`}
+                onChange={(e) => patch({ embedColor: parseInt(e.target.value.replace('#', ''), 16) })}
+              />
+            </div>
+            <Field label={t('svm.cfg.suggestionChannel')}>
+              <select className="input" value={cfg.suggestionChannelId ?? ''} onChange={(e) => patch({ suggestionChannelId: e.target.value || null })}>
+                <option value="">{t('svm.cfg.none')}</option>
+                {(channels ?? []).map((c) => (
+                  <option key={c.id} value={c.id}>
+                    #{c.name}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field label={t('svm.cfg.tempvocHub')}>
+              <input className="input font-mono" value={cfg.tempvocHubId ?? ''} onChange={(e) => patch({ tempvocHubId: e.target.value.trim() || null })} placeholder="ID salon vocal" />
+            </Field>
+            <p className="text-[11px] text-faint">{t('svm.cfg.communityHint')}</p>
+          </div>
         </div>
       )}
     </div>

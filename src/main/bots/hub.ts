@@ -62,6 +62,7 @@ export interface BotInteraction {
   appId: string
   guildId: string | null
   channelId: string | null
+  messageId: string | null
   customId: string
   userId: string
   username: string
@@ -85,6 +86,8 @@ export interface BotMessage {
   mentionEveryone: boolean
   /** The message this one replies to, if any. */
   referenceMessageId: string | null
+  /** Number of attachments (for selfie/pic-only channels). */
+  attachments: number
 }
 
 /**
@@ -486,12 +489,14 @@ class BotHub extends EventEmitter {
       const member = d['member'] as Json | undefined
       const user = (member?.['user'] as Json | undefined) ?? (d['user'] as Json | undefined)
       if (!user || typeof user['id'] !== 'string') return
+      const msgRef = d['message'] as Json | undefined
       const inter: BotInteraction = {
         id: String(d['id']),
         token: String(d['token']),
         appId: String(d['application_id']),
         guildId: typeof d['guild_id'] === 'string' ? (d['guild_id'] as string) : null,
         channelId: typeof d['channel_id'] === 'string' ? (d['channel_id'] as string) : null,
+        messageId: msgRef && typeof msgRef['id'] === 'string' ? (msgRef['id'] as string) : null,
         customId,
         userId: user['id'] as string,
         username: String(user['username'] ?? 'membre')
@@ -514,7 +519,8 @@ class BotHub extends EventEmitter {
         memberRoleIds: member && Array.isArray(member['roles']) ? (member['roles'] as string[]) : [],
         mentionIds: mentions.filter((u) => typeof u['id'] === 'string').map((u) => u['id'] as string),
         mentionEveryone: d['mention_everyone'] === true,
-        referenceMessageId: ref && typeof ref['message_id'] === 'string' ? (ref['message_id'] as string) : null
+        referenceMessageId: ref && typeof ref['message_id'] === 'string' ? (ref['message_id'] as string) : null,
+        attachments: Array.isArray(d['attachments']) ? (d['attachments'] as unknown[]).length : 0
       }
       for (const cons of c.consumers.values()) cons.handlers.onMessage?.(msg)
     } else if (name === 'GUILD_AUDIT_LOG_ENTRY_CREATE') {

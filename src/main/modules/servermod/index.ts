@@ -27,6 +27,7 @@ import {
   botHub,
   type BotAuditEntry,
   type BotGuildInfo,
+  type BotInteraction,
   type BotLink,
   type BotMemberAdd,
   type BotMemberUpdate,
@@ -51,10 +52,43 @@ const PERM_ADMIN = 1n << 3n
 const SEND_MESSAGES = 1n << 11n
 const MAX_TIMEOUT_MS = 28 * 24 * 3600 * 1000
 
+interface BotControl {
+  mainPrefix: string
+  status: 'online' | 'idle' | 'dnd' | 'invisible'
+  activityType: 'PLAYING' | 'STREAMING' | 'LISTENING' | 'WATCHING' | 'COMPETING'
+  /** Phrases separated by ",," that rotate in the bot's presence. */
+  activityText: string
+  activityUrl: string
+}
+interface BlacklistEntry {
+  id: string
+  reason: string | null
+}
+interface SvmReminder {
+  id: string
+  guildId: string
+  channelId: string
+  text: string
+  at: number
+  repeatMs: number | null
+}
 interface PersistBot {
   guilds: Record<string, SvmGuildConfig>
   // guildId -> userId -> sanctions
   sanctions: Record<string, Record<string, SvmSanction[]>>
+  control?: BotControl
+  blacklist?: BlacklistEntry[]
+  // guildId -> keyword -> response
+  custom?: Record<string, Record<string, string>>
+  reminders?: SvmReminder[]
+  // messageId -> roleIds (button role menus)
+  rolemenus?: Record<string, string[]>
+  // guildId -> command -> allowed role/member ids (on top of mod roles)
+  cmdPerms?: Record<string, Record<string, string[]>>
+  // backup name -> emojis
+  emojiBackups?: Record<string, { name: string; url: string }[]>
+  // suggestion messageId -> { up:Set ids, down:Set ids } kept in memory; counts persisted
+  suggestions?: Record<string, { guildId: string; up: string[]; down: string[] }>
 }
 interface Store {
   running: boolean
@@ -62,6 +96,7 @@ interface Store {
 }
 
 const emptyBot = (): PersistBot => ({ guilds: {}, sanctions: {} })
+const DEFAULT_CONTROL = (): BotControl => ({ mainPrefix: '+', status: 'online', activityType: 'WATCHING', activityText: '', activityUrl: '' })
 
 interface RoleMeta {
   id: string
@@ -483,7 +518,8 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
         if (mr && mr.ok) {
           const mem = (await mr.json()) as { roles: string[] }
           const roles = rolesByGuild.get(`${botId}:${guildId}`)
-          const keep = mem.roles.filter((rid) => roles?.get(rid)?.managed)
+          const noderank = cfgOf(botId, guildId).noderankRoleIds
+          const keep = mem.roles.filter((rid) => roles?.get(rid)?.managed || noderank.includes(rid))
           await rest(botId, `/guilds/${guildId}/members/${userId}`, { method: 'PATCH', body: { roles: keep }, reason: 'antiraid derank' })
         }
       }
@@ -559,6 +595,10 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
     const cfg = cfgOf(botId, mem.guildId)
     if (!cfg.enabled) return
     const guildName = guildNameOf(botId, mem.guildId)
+    if (await enforceBlacklistJoin(botId, mem.guildId, mem.userId)) {
+      await raidLog(botId, mem.guildId, guildName, cfg, `blacklist : ${mem.globalName ?? mem.username} banni à l'arrivée`)
+      return
+    }
     const name = mem.globalName ?? mem.username
     const kick = async (why: string): Promise<void> => {
       await rest(botId, `/guilds/${mem.guildId}/members/${mem.userId}`, { method: 'DELETE', reason: why })
@@ -616,11 +656,14 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
 
   const handleMessageDelete = async (botId: string, del: BotMessageDelete): Promise<void> => {
     if (!del.guildId) return
+    const cached = msgCache.get(del.id)
+    if (cached) {
+      snipeByChannel.set(del.channelId, { authorName: cached.authorName, content: cached.content, at: Date.now() })
+      msgCache.delete(del.id)
+    }
     const cfg = cfgOf(botId, del.guildId)
     if (!cfg.enabled || !cfg.messageLogChannelId) return
     if (cfg.noLogChannelIds.includes(del.channelId)) return
-    const cached = msgCache.get(del.id)
-    msgCache.delete(del.id)
     const who = cached ? `<@${cached.authorId}>` : 'inconnu'
     const body = cached?.content ? `>>> ${cached.content.slice(0, 1800)}` : '*(contenu non mis en cache)*'
     await postEmbed(botId, cfg.messageLogChannelId, '🗑️ Message supprimé', `**Auteur :** ${who}\n**Salon :** <#${del.channelId}>\n${body}`, 0xf43f5e)
@@ -646,7 +689,35 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
     voicePrev.set(key, vs.channelId)
     if (prev === vs.channelId) return
     const cfg = cfgOf(botId, vs.guildId)
-    if (!cfg.enabled || !cfg.voiceLogChannelId) return
+    if (!cfg.enabled) return
+
+    // tempvoc: leaving a temp channel may empty it; joining the hub spawns one.
+    if (prev && tempChannels.has(prev)) {
+      const occ = tempChannels.get(prev) as Set<string>
+      occ.delete(vs.userId)
+      if (occ.size === 0) {
+        tempChannels.delete(prev)
+        await rest(botId, `/channels/${prev}`, { method: 'DELETE', reason: 'tempvoc vide' })
+      }
+    }
+    if (cfg.tempvocHubId && vs.channelId === cfg.tempvocHubId) {
+      try {
+        const gr = await rest(botId, `/guilds/${vs.guildId}/channels/${vs.channelId}`)
+        const parent = gr && gr.ok ? ((await gr.json()) as { parent_id?: string }).parent_id : undefined
+        const cr = await rest(botId, `/guilds/${vs.guildId}/channels`, { method: 'POST', body: { name: `🔊 Salon de ${vs.userId}`.slice(0, 90), type: 2, parent_id: parent ?? null }, reason: 'tempvoc' })
+        if (cr && cr.ok) {
+          const ch = (await cr.json()) as { id: string }
+          tempChannels.set(ch.id, new Set([vs.userId]))
+          await rest(botId, `/guilds/${vs.guildId}/members/${vs.userId}`, { method: 'PATCH', body: { channel_id: ch.id }, reason: 'tempvoc' })
+        }
+      } catch {
+        /* ignore */
+      }
+      return
+    }
+    if (vs.channelId && tempChannels.has(vs.channelId)) (tempChannels.get(vs.channelId) as Set<string>).add(vs.userId)
+
+    if (!cfg.voiceLogChannelId) return
     let text: string
     if (!prev && vs.channelId) text = `🔊 <@${vs.userId}> a rejoint <#${vs.channelId}>`
     else if (prev && !vs.channelId) text = `🔇 <@${vs.userId}> a quitté <#${prev}>`
@@ -685,6 +756,181 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
     }
   }
 
+  // ---- community & tools ----------------------------------------------------
+  const snipeByChannel = new Map<string, { authorName: string; content: string; at: number }>()
+  // tempvoc occupancy: temp channel id -> set of user ids currently inside
+  const tempChannels = new Map<string, Set<string>>()
+  // presence rotation timers, per bot
+  const presenceTimers = new Map<string, ReturnType<typeof setInterval>>()
+
+  const controlOf = (botId: string): BotControl => {
+    const b = botOf(botId)
+    if (!b.control) b.control = DEFAULT_CONTROL()
+    return b.control
+  }
+
+  const applyControl = (botId: string): void => {
+    const c = controlOf(botId)
+    const phrases = c.activityText.split(',,').map((p) => p.trim()).filter(Boolean)
+    const prev = presenceTimers.get(botId)
+    if (prev) {
+      clearInterval(prev)
+      presenceTimers.delete(botId)
+    }
+    const push = (text: string): void => {
+      botHub.setPresence(botId, 'servermod', { status: c.status, activityType: c.activityType, activityText: text, activityUrl: c.activityUrl })
+    }
+    if (phrases.length <= 1) {
+      push(phrases[0] ?? '')
+    } else {
+      let i = 0
+      push(phrases[0])
+      presenceTimers.set(
+        botId,
+        setInterval(() => {
+          i = (i + 1) % phrases.length
+          push(phrases[i])
+        }, 15_000)
+      )
+    }
+  }
+
+  // Download an avatar/icon URL into a data URI for PATCH /users/@me.
+  const fetchDataUri = async (url: string): Promise<string | null> => {
+    try {
+      const r = await fetch(url)
+      if (!r.ok) return null
+      const type = r.headers.get('content-type') || 'image/png'
+      const buf = Buffer.from(await r.arrayBuffer())
+      if (buf.length > 10 * 1024 * 1024) return null
+      return `data:${type};base64,${buf.toString('base64')}`
+    } catch {
+      return null
+    }
+  }
+
+  // Page through every member of a guild (needs GUILD_MEMBERS).
+  type RawMember = { user: { id: string; bot?: boolean; username?: string }; roles: string[]; premium_since?: string | null }
+  const allMembers = async (botId: string, guildId: string): Promise<RawMember[]> => {
+    const out: RawMember[] = []
+    let after = '0'
+    for (let i = 0; i < 40; i++) {
+      const r = await rest(botId, `/guilds/${guildId}/members?limit=1000&after=${after}`)
+      if (!r || !r.ok) break
+      const page = (await r.json()) as RawMember[]
+      if (!page.length) break
+      out.push(...page)
+      after = page[page.length - 1].user.id
+      if (page.length < 1000) break
+    }
+    return out
+  }
+  const roleHasAdmin = (botId: string, guildId: string, roleIds: string[]): boolean => {
+    const roles = rolesByGuild.get(`${botId}:${guildId}`)
+    if (!roles) return false
+    return roleIds.some((rid) => {
+      const rm = roles.get(rid)
+      return rm && (rm.perms & PERM_ADMIN) === PERM_ADMIN
+    })
+  }
+
+  const dmUser = async (botId: string, userId: string, content: string): Promise<boolean> => {
+    try {
+      const r = await rest(botId, '/users/@me/channels', { method: 'POST', body: { recipient_id: userId } })
+      if (!r || !r.ok) return false
+      const ch = (await r.json()) as { id: string }
+      const s = await rest(botId, `/channels/${ch.id}/messages`, { method: 'POST', body: { content: content.slice(0, 1900) } })
+      return !!(s && s.ok)
+    } catch {
+      return false
+    }
+  }
+
+  // Blacklist: ban the member everywhere the bot is, now and on join.
+  const enforceBlacklistJoin = async (botId: string, guildId: string, userId: string): Promise<boolean> => {
+    const bl = botOf(botId).blacklist ?? []
+    if (!bl.some((e) => e.id === userId)) return false
+    await rest(botId, `/guilds/${guildId}/bans/${userId}`, { method: 'PUT', body: { delete_message_seconds: 0 }, reason: 'blacklist du bot' })
+    return true
+  }
+
+  // ---- reminders ----
+  const reminderTimers = new Map<string, ReturnType<typeof setTimeout>>()
+  const fireReminder = async (botId: string, rem: SvmReminder): Promise<void> => {
+    await rest(botId, `/channels/${rem.channelId}/messages`, { method: 'POST', body: { content: `⏰ ${rem.text}`.slice(0, 1900) } })
+    const b = botOf(botId)
+    if (rem.repeatMs) {
+      rem.at = Date.now() + rem.repeatMs
+      persist()
+      scheduleReminder(botId, rem)
+    } else {
+      b.reminders = (b.reminders ?? []).filter((r) => r.id !== rem.id)
+      persist()
+    }
+  }
+  function scheduleReminder(botId: string, rem: SvmReminder): void {
+    const existing = reminderTimers.get(rem.id)
+    if (existing) clearTimeout(existing)
+    const delay = Math.max(0, rem.at - Date.now())
+    // setTimeout caps around 24.8 days; re-arm beyond that.
+    if (delay > 2_000_000_000) {
+      reminderTimers.set(rem.id, setTimeout(() => scheduleReminder(botId, rem), 2_000_000_000))
+      return
+    }
+    reminderTimers.set(rem.id, setTimeout(() => void fireReminder(botId, rem), delay))
+  }
+
+  // ---- component interactions (role menus, suggestion votes) ----
+  const ackInteraction = async (i: BotInteraction, type: number, data?: unknown): Promise<void> => {
+    try {
+      await fetch(`${DISCORD_API}/interactions/${i.id}/${i.token}/callback`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(data !== undefined ? { type, data } : { type })
+      })
+    } catch {
+      /* ignore */
+    }
+  }
+
+  const handleInteraction = async (botId: string, i: BotInteraction): Promise<void> => {
+    if (!i.guildId) return
+    if (i.customId.startsWith('svmrole:')) {
+      await ackInteraction(i, 6) // deferred update, no visible change
+      const roleId = i.customId.slice('svmrole:'.length)
+      const mr = await rest(botId, `/guilds/${i.guildId}/members/${i.userId}`)
+      if (!mr || !mr.ok) return
+      const mem = (await mr.json()) as { roles: string[] }
+      const has = mem.roles.includes(roleId)
+      await rest(botId, `/guilds/${i.guildId}/members/${i.userId}/roles/${roleId}`, { method: has ? 'DELETE' : 'PUT', reason: 'rolemenu' })
+      return
+    }
+    if ((i.customId === 'svmsug:up' || i.customId === 'svmsug:down') && i.messageId) {
+      const b = botOf(botId)
+      const rec = b.suggestions?.[i.messageId]
+      if (!rec) return void (await ackInteraction(i, 6))
+      const up = new Set(rec.up)
+      const down = new Set(rec.down)
+      if (i.customId === 'svmsug:up') {
+        down.delete(i.userId)
+        if (up.has(i.userId)) up.delete(i.userId)
+        else up.add(i.userId)
+      } else {
+        up.delete(i.userId)
+        if (down.has(i.userId)) down.delete(i.userId)
+        else down.add(i.userId)
+      }
+      rec.up = [...up]
+      rec.down = [...down]
+      persist()
+      // UPDATE_MESSAGE with refreshed button counts.
+      await ackInteraction(i, 7, {
+        components: [{ type: 1, components: [{ type: 2, style: 3, label: `👍 ${rec.up.length}`, custom_id: 'svmsug:up' }, { type: 2, style: 4, label: `👎 ${rec.down.length}`, custom_id: 'svmsug:down' }] }]
+      })
+      return
+    }
+  }
+
   // ---- command handling -----------------------------------------------------
   const HELP = [
     '**Modération** — préfixe configurable',
@@ -699,7 +945,11 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
     '**Strikes** `strike [<spam/link/mention/badword> <n>]` · `punish` · `add punish <strikes> <mute/kick/ban> [durée]` · `del punish <n>` · `punish setup`',
     '**Antiraid** `secur [off/on/max]` · `antitoken on/off/lock | <n>/<durée>` · `creation limit <durée>` · `antiupdate/antichannel/antirole/antiwebhook/antiunban/antibot off/on/max` · `antiban/antieveryone/antideco off/on/max | <n>/<durée>` · `antirole danger/all`',
     '**Antiraid** `blrank on/off/max | danger/all | add/del <membre>` · `punition <protection/all> <derank/kick/ban>` · `wl <membre>` · `unwl <membre>` · `clear wl` · `clear webhooks` · `raidlog on/off [salon]` · `raidping <rôles>`',
-    '**Logs** `modlog/messagelog/voicelog/rolelog/boostlog on/off [salon]` · `nolog add/del [salon]` · `autoconfiglog` · `boost embed on/off/test` · `set boostembed <texte>`'
+    '**Logs** `modlog/messagelog/voicelog/rolelog/boostlog on/off [salon]` · `nolog add/del [salon]` · `autoconfiglog` · `boost embed on/off/test` · `set boostembed <texte>`',
+    '**Outils** `serverinfo` · `user/member [membre]` · `role <rôle>` · `channel [salon]` · `pic/banner [membre]` · `server pic/banner` · `snipe` · `emoji <émoji>` · `boosters` · `alladmins` · `allbots` · `botadmins` · `rolemembers <rôle>`',
+    '**Mod+** `cmute/tempcmute/uncmute <membre>` · `mutelist` · `unmuteall` · `noderank add/del <rôle>` · `massiverole/unmassiverole <rôle> [rôle]` · `piconly add/del [salon]` · `public on/off` · `perms` · `set perm <cmd> <rôle>` · `del perm <rôle>` · `clear perms`',
+    '**Bot** `set name/pic/profil` · `theme <hex>` · `stream/playto/watch/listen/compet [texte]` · `remove activity` · `online/idle/dnd/invisible` · `server list` · `invite/leave <id>` · `mp <membre> <msg>` · `mainprefix <p>` · `bl/unbl/blinfo/bl list/clear bl`',
+    '**Communauté** `rolemenu <rôles>` · `suggestion settings` · `suggestion <msg>` · `leaderboard suggestion` · `reminder <durée> <msg>` · `reminder list` · `tempvoc <id salon>/off` · `custom <mot> <réponse>` · `custom del <mot>` · `customlist` · `clear custom` · `emoji backup <nom>` · `backup list` · `load/delete emoji backup <nom>`'
   ].join('\n')
 
   const handleMessage = async (botId: string, m: BotMessage): Promise<void> => {
@@ -707,7 +957,7 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
     const guildId = m.guildId
     const cfg = cfgOf(botId, guildId)
     if (!cfg.enabled) return
-    if (cfg.messageLogChannelId) cacheMsg(m) // snapshot for delete/edit logging
+    cacheMsg(m) // snapshot for delete/edit logging and snipe
     await runAutomod(botId, guildId, guildsByBot.get(botId)?.find((g) => g.id === guildId)?.name ?? null, cfg, m)
     // antiraid: rate-limited @everyone / @here abuse.
     if (cfg.raid.antieveryone !== 'off' && m.mentionEveryone) {
@@ -719,6 +969,14 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
         await rest(botId, `/channels/${m.channelId}/messages/${m.id}`, { method: 'DELETE', reason: 'antieveryone' })
         await raidPunishMember(botId, guildId, gn, m.authorId, cfg.raidPunish.antieveryone)
         await raidLog(botId, guildId, gn, cfg, `antieveryone déclenché par <@${m.authorId}> (punition ${cfg.raidPunish.antieveryone})`)
+      }
+    }
+    // piconly: selfie channels accept only images/attachments.
+    if (cfg.picOnlyChannelIds.includes(m.channelId) && m.attachments === 0 && !/(https?:\/\/\S+\.(png|jpe?g|gif|webp))/i.test(m.content)) {
+      await ensureGuildMeta(botId, guildId)
+      if (!canModerate(botId, guildId, m)) {
+        await rest(botId, `/channels/${m.channelId}/messages/${m.id}`, { method: 'DELETE', reason: 'piconly' })
+        return
       }
     }
     if (!m.content.startsWith(cfg.prefix)) return
@@ -772,6 +1030,54 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
     } else if (cmd === 'set' && rest0[0]?.toLowerCase() === 'boostembed') {
       cmd = 'setboostembed'
       rest0 = rest0.slice(1)
+    } else if (cmd === 'set' && ['name', 'pic', 'profil'].includes(rest0[0]?.toLowerCase())) {
+      cmd = 'set' + rest0[0].toLowerCase()
+      rest0 = rest0.slice(1)
+    } else if (cmd === 'set' && rest0[0]?.toLowerCase() === 'perm') {
+      cmd = 'setperm'
+      rest0 = rest0.slice(1)
+    } else if (cmd === 'del' && rest0[0]?.toLowerCase() === 'perm') {
+      cmd = 'delperm'
+      rest0 = rest0.slice(1)
+    } else if (cmd === 'clear' && rest0[0]?.toLowerCase() === 'perms') {
+      cmd = 'clearperms'
+      rest0 = rest0.slice(1)
+    } else if (cmd === 'clear' && rest0[0]?.toLowerCase() === 'bl') {
+      cmd = 'clearbl'
+      rest0 = rest0.slice(1)
+    } else if (cmd === 'clear' && rest0[0]?.toLowerCase() === 'custom') {
+      cmd = 'clearcustom'
+      rest0 = rest0.slice(1)
+    } else if (cmd === 'remove' && rest0[0]?.toLowerCase() === 'activity') {
+      cmd = 'removeactivity'
+      rest0 = rest0.slice(1)
+    } else if (cmd === 'server' && ['pic', 'banner', 'list'].includes(rest0[0]?.toLowerCase())) {
+      cmd = 'server' + rest0[0].toLowerCase()
+      rest0 = rest0.slice(1)
+    } else if (cmd === 'bl' && rest0[0]?.toLowerCase() === 'list') {
+      cmd = 'bllist'
+      rest0 = rest0.slice(1)
+    } else if (cmd === 'reminder' && rest0[0]?.toLowerCase() === 'list') {
+      cmd = 'reminderlist'
+      rest0 = rest0.slice(1)
+    } else if (cmd === 'suggestion' && rest0[0]?.toLowerCase() === 'settings') {
+      cmd = 'suggestionsettings'
+      rest0 = rest0.slice(1)
+    } else if (cmd === 'leaderboard' && rest0[0]?.toLowerCase() === 'suggestion') {
+      cmd = 'leaderboardsuggestion'
+      rest0 = rest0.slice(1)
+    } else if (cmd === 'load' && rest0[0]?.toLowerCase() === 'emoji' && rest0[1]?.toLowerCase() === 'backup') {
+      cmd = 'loademojibackup'
+      rest0 = rest0.slice(2)
+    } else if (cmd === 'delete' && rest0[0]?.toLowerCase() === 'emoji' && rest0[1]?.toLowerCase() === 'backup') {
+      cmd = 'deleteemojibackup'
+      rest0 = rest0.slice(2)
+    } else if (cmd === 'emoji' && rest0[0]?.toLowerCase() === 'backup') {
+      cmd = 'emojibackup'
+      rest0 = rest0.slice(1)
+    } else if (cmd === 'backup' && rest0[0]?.toLowerCase() === 'list') {
+      cmd = 'backuplist'
+      rest0 = rest0.slice(1)
     }
 
     const guildName = guildsByBot.get(botId)?.find((g) => g.id === guildId)?.name ?? null
@@ -781,8 +1087,24 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
       return
     }
 
+    // Custom commands are public keyword -> response, no permission needed.
+    const customResp = botOf(botId).custom?.[guildId]?.[cmd]
+    if (customResp) {
+      await reply(botId, m.channelId, customResp.replace(/\{user\}/g, `<@${m.authorId}>`).replace(/\{server\}/g, guildName ?? ''))
+      return
+    }
+
     await ensureGuildMeta(botId, guildId)
-    if (!canModerate(botId, guildId, m)) {
+    // Utility commands anyone may run when public commands are on.
+    const PUBLIC_CMDS = new Set(['serverinfo', 'vocinfo', 'user', 'member', 'role', 'channel', 'pic', 'avatar', 'banner', 'serverpic', 'serverbanner', 'snipe', 'boosters', 'alladmins', 'allbots', 'botadmins', 'rolemembers', 'emoji', 'suggestion', 'customlist'])
+    const mayUse = (): boolean => {
+      if (canModerate(botId, guildId, m)) return true
+      const cp = botOf(botId).cmdPerms?.[guildId]?.[cmd]
+      if (cp && (cp.includes(m.authorId) || m.memberRoleIds.some((r) => cp.includes(r)))) return true
+      if (PUBLIC_CMDS.has(cmd) && cfg.publicCommands) return true
+      return false
+    }
+    if (!mayUse()) {
       await reply(botId, m.channelId, '⛔ Tu n’as pas la permission.')
       return
     }
@@ -893,7 +1215,7 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
             if (!mr || !mr.ok) continue
             const mem = (await mr.json()) as { roles: string[] }
             const roles = rolesByGuild.get(`${botId}:${guildId}`)
-            const keep = mem.roles.filter((rid) => roles?.get(rid)?.managed)
+            const keep = mem.roles.filter((rid) => roles?.get(rid)?.managed || cfg.noderankRoleIds.includes(rid))
             await rest(botId, `/guilds/${guildId}/members/${uid}`, { method: 'PATCH', body: { roles: keep }, reason: `derank par ${modName}` })
           }
           log('ok', `derank → ${t.length} membre(s)`, guildName)
@@ -1457,6 +1779,559 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
           break
         }
 
+        // ---- utilities ----
+        case 'serverinfo': {
+          const gr = await rest(botId, `/guilds/${guildId}?with_counts=true`)
+          if (!gr || !gr.ok) return void (await reply(botId, m.channelId, '❌ Lecture impossible.'))
+          const g = (await gr.json()) as { name: string; id: string; owner_id: string; approximate_member_count?: number; approximate_presence_count?: number; premium_subscription_count?: number; premium_tier?: number }
+          await postEmbed(botId, m.channelId, `ℹ️ ${g.name}`, [`**ID :** ${g.id}`, `**Propriétaire :** <@${g.owner_id}>`, `**Membres :** ${g.approximate_member_count ?? '?'} (${g.approximate_presence_count ?? '?'} en ligne)`, `**Boosts :** ${g.premium_subscription_count ?? 0} (niveau ${g.premium_tier ?? 0})`].join('\n'), cfg.embedColor)
+          break
+        }
+        case 'vocinfo': {
+          const members = await allMembers(botId, guildId)
+          await postEmbed(botId, m.channelId, '🔊 Activité vocale', `Membres chargés : ${members.length}. (détail vocal limité par l’API bot)`, cfg.embedColor)
+          break
+        }
+        case 'role': {
+          const role = resolveRole(botId, guildId, rest0.join(' '))
+          if (!role) return void (await reply(botId, m.channelId, 'Usage : `role <rôle>`'))
+          await postEmbed(botId, m.channelId, `🎭 ${role.name}`, [`**ID :** ${role.id}`, `**Position :** ${role.position}`, `**Géré :** ${role.managed ? 'oui' : 'non'}`, `**Admin :** ${(role.perms & PERM_ADMIN) === PERM_ADMIN ? 'oui' : 'non'}`].join('\n'), cfg.embedColor)
+          break
+        }
+        case 'channel': {
+          const chId = /(\d{15,25})/.exec(argStr)?.[1] ?? m.channelId
+          const cr = await rest(botId, `/channels/${chId}`)
+          if (!cr || !cr.ok) return void (await reply(botId, m.channelId, '❌ Lecture impossible.'))
+          const ch = (await cr.json()) as { name: string; id: string; type: number; topic?: string; nsfw?: boolean }
+          await postEmbed(botId, m.channelId, `#️⃣ ${ch.name}`, [`**ID :** ${ch.id}`, `**Type :** ${ch.type}`, ch.topic ? `**Sujet :** ${ch.topic}` : '', ch.nsfw ? '**NSFW**' : ''].filter(Boolean).join('\n'), cfg.embedColor)
+          break
+        }
+        case 'user':
+        case 'member': {
+          const uid = parseTargets(argStr)[0] ?? m.authorId
+          const ur = await rest(botId, `/users/${uid}`)
+          if (!ur || !ur.ok) return void (await reply(botId, m.channelId, '❌ Utilisateur introuvable.'))
+          const u = (await ur.json()) as { username: string; global_name?: string; id: string }
+          const created = Math.floor(Number((BigInt(uid) >> 22n) + 1420070400000n) / 1000)
+          const lines = [`**ID :** ${u.id}`, `**Nom :** ${u.global_name ?? u.username}`, `**Compte créé :** <t:${created}:R>`]
+          if (cmd === 'member') {
+            const mr = await rest(botId, `/guilds/${guildId}/members/${uid}`)
+            if (mr && mr.ok) {
+              const mem = (await mr.json()) as { joined_at?: string; roles: string[]; premium_since?: string | null }
+              if (mem.joined_at) lines.push(`**A rejoint :** <t:${Math.floor(new Date(mem.joined_at).getTime() / 1000)}:R>`)
+              lines.push(`**Rôles :** ${mem.roles.length}`)
+              if (mem.premium_since) lines.push('**Booste le serveur** 💜')
+            }
+          }
+          await postEmbed(botId, m.channelId, `👤 ${u.global_name ?? u.username}`, lines.join('\n'), cfg.embedColor)
+          break
+        }
+        case 'pic':
+        case 'avatar': {
+          const uid = parseTargets(argStr)[0] ?? m.authorId
+          const ur = await rest(botId, `/users/${uid}`)
+          if (!ur || !ur.ok) return void (await reply(botId, m.channelId, '❌ Introuvable.'))
+          const u = (await ur.json()) as { avatar: string | null }
+          const url = u.avatar ? `https://cdn.discordapp.com/avatars/${uid}/${u.avatar}.${u.avatar.startsWith('a_') ? 'gif' : 'png'}?size=1024` : null
+          if (!url) return void (await reply(botId, m.channelId, 'Pas d’avatar personnalisé.'))
+          await rest(botId, `/channels/${m.channelId}/messages`, { method: 'POST', body: { embeds: [{ title: '🖼️ Avatar', image: { url }, color: cfg.embedColor }], allowed_mentions: { parse: [] } } })
+          break
+        }
+        case 'banner': {
+          const uid = parseTargets(argStr)[0] ?? m.authorId
+          const ur = await rest(botId, `/users/${uid}`)
+          if (!ur || !ur.ok) return void (await reply(botId, m.channelId, '❌ Introuvable.'))
+          const u = (await ur.json()) as { banner: string | null }
+          if (!u.banner) return void (await reply(botId, m.channelId, 'Pas de bannière.'))
+          const url = `https://cdn.discordapp.com/banners/${uid}/${u.banner}.${u.banner.startsWith('a_') ? 'gif' : 'png'}?size=1024`
+          await rest(botId, `/channels/${m.channelId}/messages`, { method: 'POST', body: { embeds: [{ title: '🏞️ Bannière', image: { url }, color: cfg.embedColor }], allowed_mentions: { parse: [] } } })
+          break
+        }
+        case 'serverpic':
+        case 'serverbanner': {
+          const gr = await rest(botId, `/guilds/${guildId}`)
+          if (!gr || !gr.ok) return void (await reply(botId, m.channelId, '❌ Lecture impossible.'))
+          const g = (await gr.json()) as { icon: string | null; banner: string | null }
+          const hash = cmd === 'serverpic' ? g.icon : g.banner
+          if (!hash) return void (await reply(botId, m.channelId, cmd === 'serverpic' ? 'Pas d’icône.' : 'Pas de bannière.'))
+          const url = `https://cdn.discordapp.com/${cmd === 'serverpic' ? 'icons' : 'banners'}/${guildId}/${hash}.png?size=1024`
+          await rest(botId, `/channels/${m.channelId}/messages`, { method: 'POST', body: { embeds: [{ image: { url }, color: cfg.embedColor }], allowed_mentions: { parse: [] } } })
+          break
+        }
+        case 'snipe': {
+          const s = snipeByChannel.get(m.channelId)
+          if (!s) return void (await reply(botId, m.channelId, 'Rien à sniper ici.'))
+          await postEmbed(botId, m.channelId, '🔍 Dernier message supprimé', `**${s.authorName}** · <t:${Math.floor(s.at / 1000)}:R>\n${s.content || '*(vide)*'}`, cfg.embedColor)
+          break
+        }
+        case 'emoji': {
+          const e = /<(a)?:\w+:(\d+)>/.exec(argStr)
+          if (!e) return void (await reply(botId, m.channelId, 'Usage : `emoji <émoji>`'))
+          const url = `https://cdn.discordapp.com/emojis/${e[2]}.${e[1] ? 'gif' : 'png'}?size=256`
+          await rest(botId, `/channels/${m.channelId}/messages`, { method: 'POST', body: { embeds: [{ image: { url }, color: cfg.embedColor }], allowed_mentions: { parse: [] } } })
+          break
+        }
+        case 'boosters':
+        case 'alladmins':
+        case 'allbots':
+        case 'botadmins':
+        case 'rolemembers': {
+          const members = await allMembers(botId, guildId)
+          let picked: RawMember[]
+          let title: string
+          if (cmd === 'boosters') {
+            picked = members.filter((mm) => mm.premium_since)
+            title = '💜 Boosters'
+          } else if (cmd === 'allbots') {
+            picked = members.filter((mm) => mm.user.bot)
+            title = '🤖 Bots'
+          } else if (cmd === 'botadmins') {
+            picked = members.filter((mm) => mm.user.bot && roleHasAdmin(botId, guildId, mm.roles))
+            title = '🤖 Bots administrateurs'
+          } else if (cmd === 'alladmins') {
+            picked = members.filter((mm) => !mm.user.bot && roleHasAdmin(botId, guildId, mm.roles))
+            title = '🛡️ Administrateurs'
+          } else {
+            const role = resolveRole(botId, guildId, rest0.join(' '))
+            if (!role) return void (await reply(botId, m.channelId, 'Usage : `rolemembers <rôle>`'))
+            picked = members.filter((mm) => mm.roles.includes(role.id))
+            title = `🎭 Membres avec ${role.name}`
+          }
+          const names = picked.slice(0, 40).map((mm) => `<@${mm.user.id}>`).join(' ')
+          await postEmbed(botId, m.channelId, `${title} (${picked.length})`, names || 'Aucun.', cfg.embedColor)
+          break
+        }
+
+        // ---- moderation extras ----
+        case 'cmute':
+        case 'tempcmute':
+        case 'uncmute': {
+          const t = parseTargets(argStr)
+          if (!t.length) return void (await reply(botId, m.channelId, `Usage : \`${cmd} <membre> ...\``))
+          const dtok = cmd === 'tempcmute' ? rest0.find((x) => parseDuration(x)) : undefined
+          const dur = dtok ? parseDuration(dtok) : null
+          if (cmd === 'tempcmute' && !dur) return void (await reply(botId, m.channelId, 'Durée invalide (ex: 10m).'))
+          const ADD_REACTIONS = 1n << 6n
+          for (const uid of t) {
+            if (cmd === 'uncmute') {
+              await rest(botId, `/channels/${m.channelId}/permissions/${uid}`, { method: 'DELETE', reason: `uncmute par ${modName}` })
+            } else {
+              await rest(botId, `/channels/${m.channelId}/permissions/${uid}`, { method: 'PUT', body: { type: 1, deny: (SEND_MESSAGES | ADD_REACTIONS).toString(), allow: '0' }, reason: `cmute par ${modName}` })
+              if (cmd === 'tempcmute' && dur) setTimeout(() => void rest(botId, `/channels/${m.channelId}/permissions/${uid}`, { method: 'DELETE', reason: 'cmute expiré' }), dur)
+            }
+          }
+          await reply(botId, m.channelId, cmd === 'uncmute' ? '✅ Cmute levé.' : '🔇 Cmute appliqué sur ce salon.')
+          break
+        }
+        case 'mutelist': {
+          if (!cfg.muteRoleId) return void (await reply(botId, m.channelId, 'Pas de rôle muet défini (les timeouts ne sont pas listables).'))
+          const members = await allMembers(botId, guildId)
+          const muted = members.filter((mm) => mm.roles.includes(cfg.muteRoleId as string))
+          await postEmbed(botId, m.channelId, `🔇 Mutes (${muted.length})`, muted.slice(0, 40).map((mm) => `<@${mm.user.id}>`).join(' ') || 'Aucun.', cfg.embedColor)
+          break
+        }
+        case 'unmuteall': {
+          if (!cfg.muteRoleId) return void (await reply(botId, m.channelId, 'Pas de rôle muet défini.'))
+          const members = await allMembers(botId, guildId)
+          let n = 0
+          for (const mm of members.filter((x) => x.roles.includes(cfg.muteRoleId as string))) {
+            const d = await rest(botId, `/guilds/${guildId}/members/${mm.user.id}/roles/${cfg.muteRoleId}`, { method: 'DELETE', reason: `unmuteall par ${modName}` })
+            if (d && d.ok) n++
+          }
+          await reply(botId, m.channelId, `✅ ${n} membre(s) démuté(s).`)
+          break
+        }
+        case 'noderank': {
+          const sub = (rest0[0] || '').toLowerCase()
+          const role = resolveRole(botId, guildId, rest0.slice(1).join(' '))
+          if ((sub !== 'add' && sub !== 'del') || !role) return void (await reply(botId, m.channelId, 'Usage : `noderank add/del <rôle>`'))
+          const next = sub === 'add' ? Array.from(new Set([...cfg.noderankRoleIds, role.id])) : cfg.noderankRoleIds.filter((x) => x !== role.id)
+          patchCfg(botId, guildId, { noderankRoleIds: next })
+          await reply(botId, m.channelId, `✅ Rôles protégés du derank : ${next.length}.`)
+          break
+        }
+        case 'massiverole':
+        case 'unmassiverole': {
+          const roleIds = rest0.map((x) => resolveRole(botId, guildId, x)).filter(Boolean).map((r) => (r as RoleMeta).id)
+          if (!roleIds.length) return void (await reply(botId, m.channelId, `Usage : \`${cmd} <rôle> [rôle-cible]\``))
+          const target = roleIds[0]
+          const filterRole = roleIds[1] ?? null
+          const members = await allMembers(botId, guildId)
+          const list = members.filter((mm) => !mm.user.bot && (!filterRole || mm.roles.includes(filterRole)))
+          let n = 0
+          for (const mm of list.slice(0, 500)) {
+            const d = await rest(botId, `/guilds/${guildId}/members/${mm.user.id}/roles/${target}`, { method: cmd === 'massiverole' ? 'PUT' : 'DELETE', reason: `${cmd} par ${modName}` })
+            if (d && d.ok) n++
+          }
+          log('ok', `${cmd} : ${n} membre(s)`, guildName)
+          await reply(botId, m.channelId, `✅ ${cmd === 'massiverole' ? 'Rôle ajouté à' : 'Rôle retiré de'} ${n} membre(s).`)
+          break
+        }
+        case 'piconly': {
+          const sub = (rest0[0] || '').toLowerCase()
+          const ch = /(\d{15,25})/.exec(rest0.slice(1).join(' '))?.[1] ?? m.channelId
+          if (sub === 'add') {
+            if (!cfg.picOnlyChannelIds.includes(ch)) patchCfg(botId, guildId, { picOnlyChannelIds: [...cfg.picOnlyChannelIds, ch] })
+            await reply(botId, m.channelId, `✅ <#${ch}> est maintenant un salon à photos uniquement.`)
+          } else if (sub === 'del') {
+            patchCfg(botId, guildId, { picOnlyChannelIds: cfg.picOnlyChannelIds.filter((x) => x !== ch) })
+            await reply(botId, m.channelId, `✅ <#${ch}> n’est plus restreint.`)
+          } else {
+            await reply(botId, m.channelId, 'Usage : `piconly add/del [salon]`')
+          }
+          break
+        }
+        case 'public': {
+          const v = onoff(rest0[0])
+          if (v === null) return void (await reply(botId, m.channelId, 'Usage : `public on/off`'))
+          patchCfg(botId, guildId, { publicCommands: v })
+          await reply(botId, m.channelId, `✅ Commandes publiques ${v ? 'autorisées' : 'réservées au staff'}.`)
+          break
+        }
+        case 'perms': {
+          const cp = botOf(botId).cmdPerms?.[guildId] ?? {}
+          const entries = Object.entries(cp).filter(([, v]) => v.length)
+          await postEmbed(botId, m.channelId, '🔐 Permissions par commande', entries.length ? entries.map(([k, v]) => `\`${k}\` : ${v.map((x) => `<@&${x}>`).join(' ')}`).join('\n') : `Rôles mod : ${cfg.modRoleIds.map((r) => `<@&${r}>`).join(' ') || 'aucun'}`, cfg.embedColor)
+          break
+        }
+        case 'setperm': {
+          const command = (rest0[0] || '').toLowerCase()
+          const ids = rest0.slice(1).join(' ').match(/\d{15,25}/g) ?? []
+          if (!command || !ids.length) return void (await reply(botId, m.channelId, 'Usage : `set perm <commande> <rôle/membre>`'))
+          const b = botOf(botId)
+          b.cmdPerms = b.cmdPerms ?? {}
+          b.cmdPerms[guildId] = b.cmdPerms[guildId] ?? {}
+          b.cmdPerms[guildId][command] = Array.from(new Set([...(b.cmdPerms[guildId][command] ?? []), ...ids]))
+          persist()
+          await reply(botId, m.channelId, `✅ Accès à \`${command}\` accordé.`)
+          break
+        }
+        case 'delperm': {
+          const ids: string[] = argStr.match(/\d{15,25}/g) ?? []
+          const b = botOf(botId)
+          const g = b.cmdPerms?.[guildId]
+          if (g && ids.length) {
+            for (const k of Object.keys(g)) g[k] = g[k].filter((x) => !ids.includes(x))
+            persist()
+          }
+          await reply(botId, m.channelId, '✅ Permissions retirées.')
+          break
+        }
+        case 'clearperms': {
+          const b = botOf(botId)
+          if (b.cmdPerms) delete b.cmdPerms[guildId]
+          persist()
+          await reply(botId, m.channelId, '✅ Toutes les permissions par commande ont été réinitialisées.')
+          break
+        }
+
+        // ---- bot control ----
+        case 'setname': {
+          const name = argStr.trim()
+          if (!name) return void (await reply(botId, m.channelId, 'Usage : `set name <nom>`'))
+          const r = await rest(botId, '/users/@me', { method: 'PATCH', body: { username: name.slice(0, 32) } })
+          await reply(botId, m.channelId, r && r.ok ? '✅ Nom du bot changé.' : '❌ Échec (limite de changement de nom ?).')
+          break
+        }
+        case 'setpic':
+        case 'setprofil': {
+          const url = /(https?:\/\/\S+)/.exec(argStr)?.[1]
+          const name = cmd === 'setprofil' ? argStr.replace(url ?? '', '').trim() : ''
+          if (!url) return void (await reply(botId, m.channelId, `Usage : \`${cmd === 'setpic' ? 'set pic <lien>' : 'set profil <nom> <lien>'}\``))
+          const data = await fetchDataUri(url)
+          if (!data) return void (await reply(botId, m.channelId, '❌ Image illisible.'))
+          const body: Record<string, string> = { avatar: data }
+          if (cmd === 'setprofil' && name) body.username = name.slice(0, 32)
+          const r = await rest(botId, '/users/@me', { method: 'PATCH', body })
+          await reply(botId, m.channelId, r && r.ok ? '✅ Profil du bot mis à jour.' : '❌ Échec.')
+          break
+        }
+        case 'theme': {
+          const hex = /([0-9a-f]{6})/i.exec(argStr.replace(/^#/, ''))?.[1]
+          if (!hex) return void (await reply(botId, m.channelId, 'Usage : `theme <couleur hex>` (ex: 8b5cf6)'))
+          patchCfg(botId, guildId, { embedColor: parseInt(hex, 16) })
+          await postEmbed(botId, m.channelId, '🎨 Thème', `Couleur des embeds mise à jour : #${hex}`, parseInt(hex, 16))
+          break
+        }
+        case 'stream':
+        case 'playto':
+        case 'watch':
+        case 'listen':
+        case 'compet': {
+          const map = { stream: 'STREAMING', playto: 'PLAYING', watch: 'WATCHING', listen: 'LISTENING', compet: 'COMPETING' } as const
+          const ctrl = controlOf(botId)
+          ctrl.activityType = map[cmd]
+          ctrl.activityText = argStr.trim()
+          persist()
+          applyControl(botId)
+          await reply(botId, m.channelId, `✅ Activité mise à jour (${map[cmd].toLowerCase()}).`)
+          break
+        }
+        case 'removeactivity': {
+          const ctrl = controlOf(botId)
+          ctrl.activityText = ''
+          persist()
+          applyControl(botId)
+          await reply(botId, m.channelId, '✅ Activité retirée.')
+          break
+        }
+        case 'online':
+        case 'idle':
+        case 'dnd':
+        case 'invisible': {
+          const ctrl = controlOf(botId)
+          ctrl.status = cmd
+          persist()
+          applyControl(botId)
+          await reply(botId, m.channelId, `✅ Statut : ${cmd}.`)
+          break
+        }
+        case 'serverlist': {
+          const gs = guildsByBot.get(botId) ?? []
+          await postEmbed(botId, m.channelId, `🌐 Serveurs du bot (${gs.length})`, gs.slice(0, 40).map((g) => `• ${g.name} (${g.id})`).join('\n') || 'Aucun.', cfg.embedColor)
+          break
+        }
+        case 'invite': {
+          const gid = /(\d{15,25})/.exec(argStr)?.[1] ?? guildId
+          const cr = await rest(botId, `/guilds/${gid}/channels`)
+          if (!cr || !cr.ok) return void (await reply(botId, m.channelId, '❌ Impossible.'))
+          const chans = (await cr.json()) as { id: string; type: number }[]
+          const text = chans.find((c) => c.type === 0)
+          if (!text) return void (await reply(botId, m.channelId, '❌ Aucun salon textuel.'))
+          const ir = await rest(botId, `/channels/${text.id}/invites`, { method: 'POST', body: { max_age: 0, max_uses: 0 } })
+          if (!ir || !ir.ok) return void (await reply(botId, m.channelId, '❌ Création d’invitation impossible.'))
+          const inv = (await ir.json()) as { code: string }
+          await reply(botId, m.channelId, `🔗 https://discord.gg/${inv.code}`)
+          break
+        }
+        case 'leave': {
+          const gid = /(\d{15,25})/.exec(argStr)?.[1]
+          if (!gid) return void (await reply(botId, m.channelId, 'Usage : `leave <ID serveur>`'))
+          await rest(botId, `/users/@me/guilds/${gid}`, { method: 'DELETE', reason: `leave par ${modName}` })
+          await reply(botId, m.channelId, '✅ Le bot a quitté ce serveur.')
+          break
+        }
+        case 'mp': {
+          const uid = parseTargets(argStr)[0]
+          const text = argStr.replace(/<@!?\d+>|,,/g, '').replace(uid ?? '', '').trim()
+          if (!uid || !text) return void (await reply(botId, m.channelId, 'Usage : `mp <membre> <message>`'))
+          const ok = await dmUser(botId, uid, text)
+          await reply(botId, m.channelId, ok ? '✅ MP envoyé.' : '❌ MP impossible (DM fermés ?).')
+          break
+        }
+        case 'mainprefix': {
+          const p = (rest0[0] || '').slice(0, 5)
+          if (!p) return void (await reply(botId, m.channelId, `Préfixe par défaut : \`${controlOf(botId).mainPrefix}\``))
+          controlOf(botId).mainPrefix = p
+          persist()
+          await reply(botId, m.channelId, `✅ Préfixe par défaut : \`${p}\` (pour les nouveaux serveurs).`)
+          break
+        }
+        case 'bl': {
+          const uid = parseTargets(argStr)[0]
+          if (!uid) {
+            const bl = botOf(botId).blacklist ?? []
+            return void (await reply(botId, m.channelId, bl.length ? `⛔ Blacklist (${bl.length}) : ${bl.slice(0, 30).map((e) => `<@${e.id}>`).join(' ')}` : 'Blacklist vide.'))
+          }
+          const reason = argStr.replace(/<@!?\d+>|,,|\d{15,25}/g, '').trim() || null
+          const b = botOf(botId)
+          b.blacklist = b.blacklist ?? []
+          if (!b.blacklist.some((e) => e.id === uid)) b.blacklist.push({ id: uid, reason })
+          persist()
+          let n = 0
+          for (const g of guildsByBot.get(botId) ?? []) {
+            const d = await rest(botId, `/guilds/${g.id}/bans/${uid}`, { method: 'PUT', body: { delete_message_seconds: 0 }, reason: `blacklist${reason ? ` — ${reason}` : ''}` })
+            if (d && d.ok) n++
+          }
+          await reply(botId, m.channelId, `⛔ <@${uid}> blacklisté et banni de ${n} serveur(s).`)
+          break
+        }
+        case 'unbl': {
+          const uid = parseTargets(argStr)[0]
+          if (!uid) return void (await reply(botId, m.channelId, 'Usage : `unbl <membre>`'))
+          const b = botOf(botId)
+          b.blacklist = (b.blacklist ?? []).filter((e) => e.id !== uid)
+          persist()
+          for (const g of guildsByBot.get(botId) ?? []) await rest(botId, `/guilds/${g.id}/bans/${uid}`, { method: 'DELETE', reason: 'retrait blacklist' })
+          await reply(botId, m.channelId, `✅ <@${uid}> retiré de la blacklist et débanni partout.`)
+          break
+        }
+        case 'blinfo': {
+          const uid = parseTargets(argStr)[0]
+          const e = (botOf(botId).blacklist ?? []).find((x) => x.id === uid)
+          await reply(botId, m.channelId, e ? `⛔ <@${uid}> est blacklisté.${e.reason ? ` Raison : ${e.reason}` : ''}` : 'Ce membre n’est pas blacklisté.')
+          break
+        }
+        case 'bllist': {
+          const bl = botOf(botId).blacklist ?? []
+          await postEmbed(botId, m.channelId, `⛔ Blacklist (${bl.length})`, bl.slice(0, 40).map((e) => `<@${e.id}>${e.reason ? ` — ${e.reason}` : ''}`).join('\n') || 'Vide.', cfg.embedColor)
+          break
+        }
+        case 'clearbl': {
+          const b = botOf(botId)
+          b.blacklist = []
+          persist()
+          await reply(botId, m.channelId, '✅ Blacklist vidée.')
+          break
+        }
+
+        // ---- community (interactive) ----
+        case 'rolemenu': {
+          const roleIds = rest0.map((x) => resolveRole(botId, guildId, x)).filter(Boolean).map((r) => (r as RoleMeta).id)
+          if (!roleIds.length) return void (await reply(botId, m.channelId, 'Usage : `rolemenu <rôle> [rôle...]`'))
+          const roles = rolesByGuild.get(`${botId}:${guildId}`)
+          const rows: { type: number; components: { type: number; style: number; label: string; custom_id: string }[] }[] = []
+          for (let i = 0; i < roleIds.length; i += 5) {
+            rows.push({ type: 1, components: roleIds.slice(i, i + 5).map((rid) => ({ type: 2, style: 2, label: (roles?.get(rid)?.name ?? 'rôle').slice(0, 80), custom_id: `svmrole:${rid}` })) })
+          }
+          const r = await rest(botId, `/channels/${m.channelId}/messages`, { method: 'POST', body: { embeds: [{ title: '🎭 Menu de rôles', description: 'Clique pour obtenir ou retirer un rôle.', color: cfg.embedColor }], components: rows.slice(0, 5) } })
+          if (r && r.ok) {
+            const msg = (await r.json()) as { id: string }
+            const b = botOf(botId)
+            b.rolemenus = b.rolemenus ?? {}
+            b.rolemenus[msg.id] = roleIds
+            persist()
+          }
+          break
+        }
+        case 'suggestionsettings': {
+          const ch = /(\d{15,25})/.exec(argStr)?.[1] ?? m.channelId
+          patchCfg(botId, guildId, { suggestionChannelId: ch })
+          await reply(botId, m.channelId, `✅ Salon de suggestions : <#${ch}>`)
+          break
+        }
+        case 'suggestion': {
+          if (!cfg.suggestionChannelId) return void (await reply(botId, m.channelId, 'Aucun salon de suggestions défini (`suggestion settings`).'))
+          const text = argStr.trim()
+          if (!text) return void (await reply(botId, m.channelId, 'Usage : `suggestion <message>`'))
+          const r = await rest(botId, `/channels/${cfg.suggestionChannelId}/messages`, {
+            method: 'POST',
+            body: {
+              embeds: [{ description: text, color: cfg.embedColor, footer: { text: `Suggestion de ${m.authorName}` } }],
+              components: [{ type: 1, components: [{ type: 2, style: 3, label: '👍 0', custom_id: 'svmsug:up' }, { type: 2, style: 4, label: '👎 0', custom_id: 'svmsug:down' }] }]
+            }
+          })
+          if (r && r.ok) {
+            const msg = (await r.json()) as { id: string }
+            const b = botOf(botId)
+            b.suggestions = b.suggestions ?? {}
+            b.suggestions[msg.id] = { guildId, up: [], down: [] }
+            persist()
+            await reply(botId, m.channelId, '✅ Suggestion postée.')
+          }
+          break
+        }
+        case 'leaderboardsuggestion': {
+          const all = Object.entries(botOf(botId).suggestions ?? {}).filter(([, v]) => v.guildId === guildId)
+          const top = all.map(([id, v]) => ({ id, score: v.up.length - v.down.length })).sort((a, b) => b.score - a.score).slice(0, 10)
+          await postEmbed(botId, m.channelId, '🏆 Meilleures suggestions', top.length ? top.map((t, i) => `\`${i + 1}\` message ${t.id} · score ${t.score}`).join('\n') : 'Aucune suggestion.', cfg.embedColor)
+          break
+        }
+        case 'reminder': {
+          const dtok = rest0.find((x) => parseDuration(x))
+          const dur = dtok ? parseDuration(dtok) : null
+          const text = argStr.replace(dtok ?? '', '').trim()
+          if (!dur || !text) return void (await reply(botId, m.channelId, 'Usage : `reminder <durée> <message>` (ex: 1h ...)'))
+          const b = botOf(botId)
+          b.reminders = b.reminders ?? []
+          const rem: SvmReminder = { id: randomUUID(), guildId, channelId: m.channelId, text, at: Date.now() + dur, repeatMs: null }
+          b.reminders.push(rem)
+          persist()
+          scheduleReminder(botId, rem)
+          await reply(botId, m.channelId, `⏰ Rappel programmé dans ${Math.round(dur / 60000)} min.`)
+          break
+        }
+        case 'reminderlist': {
+          const rems = (botOf(botId).reminders ?? []).filter((r) => r.guildId === guildId)
+          await postEmbed(botId, m.channelId, `⏰ Rappels (${rems.length})`, rems.slice(0, 20).map((r) => `• <t:${Math.floor(r.at / 1000)}:R> — ${r.text.slice(0, 80)}`).join('\n') || 'Aucun.', cfg.embedColor)
+          break
+        }
+        case 'tempvoc': {
+          const sub = (rest0[0] || '').toLowerCase()
+          if (sub === 'off') {
+            patchCfg(botId, guildId, { tempvocHubId: null })
+            return void (await reply(botId, m.channelId, '✅ Vocaux temporaires désactivés.'))
+          }
+          const ch = /(\d{15,25})/.exec(argStr)?.[1]
+          if (!ch) return void (await reply(botId, m.channelId, 'Usage : `tempvoc <ID salon vocal>` (salon « hub » à rejoindre) ou `tempvoc off`'))
+          patchCfg(botId, guildId, { tempvocHubId: ch })
+          await reply(botId, m.channelId, `✅ Rejoindre <#${ch}> créera un salon vocal temporaire.`)
+          break
+        }
+        case 'custom': {
+          const sub = (rest0[0] || '').toLowerCase()
+          if (sub === 'del' && rest0[1]) {
+            const b = botOf(botId)
+            if (b.custom?.[guildId]) delete b.custom[guildId][rest0[1].toLowerCase()]
+            persist()
+            return void (await reply(botId, m.channelId, '✅ Commande custom supprimée.'))
+          }
+          const keyword = (rest0[0] || '').toLowerCase()
+          const response = rest0.slice(1).join(' ').trim()
+          if (!keyword || !response) return void (await reply(botId, m.channelId, 'Usage : `custom <mot-clé> <réponse>` ou `custom del <mot-clé>`'))
+          const b = botOf(botId)
+          b.custom = b.custom ?? {}
+          b.custom[guildId] = b.custom[guildId] ?? {}
+          b.custom[guildId][keyword] = response.slice(0, 1800)
+          persist()
+          await reply(botId, m.channelId, `✅ Commande \`${cfg.prefix}${keyword}\` créée.`)
+          break
+        }
+        case 'customlist': {
+          const cs = Object.keys(botOf(botId).custom?.[guildId] ?? {})
+          await postEmbed(botId, m.channelId, `📝 Commandes custom (${cs.length})`, cs.length ? cs.map((k) => `\`${cfg.prefix}${k}\``).join(' ') : 'Aucune.', cfg.embedColor)
+          break
+        }
+        case 'clearcustom': {
+          const b = botOf(botId)
+          if (b.custom) delete b.custom[guildId]
+          persist()
+          await reply(botId, m.channelId, '✅ Commandes custom supprimées.')
+          break
+        }
+
+        // ---- backups (emoji) ----
+        case 'emojibackup': {
+          const name = (rest0[0] || 'default').toLowerCase().slice(0, 40)
+          const er = await rest(botId, `/guilds/${guildId}/emojis`)
+          if (!er || !er.ok) return void (await reply(botId, m.channelId, '❌ Lecture des émojis impossible.'))
+          const emojis = (await er.json()) as { id: string; name: string; animated: boolean }[]
+          const b = botOf(botId)
+          b.emojiBackups = b.emojiBackups ?? {}
+          b.emojiBackups[name] = emojis.map((e) => ({ name: e.name, url: `https://cdn.discordapp.com/emojis/${e.id}.${e.animated ? 'gif' : 'png'}` }))
+          persist()
+          await reply(botId, m.channelId, `✅ Backup émojis « ${name} » : ${emojis.length} émoji(s).`)
+          break
+        }
+        case 'backuplist': {
+          const bks = botOf(botId).emojiBackups ?? {}
+          const names = Object.keys(bks)
+          await postEmbed(botId, m.channelId, `💾 Backups émojis (${names.length})`, names.map((n) => `• ${n} (${bks[n].length})`).join('\n') || 'Aucune.', cfg.embedColor)
+          break
+        }
+        case 'loademojibackup': {
+          const name = (rest0[0] || 'default').toLowerCase()
+          const bk = botOf(botId).emojiBackups?.[name]
+          if (!bk) return void (await reply(botId, m.channelId, 'Backup introuvable.'))
+          let n = 0
+          for (const e of bk.slice(0, 50)) {
+            const data = await fetchDataUri(e.url)
+            if (!data) continue
+            const d = await rest(botId, `/guilds/${guildId}/emojis`, { method: 'POST', body: { name: e.name, image: data }, reason: `load backup ${name}` })
+            if (d && d.ok) n++
+          }
+          await reply(botId, m.channelId, `✅ ${n} émoji(s) restauré(s) depuis « ${name} ».`)
+          break
+        }
+        case 'deleteemojibackup': {
+          const name = (rest0[0] || '').toLowerCase()
+          const b = botOf(botId)
+          if (b.emojiBackups) delete b.emojiBackups[name]
+          persist()
+          await reply(botId, m.channelId, '✅ Backup supprimée.')
+          break
+        }
+
         default:
           // unknown command: stay silent (another module or the prefix may differ)
           break
@@ -1473,7 +2348,10 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
     if (!linkByBot.has(botId)) linkByBot.set(botId, { link: 'connecting', detail: null })
     connected.add(botId)
     botHub.acquire(botId, 'servermod', token, INTENTS, {
-      onReady: (self) => log('ok', `bot connecté : ${self.username}`),
+      onReady: (self) => {
+        log('ok', `bot connecté : ${self.username}`)
+        applyControl(botId)
+      },
       onGuilds: (guilds) => {
         guildsByBot.set(botId, guilds)
         emit()
@@ -1484,6 +2362,7 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
       onVoiceState: (vs) => void handleVoiceState(botId, vs),
       onMemberUpdate: (mu) => void handleMemberUpdate(botId, mu),
       onMemberAdd: (mem) => void handleMemberAdd(botId, mem),
+      onInteraction: (i) => void handleInteraction(botId, i),
       onAuditLog: (entry) => void handleAudit(botId, entry),
       onStatus: (link, detail) => {
         linkByBot.set(botId, { link: bhLink(link), detail: detail ?? null })
@@ -1494,12 +2373,19 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
   }
 
   const startAll = (): void => {
-    for (const b of listBots()) acquire(b.id)
+    for (const b of listBots()) {
+      acquire(b.id)
+      for (const rem of store.bots[b.id]?.reminders ?? []) scheduleReminder(b.id, rem)
+    }
   }
   const stopAll = (): void => {
     for (const botId of connected) botHub.release(botId, 'servermod')
     connected.clear()
     linkByBot.clear()
+    for (const tmr of presenceTimers.values()) clearInterval(tmr)
+    presenceTimers.clear()
+    for (const tmr of reminderTimers.values()) clearTimeout(tmr)
+    reminderTimers.clear()
   }
 
   const startRunning = (): void => {
