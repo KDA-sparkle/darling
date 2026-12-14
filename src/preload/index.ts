@@ -8,6 +8,7 @@ import { BG, type BadgesApi, type BgState } from '@shared/badges'
 import { TW, type TwApi, type TwState } from '@shared/twitch'
 import { DS, type DsApi, type DsProgress } from '@shared/dbsearch'
 import { GR, type GrApi, type GrState } from '@shared/greeter'
+import { SVM, type ServerModApi, type SvmState } from '@shared/servermod'
 import { CK, type CkApi, type CkState } from '@shared/checker'
 import { ON, type OnApi, type OnState } from '@shared/onliner'
 import { QM, type QmApi, type QmState } from '@shared/quickmsg'
@@ -353,6 +354,26 @@ const greeter: GrApi = {
   }
 }
 safeExpose('greeter', greeter)
+
+const servermod: ServerModApi = {
+  getState: () => ipcRenderer.invoke(SVM.getState),
+  setBot: (botId) => ipcRenderer.invoke(SVM.setBot, botId),
+  addBot: (label, token) => ipcRenderer.invoke(SVM.addBot, label, token),
+  removeBot: (botId) => ipcRenderer.invoke(SVM.removeBot, botId),
+  setGuildConfig: (botId, guildId, patch) => ipcRenderer.invoke(SVM.setGuildConfig, botId, guildId, patch),
+  listRoles: (botId, guildId) => ipcRenderer.invoke(SVM.listRoles, botId, guildId),
+  listChannels: (botId, guildId) => ipcRenderer.invoke(SVM.listChannels, botId, guildId),
+  getSanctions: (botId, guildId, userId) => ipcRenderer.invoke(SVM.getSanctions, botId, guildId, userId),
+  start: () => ipcRenderer.invoke(SVM.start),
+  stop: () => ipcRenderer.invoke(SVM.stop),
+  clearLogs: () => ipcRenderer.invoke(SVM.clearLogs),
+  onEvent: (cb) => {
+    const handler = (_e: IpcRendererEvent, s: SvmState): void => cb(s)
+    ipcRenderer.on(SVM.event, handler)
+    return () => ipcRenderer.removeListener(SVM.event, handler)
+  }
+}
+safeExpose('servermod', servermod)
 
 // ------------------------------------------- Ticket Manager module bridge
 const tickets: TkApi = {

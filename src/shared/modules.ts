@@ -21,6 +21,7 @@ export type ModuleId =
   | 'activity'
   | 'tracker'
   | 'tickets'
+  | 'servermod'
   | 'notifications'
   | 'jsonstudio'
   | 'modmanager'
@@ -966,6 +967,16 @@ export const MODULES: ModuleMeta[] = [
     group: 'server',
     needsToken: false,
     origin: 'ticket manager bot',
+    status: 'ready'
+  },
+  {
+    id: 'servermod',
+    nameKey: 'mod.servermod.name',
+    descKey: 'mod.servermod.desc',
+    icon: 'ShieldCheck',
+    group: 'server',
+    needsToken: false,
+    origin: 'crow bots gestion',
     status: 'ready'
   },
   {

@@ -26,7 +26,7 @@ const PREVIEW_INTENTS = 1 << 0
 // Bot scripts that are not yet wired into the hub as toggles. Listed in the
 // catalog with a shortcut to their own page, so every bot script is reachable
 // from here even before it is migrated.
-const BOT_SCRIPTS: ModuleId[] = ['greeter', 'tickets', 'twitch']
+const BOT_SCRIPTS: ModuleId[] = ['greeter', 'tickets', 'twitch', 'servermod']
 
 /**
  * Backend for the Bot Hub panel: the shared bot vault + each bot's live gateway

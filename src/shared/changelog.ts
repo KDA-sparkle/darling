@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.34.0',
+    date: '2026-12-14',
+    items: [
+      { kind: 'feat', fr: 'Nouveau module bot « Gestion » (hub Bots) : un vrai bot de modération multi-serveurs, avec des réglages indépendants par serveur. Commandes : clear, warn, mute/tempmute/unmute (timeout ou rôle muet), kick, ban/tempban/unban, addrole/delrole, derank, lock/unlock, et casier (sanctions, del/clear sanction). Plusieurs bots peuvent tourner en parallèle, chacun avec son préfixe, ses rôles mod, son salon de logs par serveur. Nécessite les intents MESSAGE CONTENT et SERVER MEMBERS.', en: 'New "Server Manager" bot module (Bots hub): a real multi-server moderation bot with independent per-server settings. Commands: clear, warn, mute/tempmute/unmute (timeout or mute role), kick, ban/tempban/unban, addrole/delrole, derank, lock/unlock, and a sanction history (sanctions, del/clear sanction). Several bots can run in parallel, each with its own prefix, mod roles and log channel per server. Needs the MESSAGE CONTENT and SERVER MEMBERS intents.' }
+    ]
+  },
+  {
     version: '1.33.0',
     date: '2026-12-14',
     items: [

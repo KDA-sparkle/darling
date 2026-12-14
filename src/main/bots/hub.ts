@@ -67,11 +67,32 @@ export interface BotInteraction {
   username: string
 }
 
+/**
+ * A guild message, op 0 MESSAGE_CREATE. Reading `content` needs the privileged
+ * MESSAGE_CONTENT intent; `memberRoleIds` lets a consumer resolve permissions
+ * from the gateway payload without an extra REST call.
+ */
+export interface BotMessage {
+  id: string
+  guildId: string | null
+  channelId: string
+  authorId: string
+  authorBot: boolean
+  authorName: string
+  content: string
+  memberRoleIds: string[]
+  mentionIds: string[]
+  mentionEveryone: boolean
+  /** The message this one replies to, if any. */
+  referenceMessageId: string | null
+}
+
 export interface BotHandlers {
   onReady?: (self: BotSelf) => void
   onGuilds?: (guilds: BotGuildInfo[]) => void
   onMemberAdd?: (m: BotMemberAdd) => void
   onInteraction?: (i: BotInteraction) => void
+  onMessage?: (m: BotMessage) => void
   onStatus?: (link: BotLink, detail: string | null) => void
 }
 
@@ -411,6 +432,26 @@ class BotHub extends EventEmitter {
         username: String(user['username'] ?? 'membre')
       }
       for (const cons of c.consumers.values()) cons.handlers.onInteraction?.(inter)
+    } else if (name === 'MESSAGE_CREATE') {
+      const author = d['author'] as Json | undefined
+      if (!author || typeof author['id'] !== 'string') return
+      const member = d['member'] as Json | undefined
+      const mentions = Array.isArray(d['mentions']) ? (d['mentions'] as Json[]) : []
+      const ref = d['message_reference'] as Json | undefined
+      const msg: BotMessage = {
+        id: String(d['id']),
+        guildId: typeof d['guild_id'] === 'string' ? (d['guild_id'] as string) : null,
+        channelId: String(d['channel_id']),
+        authorId: author['id'] as string,
+        authorBot: author['bot'] === true,
+        authorName: String(author['username'] ?? 'membre'),
+        content: typeof d['content'] === 'string' ? (d['content'] as string) : '',
+        memberRoleIds: member && Array.isArray(member['roles']) ? (member['roles'] as string[]) : [],
+        mentionIds: mentions.filter((u) => typeof u['id'] === 'string').map((u) => u['id'] as string),
+        mentionEveryone: d['mention_everyone'] === true,
+        referenceMessageId: ref && typeof ref['message_id'] === 'string' ? (ref['message_id'] as string) : null
+      }
+      for (const cons of c.consumers.values()) cons.handlers.onMessage?.(msg)
     }
   }
 

@@ -1,0 +1,258 @@
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { ShieldCheck, Power, Plus, Trash2, AlertTriangle, ChevronDown, Hash } from 'lucide-react'
+import { useApp } from '../lib/store'
+import { cx } from '../lib/format'
+import { Card, ConsoleBox, Field, PageHeader, SectionTitle, Toggle, EmptyState } from '../components/ui'
+import type { SvmGuild, SvmGuildConfig, SvmOption, SvmState } from '@shared/servermod'
+import { SVM_DEFAULT_CONFIG } from '@shared/servermod'
+
+const EMPTY: SvmState = {
+  running: false,
+  encryptionOk: true,
+  bots: [],
+  currentBotId: null,
+  guilds: [],
+  configs: [],
+  logs: []
+}
+
+function BotsCard({ s, refresh }: { s: SvmState; refresh: () => void }): ReactNode {
+  const { t } = useApp()
+  const [label, setLabel] = useState('')
+  const [token, setToken] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  const add = async (): Promise<void> => {
+    if (!token.trim()) return
+    setBusy(true)
+    try {
+      const r = await window.servermod.addBot(label.trim(), token.trim())
+      if (!r.ok) alert(t('svm.err', { msg: r.error ?? '' }))
+      else {
+        setLabel('')
+        setToken('')
+      }
+      refresh()
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Card className="space-y-4">
+      <SectionTitle title={t('svm.bots.title')} hint={t('svm.bots.hint')} />
+      {s.bots.length > 0 && (
+        <div className="flex flex-wrap gap-2">
+          {s.bots.map((b) => {
+            const shown = b.id === s.currentBotId
+            return (
+              <div
+                key={b.id}
+                className={cx('flex items-center gap-2 rounded-lg border px-2.5 py-1.5', shown ? 'border-accent/60 bg-accent/10' : 'border-line/10')}
+              >
+                <button onClick={() => window.servermod.setBot(b.id).then(refresh)} className="flex items-center gap-1.5 text-[12px] font-medium text-ink">
+                  <span className={cx('size-2 rounded-full', b.link === 'live' ? 'bg-ok' : b.link === 'connecting' ? 'bg-amber-400' : b.link === 'error' ? 'bg-rose-500' : 'bg-line/30')} />
+                  {b.botName || b.label}
+                  <span className="text-faint">· {b.guildCount}</span>
+                </button>
+                <button onClick={() => window.servermod.removeBot(b.id).then(refresh)} className="text-faint transition hover:text-rose-400" title={t('svm.bots.remove')}>
+                  <Trash2 className="size-3.5" />
+                </button>
+              </div>
+            )
+          })}
+        </div>
+      )}
+      <div className="grid gap-3 sm:grid-cols-[1fr_2fr]">
+        <Field label={t('svm.bots.label')}>
+          <input className="input" value={label} onChange={(e) => setLabel(e.target.value)} placeholder="Mod Bot" />
+        </Field>
+        <Field label={t('svm.bots.token')} hint={t('svm.bots.tokenHint')}>
+          <input className="input font-mono" type="password" value={token} onChange={(e) => setToken(e.target.value)} placeholder="Bot token" />
+        </Field>
+      </div>
+      <button className="btn btn-primary w-fit gap-1.5" disabled={busy || !token.trim()} onClick={add}>
+        <Plus className="size-4" /> {t('svm.bots.add')}
+      </button>
+    </Card>
+  )
+}
+
+function GuildCard({ botId, guild, cfg, refresh }: { botId: string; guild: SvmGuild; cfg: SvmGuildConfig; refresh: () => void }): ReactNode {
+  const { t } = useApp()
+  const [open, setOpen] = useState(false)
+  const [roles, setRoles] = useState<SvmOption[] | null>(null)
+  const [channels, setChannels] = useState<SvmOption[] | null>(null)
+
+  useEffect(() => {
+    if (!open || roles) return
+    void window.servermod.listRoles(botId, guild.id).then(setRoles)
+    void window.servermod.listChannels(botId, guild.id).then(setChannels)
+  }, [open, roles, botId, guild.id])
+
+  const patch = (p: Partial<SvmGuildConfig>): void => void window.servermod.setGuildConfig(botId, guild.id, p).then(refresh)
+  const toggleRole = (id: string): void => {
+    const next = cfg.modRoleIds.includes(id) ? cfg.modRoleIds.filter((x) => x !== id) : [...cfg.modRoleIds, id]
+    patch({ modRoleIds: next })
+  }
+
+  return (
+    <div className="rounded-xl border border-line/10 bg-black/10">
+      <div className="flex items-center gap-3 px-3.5 py-2.5">
+        <span className={cx('size-2 shrink-0 rounded-full', cfg.enabled ? 'bg-ok' : 'bg-line/30')} />
+        <button onClick={() => setOpen((v) => !v)} className="flex min-w-0 flex-1 items-center gap-2 text-left">
+          <span className="truncate text-[13px] font-medium text-ink">{guild.name}</span>
+          {guild.memberCount != null && <span className="text-[11px] text-faint">{guild.memberCount}</span>}
+          <ChevronDown className={cx('size-4 shrink-0 text-faint transition', open && 'rotate-180')} />
+        </button>
+        <Toggle on={cfg.enabled} onChange={(v) => patch({ enabled: v })} />
+      </div>
+      {open && (
+        <div className="space-y-4 border-t border-line/10 px-3.5 py-3">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label={t('svm.cfg.prefix')}>
+              <input className="input w-24 font-mono" value={cfg.prefix} maxLength={5} onChange={(e) => patch({ prefix: e.target.value || '+' })} />
+            </Field>
+            <Field label={t('svm.cfg.clearLimit')}>
+              <input className="input w-28" type="number" min={1} max={100} value={cfg.clearLimit} onChange={(e) => patch({ clearLimit: Math.min(100, Math.max(1, Number(e.target.value) || 1)) })} />
+            </Field>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <Toggle on={cfg.useTimeout} onChange={(v) => patch({ useTimeout: v })} />
+            <span className="text-[12px] text-muted">{t('svm.cfg.timeout')}</span>
+          </div>
+          {!cfg.useTimeout && (
+            <Field label={t('svm.cfg.muteRole')}>
+              <select className="input" value={cfg.muteRoleId ?? ''} onChange={(e) => patch({ muteRoleId: e.target.value || null })}>
+                <option value="">{t('svm.cfg.none')}</option>
+                {(roles ?? []).map((r) => (
+                  <option key={r.id} value={r.id}>
+                    {r.name}
+                  </option>
+                ))}
+              </select>
+            </Field>
+          )}
+
+          <Field label={t('svm.cfg.logChannel')}>
+            <select className="input" value={cfg.logChannelId ?? ''} onChange={(e) => patch({ logChannelId: e.target.value || null })}>
+              <option value="">{t('svm.cfg.none')}</option>
+              {(channels ?? []).map((c) => (
+                <option key={c.id} value={c.id}>
+                  #{c.name}
+                </option>
+              ))}
+            </select>
+          </Field>
+
+          <Field label={t('svm.cfg.modRoles')} hint={t('svm.cfg.modRolesHint')}>
+            {roles === null ? (
+              <span className="text-[11px] text-faint">…</span>
+            ) : roles.length === 0 ? (
+              <span className="text-[11px] text-faint">{t('svm.cfg.none')}</span>
+            ) : (
+              <div className="flex flex-wrap gap-1.5">
+                {roles.map((r) => {
+                  const on = cfg.modRoleIds.includes(r.id)
+                  return (
+                    <button
+                      key={r.id}
+                      onClick={() => toggleRole(r.id)}
+                      className={cx('rounded-md border px-2 py-1 text-[11px] font-medium transition', on ? 'border-accent/60 bg-accent/15 text-ink' : 'border-line/10 text-muted hover:border-line/25')}
+                    >
+                      {r.name}
+                    </button>
+                  )
+                })}
+              </div>
+            )}
+          </Field>
+        </div>
+      )}
+    </div>
+  )
+}
+
+export function ServerMod(): ReactNode {
+  const { t } = useApp()
+  const [s, setS] = useState<SvmState>(EMPTY)
+  const logRef = useRef<HTMLDivElement | null>(null)
+
+  const refresh = (): void => void window.servermod.getState().then(setS)
+  useEffect(() => {
+    refresh()
+    return window.servermod.onEvent(setS)
+  }, [])
+  useEffect(() => {
+    if (logRef.current) logRef.current.scrollTop = logRef.current.scrollHeight
+  }, [s.logs.length])
+
+  const cfgFor = (guildId: string): SvmGuildConfig => s.configs.find((c) => c.guildId === guildId) ?? SVM_DEFAULT_CONFIG(guildId)
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        icon={<ShieldCheck className="size-6" />}
+        title={t('mod.servermod.name')}
+        subtitle={t('mod.servermod.desc')}
+        actions={
+          <button
+            className={cx('btn gap-1.5', s.running ? 'btn-quiet' : 'btn-primary')}
+            onClick={() => (s.running ? window.servermod.stop() : window.servermod.start()).then(setS)}
+          >
+            <Power className="size-4" /> {s.running ? t('svm.stop') : t('svm.start')}
+          </button>
+        }
+      />
+
+      <div className="flex items-start gap-2 rounded-xl border border-amber-400/25 bg-amber-400/10 px-3.5 py-2.5 text-[12px] text-amber-200">
+        <AlertTriangle className="mt-0.5 size-4 shrink-0" />
+        <span>{t('svm.intentsWarn')}</span>
+      </div>
+
+      <BotsCard s={s} refresh={refresh} />
+
+      {!s.currentBotId ? (
+        <Card>
+          <EmptyState icon={<ShieldCheck className="size-6" />} text={t('svm.noBot')} />
+        </Card>
+      ) : (
+        <Card className="space-y-3">
+          <SectionTitle title={t('svm.guilds.title')} hint={t('svm.guilds.hint')} />
+          {s.guilds.length === 0 ? (
+            <EmptyState icon={<Hash className="size-6" />} text={t('svm.guilds.none')} />
+          ) : (
+            <div className="space-y-2">
+              {s.guilds.map((g) => (
+                <GuildCard key={g.id} botId={s.currentBotId as string} guild={g} cfg={cfgFor(g.id)} refresh={refresh} />
+              ))}
+            </div>
+          )}
+        </Card>
+      )}
+
+      <ConsoleBox
+        title={t('svm.logs')}
+        scrollRef={logRef}
+        actions={
+          <button className="btn-quiet text-[12px]" onClick={() => window.servermod.clearLogs().then(setS)}>
+            {t('svm.clearLogs')}
+          </button>
+        }
+      >
+        {s.logs.length === 0 ? (
+          <span className="text-faint">{t('svm.logEmpty')}</span>
+        ) : (
+          s.logs.map((l, i) => (
+            <div key={i} className={cx(l.level === 'error' && 'text-rose-400', l.level === 'warn' && 'text-amber-400', l.level === 'love' && 'text-accent', l.level === 'ok' && 'text-emerald-300')}>
+              <span className="text-faint">{new Date(l.at).toLocaleTimeString()} </span>
+              {l.guild ? <span className="text-muted">[{l.guild}] </span> : null}
+              {l.text}
+            </div>
+          ))
+        )}
+      </ConsoleBox>
+    </div>
+  )
+}

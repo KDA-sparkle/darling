@@ -4,6 +4,7 @@ import type { BadgesApi } from '@shared/badges'
 import type { TwApi } from '@shared/twitch'
 import type { DsApi } from '@shared/dbsearch'
 import type { GrApi } from '@shared/greeter'
+import type { ServerModApi } from '@shared/servermod'
 import type { CkApi } from '@shared/checker'
 import type { OnApi } from '@shared/onliner'
 import type { QmApi } from '@shared/quickmsg'
@@ -88,6 +89,7 @@ declare global {
     twitch: TwApi
     dbsearch: DsApi
     greeter: GrApi
+    servermod: ServerModApi
     checker: CkApi
     onliner: OnApi
     quickmsg: QmApi
