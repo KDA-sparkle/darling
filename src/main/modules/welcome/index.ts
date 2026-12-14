@@ -10,7 +10,7 @@ import {
 } from '@shared/welcome'
 import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
-import { makeConsumer } from '../../selfbot/consumer'
+import { makeMultiConsumer } from '../../selfbot/multiConsumer'
 import { createPerAccountStore } from '../../selfbot/perAccountStore'
 import GuardDriver from './guard.js'
 
@@ -74,28 +74,25 @@ export function setupWelcome(getWindow: () => BrowserWindow | null): () => void 
     return s
   }
 
-  const driver = new (GuardDriver as unknown as { new (): DriverLike })()
-
-  let link: WgLink = 'offline'
-  let tag: string | null = null
-  let error: string | null = null
-  let logs: WgLog[] = []
+  const logsByAcct = new Map<string, WgLog[]>()
+  const logsFor = (id: string | null): WgLog[] => (id ? logsByAcct.get(id) ?? [] : [])
 
   const currentId = (): string | null => store.getCurrentAccountId()
   const accounts = (): WgAccountRef[] =>
     listEntries().map((e) => ({ id: e.id, label: e.label, username: e.username }))
 
-  const applyToDriver = (): void => {
-    driver.setConfig(store.getConfig(currentId()))
+  const sendIfSelected = (id: string): void => {
+    if (id === currentId()) push()
   }
 
   const state = (): WgState => {
     const id = currentId()
     const s = statsFor(id)
+    const st = multi.statusFor(id)
     return {
-      link,
-      tag,
-      error,
+      link: st.link as WgLink,
+      tag: st.tag,
+      error: st.error,
       accountId: id,
       accounts: accounts(),
       config: store.getConfig(id),
@@ -104,7 +101,7 @@ export function setupWelcome(getWindow: () => BrowserWindow | null): () => void 
       recentJoins: s.recentJoins,
       greeted: s.greeted,
       actioned: s.actioned,
-      logs
+      logs: logsFor(id)
     }
   }
 
@@ -112,53 +109,44 @@ export function setupWelcome(getWindow: () => BrowserWindow | null): () => void 
     getWindow()?.webContents.send(WG.event, state())
   }
 
-  driver.on('status', (s) => {
-    link = s.link
-    tag = s.tag
-    error = s.error
-    if (s.link === 'online') flog.info(`compte connecté : ${s.tag ?? '?'}`)
-    else if (s.link === 'error') flog.error(`erreur : ${s.error ?? '?'}`)
-    push()
-  })
-  driver.on('stats', (s) => {
-    const st = statsFor(currentId())
-    st.guildName = s.guildName
-    st.raidActive = s.raidActive
-    st.recentJoins = s.recentJoins
-    st.greeted = s.greeted
-    st.actioned = s.actioned
-    push()
-  })
-  driver.on('log', (l) => {
-    logs = [{ level: l.level, text: l.text, at: l.at }, ...logs].slice(0, MAX_LOGS)
-    if (l.level === 'error') flog.error(l.text)
-    else if (l.level === 'warn') flog.warn(l.text)
-    else flog.info(l.text)
-    push()
-  })
+  // Build a fresh anti-raid driver bound to ONE account; listeners keyed by id
+  // so every running account keeps its own stats and its own log tail.
+  const createDriver = (id: string): DriverLike => {
+    const d = new (GuardDriver as unknown as { new (): DriverLike })()
+    d.on('stats', (s) => {
+      const st = statsFor(id)
+      st.guildName = s.guildName
+      st.raidActive = s.raidActive
+      st.recentJoins = s.recentJoins
+      st.greeted = s.greeted
+      st.actioned = s.actioned
+      multi.refresh()
+      sendIfSelected(id)
+    })
+    d.on('log', (l) => {
+      const next = [{ level: l.level, text: l.text, at: l.at }, ...logsFor(id)].slice(0, MAX_LOGS)
+      logsByAcct.set(id, next)
+      if (l.level === 'error') flog.error(l.text)
+      else if (l.level === 'warn') flog.warn(l.text)
+      else flog.info(l.text)
+      sendIfSelected(id)
+    })
+    return d
+  }
 
-  // Apply the loaded config to the driver up front (guild name resolves on connect).
-  applyToDriver()
-
-  // Shared connection: acquire / release the account's single selfbot login
-  // through the hub, and appear as an on/off script in the Selfbot panel.
-  const consumer = makeConsumer({
+  // Shared connections: run the watcher on every enabled account at once through
+  // the hub, and appear as an on/off script in the Selfbot panel.
+  const multi = makeMultiConsumer<WgConfig>({
     id: 'welcome',
     nameKey: 'mod.welcome.name',
-    getActivity: () => ({ count: statsFor(currentId()).greeted, labelKey: 'sbact.greeted' }),
-    driver,
-    getAccountId: () => currentId(),
-    setAccountId: (id) => {
-      store.setCurrentAccountId(id)
-      applyToDriver()
-    },
-    onStatus: (l, tg, err) => {
-      link = l
-      tag = tg
-      error = err
+    store,
+    createDriver,
+    onAttach: (id, d) => (d as DriverLike).setConfig(store.getConfig(id)),
+    getActivity: (id) => ({ count: statsFor(id).greeted, labelKey: 'sbact.greeted' }),
+    onStatus: (id, l, tg, err) => {
       if (l === 'online') flog.info(`compte connecté : ${tg ?? '?'}`)
       else if (l === 'error') flog.error(`erreur : ${err ?? '?'}`)
-      push()
+      sendIfSelected(id)
     }
   })
 
@@ -166,31 +154,36 @@ export function setupWelcome(getWindow: () => BrowserWindow | null): () => void 
   ipcMain.handle(WG.getState, (): WgState => state())
 
   ipcMain.handle(WG.setAccount, (_e, id: string | null): WgState => {
-    consumer.setAccount(id || null)
+    store.setCurrentAccountId(id || null)
     return state()
   })
 
   ipcMain.handle(WG.connect, async (): Promise<WgState> => {
-    await consumer.connect()
+    await multi.setEnabledFor(currentId(), true)
     return state()
   })
 
   ipcMain.handle(WG.disconnect, (): WgState => {
-    consumer.disconnect()
+    void multi.setEnabledFor(currentId(), false)
     return state()
   })
 
   ipcMain.handle(WG.setConfig, (_e, patch: Partial<WgConfig>): WgState => {
-    store.patchConfig(currentId(), patch || {})
-    applyToDriver()
+    const id = currentId()
+    store.patchConfig(id, patch || {})
+    ;(multi.driverFor(id) as DriverLike | null)?.setConfig(store.getConfig(id))
     return state()
   })
 
   ipcMain.handle(WG.testWelcome, async (): Promise<WgState> => {
+    const id = currentId()
+    const d = multi.driverFor(id) as DriverLike | null
+    if (!d) return state()
     try {
-      await driver.testWelcome()
+      await d.testWelcome()
     } catch (err) {
-      logs = [{ level: 'error', text: (err as Error).message, at: Date.now() }, ...logs].slice(0, MAX_LOGS)
+      const next = [{ level: 'error', text: (err as Error).message, at: Date.now() }, ...logsFor(id)].slice(0, MAX_LOGS)
+      logsByAcct.set(id as string, next)
       flog.error((err as Error).message)
       push()
     }
@@ -198,20 +191,24 @@ export function setupWelcome(getWindow: () => BrowserWindow | null): () => void 
   })
 
   ipcMain.handle(WG.resetRaid, (): WgState => {
-    driver.resetRaid()
+    ;(multi.driverFor(currentId()) as DriverLike | null)?.resetRaid()
     return state()
   })
 
   ipcMain.handle(WG.clearLogs, (): WgState => {
-    logs = []
+    const id = currentId()
+    if (id) logsByAcct.set(id, [])
     return state()
   })
 
-  flog.info('module Accueil & anti-raid prêt (config par compte)')
+  // Auto-resume every account whose welcome watcher was left enabled.
+  void multi.resumeSaved()
+
+  flog.info('module Accueil & anti-raid prêt (config par compte, multi-comptes)')
 
   return () => {
     try {
-      consumer.dispose()
+      multi.dispose()
     } catch {
       /* noop */
     }

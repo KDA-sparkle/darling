@@ -2,7 +2,7 @@ import { BrowserWindow, ipcMain } from 'electron'
 import { GF, type GfAccountRef, type GfConfig, type GfLink, type GfState } from '@shared/gifforward'
 import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
-import { makeConsumer } from '../../selfbot/consumer'
+import { makeMultiConsumer } from '../../selfbot/multiConsumer'
 import { createPerAccountStore } from '../../selfbot/perAccountStore'
 import GifForwardDriver from './gif.js'
 
@@ -60,94 +60,100 @@ export function setupGifForward(getWindow: () => BrowserWindow | null): () => vo
     sanitize
   })
 
-  // Live counter, per account in memory.
+  // Live counter + logs, per account in memory.
   const forwarded = new Map<string, number>()
-
-  const driver = new (GifForwardDriver as unknown as { new (): DriverLike })()
-
-  let link: GfLink = 'offline'
-  let tag: string | null = null
-  let error: string | null = null
-  let logs: GfState['logs'] = []
+  const logsByAcct = new Map<string, GfState['logs']>()
+  const logsFor = (id: string | null): GfState['logs'] => (id ? logsByAcct.get(id) ?? [] : [])
 
   const currentId = (): string | null => store.getCurrentAccountId()
   const accounts = (): GfAccountRef[] =>
     listEntries().map((e) => ({ id: e.id, label: e.label, username: e.username }))
 
-  const applyToDriver = (): void => {
-    driver.setConfig(store.getConfig(currentId()))
-  }
-  // config.enabled stays the driver's source of truth; mirror it into the store
-  // flag so the hub's per-account view matches (and catch up old files).
-  const id0 = currentId()
-  if (id0) store.setEnabled(id0, store.getConfig(id0).enabled !== false)
-  applyToDriver()
-
   const state = (): GfState => {
     const id = currentId()
-    return { link, tag, error, accountId: id, accounts: accounts(), config: store.getConfig(id), forwarded: id ? forwarded.get(id) ?? 0 : 0, logs }
+    const st = multi.statusFor(id)
+    return {
+      link: st.link as GfLink,
+      tag: st.tag,
+      error: st.error,
+      accountId: id,
+      accounts: accounts(),
+      config: store.getConfig(id),
+      forwarded: id ? forwarded.get(id) ?? 0 : 0,
+      logs: logsFor(id)
+    }
   }
 
-  const push = (): void => {
+  const send = (): void => {
     getWindow()?.webContents.send(GF.event, state())
   }
+  const sendIfSelected = (id: string): void => {
+    if (id === currentId()) send()
+  }
+  const applyLive = (id: string | null): void => {
+    const d = multi.driverFor(id) as DriverLike | null
+    if (d) d.setConfig(store.getConfig(id))
+  }
 
-  driver.on('log', (l) => {
-    logs = [{ level: l.level, text: l.text, at: l.at }, ...logs].slice(0, MAX_LOGS)
-    push()
-  })
-  driver.on('count', () => {
-    const id = currentId()
-    if (id) forwarded.set(id, (forwarded.get(id) ?? 0) + 1)
-    push()
-  })
+  const createDriver = (id: string): DriverLike => {
+    const driver = new (GifForwardDriver as unknown as { new (): DriverLike })()
+    driver.on('log', (l) => {
+      logsByAcct.set(id, [{ level: l.level, text: l.text, at: l.at }, ...logsFor(id)].slice(0, MAX_LOGS))
+      sendIfSelected(id)
+    })
+    driver.on('count', () => {
+      forwarded.set(id, (forwarded.get(id) ?? 0) + 1)
+      sendIfSelected(id)
+      multi.refresh()
+    })
+    return driver
+  }
 
-  // Shared connection through the hub (one login per account for all features).
-  const consumer = makeConsumer({
+  const multi = makeMultiConsumer<GfConfig>({
     id: 'gifforward',
     nameKey: 'mod.gifforward.name',
-    getActivity: () => ({ count: forwarded.get(currentId() ?? '') ?? 0, labelKey: 'sbact.forwarded' }),
-    driver,
-    getAccountId: () => currentId(),
-    setAccountId: (id) => {
-      store.setCurrentAccountId(id)
-      applyToDriver()
+    store,
+    createDriver,
+    // config.enabled is the driver's source of truth: keep it true while running.
+    onAttach: (id, driver) => (driver as DriverLike).setConfig({ ...store.getConfig(id), enabled: true }),
+    onActiveChange: (id, driver, on) => {
+      store.patchConfig(id, { enabled: on })
+      ;(driver as DriverLike).setConfig(store.getConfig(id))
     },
-    onStatus: (l, tg, err) => {
-      link = l
-      tag = tg
-      error = err
+    onStatus: (id, l, tg, err) => {
       if (l === 'online') flog.info(`compte connecté : ${tg ?? '?'}`)
       else if (l === 'error') flog.error(`erreur : ${err ?? '?'}`)
-      push()
+      sendIfSelected(id)
     },
-    onActiveChange: (on) => {
-      const id = currentId()
-      store.patchConfig(id, { enabled: on })
-      store.setEnabled(id, on)
-      applyToDriver()
-      push()
-    }
+    getActivity: (id) => ({ count: forwarded.get(id) ?? 0, labelKey: 'sbact.forwarded' })
   })
+
+  void multi.resumeSaved()
 
   ipcMain.handle(GF.getState, (): GfState => state())
   ipcMain.handle(GF.setAccount, (_e, id: string | null): GfState => {
-    consumer.setAccount(id || null)
+    store.setCurrentAccountId(id || null)
+    send()
     return state()
   })
-  ipcMain.handle(GF.setConfig, (_e, patch: Partial<GfConfig>): GfState => {
+  ipcMain.handle(GF.setConfig, async (_e, patch: Partial<GfConfig>): Promise<GfState> => {
     const id = currentId()
     const cfg = store.patchConfig(id, patch || {})
-    store.setEnabled(id, cfg.enabled !== false)
-    applyToDriver()
+    // Toggling enabled starts/stops this account's forwarder; other changes just
+    // update the live driver.
+    if (patch && 'enabled' in patch) {
+      await multi.setEnabledFor(id, cfg.enabled !== false)
+    } else {
+      applyLive(id)
+    }
     return state()
   })
   ipcMain.handle(GF.connect, async (): Promise<GfState> => {
-    await consumer.connect()
+    await multi.setEnabledFor(currentId(), true)
     return state()
   })
   ipcMain.handle(GF.disconnect, (): GfState => {
-    consumer.disconnect()
+    void multi.setEnabledFor(currentId(), false)
     return state()
   })
   ipcMain.handle(GF.addIgnore, (_e, channelId: string): GfState => {
@@ -155,7 +161,7 @@ export function setupGifForward(getWindow: () => BrowserWindow | null): () => vo
     const cfg = store.getConfig(currentId())
     if (/^\d{5,25}$/.test(id) && !cfg.ignoredChannelIds.includes(id)) {
       store.patchConfig(currentId(), { ignoredChannelIds: [...cfg.ignoredChannelIds, id] })
-      applyToDriver()
+      applyLive(currentId())
     }
     return state()
   })
@@ -163,19 +169,20 @@ export function setupGifForward(getWindow: () => BrowserWindow | null): () => vo
     const id = String(channelId || '').trim()
     const cfg = store.getConfig(currentId())
     store.patchConfig(currentId(), { ignoredChannelIds: cfg.ignoredChannelIds.filter((c) => c !== id) })
-    applyToDriver()
+    applyLive(currentId())
     return state()
   })
   ipcMain.handle(GF.clearLog, (): GfState => {
-    logs = []
+    logsByAcct.set(currentId() ?? '', [])
+    send()
     return state()
   })
 
-  flog.info('module GIF Forwarder prêt (config par compte)')
+  flog.info('module GIF Forwarder prêt (multi-comptes)')
 
   return () => {
     try {
-      consumer.dispose()
+      multi.dispose()
     } catch {
       /* noop */
     }

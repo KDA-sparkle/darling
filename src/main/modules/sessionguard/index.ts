@@ -14,7 +14,7 @@ import {
 } from '@shared/sessionguard'
 import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
-import { makeConsumer } from '../../selfbot/consumer'
+import { makeMultiConsumer } from '../../selfbot/multiConsumer'
 import { createPerAccountStore } from '../../selfbot/perAccountStore'
 import SessionGuardDriver from './sessionguard.js'
 
@@ -56,13 +56,16 @@ interface DriverLike {
 
 // What the per-account store keeps for each account: session hashes are
 // account-specific, so the trusted list and history live with the config.
+// `guardOn` is the guard-loop toggle (was the legacy top-level `enabled`); the
+// store's own per-account enabled flag now means "this account is connected".
 interface Stored {
   config: SgConfig
   trusted: string[]
   history: SgHistory[]
+  guardOn: boolean
 }
 
-const STORED_DEFAULT = (): Stored => ({ config: { ...SG_DEFAULT_CONFIG }, trusted: [], history: [] })
+const STORED_DEFAULT = (): Stored => ({ config: { ...SG_DEFAULT_CONFIG }, trusted: [], history: [], guardOn: false })
 
 function sanitizeStored(c: Stored): Stored {
   const config = { ...SG_DEFAULT_CONFIG, ...(c.config && typeof c.config === 'object' ? c.config : {}) }
@@ -70,7 +73,8 @@ function sanitizeStored(c: Stored): Stored {
   return {
     config,
     trusted: Array.isArray(c.trusted) ? c.trusted.filter((x: unknown) => typeof x === 'string') : [],
-    history: Array.isArray(c.history) ? c.history.slice(0, MAX_HISTORY) : []
+    history: Array.isArray(c.history) ? c.history.slice(0, MAX_HISTORY) : [],
+    guardOn: c.guardOn === true
   }
 }
 
@@ -88,7 +92,12 @@ export function setupSessionGuard(getWindow: () => BrowserWindow | null): () => 
         legacy = {
           id: raw.accountId,
           enabled: raw.enabled === true,
-          stored: sanitizeStored({ config: raw.config, trusted: raw.trusted, history: raw.history })
+          stored: sanitizeStored({
+            config: raw.config,
+            trusted: raw.trusted,
+            history: raw.history,
+            guardOn: raw.enabled === true
+          })
         }
       }
     }
@@ -113,189 +122,186 @@ export function setupSessionGuard(getWindow: () => BrowserWindow | null): () => 
   const cur = (): Stored => store.getConfig(currentId())
   const patchCur = (p: Partial<Stored>): Stored => store.patchConfig(currentId(), p)
 
-  const driver = new (SessionGuardDriver as unknown as { new (): DriverLike })()
+  // Live sessions, pending 2FA and logs kept per account, so every connected
+  // account guards its own login at once (hub rework, Phase 3).
+  const sessionsByAcct = new Map<string, SgSession[]>()
+  const sessionsFor = (id: string | null): SgSession[] => (id ? sessionsByAcct.get(id) ?? [] : [])
+  const pendingMfaByAcct = new Map<string, boolean>()
+  const pendingFor = (id: string | null): boolean => (id ? pendingMfaByAcct.get(id) === true : false)
+  const logsByAcct = new Map<string, SgLog[]>()
+  const logsFor = (id: string | null): SgLog[] => (id ? logsByAcct.get(id) ?? [] : [])
 
-  const syncGuard = (): void => {
-    const c = cur()
-    driver.setGuard(c.config.enforce, c.config.interval, c.trusted)
+  // Push this account's saved guard settings into its live driver.
+  const syncGuardFor = (id: string | null): void => {
+    if (!id) return
+    const c = store.getConfig(id)
+    ;(multi.driverFor(id) as DriverLike | null)?.setGuard(c.config.enforce, c.config.interval, c.trusted)
   }
-  // Load the current account's guard + on/off into the driver. Only called
-  // while the driver holds no client (startup, account switch), so it never
-  // starts the loop by itself.
-  const applyToDriver = (): void => {
-    syncGuard()
-    driver.setEnabled(store.getEnabled(currentId()))
-  }
-  applyToDriver()
-
-  let link: SgLink = 'offline'
-  let tag: string | null = null
-  let error: string | null = null
-  let sessions: SgSession[] = []
-  let pendingMfa = false
-  let logs: SgLog[] = []
 
   const accounts = (): SgAccountRef[] =>
     listEntries().map((e) => ({ id: e.id, label: e.label, username: e.username }))
 
-  const state = (): SgState => ({
-    link,
-    tag,
-    error,
-    accountId: currentId(),
-    accounts: accounts(),
-    enabled: store.getEnabled(currentId()),
-    config: cur().config,
-    trusted: cur().trusted,
-    sessions,
-    history: cur().history,
-    pendingMfa,
-    logs
-  })
+  const state = (): SgState => {
+    const id = currentId()
+    const st = multi.statusFor(id)
+    const c = store.getConfig(id)
+    return {
+      link: st.link as SgLink,
+      tag: st.tag,
+      error: st.error,
+      accountId: id,
+      accounts: accounts(),
+      enabled: c.guardOn,
+      config: c.config,
+      trusted: c.trusted,
+      sessions: sessionsFor(id),
+      history: c.history,
+      pendingMfa: pendingFor(id),
+      logs: logsFor(id)
+    }
+  }
 
   const push = (): void => {
     getWindow()?.webContents.send(SG.event, state())
   }
+  const sendIfSelected = (id: string): void => {
+    if (id === currentId()) push()
+  }
 
-  driver.on('status', (s) => {
-    link = s.link
-    tag = s.tag
-    error = s.error
-    push()
-  })
-  driver.on('sessions', (list) => {
-    const trusted = cur().trusted
-    sessions = list.map((s) => ({ ...s, trusted: s.current || trusted.includes(s.hash) }))
-    push()
-  })
-  driver.on('history', (h) => {
-    patchCur({ history: [h, ...cur().history].slice(0, MAX_HISTORY) })
-    push()
-  })
-  driver.on('baseline', (hashes) => {
-    const set = new Set([...cur().trusted, ...hashes])
-    patchCur({ trusted: [...set] })
-    syncGuard()
-    push()
-  })
-  driver.on('mfa', (p) => {
-    pendingMfa = p
-    push()
-  })
-  driver.on('autoDisabled', () => {
-    store.setEnabled(currentId(), false)
-    push()
-  })
-  driver.on('log', (l) => {
-    logs = [l, ...logs].slice(0, MAX_LOGS)
-    if (l.level === 'error') flog.error(l.text)
-    else if (l.level === 'warn') flog.warn(l.text)
-    else flog.info(l.text)
-    push()
-  })
+  const createDriver = (id: string): DriverLike => {
+    const driver = new (SessionGuardDriver as unknown as { new (): DriverLike })()
+    driver.on('sessions', (list) => {
+      const trusted = store.getConfig(id).trusted
+      sessionsByAcct.set(id, list.map((s) => ({ ...s, trusted: s.current || trusted.includes(s.hash) })))
+      sendIfSelected(id)
+    })
+    driver.on('history', (h) => {
+      store.patchConfig(id, { history: [h, ...store.getConfig(id).history].slice(0, MAX_HISTORY) })
+      sendIfSelected(id)
+    })
+    driver.on('baseline', (hashes) => {
+      const set = new Set([...store.getConfig(id).trusted, ...hashes])
+      store.patchConfig(id, { trusted: [...set] })
+      syncGuardFor(id)
+      sendIfSelected(id)
+    })
+    driver.on('mfa', (p) => {
+      pendingMfaByAcct.set(id, p)
+      sendIfSelected(id)
+    })
+    driver.on('autoDisabled', () => {
+      store.patchConfig(id, { guardOn: false })
+      sendIfSelected(id)
+    })
+    driver.on('log', (l) => {
+      logsByAcct.set(id, [l, ...logsFor(id)].slice(0, MAX_LOGS))
+      if (l.level === 'error') flog.error(l.text)
+      else if (l.level === 'warn') flog.warn(l.text)
+      else flog.info(l.text)
+      sendIfSelected(id)
+    })
+    return driver
+  }
 
-  const consumer = makeConsumer({
+  const multi = makeMultiConsumer<Stored>({
     id: 'sessionguard',
     nameKey: 'mod.sessionguard.name',
-    driver,
-    getAccountId: () => currentId(),
-    setAccountId: (id) => {
-      store.setCurrentAccountId(id)
-      // Live sessions / pending 2FA belonged to the previous account.
-      sessions = []
-      pendingMfa = false
-      // Load the newly selected account's own settings into the driver.
-      applyToDriver()
-      // The driver only re-arms its first-poll baseline in its own
-      // disconnect(), not on dropClient (the hub path). An account with no
-      // trusted sessions yet must get its baseline instead of having its
-      // existing sessions kicked by "enforce".
-      if (!cur().trusted.length) (driver as unknown as { baselineDone: boolean }).baselineDone = false
+    store,
+    createDriver,
+    // On attach, load this account's guard settings and arm the loop if its
+    // guard toggle was left on.
+    onAttach: (id, driver) => {
+      const c = store.getConfig(id)
+      ;(driver as DriverLike).setGuard(c.config.enforce, c.config.interval, c.trusted)
+      ;(driver as DriverLike).setEnabled(c.guardOn)
     },
-    onStatus: (l, tg, err) => {
-      link = l
-      tag = tg
-      error = err
+    onDispose: (id) => {
+      sessionsByAcct.delete(id)
+      pendingMfaByAcct.delete(id)
+    },
+    onStatus: (id, l, tg, err) => {
       if (l === 'online') flog.info(`compte connecté : ${tg ?? '?'}`)
       else if (l === 'error') flog.error(`erreur : ${err ?? '?'}`)
-      push()
-    },
-    onActiveChange: (on) => {
-      store.setEnabled(currentId(), on)
-      syncGuard()
-      driver.setEnabled(on)
-      push()
+      sendIfSelected(id)
     }
   })
+
+  void multi.resumeSaved()
 
   // ---- IPC ------------------------------------------------------------------
   ipcMain.handle(SG.getState, (): SgState => state())
   ipcMain.handle(SG.setAccount, (_e, id: string | null): SgState => {
-    consumer.setAccount(id || null)
+    store.setCurrentAccountId(id || null)
+    push()
     return state()
   })
   ipcMain.handle(SG.connect, async (): Promise<SgState> => {
-    await consumer.connect()
-    syncGuard()
-    driver.setEnabled(store.getEnabled(currentId()))
+    await multi.setEnabledFor(currentId(), true)
     return state()
   })
   ipcMain.handle(SG.disconnect, (): SgState => {
-    consumer.disconnect()
-    sessions = []
+    const id = currentId()
+    void multi.setEnabledFor(id, false)
+    if (id) sessionsByAcct.set(id, [])
     return state()
   })
   ipcMain.handle(SG.setEnabled, (_e, on: boolean): SgState => {
-    store.setEnabled(currentId(), !!on)
-    syncGuard()
-    driver.setEnabled(!!on)
+    // The guard-loop toggle, independent from the connection.
+    const id = currentId()
+    store.patchConfig(id, { guardOn: !!on })
+    syncGuardFor(id)
+    ;(multi.driverFor(id) as DriverLike | null)?.setEnabled(!!on)
     push()
     return state()
   })
   ipcMain.handle(SG.setConfig, (_e, patch: Partial<SgConfig>): SgState => {
     patchCur({ config: { ...cur().config, ...(patch || {}) } })
-    syncGuard()
+    syncGuardFor(currentId())
     push()
     return state()
   })
   ipcMain.handle(SG.listSessions, async (): Promise<SgState> => {
-    await driver.listSessions()
+    await (multi.driverFor(currentId()) as DriverLike | null)?.listSessions()
     return state()
   })
   ipcMain.handle(SG.trust, (_e, hash: string): SgState => {
+    const id = currentId()
     const trusted = cur().trusted
     if (hash && !trusted.includes(hash)) {
       patchCur({ trusted: [...trusted, hash] })
-      syncGuard()
+      syncGuardFor(id)
     }
-    sessions = sessions.map((s) => (s.hash === hash ? { ...s, trusted: true } : s))
+    sessionsByAcct.set(id ?? '', sessionsFor(id).map((s) => (s.hash === hash ? { ...s, trusted: true } : s)))
     push()
     return state()
   })
   ipcMain.handle(SG.untrust, (_e, hash: string): SgState => {
+    const id = currentId()
     patchCur({ trusted: cur().trusted.filter((h) => h !== hash) })
-    syncGuard()
-    sessions = sessions.map((s) => (s.hash === hash ? { ...s, trusted: s.current } : s))
+    syncGuardFor(id)
+    sessionsByAcct.set(id ?? '', sessionsFor(id).map((s) => (s.hash === hash ? { ...s, trusted: s.current } : s)))
     push()
     return state()
   })
   ipcMain.handle(SG.trustAll, (): SgState => {
-    const set = new Set([...cur().trusted, ...sessions.filter((s) => !s.current).map((s) => s.hash)])
+    const id = currentId()
+    const set = new Set([...cur().trusted, ...sessionsFor(id).filter((s) => !s.current).map((s) => s.hash)])
     patchCur({ trusted: [...set] })
-    syncGuard()
-    sessions = sessions.map((s) => ({ ...s, trusted: true }))
+    syncGuardFor(id)
+    sessionsByAcct.set(id ?? '', sessionsFor(id).map((s) => ({ ...s, trusted: true })))
     push()
     return state()
   })
   ipcMain.handle(SG.untrustAll, (): SgState => {
+    const id = currentId()
     patchCur({ trusted: [] })
-    syncGuard()
-    sessions = sessions.map((s) => ({ ...s, trusted: s.current }))
+    syncGuardFor(id)
+    sessionsByAcct.set(id ?? '', sessionsFor(id).map((s) => ({ ...s, trusted: s.current })))
     push()
     return state()
   })
   ipcMain.handle(SG.submitMfa, async (_e, code: string): Promise<SgState> => {
-    await driver.completeMfa(code)
+    await (multi.driverFor(currentId()) as DriverLike | null)?.completeMfa(code)
     return state()
   })
   ipcMain.handle(SG.clearHistory, (): SgState => {
@@ -304,16 +310,17 @@ export function setupSessionGuard(getWindow: () => BrowserWindow | null): () => 
     return state()
   })
   ipcMain.handle(SG.clearLog, (): SgState => {
-    logs = []
+    const id = currentId()
+    if (id) logsByAcct.set(id, [])
     push()
     return state()
   })
 
-  flog.info('module Session Guard prêt (config par compte)')
+  flog.info('module Session Guard prêt (multi-comptes)')
 
   return () => {
     try {
-      consumer.dispose()
+      multi.dispose()
     } catch {
       /* noop */
     }

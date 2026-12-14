@@ -10,7 +10,7 @@ import {
 } from '@shared/scamdetector'
 import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
-import { makeConsumer } from '../../selfbot/consumer'
+import { makeMultiConsumer } from '../../selfbot/multiConsumer'
 import { createPerAccountStore } from '../../selfbot/perAccountStore'
 import ScamDetectorDriver from './scam.js'
 
@@ -81,93 +81,108 @@ export function setupScamDetector(getWindow: () => BrowserWindow | null): () => 
     return a
   }
 
-  const driver = new (ScamDetectorDriver as unknown as { new (): DriverLike })()
+  // Legacy files kept `enabled` inside the config only: mirror it once so the
+  // store's per-account enabled flag matches.
+  for (const id of store.accountIds()) {
+    const on = store.getConfig(id).enabled !== false
+    if (store.getEnabled(id) !== on) store.setEnabled(id, on)
+  }
 
-  let link: SdLink = 'offline'
-  let tag: string | null = null
-  let error: string | null = null
-  let logs: SdState['logs'] = []
+  const logsByAcct = new Map<string, SdState['logs']>()
+  const logsFor = (id: string | null): SdState['logs'] => (id ? logsByAcct.get(id) ?? [] : [])
 
   const currentId = (): string | null => store.getCurrentAccountId()
   const accounts = (): SdAccountRef[] =>
     listEntries().map((e) => ({ id: e.id, label: e.label, username: e.username }))
 
-  const applyToDriver = (): void => {
-    driver.setConfig(store.getConfig(currentId()))
-  }
-  const id0 = currentId()
-  if (id0) store.setEnabled(id0, store.getConfig(id0).enabled !== false)
-  applyToDriver()
-
   const state = (): SdState => {
     const id = currentId()
     const a = actFor(id)
-    return { link, tag, error, accountId: id, accounts: accounts(), config: store.getConfig(id), stats: a.stats, incidents: a.incidents, logs }
+    const st = multi.statusFor(id)
+    return {
+      link: st.link as SdLink,
+      tag: st.tag,
+      error: st.error,
+      accountId: id,
+      accounts: accounts(),
+      config: store.getConfig(id),
+      stats: a.stats,
+      incidents: a.incidents,
+      logs: logsFor(id)
+    }
   }
 
   const push = (): void => {
     getWindow()?.webContents.send(SD.event, state())
   }
+  const sendIfSelected = (id: string): void => {
+    if (id === currentId()) push()
+  }
 
-  driver.on('log', (l) => {
-    logs = [{ level: l.level, text: l.text, at: l.at }, ...logs].slice(0, MAX_LOGS)
-    push()
-  })
-  driver.on('stats', (s) => {
-    actFor(currentId()).stats = s
-    push()
-  })
-  driver.on('incident', (i) => {
-    const a = actFor(currentId())
-    a.incidents = [i, ...a.incidents].slice(0, MAX_INCIDENTS)
-    push()
-  })
+  const createDriver = (id: string): DriverLike => {
+    const driver = new (ScamDetectorDriver as unknown as { new (): DriverLike })()
+    driver.on('log', (l) => {
+      logsByAcct.set(id, [{ level: l.level, text: l.text, at: l.at }, ...logsFor(id)].slice(0, MAX_LOGS))
+      sendIfSelected(id)
+    })
+    driver.on('stats', (s) => {
+      actFor(id).stats = s
+      sendIfSelected(id)
+      multi.refresh()
+    })
+    driver.on('incident', (i) => {
+      const a = actFor(id)
+      a.incidents = [i, ...a.incidents].slice(0, MAX_INCIDENTS)
+      sendIfSelected(id)
+    })
+    return driver
+  }
 
-  const consumer = makeConsumer({
+  const multi = makeMultiConsumer<SdConfig>({
     id: 'scamdetector',
     nameKey: 'mod.scamdetector.name',
-    getActivity: () => ({ count: actFor(currentId()).stats.caught, labelKey: 'sbact.caught' }),
-    driver,
-    getAccountId: () => currentId(),
-    setAccountId: (id) => {
-      store.setCurrentAccountId(id)
-      applyToDriver()
+    store,
+    createDriver,
+    // config.enabled is the driver's source of truth: keep it true while running.
+    onAttach: (id, driver) => (driver as DriverLike).setConfig({ ...store.getConfig(id), enabled: true }),
+    onActiveChange: (id, driver, on) => {
+      store.patchConfig(id, { enabled: on })
+      ;(driver as DriverLike).setConfig(store.getConfig(id))
     },
-    onStatus: (l, tg, err) => {
-      link = l
-      tag = tg
-      error = err
+    onStatus: (id, l, tg, err) => {
       if (l === 'online') flog.info(`compte connecté : ${tg ?? '?'}`)
       else if (l === 'error') flog.error(`erreur : ${err ?? '?'}`)
-      push()
+      sendIfSelected(id)
     },
-    onActiveChange: (on) => {
-      const id = currentId()
-      store.patchConfig(id, { enabled: on })
-      store.setEnabled(id, on)
-      applyToDriver()
-      push()
-    }
+    getActivity: (id) => ({ count: actFor(id).stats.caught, labelKey: 'sbact.caught' })
   })
+
+  void multi.resumeSaved()
 
   ipcMain.handle(SD.getState, (): SdState => state())
   ipcMain.handle(SD.setAccount, (_e, id: string | null): SdState => {
-    consumer.setAccount(id || null)
+    store.setCurrentAccountId(id || null)
+    push()
     return state()
   })
-  ipcMain.handle(SD.setConfig, (_e, patch: Partial<SdConfig>): SdState => {
+  ipcMain.handle(SD.setConfig, async (_e, patch: Partial<SdConfig>): Promise<SdState> => {
     const id = currentId()
-    const cfg = store.patchConfig(id, patch || {})
-    store.setEnabled(id, cfg.enabled !== false)
-    applyToDriver()
+    const next = store.patchConfig(id, patch || {})
+    // Toggling `enabled` starts/stops this account's detector; any other change
+    // just updates the live driver.
+    if (patch && 'enabled' in patch) {
+      await multi.setEnabledFor(id, next.enabled !== false)
+    } else {
+      ;(multi.driverFor(id) as DriverLike | null)?.setConfig(next)
+    }
     return state()
   })
   ipcMain.handle(SD.connect, async (): Promise<SdState> => {
-    await consumer.connect()
+    await multi.setEnabledFor(currentId(), true)
     return state()
   })
   ipcMain.handle(SD.disconnect, (): SdState => {
-    consumer.disconnect()
+    void multi.setEnabledFor(currentId(), false)
     return state()
   })
   ipcMain.handle(SD.clearIncidents, (): SdState => {
@@ -175,15 +190,16 @@ export function setupScamDetector(getWindow: () => BrowserWindow | null): () => 
     return state()
   })
   ipcMain.handle(SD.clearLog, (): SdState => {
-    logs = []
+    const id = currentId()
+    if (id) logsByAcct.set(id, [])
     return state()
   })
 
-  flog.info('module Scam Detector prêt (config par compte)')
+  flog.info('module Scam Detector prêt (multi-comptes)')
 
   return () => {
     try {
-      consumer.dispose()
+      multi.dispose()
     } catch {
       /* noop */
     }

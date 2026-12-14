@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.27.0',
+    date: '2026-12-14',
+    items: [
+      { kind: 'feat', fr: 'Multi-comptes (suite) : Accueil & anti-raid, Scam Detector, Honeypot, Auto Message Sender, Typing Simulator, Fake Pings et Session Guard tournent maintenant sur plusieurs comptes en même temps, chacun avec ses réglages, ses incidents, ses tâches et ses journaux, et reprennent tout seuls au démarrage.', en: 'Multi-account (continued): Welcome & anti-raid, Scam Detector, Honeypot, Auto Message Sender, Typing Simulator, Fake Pings and Session Guard now run on several accounts at once, each with its own settings, incidents, tasks and logs, and auto-resume on startup.' }
+    ]
+  },
+  {
     version: '1.26.0',
     date: '2026-12-14',
     items: [

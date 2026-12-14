@@ -2,7 +2,7 @@ import { BrowserWindow, ipcMain } from 'electron'
 import { HP, type HpAccountRef, type HpAction, type HpConfig, type HpIncident, type HpLink, type HpState } from '@shared/honeypot'
 import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
-import { makeConsumer } from '../../selfbot/consumer'
+import { makeMultiConsumer } from '../../selfbot/multiConsumer'
 import { createPerAccountStore } from '../../selfbot/perAccountStore'
 import HoneypotDriver from './trap.js'
 
@@ -88,110 +88,116 @@ export function setupHoneypot(getWindow: () => BrowserWindow | null): () => void
     return a
   }
 
-  const driver = new (HoneypotDriver as unknown as { new (): DriverLike })()
-
-  let link: HpLink = 'offline'
-  let tag: string | null = null
-  let error: string | null = null
-  let logs: HpState['logs'] = []
+  const logsByAcct = new Map<string, HpState['logs']>()
+  const logsFor = (id: string | null): HpState['logs'] => (id ? logsByAcct.get(id) ?? [] : [])
 
   const currentId = (): string | null => store.getCurrentAccountId()
   const accounts = (): HpAccountRef[] =>
     listEntries().map((e) => ({ id: e.id, label: e.label, username: e.username }))
 
-  const applyToDriver = (): void => {
-    driver.setConfig(store.getConfig(currentId()))
-  }
-  applyToDriver()
-
   const state = (): HpState => {
     const id = currentId()
     const a = actFor(id)
+    const st = multi.statusFor(id)
     return {
-      link,
-      tag,
-      error,
+      link: st.link as HpLink,
+      tag: st.tag,
+      error: st.error,
       accountId: id,
       accounts: accounts(),
       config: store.getConfig(id),
       incidents: a.incidents,
       triggered: a.triggered,
       actioned: a.actioned,
-      logs
+      logs: logsFor(id)
     }
   }
 
   const push = (): void => {
     getWindow()?.webContents.send(HP.event, state())
   }
+  const sendIfSelected = (id: string): void => {
+    if (id === currentId()) push()
+  }
 
-  driver.on('log', (l) => {
-    logs = [{ level: l.level, text: l.text, at: l.at }, ...logs].slice(0, MAX_LOGS)
-    push()
-  })
-  driver.on('incident', (e) => {
-    const a = actFor(currentId())
-    a.incidents = [e, ...a.incidents].slice(0, MAX_INCIDENTS)
-    a.triggered += 1
-    if (e.ok && e.action !== 'log') a.actioned += 1
-    push()
-  })
+  const createDriver = (id: string): DriverLike => {
+    const driver = new (HoneypotDriver as unknown as { new (): DriverLike })()
+    driver.on('log', (l) => {
+      logsByAcct.set(id, [{ level: l.level, text: l.text, at: l.at }, ...logsFor(id)].slice(0, MAX_LOGS))
+      sendIfSelected(id)
+    })
+    driver.on('incident', (e) => {
+      const a = actFor(id)
+      a.incidents = [e, ...a.incidents].slice(0, MAX_INCIDENTS)
+      a.triggered += 1
+      if (e.ok && e.action !== 'log') a.actioned += 1
+      sendIfSelected(id)
+      multi.refresh()
+    })
+    return driver
+  }
 
-  const consumer = makeConsumer({
+  const multi = makeMultiConsumer<HpConfig>({
     id: 'honeypot',
     nameKey: 'mod.honeypot.name',
-    getActivity: () => ({ count: actFor(currentId()).triggered, labelKey: 'sbact.triggered' }),
-    driver,
-    getAccountId: () => currentId(),
-    setAccountId: (id) => {
-      store.setCurrentAccountId(id)
-      applyToDriver()
-    },
-    onStatus: (l, tg, err) => {
-      link = l
-      tag = tg
-      error = err
+    store,
+    createDriver,
+    onAttach: (id, driver) => (driver as DriverLike).setConfig(store.getConfig(id)),
+    getActivity: (id) => ({ count: actFor(id).triggered, labelKey: 'sbact.triggered' }),
+    onStatus: (id, l, tg, err) => {
       if (l === 'online') flog.info(`compte connecté : ${tg ?? '?'}`)
       else if (l === 'error') flog.error(`erreur : ${err ?? '?'}`)
-      push()
+      sendIfSelected(id)
     }
   })
 
+  const applyConfig = (id: string | null): void => {
+    ;(multi.driverFor(id) as DriverLike | null)?.setConfig(store.getConfig(id))
+  }
+
   ipcMain.handle(HP.getState, (): HpState => state())
   ipcMain.handle(HP.setAccount, (_e, id: string | null): HpState => {
-    consumer.setAccount(id || null)
+    store.setCurrentAccountId(id || null)
+    push()
     return state()
   })
   ipcMain.handle(HP.setConfig, (_e, patch: Partial<HpConfig>): HpState => {
-    store.patchConfig(currentId(), patch || {})
-    applyToDriver()
+    const id = currentId()
+    store.patchConfig(id, patch || {})
+    applyConfig(id)
     return state()
   })
   ipcMain.handle(HP.connect, async (): Promise<HpState> => {
-    await consumer.connect()
+    await multi.setEnabledFor(currentId(), true)
     return state()
   })
   ipcMain.handle(HP.disconnect, (): HpState => {
-    consumer.disconnect()
+    void multi.setEnabledFor(currentId(), false)
     return state()
   })
   ipcMain.handle(HP.addChannel, (_e, channelId: string): HpState => {
+    const cur = currentId()
     const id = cleanId(channelId)
-    const cfg = store.getConfig(currentId())
+    const cfg = store.getConfig(cur)
     if (/^\d{5,25}$/.test(id) && !cfg.channels.includes(id)) {
-      store.patchConfig(currentId(), { channels: [...cfg.channels, id] })
-      applyToDriver()
+      store.patchConfig(cur, { channels: [...cfg.channels, id] })
+      applyConfig(cur)
     }
     return state()
   })
   ipcMain.handle(HP.removeChannel, (_e, channelId: string): HpState => {
+    const cur = currentId()
     const id = String(channelId || '').trim()
-    const cfg = store.getConfig(currentId())
-    store.patchConfig(currentId(), { channels: cfg.channels.filter((c) => c !== id) })
-    applyToDriver()
+    const cfg = store.getConfig(cur)
+    store.patchConfig(cur, { channels: cfg.channels.filter((c) => c !== id) })
+    applyConfig(cur)
     return state()
   })
-  ipcMain.handle(HP.test, async () => driver.test())
+  ipcMain.handle(HP.test, async () => {
+    const d = multi.driverFor(currentId()) as DriverLike | null
+    if (!d) return { ok: false, error: 'compte-hors-ligne' }
+    return d.test()
+  })
   ipcMain.handle(HP.clearIncidents, (): HpState => {
     const a = actFor(currentId())
     a.incidents = []
@@ -200,15 +206,18 @@ export function setupHoneypot(getWindow: () => BrowserWindow | null): () => void
     return state()
   })
   ipcMain.handle(HP.clearLog, (): HpState => {
-    logs = []
+    const id = currentId()
+    if (id) logsByAcct.set(id, [])
     return state()
   })
 
-  flog.info('module Honeypot prêt (config par compte)')
+  void multi.resumeSaved()
+
+  flog.info('module Honeypot prêt (multi-comptes)')
 
   return () => {
     try {
-      consumer.dispose()
+      multi.dispose()
     } catch {
       /* noop */
     }

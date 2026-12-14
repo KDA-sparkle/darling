@@ -10,7 +10,7 @@ import {
 } from '@shared/autodelete'
 import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
-import { makeConsumer } from '../../selfbot/consumer'
+import { makeMultiConsumer } from '../../selfbot/multiConsumer'
 import { createPerAccountStore } from '../../selfbot/perAccountStore'
 import AutoDeleteDriver from './autodelete.js'
 
@@ -72,129 +72,113 @@ export function setupAutoDelete(getWindow: () => BrowserWindow | null): () => vo
     return a
   }
 
-  const driver = new (AutoDeleteDriver as unknown as { new (): DriverLike })()
-  // Load the current account's config + on/off into the driver.
-  // Only called while the driver holds no client (startup, account switch),
-  // so it never starts a loop by itself.
-  const applyToDriver = (): void => {
-    const id = currentId()
-    driver.setConfig(store.getConfig(id))
-    driver.setEnabled(store.getEnabled(id))
-  }
-  applyToDriver()
-
-  let link: AdLink = 'offline'
-  let tag: string | null = null
-  let error: string | null = null
-  let pending = 0
+  // Pending (scheduled-but-not-yet-deleted) count, per account.
+  const pendingByAcct = new Map<string, number>()
 
   const accounts = (): AdAccountRef[] =>
     listEntries().map((e) => ({ id: e.id, label: e.label, username: e.username }))
 
-  const state = (): AdState => ({
-    link,
-    tag,
-    error,
-    accountId: currentId(),
-    accounts: accounts(),
-    enabled: store.getEnabled(currentId()),
-    config: store.getConfig(currentId()),
-    deletedCount: actFor(currentId()).count,
-    pending,
-    logs: actFor(currentId()).logs
-  })
-
-  const push = (): void => {
-    getWindow()?.webContents.send(AD.event, state())
+  const state = (): AdState => {
+    const id = currentId()
+    const st = multi.statusFor(id)
+    return {
+      link: st.link as AdLink,
+      tag: st.tag,
+      error: st.error,
+      accountId: id,
+      accounts: accounts(),
+      enabled: store.getEnabled(id),
+      config: store.getConfig(id),
+      deletedCount: actFor(id).count,
+      pending: id ? pendingByAcct.get(id) ?? 0 : 0,
+      logs: actFor(id).logs
+    }
   }
 
-  driver.on('status', (s) => {
-    link = s.link
-    tag = s.tag
-    error = s.error
-    push()
-  })
-  driver.on('deleted', (d) => {
-    const a = actFor(currentId())
-    a.count += 1
-    a.logs = [{ channelId: d.channelId, preview: d.preview, seconds: d.seconds, at: d.at }, ...a.logs].slice(0, MAX_LOGS)
-    push()
-  })
-  driver.on('pending', (n) => {
-    pending = n
-    push()
-  })
-  driver.on('log', (l) => {
-    if (l.level === 'error') flog.error(l.text)
-    else if (l.level === 'warn') flog.warn(l.text)
-    else flog.info(l.text)
-  })
+  const send = (): void => {
+    getWindow()?.webContents.send(AD.event, state())
+  }
+  const sendIfSelected = (id: string): void => {
+    if (id === currentId()) send()
+  }
 
-  const consumer = makeConsumer({
+  const createDriver = (id: string): DriverLike => {
+    const driver = new (AutoDeleteDriver as unknown as { new (): DriverLike })()
+    driver.on('deleted', (d) => {
+      const a = actFor(id)
+      a.count += 1
+      a.logs = [{ channelId: d.channelId, preview: d.preview, seconds: d.seconds, at: d.at }, ...a.logs].slice(0, MAX_LOGS)
+      sendIfSelected(id)
+      multi.refresh()
+    })
+    driver.on('pending', (n) => {
+      pendingByAcct.set(id, n)
+      sendIfSelected(id)
+    })
+    driver.on('log', (l) => {
+      if (l.level === 'error') flog.error(l.text)
+      else if (l.level === 'warn') flog.warn(l.text)
+      else flog.info(l.text)
+    })
+    return driver
+  }
+
+  const multi = makeMultiConsumer<AdConfig>({
     id: 'autodelete',
     nameKey: 'mod.autodelete.name',
-    getActivity: () => ({ count: actFor(currentId()).count, labelKey: 'sbact.deleted' }),
-    driver,
-    getAccountId: () => currentId(),
-    setAccountId: (id) => {
-      store.setCurrentAccountId(id)
-      // Load the newly selected account's own settings into the driver.
-      applyToDriver()
-    },
-    onStatus: (l, tg, err) => {
-      link = l
-      tag = tg
-      error = err
+    store,
+    createDriver,
+    onAttach: (id, driver) => (driver as DriverLike).setConfig(store.getConfig(id)),
+    onActiveChange: (_id, driver, on) => (driver as DriverLike).setEnabled(on),
+    onStatus: (id, l, tg, err) => {
       if (l === 'online') flog.info(`compte connecté : ${tg ?? '?'}`)
       else if (l === 'error') flog.error(`erreur : ${err ?? '?'}`)
-      push()
+      sendIfSelected(id)
     },
-    // Panel toggle on = start deleting your messages; off = stop.
-    onActiveChange: (on) => {
-      store.setEnabled(currentId(), on)
-      driver.setEnabled(on)
-      push()
-    }
+    getActivity: (id) => ({ count: actFor(id).count, labelKey: 'sbact.deleted' })
   })
+
+  void multi.resumeSaved()
 
   // ---- IPC ------------------------------------------------------------------
   ipcMain.handle(AD.getState, (): AdState => state())
   ipcMain.handle(AD.setAccount, (_e, id: string | null): AdState => {
-    consumer.setAccount(id || null)
+    store.setCurrentAccountId(id || null)
+    send()
     return state()
   })
   ipcMain.handle(AD.connect, async (): Promise<AdState> => {
-    await consumer.connect()
-    driver.setEnabled(store.getEnabled(currentId()))
+    await multi.setEnabledFor(currentId(), true)
     return state()
   })
   ipcMain.handle(AD.disconnect, (): AdState => {
-    consumer.disconnect()
+    void multi.setEnabledFor(currentId(), false)
     return state()
   })
-  ipcMain.handle(AD.setEnabled, (_e, on: boolean): AdState => {
-    store.setEnabled(currentId(), !!on)
-    driver.setEnabled(!!on)
-    push()
+  ipcMain.handle(AD.setEnabled, async (_e, on: boolean): Promise<AdState> => {
+    await multi.setEnabledFor(currentId(), !!on)
     return state()
   })
   ipcMain.handle(AD.setConfig, (_e, patch: Partial<AdConfig>): AdState => {
-    driver.setConfig(store.patchConfig(currentId(), patch || {}))
-    push()
+    const next = store.patchConfig(currentId(), patch || {})
+    const d = multi.driverFor(currentId()) as DriverLike | null
+    if (d) d.setConfig(next)
+    send()
     return state()
   })
   ipcMain.handle(AD.clearLog, (): AdState => {
     const a = actFor(currentId())
     a.logs = []
     a.count = 0
+    send()
     return state()
   })
 
-  flog.info('module Auto Delete prêt (config par compte)')
+  flog.info('module Auto Delete prêt (multi-comptes)')
 
   return () => {
     try {
-      consumer.dispose()
+      multi.dispose()
     } catch {
       /* noop */
     }
