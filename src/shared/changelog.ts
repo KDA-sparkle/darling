@@ -58,6 +58,14 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.40.0',
+    date: '2026-12-14',
+    items: [
+      { kind: 'feat', fr: 'Darling peut tourner en arrière-plan. Dans Réglages, trois nouvelles options, toutes désactivées par défaut : fermer la fenêtre dans la zone de notification au lieu de quitter (icône près de l’horloge, clic droit pour quitter), lancer Darling au démarrage de Windows (fenêtre cachée), et empêcher le PC de se mettre en veille tout seul tant que Darling tourne.', en: 'Darling can run in the background. Settings has three new options, all off by default: close the window to the system tray instead of quitting (icon near the clock, right-click to quit), start Darling with Windows (window hidden), and stop the PC from going to sleep on its own while Darling is running.' },
+      { kind: 'fix', fr: 'L’ancienne option « Réduire dans la zone de notification » ne faisait rien. Elle est remplacée par celle qui marche, à activer toi-même.', en: 'The old "Minimize to tray" option did nothing. It is replaced by one that works, which you turn on yourself.' }
+    ]
+  },
+  {
     version: '1.39.0',
     date: '2026-12-14',
     items: [

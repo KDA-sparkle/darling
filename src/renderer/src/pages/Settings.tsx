@@ -411,8 +411,20 @@ export function SettingsPage(): ReactNode {
           <Row label={t('set.reduceMotion')}>
             <Toggle on={settings.reduceMotion} onChange={(v) => updateSettings({ reduceMotion: v })} label={t('set.reduceMotion')} />
           </Row>
-          <Row label={t('set.tray')}>
-            <Toggle on={settings.minimizeToTray} onChange={(v) => updateSettings({ minimizeToTray: v })} label={t('set.tray')} />
+        </div>
+      </Card>
+
+      <Card>
+        <SectionTitle title={t('set.background')} hint={t('set.background.desc')} />
+        <div className="divide-y divide-line/[0.06]">
+          <Row label={t('set.tray')} hint={t('set.tray.hint')}>
+            <Toggle on={settings.closeToTray} onChange={(v) => updateSettings({ closeToTray: v })} label={t('set.tray')} />
+          </Row>
+          <Row label={t('set.autostart')} hint={t('set.autostart.hint')}>
+            <Toggle on={settings.launchAtLogin} onChange={(v) => updateSettings({ launchAtLogin: v })} label={t('set.autostart')} />
+          </Row>
+          <Row label={t('set.awake')} hint={t('set.awake.hint')}>
+            <Toggle on={settings.keepAwake} onChange={(v) => updateSettings({ keepAwake: v })} label={t('set.awake')} />
           </Row>
         </div>
       </Card>

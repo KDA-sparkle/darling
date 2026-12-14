@@ -2,6 +2,7 @@ import { app, BrowserWindow, ipcMain } from 'electron'
 import { IPC, type AppInfo } from '@shared/ipc'
 import type { Settings } from '@shared/settings'
 import { readSettings, writeSettings } from './store'
+import { applyDesktopSettings } from './desktop'
 import {
   addEntry,
   encryptionAvailable,
@@ -21,7 +22,11 @@ export function registerIpc(): void {
   }))
 
   ipcMain.handle(IPC.settingsGet, (): Settings => readSettings())
-  ipcMain.handle(IPC.settingsSet, (_e, patch: Partial<Settings>): Settings => writeSettings(patch))
+  ipcMain.handle(IPC.settingsSet, (_e, patch: Partial<Settings>): Settings => {
+    const next = writeSettings(patch)
+    applyDesktopSettings(next)
+    return next
+  })
 
   ipcMain.handle(IPC.vaultList, () => listEntries())
   ipcMain.handle(IPC.vaultAdd, (_e, label: string, token: string, username: string | null, cookie: string | null) =>

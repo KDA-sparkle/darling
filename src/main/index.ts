@@ -5,6 +5,7 @@ import { IPC } from '@shared/ipc'
 import { setupLogging, logStep, guard, log } from './logging'
 import { registerIpc } from './ipc'
 import { readSettings, writeSettings } from './store'
+import { hideOnClose, setupDesktop, showMainWindow, startsHidden } from './desktop'
 import { setupTracker } from './modules/tracker'
 import { registerActivitySchemes, setupActivity } from './modules/activity'
 import { setupFakeGames } from './modules/fakegames'
@@ -213,8 +214,9 @@ function createWindow(): void {
 
   mainWindow.on('ready-to-show', () => {
     logStep('window ready-to-show')
-    mainWindow?.show()
+    if (!startsHidden()) mainWindow?.show()
   })
+  hideOnClose(mainWindow)
 
   // Surface renderer failures that otherwise leave the log empty.
   const wc = mainWindow.webContents
@@ -252,12 +254,7 @@ const gotLock = app.requestSingleInstanceLock()
 if (!gotLock) {
   app.quit()
 } else {
-  app.on('second-instance', () => {
-    if (mainWindow) {
-      if (mainWindow.isMinimized()) mainWindow.restore()
-      mainWindow.focus()
-    }
-  })
+  app.on('second-instance', showMainWindow)
 
   app.whenReady().then(() => {
     logStep('app ready')
@@ -349,6 +346,7 @@ if (!gotLock) {
     stopMsgWiper = guard('msgwiper', () => setupMsgWiper(() => mainWindow))
     stopUpdater = guard('updater', () => setupUpdater(() => mainWindow))
     stopTokenLogin = guard('tokenlogin', () => setupTokenLogin(() => mainWindow))
+    guard('desktop', () => setupDesktop(() => mainWindow))
     logStep('modules ready, creating window')
     createWindow()
     app.on('activate', () => {

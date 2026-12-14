@@ -19,7 +19,12 @@ export const SettingsSchema = z.object({
   compact: z.boolean().default(false),
   reduceMotion: z.boolean().default(false),
   sidebarCollapsed: z.boolean().default(false),
+  // Legacy: never had any effect, kept because saved workspaces contain it. It
+  // defaulted to true, so closeToTray is a separate key that people opt into.
   minimizeToTray: z.boolean().default(true),
+  closeToTray: z.boolean().default(false),
+  launchAtLogin: z.boolean().default(false),
+  keepAwake: z.boolean().default(false),
   launchCount: z.number().int().nonnegative().default(0),
   // Module Manager: ids hidden from the sidebar/dashboard, and a custom order.
   hiddenModules: z.array(z.string()).default([]),
