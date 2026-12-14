@@ -4,7 +4,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { SKR, SKR_DEFAULT_CONFIG, type SkrAccountRef, type SkrConfig, type SkrLink, type SkrLog, type SkrState, type SkrStats } from '@shared/steamkey'
 import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
-import { makeConsumer } from '../../selfbot/consumer'
+import { makeMultiConsumer } from '../../selfbot/multiConsumer'
 import { createPerAccountStore } from '../../selfbot/perAccountStore'
 import SteamKeyDriver from './steamkey.js'
 
@@ -93,8 +93,8 @@ export function setupSteamKey(getWindow: () => BrowserWindow | null): () => void
   const cur = (): Stored => store.getConfig(currentId())
   const patchCur = (p: Partial<Stored>): Stored => store.patchConfig(currentId(), p)
 
-  const readCookies = (): { sessionid: string; steamLoginSecure: string } => {
-    const cookieEnc = cur().cookieEnc
+  const readCookiesFor = (id: string | null): { sessionid: string; steamLoginSecure: string } => {
+    const cookieEnc = store.getConfig(id).cookieEnc
     if (!cookieEnc) return { sessionid: '', steamLoginSecure: '' }
     try {
       const json = safeStorage.decryptString(Buffer.from(cookieEnc, 'base64'))
@@ -104,173 +104,173 @@ export function setupSteamKey(getWindow: () => BrowserWindow | null): () => void
       return { sessionid: '', steamLoginSecure: '' }
     }
   }
-  const cookiesSet = (): boolean => {
-    const c = readCookies()
+  const cookiesSet = (id: string | null): boolean => {
+    const c = readCookiesFor(id)
     return !!(c.sessionid && c.steamLoginSecure)
   }
 
-  const driver = new (SteamKeyDriver as unknown as { new (): DriverLike })()
-  // Load the current account's config, seen keys, cookies and on/off into the
-  // driver. Only called while the driver holds no client (startup, account
-  // switch): pump() stops at once when offline, so nothing is redeemed here.
-  const applyToDriver = (): void => {
-    const c = cur()
-    driver.setConfig(c.config)
-    driver.setSeen(c.seen)
-    const ck = readCookies()
-    if (ck.sessionid && ck.steamLoginSecure) driver.setCookies(ck.sessionid, ck.steamLoginSecure)
-    else driver.setCookies('', '')
-    driver.setEnabled(store.getEnabled(currentId()))
-  }
-  applyToDriver()
-
-  let link: SkrLink = 'offline'
-  let tag: string | null = null
-  let error: string | null = null
-  let stats: SkrStats = { ok: 0, failed: 0, owned: 0, queued: 0 }
-  let pausedUntil = 0
-  let logs: SkrLog[] = []
+  // Live stats, pause deadline and logs kept per account, so every enabled
+  // account redeems on its own login at once (hub rework, Phase 3). Redeeming is
+  // coupled to the connection.
+  const statsByAcct = new Map<string, SkrStats>()
+  const statsFor = (id: string | null): SkrStats => (id ? statsByAcct.get(id) ?? { ok: 0, failed: 0, owned: 0, queued: 0 } : { ok: 0, failed: 0, owned: 0, queued: 0 })
+  const pausedByAcct = new Map<string, number>()
+  const pausedFor = (id: string | null): number => (id ? pausedByAcct.get(id) ?? 0 : 0)
+  const logsByAcct = new Map<string, SkrLog[]>()
+  const logsFor = (id: string | null): SkrLog[] => (id ? logsByAcct.get(id) ?? [] : [])
 
   const accounts = (): SkrAccountRef[] =>
     listEntries().map((e) => ({ id: e.id, label: e.label, username: e.username }))
 
-  const state = (): SkrState => ({
-    link,
-    tag,
-    error,
-    accountId: currentId(),
-    accounts: accounts(),
-    enabled: store.getEnabled(currentId()),
-    config: cur().config,
-    cookiesSet: cookiesSet(),
-    stats,
-    pausedUntil,
-    logs
-  })
+  const state = (): SkrState => {
+    const id = currentId()
+    const st = multi.statusFor(id)
+    return {
+      link: st.link as SkrLink,
+      tag: st.tag,
+      error: st.error,
+      accountId: id,
+      accounts: accounts(),
+      enabled: id ? multi.isActiveFor(id) : false,
+      config: store.getConfig(id).config,
+      cookiesSet: cookiesSet(id),
+      stats: statsFor(id),
+      pausedUntil: pausedFor(id),
+      logs: logsFor(id)
+    }
+  }
 
   const push = (): void => {
     getWindow()?.webContents.send(SKR.event, state())
   }
+  const sendIfSelected = (id: string): void => {
+    if (id === currentId()) push()
+  }
+  const addLog = (id: string, entry: SkrLog): void => {
+    logsByAcct.set(id, [entry, ...logsFor(id)].slice(0, MAX_LOGS))
+  }
 
-  driver.on('status', (s) => {
-    link = s.link
-    tag = s.tag
-    error = s.error
-    push()
-  })
-  driver.on('stats', (s) => {
-    stats = s
-    push()
-  })
-  driver.on('paused', (until) => {
-    pausedUntil = until
-    push()
-  })
-  driver.on('seen', (list) => {
-    patchCur({ seen: list })
-  })
-  driver.on('cookiesExpired', () => {
-    patchCur({ cookieEnc: null })
-    push()
-  })
-  driver.on('log', (l) => {
-    logs = [l, ...logs].slice(0, MAX_LOGS)
-    if (l.level === 'error') flog.error(l.text)
-    else if (l.level === 'warn') flog.warn(l.text)
-    else flog.info(l.text)
-    push()
-  })
+  const createDriver = (id: string): DriverLike => {
+    const driver = new (SteamKeyDriver as unknown as { new (): DriverLike })()
+    driver.on('stats', (s) => {
+      statsByAcct.set(id, s)
+      sendIfSelected(id)
+    })
+    driver.on('paused', (until) => {
+      pausedByAcct.set(id, until)
+      sendIfSelected(id)
+    })
+    driver.on('seen', (list) => {
+      store.patchConfig(id, { seen: list })
+    })
+    driver.on('cookiesExpired', () => {
+      store.patchConfig(id, { cookieEnc: null })
+      sendIfSelected(id)
+    })
+    driver.on('log', (l) => {
+      addLog(id, l)
+      if (l.level === 'error') flog.error(l.text)
+      else if (l.level === 'warn') flog.warn(l.text)
+      else flog.info(l.text)
+      sendIfSelected(id)
+    })
+    return driver
+  }
 
-  const consumer = makeConsumer({
+  const multi = makeMultiConsumer<Stored>({
     id: 'steamkey',
     nameKey: 'mod.steamkey.name',
-    driver,
-    getAccountId: () => currentId(),
-    setAccountId: (id) => {
-      store.setCurrentAccountId(id)
-      // Load the newly selected account's own settings into the driver.
-      applyToDriver()
+    store,
+    createDriver,
+    // Connecting starts redeeming: load config, seen keys and cookies, then arm.
+    onAttach: (id, driver) => {
+      const d = driver as DriverLike
+      const c = store.getConfig(id)
+      d.setConfig(c.config)
+      d.setSeen(c.seen)
+      const ck = readCookiesFor(id)
+      if (ck.sessionid && ck.steamLoginSecure) d.setCookies(ck.sessionid, ck.steamLoginSecure)
+      else d.setCookies('', '')
+      d.setEnabled(true)
     },
-    onStatus: (l, tg, err) => {
-      link = l
-      tag = tg
-      error = err
+    onStatus: (id, l, tg, err) => {
       if (l === 'online') flog.info(`compte connecté : ${tg ?? '?'}`)
       else if (l === 'error') flog.error(`erreur : ${err ?? '?'}`)
-      push()
-    },
-    onActiveChange: (on) => {
-      store.setEnabled(currentId(), on)
-      driver.setEnabled(on)
-      push()
+      sendIfSelected(id)
     }
   })
+
+  void multi.resumeSaved()
 
   // ---- IPC ------------------------------------------------------------------
   ipcMain.handle(SKR.getState, (): SkrState => state())
   ipcMain.handle(SKR.setAccount, (_e, id: string | null): SkrState => {
-    consumer.setAccount(id || null)
-    return state()
-  })
-  ipcMain.handle(SKR.connect, async (): Promise<SkrState> => {
-    await consumer.connect()
-    driver.setEnabled(store.getEnabled(currentId()))
-    return state()
-  })
-  ipcMain.handle(SKR.disconnect, (): SkrState => {
-    consumer.disconnect()
-    return state()
-  })
-  ipcMain.handle(SKR.setEnabled, (_e, on: boolean): SkrState => {
-    store.setEnabled(currentId(), !!on)
-    driver.setEnabled(!!on)
+    store.setCurrentAccountId(id || null)
     push()
     return state()
   })
+  ipcMain.handle(SKR.connect, async (): Promise<SkrState> => {
+    await multi.setEnabledFor(currentId(), true)
+    return state()
+  })
+  ipcMain.handle(SKR.disconnect, (): SkrState => {
+    void multi.setEnabledFor(currentId(), false)
+    return state()
+  })
+  ipcMain.handle(SKR.setEnabled, async (_e, on: boolean): Promise<SkrState> => {
+    await multi.setEnabledFor(currentId(), !!on)
+    return state()
+  })
   ipcMain.handle(SKR.setConfig, (_e, patch: Partial<SkrConfig>): SkrState => {
-    driver.setConfig(patchCur({ config: { ...cur().config, ...(patch || {}) } }).config)
+    const id = currentId()
+    const next = patchCur({ config: { ...cur().config, ...(patch || {}) } })
+    ;(multi.driverFor(id) as DriverLike | null)?.setConfig(next.config)
     push()
     return state()
   })
   ipcMain.handle(SKR.setCookies, (_e, sessionid: string, steamLoginSecure: string): SkrState => {
+    const id = currentId()
     const sid = String(sessionid || '').trim()
     const sls = String(steamLoginSecure || '').trim()
     if (!sid || !sls) return state()
     if (!safeStorage.isEncryptionAvailable()) {
       flog.error('chiffrement OS indisponible, cookies non enregistrés.')
-      logs = [{ level: 'error' as const, text: 'chiffrement indisponible sur cette machine, cookies non enregistrés.', at: Date.now() }, ...logs].slice(0, MAX_LOGS)
+      if (id) addLog(id, { level: 'error' as const, text: 'chiffrement indisponible sur cette machine, cookies non enregistrés.', at: Date.now() })
       push()
       return state()
     }
     patchCur({ cookieEnc: safeStorage.encryptString(JSON.stringify({ sessionid: sid, steamLoginSecure: sls })).toString('base64') })
-    driver.setCookies(sid, sls)
-    logs = [{ level: 'success' as const, text: 'cookies Steam enregistrés (chiffrés).', at: Date.now() }, ...logs].slice(0, MAX_LOGS)
+    ;(multi.driverFor(id) as DriverLike | null)?.setCookies(sid, sls)
+    if (id) addLog(id, { level: 'success' as const, text: 'cookies Steam enregistrés (chiffrés).', at: Date.now() })
     push()
     return state()
   })
   ipcMain.handle(SKR.clearCookies, (): SkrState => {
+    const id = currentId()
     patchCur({ cookieEnc: null })
-    driver.setCookies('', '')
+    ;(multi.driverFor(id) as DriverLike | null)?.setCookies('', '')
     push()
     return state()
   })
   ipcMain.handle(SKR.clearSeen, (): SkrState => {
+    const id = currentId()
     patchCur({ seen: [] })
-    driver.setSeen([])
+    ;(multi.driverFor(id) as DriverLike | null)?.setSeen([])
     push()
     return state()
   })
   ipcMain.handle(SKR.clearLog, (): SkrState => {
-    logs = []
+    const id = currentId()
+    if (id) logsByAcct.set(id, [])
     push()
     return state()
   })
 
-  flog.info('module Steam Key Redeemer prêt (config par compte)')
+  flog.info('module Steam Key Redeemer prêt (multi-comptes)')
 
   return () => {
     try {
-      consumer.dispose()
+      multi.dispose()
     } catch {
       /* noop */
     }

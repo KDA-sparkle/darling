@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { PF, type PfAccountRef, type PfConfig, type PfLink, type PfResult, type PfState } from '@shared/getprofile'
 import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
-import { makeConsumer } from '../../selfbot/consumer'
+import { makeMultiConsumer } from '../../selfbot/multiConsumer'
 import { createPerAccountStore } from '../../selfbot/perAccountStore'
 import GetProfileDriver from './profile.js'
 
@@ -145,53 +145,53 @@ export function setupGetProfile(getWindow: () => BrowserWindow | null): () => vo
   })
   const currentId = (): string | null => store.getCurrentAccountId()
 
-  const driver = new (GetProfileDriver as unknown as { new (): DriverLike })()
-
-  let link: PfLink = 'offline'
-  let tag: string | null = null
-  let error: string | null = null
-  let result: PfResult | null = null
-  let rendering = false
-  let logs: PfState['logs'] = []
+  // Live result, rendering flag and logs kept per account (hub rework, Phase 3).
+  const resultByAcct = new Map<string, PfResult | null>()
+  const renderingByAcct = new Map<string, boolean>()
+  const logsByAcct = new Map<string, PfState['logs']>()
+  const logsFor = (id: string | null): PfState['logs'] => (id ? logsByAcct.get(id) ?? [] : [])
 
   const accounts = (): PfAccountRef[] =>
     listEntries().map((e) => ({ id: e.id, label: e.label, username: e.username }))
 
-  const state = (): PfState => ({
-    link,
-    tag,
-    error,
-    accountId: currentId(),
-    accounts: accounts(),
-    config: store.getConfig(currentId()),
-    result,
-    rendering,
-    logs
-  })
+  const state = (): PfState => {
+    const id = currentId()
+    const st = multi.statusFor(id)
+    return {
+      link: st.link as PfLink,
+      tag: st.tag,
+      error: st.error,
+      accountId: id,
+      accounts: accounts(),
+      config: store.getConfig(id),
+      result: id ? resultByAcct.get(id) ?? null : null,
+      rendering: id ? renderingByAcct.get(id) === true : false,
+      logs: logsFor(id)
+    }
+  }
 
   const push = (): void => {
     getWindow()?.webContents.send(PF.event, state())
   }
-
-  const pushLog = (level: string, text: string): void => {
-    logs = [{ level, text, at: Date.now() }, ...logs].slice(0, MAX_LOGS)
-    push()
+  const sendIfSelected = (id: string): void => {
+    if (id === currentId()) push()
   }
 
-  driver.on('status', (s) => {
-    link = s.link
-    tag = s.tag
-    error = s.error
-    if (s.link === 'online') flog.info(`compte connecté : ${s.tag ?? '?'}`)
-    else if (s.link === 'error') flog.error(`erreur : ${s.error ?? '?'}`)
-    push()
-  })
-  driver.on('log', (l) => {
-    logs = [{ level: l.level, text: l.text, at: l.at }, ...logs].slice(0, MAX_LOGS)
-    push()
-  })
+  const pushLog = (id: string, level: string, text: string): void => {
+    logsByAcct.set(id, [{ level, text, at: Date.now() }, ...logsFor(id)].slice(0, MAX_LOGS))
+    sendIfSelected(id)
+  }
 
-  const renderCard = async (p: ProfileData): Promise<{ ok: boolean; error?: string }> => {
+  const createDriver = (id: string): DriverLike => {
+    const driver = new (GetProfileDriver as unknown as { new (): DriverLike })()
+    driver.on('log', (l) => {
+      logsByAcct.set(id, [{ level: l.level, text: l.text, at: l.at }, ...logsFor(id)].slice(0, MAX_LOGS))
+      sendIfSelected(id)
+    })
+    return driver
+  }
+
+  const renderCard = async (id: string, p: ProfileData): Promise<{ ok: boolean; error?: string }> => {
     let win: BrowserWindow | null = null
     try {
       win = new BrowserWindow({
@@ -200,7 +200,7 @@ export function setupGetProfile(getWindow: () => BrowserWindow | null): () => vo
         show: false,
         webPreferences: { offscreen: true }
       })
-      const html = buildHtml(p, store.getConfig(currentId()))
+      const html = buildHtml(p, store.getConfig(id))
       await win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`)
       await new Promise((r) => setTimeout(r, 1100))
       const height = (await win.webContents.executeJavaScript(
@@ -214,46 +214,43 @@ export function setupGetProfile(getWindow: () => BrowserWindow | null): () => vo
       if (!existsSync(outDir)) mkdirSync(outDir, { recursive: true })
       const filePath = join(outDir, `${p.userId}.png`)
       writeFileSync(filePath, png)
-      result = {
+      resultByAcct.set(id, {
         userId: p.userId,
         username: p.username,
         dataUrl: `data:image/png;base64,${png.toString('base64')}`,
         filePath,
         width: CARD_WIDTH,
         height: h
-      }
-      pushLog('love', `carte rendue : ${p.username || p.userId} ♥`)
+      })
+      pushLog(id, 'love', `carte rendue : ${p.username || p.userId} ♥`)
       return { ok: true }
     } catch (err) {
       const msg = (err as Error).message || String(err)
-      pushLog('error', `rendu : ${msg}`)
+      pushLog(id, 'error', `rendu : ${msg}`)
       return { ok: false, error: msg }
     } finally {
       if (win && !win.isDestroyed()) win.destroy()
     }
   }
 
-  const consumer = makeConsumer({
+  const multi = makeMultiConsumer<PfConfig>({
     id: 'getprofile',
     nameKey: 'mod.getprofile.name',
-    driver,
-    getAccountId: () => currentId(),
-    setAccountId: (id) => {
-      store.setCurrentAccountId(id)
-    },
-    onStatus: (l, tg, err) => {
-      link = l
-      tag = tg
-      error = err
+    store,
+    createDriver,
+    onStatus: (id, l, tg, err) => {
       if (l === 'online') flog.info(`compte connecté : ${tg ?? '?'}`)
       else if (l === 'error') flog.error(`erreur : ${err ?? '?'}`)
-      push()
+      sendIfSelected(id)
     }
   })
 
+  void multi.resumeSaved()
+
   ipcMain.handle(PF.getState, (): PfState => state())
   ipcMain.handle(PF.setAccount, (_e, id: string | null): PfState => {
-    consumer.setAccount(id || null)
+    store.setCurrentAccountId(id || null)
+    push()
     return state()
   })
   ipcMain.handle(PF.setConfig, (_e, patch: Partial<PfConfig>): PfState => {
@@ -261,45 +258,50 @@ export function setupGetProfile(getWindow: () => BrowserWindow | null): () => vo
     return state()
   })
   ipcMain.handle(PF.connect, async (): Promise<PfState> => {
-    await consumer.connect()
+    await multi.setEnabledFor(currentId(), true)
     return state()
   })
   ipcMain.handle(PF.disconnect, (): PfState => {
-    consumer.disconnect()
+    void multi.setEnabledFor(currentId(), false)
     return state()
   })
   ipcMain.handle(PF.render, async (_e, userId: string) => {
-    if (rendering) return { ok: false, error: 'Rendu déjà en cours' }
-    rendering = true
+    const id = currentId()
+    const d = multi.driverFor(id) as DriverLike | null
+    if (!id || !d) return { ok: false, error: 'compte-hors-ligne' }
+    if (renderingByAcct.get(id)) return { ok: false, error: 'Rendu déjà en cours' }
+    renderingByAcct.set(id, true)
     push()
-    const fetched = await driver.fetchProfile(String(userId))
+    const fetched = await d.fetchProfile(String(userId))
     if (!fetched.ok || !fetched.profile) {
-      rendering = false
-      pushLog('error', `profil : ${fetched.error ?? 'inconnu'}`)
+      renderingByAcct.set(id, false)
+      pushLog(id, 'error', `profil : ${fetched.error ?? 'inconnu'}`)
       return { ok: false, error: fetched.error }
     }
-    const r = await renderCard(fetched.profile)
-    rendering = false
+    const r = await renderCard(id, fetched.profile)
+    renderingByAcct.set(id, false)
     push()
     return r
   })
   ipcMain.handle(PF.reveal, (): { ok: boolean } => {
-    if (result && existsSync(result.filePath)) {
-      shell.showItemInFolder(result.filePath)
+    const r = currentId() ? resultByAcct.get(currentId() as string) : null
+    if (r && existsSync(r.filePath)) {
+      shell.showItemInFolder(r.filePath)
       return { ok: true }
     }
     return { ok: false }
   })
   ipcMain.handle(PF.clearLog, (): PfState => {
-    logs = []
+    const id = currentId()
+    if (id) logsByAcct.set(id, [])
     return state()
   })
 
-  flog.info('module Get Profile prêt (config par compte)')
+  flog.info('module Get Profile prêt (multi-comptes)')
 
   return () => {
     try {
-      consumer.dispose()
+      multi.dispose()
     } catch {
       /* noop */
     }

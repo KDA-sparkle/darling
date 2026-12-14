@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.29.0',
+    date: '2026-12-14',
+    items: [
+      { kind: 'feat', fr: 'Multi-comptes (outils) : Recherche d’utilisateur, Get Profile, Bot Checker, Check VC, ID Collector, Steam Key Redeemer et Server Analytics gardent chacun leur compte connecté à part. Tu peux brancher plusieurs comptes à la fois, changer celui affiché sans couper les autres, et chaque compte garde ses résultats, ses compteurs et ses journaux.', en: 'Multi-account (tools): User Search, Get Profile, Bot Checker, Check VC, ID Collector, Steam Key Redeemer and Server Analytics each keep their own account connected. You can hook up several accounts at once, switch the shown one without cutting the others, and each keeps its own results, counters and logs.' }
+    ]
+  },
+  {
     version: '1.28.0',
     date: '2026-12-14',
     items: [

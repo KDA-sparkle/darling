@@ -11,7 +11,7 @@ import {
 } from '@shared/serveranalytics'
 import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
-import { makeConsumer } from '../../selfbot/consumer'
+import { makeMultiConsumer } from '../../selfbot/multiConsumer'
 import { createPerAccountStore } from '../../selfbot/perAccountStore'
 import ServerAnalyticsDriver from './analyze.js'
 
@@ -50,130 +50,134 @@ export function setupServerAnalytics(getWindow: () => BrowserWindow | null): () 
     sanitize
   })
 
+  // Reports, live guild list, analyzing flag and logs kept per account, so
+  // several accounts stay connected at once (hub rework, Phase 3).
   const reports = new Map<string, SanReport>()
-
-  const driver = new (ServerAnalyticsDriver as unknown as { new (): DriverLike })()
-
-  let link: SanLink = 'offline'
-  let tag: string | null = null
-  let error: string | null = null
-  let guilds: SanGuild[] = []
-  let analyzing = false
-  let logs: SanLog[] = []
+  const guildsByAcct = new Map<string, SanGuild[]>()
+  const analyzingByAcct = new Map<string, boolean>()
+  const logsByAcct = new Map<string, SanLog[]>()
+  const logsFor = (id: string | null): SanLog[] => (id ? logsByAcct.get(id) ?? [] : [])
 
   const currentId = (): string | null => store.getCurrentAccountId()
   const reportFor = (id: string | null): SanReport | null => (id ? reports.get(id) ?? null : null)
   const accounts = (): SanAccountRef[] =>
     listEntries().map((e) => ({ id: e.id, label: e.label, username: e.username }))
 
-  const applyToDriver = (): void => {
-    driver.setConfig(store.getConfig(currentId()))
-  }
-  applyToDriver()
-
   const state = (): SanState => {
     const id = currentId()
+    const st = multi.statusFor(id)
     return {
-      link,
-      tag,
-      error,
+      link: st.link as SanLink,
+      tag: st.tag,
+      error: st.error,
       accountId: id,
       accounts: accounts(),
-      guilds,
+      guilds: id ? guildsByAcct.get(id) ?? [] : [],
       config: store.getConfig(id),
       report: reportFor(id),
-      analyzing,
-      logs
+      analyzing: id ? analyzingByAcct.get(id) === true : false,
+      logs: logsFor(id)
     }
   }
 
   const push = (): void => {
     getWindow()?.webContents.send(SAN.event, state())
   }
+  const sendIfSelected = (id: string): void => {
+    if (id === currentId()) push()
+  }
 
-  driver.on('log', (l) => {
-    logs = [{ level: l.level, text: l.text, at: l.at }, ...logs].slice(0, MAX_LOGS)
-    push()
-  })
-  driver.on('guilds', (g) => {
-    guilds = g
-    push()
-  })
-  driver.on('report', (r) => {
-    const id = currentId()
-    if (id) reports.set(id, r)
-    analyzing = false
-    push()
-  })
+  const createDriver = (id: string): DriverLike => {
+    const driver = new (ServerAnalyticsDriver as unknown as { new (): DriverLike })()
+    driver.on('log', (l) => {
+      logsByAcct.set(id, [{ level: l.level, text: l.text, at: l.at }, ...logsFor(id)].slice(0, MAX_LOGS))
+      sendIfSelected(id)
+    })
+    driver.on('guilds', (g) => {
+      guildsByAcct.set(id, g)
+      sendIfSelected(id)
+    })
+    driver.on('report', (r) => {
+      reports.set(id, r)
+      analyzingByAcct.set(id, false)
+      sendIfSelected(id)
+    })
+    return driver
+  }
 
-  const consumer = makeConsumer({
+  const multi = makeMultiConsumer<SanConfig>({
     id: 'serveranalytics',
     nameKey: 'mod.serveranalytics.name',
-    driver,
-    getAccountId: () => currentId(),
-    setAccountId: (id) => {
-      store.setCurrentAccountId(id)
-      applyToDriver()
-    },
-    onStatus: (l, tg, err) => {
-      link = l
-      tag = tg
-      error = err
-      if (l !== 'online') guilds = []
+    store,
+    createDriver,
+    onAttach: (id, driver) => (driver as DriverLike).setConfig(store.getConfig(id)),
+    onDispose: (id) => guildsByAcct.delete(id),
+    onStatus: (id, l, tg, err) => {
+      if (l !== 'online') guildsByAcct.set(id, [])
       if (l === 'online') flog.info(`compte connecté : ${tg ?? '?'}`)
       else if (l === 'error') flog.error(`erreur : ${err ?? '?'}`)
-      push()
+      sendIfSelected(id)
     }
   })
+
+  void multi.resumeSaved()
 
   ipcMain.handle(SAN.getState, (): SanState => state())
   ipcMain.handle(SAN.setAccount, (_e, id: string | null): SanState => {
-    consumer.setAccount(id || null)
+    store.setCurrentAccountId(id || null)
+    push()
     return state()
   })
   ipcMain.handle(SAN.setConfig, (_e, patch: Partial<SanConfig>): SanState => {
-    store.patchConfig(currentId(), patch || {})
-    applyToDriver()
+    const id = currentId()
+    store.patchConfig(id, patch || {})
+    ;(multi.driverFor(id) as DriverLike | null)?.setConfig(store.getConfig(id))
     return state()
   })
   ipcMain.handle(SAN.connect, async (): Promise<SanState> => {
-    await consumer.connect()
+    await multi.setEnabledFor(currentId(), true)
     return state()
   })
   ipcMain.handle(SAN.disconnect, (): SanState => {
-    consumer.disconnect()
+    void multi.setEnabledFor(currentId(), false)
     return state()
   })
   ipcMain.handle(SAN.refresh, (): SanState => {
-    guilds = driver.listGuilds()
+    const id = currentId()
+    const d = multi.driverFor(id) as DriverLike | null
+    if (id && d) guildsByAcct.set(id, d.listGuilds())
     return state()
   })
   ipcMain.handle(SAN.analyze, async (_e, guildId: string): Promise<SanState> => {
-    const id = String(guildId || '').trim()
-    if (!/^\d{5,25}$/.test(id)) return state()
-    store.patchConfig(currentId(), { selectedGuildId: id })
-    applyToDriver()
-    analyzing = true
+    const gid = String(guildId || '').trim()
+    if (!/^\d{5,25}$/.test(gid)) return state()
+    const id = currentId()
+    const d = multi.driverFor(id) as DriverLike | null
+    store.patchConfig(id, { selectedGuildId: gid })
+    if (!id || !d) return state()
+    d.setConfig(store.getConfig(id))
+    analyzingByAcct.set(id, true)
     push()
     try {
-      await driver.analyze(id)
+      await d.analyze(gid)
     } catch (err) {
       flog.error(`analyse échouée : ${(err as Error).message}`)
     }
-    analyzing = false
+    analyzingByAcct.set(id, false)
     push()
     return state()
   })
   ipcMain.handle(SAN.clearLog, (): SanState => {
-    logs = []
+    const id = currentId()
+    if (id) logsByAcct.set(id, [])
     return state()
   })
 
-  flog.info('module Server Analytics prêt (config par compte)')
+  flog.info('module Server Analytics prêt (multi-comptes)')
 
   return () => {
     try {
-      consumer.dispose()
+      multi.dispose()
     } catch {
       /* noop */
     }

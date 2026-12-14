@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { IDC, IDC_DEFAULT_CONFIG, type IdcAccountRef, type IdcConfig, type IdcCounts, type IdcLink, type IdcLog, type IdcStat, type IdcState } from '@shared/idcollector'
 import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
-import { makeConsumer } from '../../selfbot/consumer'
+import { makeMultiConsumer } from '../../selfbot/multiConsumer'
 import { createPerAccountStore } from '../../selfbot/perAccountStore'
 import IdCollectorDriver from './idcollector.js'
 
@@ -135,21 +135,10 @@ export function setupIdCollector(getWindow: () => BrowserWindow | null): () => v
     }, 1500)
   }
 
-  const driver = new (IdCollectorDriver as unknown as { new (): DriverLike })()
-
-  let link: IdcLink = 'offline'
-  let tag: string | null = null
-  let error: string | null = null
-  let logs: IdcLog[] = []
-
-  // Push the current account's config + enabled + known ids into the driver.
-  const applyToDriver = (): void => {
-    const id = currentId()
-    driver.setConfig(store.getConfig(id))
-    driver.setEnabled(store.getEnabled(id))
-    driver.seedIds(bucketFor(id).records.map((r) => r.id))
-  }
-  applyToDriver()
+  // Logs kept per account (hub rework, Phase 3): every enabled account collects
+  // on its own login at once. Collecting is coupled to the connection.
+  const logsByAcct = new Map<string, IdcLog[]>()
+  const logsFor = (id: string | null): IdcLog[] => (id ? logsByAcct.get(id) ?? [] : [])
 
   const accounts = (): IdcAccountRef[] =>
     listEntries().map((e) => ({ id: e.id, label: e.label, username: e.username }))
@@ -169,6 +158,7 @@ export function setupIdCollector(getWindow: () => BrowserWindow | null): () => v
   const state = (): IdcState => {
     const id = currentId()
     const b = bucketFor(id)
+    const st = multi.statusFor(id)
     const now = Date.now()
     const startOfDay = new Date().setHours(0, 0, 0, 0)
     let todayTotal = 0
@@ -178,101 +168,97 @@ export function setupIdCollector(getWindow: () => BrowserWindow | null): () => v
       if (r.at > now - HOUR) lastHour += 1
     }
     return {
-      link,
-      tag,
-      error,
+      link: st.link as IdcLink,
+      tag: st.tag,
+      error: st.error,
       accountId: id,
       accounts: accounts(),
-      enabled: store.getEnabled(id),
+      enabled: id ? multi.isActiveFor(id) : false,
       config: store.getConfig(id),
       counts: counts(b.records),
       todayTotal,
       lastHour,
       recent: b.records.slice(-MAX_RECENT).reverse(),
       lastExport: b.lastExport,
-      logs
+      logs: logsFor(id)
     }
   }
 
   const push = (): void => {
     getWindow()?.webContents.send(IDC.event, state())
   }
+  const sendIfSelected = (id: string): void => {
+    if (id === currentId()) push()
+  }
 
-  driver.on('status', (s) => {
-    link = s.link
-    tag = s.tag
-    error = s.error
-    push()
-  })
-  driver.on('hit', (h) => {
-    const rec: IdcStat = { id: h.id, at: h.at, source: h.source }
-    if (h.messageId && h.channelId) {
-      rec.guildId = h.guildId ?? null
-      rec.channelId = h.channelId
-      rec.messageId = h.messageId
-    }
-    bucketFor(currentId()).records.push(rec)
-    saveIds()
-    push()
-  })
-  driver.on('log', (l) => {
-    logs = [l, ...logs].slice(0, MAX_LOGS)
-    if (l.level === 'error') flog.error(l.text)
-    else if (l.level === 'warn') flog.warn(l.text)
-    else flog.info(l.text)
-    push()
-  })
+  const createDriver = (id: string): DriverLike => {
+    const driver = new (IdCollectorDriver as unknown as { new (): DriverLike })()
+    driver.on('hit', (h) => {
+      const rec: IdcStat = { id: h.id, at: h.at, source: h.source }
+      if (h.messageId && h.channelId) {
+        rec.guildId = h.guildId ?? null
+        rec.channelId = h.channelId
+        rec.messageId = h.messageId
+      }
+      bucketFor(id).records.push(rec)
+      saveIds()
+      sendIfSelected(id)
+      multi.refresh()
+    })
+    driver.on('log', (l) => {
+      logsByAcct.set(id, [l, ...logsFor(id)].slice(0, MAX_LOGS))
+      if (l.level === 'error') flog.error(l.text)
+      else if (l.level === 'warn') flog.warn(l.text)
+      else flog.info(l.text)
+      sendIfSelected(id)
+    })
+    return driver
+  }
 
-  const consumer = makeConsumer({
+  const multi = makeMultiConsumer<IdcConfig>({
     id: 'idcollector',
     nameKey: 'mod.idcollector.name',
-    getActivity: () => ({ count: bucketFor(currentId()).records.length, labelKey: 'sbact.collected' }),
-    driver,
-    getAccountId: () => currentId(),
-    setAccountId: (id) => {
-      store.setCurrentAccountId(id)
-      // Load the newly selected account's own settings and ids into the driver.
-      applyToDriver()
+    store,
+    createDriver,
+    // Connecting starts collecting: load config, arm it and seed known ids.
+    onAttach: (id, driver) => {
+      ;(driver as DriverLike).setConfig(store.getConfig(id))
+      ;(driver as DriverLike).setEnabled(true)
+      ;(driver as DriverLike).seedIds(bucketFor(id).records.map((r) => r.id))
     },
-    onStatus: (l, tg, err) => {
-      link = l
-      tag = tg
-      error = err
+    getActivity: (id) => ({ count: bucketFor(id).records.length, labelKey: 'sbact.collected' }),
+    onStatus: (id, l, tg, err) => {
       if (l === 'online') flog.info(`compte connecté : ${tg ?? '?'}`)
       else if (l === 'error') flog.error(`erreur : ${err ?? '?'}`)
-      push()
-    },
-    onActiveChange: (on) => {
-      store.setEnabled(currentId(), on)
-      driver.setEnabled(on)
-      push()
+      sendIfSelected(id)
     }
   })
+
+  void multi.resumeSaved()
 
   // ---- IPC ------------------------------------------------------------------
   ipcMain.handle(IDC.getState, (): IdcState => state())
   ipcMain.handle(IDC.setAccount, (_e, id: string | null): IdcState => {
-    consumer.setAccount(id || null)
-    return state()
-  })
-  ipcMain.handle(IDC.connect, async (): Promise<IdcState> => {
-    await consumer.connect()
-    driver.setEnabled(store.getEnabled(currentId()))
-    return state()
-  })
-  ipcMain.handle(IDC.disconnect, (): IdcState => {
-    consumer.disconnect()
-    return state()
-  })
-  ipcMain.handle(IDC.setEnabled, (_e, on: boolean): IdcState => {
-    store.setEnabled(currentId(), !!on)
-    driver.setEnabled(!!on)
+    store.setCurrentAccountId(id || null)
     push()
     return state()
   })
+  ipcMain.handle(IDC.connect, async (): Promise<IdcState> => {
+    await multi.setEnabledFor(currentId(), true)
+    return state()
+  })
+  ipcMain.handle(IDC.disconnect, (): IdcState => {
+    void multi.setEnabledFor(currentId(), false)
+    return state()
+  })
+  ipcMain.handle(IDC.setEnabled, async (_e, on: boolean): Promise<IdcState> => {
+    await multi.setEnabledFor(currentId(), !!on)
+    return state()
+  })
   ipcMain.handle(IDC.setConfig, (_e, patch: Partial<IdcConfig>): IdcState => {
-    store.patchConfig(currentId(), patch || {})
-    applyToDriver()
+    const id = currentId()
+    store.patchConfig(id, patch || {})
+    ;(multi.driverFor(id) as DriverLike | null)?.setConfig(store.getConfig(id))
     push()
     return state()
   })
@@ -302,23 +288,25 @@ export function setupIdCollector(getWindow: () => BrowserWindow | null): () => v
     return state()
   })
   ipcMain.handle(IDC.reset, (): IdcState => {
-    bucketFor(currentId()).records = []
-    driver.resetIds()
+    const id = currentId()
+    bucketFor(id).records = []
+    ;(multi.driverFor(id) as DriverLike | null)?.resetIds()
     saveIds()
     push()
     return state()
   })
   ipcMain.handle(IDC.clearLog, (): IdcState => {
-    logs = []
+    const id = currentId()
+    if (id) logsByAcct.set(id, [])
     push()
     return state()
   })
 
-  flog.info('module ID Collector prêt (config par compte)')
+  flog.info('module ID Collector prêt (multi-comptes)')
 
   return () => {
     try {
-      consumer.dispose()
+      multi.dispose()
     } catch {
       /* noop */
     }

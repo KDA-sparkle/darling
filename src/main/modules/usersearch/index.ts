@@ -2,7 +2,7 @@ import { BrowserWindow, ipcMain } from 'electron'
 import { US, type UsAccountRef, type UsLink, type UsResult, type UsState } from '@shared/usersearch'
 import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
-import { makeConsumer } from '../../selfbot/consumer'
+import { makeMultiConsumer } from '../../selfbot/multiConsumer'
 import { createPerAccountStore } from '../../selfbot/perAccountStore'
 import UserSearchDriver from './search.js'
 
@@ -35,90 +35,101 @@ export function setupUserSearch(getWindow: () => BrowserWindow | null): () => vo
   const store = createPerAccountStore<Record<string, never>>({ module: 'usersearch', defaults: {} })
   const currentId = (): string | null => store.getCurrentAccountId()
 
-  const driver = new (UserSearchDriver as unknown as { new (): DriverLike })()
-
-  let link: UsLink = 'offline'
-  let tag: string | null = null
-  let error: string | null = null
-  let result: UsResult | null = null
-  let searching = false
-  let logs: UsState['logs'] = []
+  // Live result, searching flag and logs kept per account, so several accounts
+  // can stay connected and each keep its own last lookup (hub rework, Phase 3).
+  const resultByAcct = new Map<string, UsResult | null>()
+  const searchingByAcct = new Map<string, boolean>()
+  const logsByAcct = new Map<string, UsState['logs']>()
+  const logsFor = (id: string | null): UsState['logs'] => (id ? logsByAcct.get(id) ?? [] : [])
 
   const accounts = (): UsAccountRef[] =>
     listEntries().map((e) => ({ id: e.id, label: e.label, username: e.username }))
 
-  const state = (): UsState => ({ link, tag, error, accountId: currentId(), accounts: accounts(), result, searching, logs })
+  const state = (): UsState => {
+    const id = currentId()
+    const st = multi.statusFor(id)
+    return {
+      link: st.link as UsLink,
+      tag: st.tag,
+      error: st.error,
+      accountId: id,
+      accounts: accounts(),
+      result: id ? resultByAcct.get(id) ?? null : null,
+      searching: id ? searchingByAcct.get(id) === true : false,
+      logs: logsFor(id)
+    }
+  }
 
   const push = (): void => {
     getWindow()?.webContents.send(US.event, state())
   }
+  const sendIfSelected = (id: string): void => {
+    if (id === currentId()) push()
+  }
 
-  driver.on('status', (s) => {
-    link = s.link
-    tag = s.tag
-    error = s.error
-    if (s.link === 'online') flog.info(`compte connecté : ${s.tag ?? '?'}`)
-    else if (s.link === 'error') flog.error(`erreur : ${s.error ?? '?'}`)
-    push()
-  })
-  driver.on('log', (l) => {
-    logs = [{ level: l.level, text: l.text, at: l.at }, ...logs].slice(0, MAX_LOGS)
-    push()
-  })
-  driver.on('result', (r) => {
-    result = r
-    push()
-  })
+  const createDriver = (id: string): DriverLike => {
+    const driver = new (UserSearchDriver as unknown as { new (): DriverLike })()
+    driver.on('log', (l) => {
+      logsByAcct.set(id, [{ level: l.level, text: l.text, at: l.at }, ...logsFor(id)].slice(0, MAX_LOGS))
+      sendIfSelected(id)
+    })
+    driver.on('result', (r) => {
+      resultByAcct.set(id, r)
+      sendIfSelected(id)
+    })
+    return driver
+  }
 
-  const consumer = makeConsumer({
+  const multi = makeMultiConsumer<Record<string, never>>({
     id: 'usersearch',
     nameKey: 'mod.usersearch.name',
-    driver,
-    getAccountId: () => currentId(),
-    setAccountId: (id) => {
-      store.setCurrentAccountId(id)
-    },
-    onStatus: (l, tg, err) => {
-      link = l
-      tag = tg
-      error = err
+    store,
+    createDriver,
+    onStatus: (id, l, tg, err) => {
       if (l === 'online') flog.info(`compte connecté : ${tg ?? '?'}`)
       else if (l === 'error') flog.error(`erreur : ${err ?? '?'}`)
-      push()
+      sendIfSelected(id)
     }
   })
 
+  void multi.resumeSaved()
+
   ipcMain.handle(US.getState, (): UsState => state())
   ipcMain.handle(US.setAccount, (_e, id: string | null): UsState => {
-    consumer.setAccount(id || null)
+    store.setCurrentAccountId(id || null)
+    push()
     return state()
   })
   ipcMain.handle(US.connect, async (): Promise<UsState> => {
-    await consumer.connect()
+    await multi.setEnabledFor(currentId(), true)
     return state()
   })
   ipcMain.handle(US.disconnect, (): UsState => {
-    consumer.disconnect()
+    void multi.setEnabledFor(currentId(), false)
     return state()
   })
   ipcMain.handle(US.search, async (_e, userId: string) => {
-    searching = true
+    const id = currentId()
+    const d = multi.driverFor(id) as DriverLike | null
+    if (!id || !d) return { ok: false, error: 'compte-hors-ligne' }
+    searchingByAcct.set(id, true)
     push()
-    const r = await driver.search(String(userId))
-    searching = false
+    const r = await d.search(String(userId))
+    searchingByAcct.set(id, false)
     push()
     return r
   })
   ipcMain.handle(US.clearLog, (): UsState => {
-    logs = []
+    const id = currentId()
+    if (id) logsByAcct.set(id, [])
     return state()
   })
 
-  flog.info('module Global User Search prêt')
+  flog.info('module Global User Search prêt (multi-comptes)')
 
   return () => {
     try {
-      consumer.dispose()
+      multi.dispose()
     } catch {
       /* noop */
     }
