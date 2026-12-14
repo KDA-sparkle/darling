@@ -87,12 +87,32 @@ export interface BotMessage {
   referenceMessageId: string | null
 }
 
+/**
+ * An audit-log entry, op 0 GUILD_AUDIT_LOG_ENTRY_CREATE. Carries the executor
+ * (`userId`) of every logged server action, so an antiraid can see who did
+ * what. Needs the GUILD_MODERATION intent and the bot's View Audit Log perm.
+ */
+export interface BotAuditEntry {
+  id: string
+  guildId: string
+  /** Discord audit-log action type (1 guild update, 10/11/12 channel, 20 kick,
+   * 22 ban, 23 unban, 25 role update, 27 disconnect, 28 bot add, 30/31/32 role,
+   * 50/51/52 webhook, ...). */
+  actionType: number
+  /** Who performed the action. */
+  userId: string | null
+  /** The action's target (channel/role/member/...). */
+  targetId: string | null
+  reason: string | null
+}
+
 export interface BotHandlers {
   onReady?: (self: BotSelf) => void
   onGuilds?: (guilds: BotGuildInfo[]) => void
   onMemberAdd?: (m: BotMemberAdd) => void
   onInteraction?: (i: BotInteraction) => void
   onMessage?: (m: BotMessage) => void
+  onAuditLog?: (e: BotAuditEntry) => void
   onStatus?: (link: BotLink, detail: string | null) => void
 }
 
@@ -452,6 +472,18 @@ class BotHub extends EventEmitter {
         referenceMessageId: ref && typeof ref['message_id'] === 'string' ? (ref['message_id'] as string) : null
       }
       for (const cons of c.consumers.values()) cons.handlers.onMessage?.(msg)
+    } else if (name === 'GUILD_AUDIT_LOG_ENTRY_CREATE') {
+      const guildId = typeof d['guild_id'] === 'string' ? (d['guild_id'] as string) : null
+      if (!guildId || typeof d['action_type'] !== 'number') return
+      const entry: BotAuditEntry = {
+        id: String(d['id'] ?? ''),
+        guildId,
+        actionType: d['action_type'] as number,
+        userId: typeof d['user_id'] === 'string' ? (d['user_id'] as string) : null,
+        targetId: typeof d['target_id'] === 'string' ? (d['target_id'] as string) : null,
+        reason: typeof d['reason'] === 'string' ? (d['reason'] as string) : null
+      }
+      for (const cons of c.consumers.values()) cons.handlers.onAuditLog?.(entry)
     }
   }
 

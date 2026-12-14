@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.36.0',
+    date: '2026-12-14',
+    items: [
+      { kind: 'feat', fr: 'Gestion (bot) vague 3 — Antiraid, par serveur. Le bot surveille le journal d\'audit de chaque serveur et voit qui fait quoi. Protections anti-abus staff, chacune off/on/max (max ignore la whitelist) : antiupdate, antichannel, antirole (danger/all), antiwebhook, antiunban, antibot, antiban, antieveryone, antidéconnexion, avec annulation de l\'action quand c\'est possible et punition graduée (derank/kick/ban). Antitoken (expulse les vagues de connexions) et mode « lock », âge de compte minimum, whitelist, blacklist rank, salon de logs antiraid et ping de rôles. Commandes : secur, antitoken, creation limit, antiupdate/antichannel/antirole/antiwebhook/antiunban/antibot/antiban/antieveryone/antideco, blrank, punition, wl/unwl/clear wl, clear webhooks, raidlog, raidping. Réglable aussi depuis la page, serveur par serveur.', en: 'Server Manager (bot) wave 3 — Antiraid, per server. The bot watches each server\'s audit log and sees who does what. Staff-abuse protections, each off/on/max (max ignores the whitelist): antiupdate, antichannel, antirole (danger/all), antiwebhook, antiunban, antibot, antiban, antieveryone, antidisconnect, reverting the action when possible plus an escalating punishment (derank/kick/ban). Antitoken (kicks join waves) with a "lock" mode, minimum account age, whitelist, blacklist rank, an antiraid log channel and role pings. Commands: secur, antitoken, creation limit, antiupdate/antichannel/antirole/antiwebhook/antiunban/antibot/antiban/antieveryone/antideco, blrank, punition, wl/unwl/clear wl, clear webhooks, raidlog, raidping. Also configurable from the page, server by server.' }
+    ]
+  },
+  {
     version: '1.35.0',
     date: '2026-12-14',
     items: [

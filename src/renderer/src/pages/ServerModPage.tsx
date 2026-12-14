@@ -3,8 +3,8 @@ import { ShieldCheck, Power, Plus, Trash2, AlertTriangle, ChevronDown, Hash } fr
 import { useApp } from '../lib/store'
 import { cx } from '../lib/format'
 import { Card, ConsoleBox, Field, PageHeader, SectionTitle, Toggle, EmptyState } from '../components/ui'
-import type { SvmGuild, SvmGuildConfig, SvmOption, SvmState } from '@shared/servermod'
-import { SVM_DEFAULT_CONFIG } from '@shared/servermod'
+import type { SvmGuardLevel, SvmGuild, SvmGuildConfig, SvmOption, SvmState } from '@shared/servermod'
+import { SVM_DEFAULT_CONFIG, SVM_RAID_FNS } from '@shared/servermod'
 
 const EMPTY: SvmState = {
   running: false,
@@ -227,6 +227,83 @@ function GuildCard({ botId, guild, cfg, refresh }: { botId: string; guild: SvmGu
               </Field>
             )}
             <p className="text-[11px] text-faint">{t('svm.cfg.punishHint', { ladder: cfg.punishments.map((p) => `${p.strikes}→${p.action}`).join(', ') || '—' })}</p>
+          </div>
+
+          <div className="space-y-3 rounded-lg border border-line/10 bg-white/[0.02] p-3">
+            <div className="text-[11px] font-semibold uppercase tracking-[0.1em] text-faint">{t('svm.cfg.antiraid')}</div>
+
+            <div className="flex items-center justify-between">
+              <span className="text-[12px] text-muted">{t('svm.cfg.antitoken')}</span>
+              <div className="flex items-center gap-2">
+                <input className="input h-7 w-14 py-0 text-[11px]" type="number" min={1} value={cfg.antitokenCount} onChange={(e) => patch({ antitokenCount: Math.max(1, Number(e.target.value) || 1) })} />
+                <span className="text-[11px] text-faint">/</span>
+                <input className="input h-7 w-14 py-0 text-[11px]" type="number" min={1} value={cfg.antitokenWindow} onChange={(e) => patch({ antitokenWindow: Math.max(1, Number(e.target.value) || 1) })} />
+                <span className="text-[11px] text-faint">s</span>
+                <select
+                  className="input h-7 w-20 py-0 text-[11px]"
+                  value={cfg.antitokenLock ? 'lock' : cfg.antitoken ? 'on' : 'off'}
+                  onChange={(e) => patch({ antitoken: e.target.value !== 'off', antitokenLock: e.target.value === 'lock' })}
+                >
+                  <option value="off">off</option>
+                  <option value="on">on</option>
+                  <option value="lock">lock</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between">
+              <span className="text-[12px] text-muted">{t('svm.cfg.creationLimit')}</span>
+              <div className="flex items-center gap-2">
+                <input
+                  className="input h-7 w-16 py-0 text-[11px]"
+                  type="number"
+                  min={0}
+                  value={cfg.creationLimitMs ? Math.round(cfg.creationLimitMs / 86_400_000) : 0}
+                  onChange={(e) => {
+                    const days = Math.max(0, Number(e.target.value) || 0)
+                    patch({ creationLimitMs: days > 0 ? days * 86_400_000 : null })
+                  }}
+                />
+                <span className="text-[11px] text-faint">{t('svm.cfg.days')}</span>
+              </div>
+            </div>
+
+            <div className="grid gap-x-3 gap-y-2 sm:grid-cols-2">
+              {SVM_RAID_FNS.map((fn) => (
+                <div key={fn} className="flex items-center justify-between gap-2">
+                  <span className="text-[12px] text-muted">{t(`svm.raid.${fn}`)}</span>
+                  <div className="flex items-center gap-1.5">
+                    {(fn === 'antiban' || fn === 'antieveryone' || fn === 'antideco') && cfg.raid[fn] !== 'off' && (
+                      <span className="text-[10px] text-faint">
+                        {fn === 'antiban' ? `${cfg.antibanCount}/${cfg.antibanWindow}s` : fn === 'antieveryone' ? `${cfg.antieveryoneCount}/${cfg.antieveryoneWindow}s` : `${cfg.antidecoCount}/${cfg.antidecoWindow}s`}
+                      </span>
+                    )}
+                    <select
+                      className={cx('input h-7 w-20 py-0 text-[11px]', cfg.raid[fn] === 'max' && 'text-rose-300', cfg.raid[fn] === 'on' && 'text-emerald-300')}
+                      value={cfg.raid[fn]}
+                      onChange={(e) => patch({ raid: { ...cfg.raid, [fn]: e.target.value as SvmGuardLevel } })}
+                    >
+                      <option value="off">off</option>
+                      <option value="on">on</option>
+                      <option value="max">max</option>
+                    </select>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <Field label={t('svm.cfg.raidLog')}>
+              <select className="input" value={cfg.raidLogChannelId ?? ''} onChange={(e) => patch({ raidLogChannelId: e.target.value || null })}>
+                <option value="">{t('svm.cfg.none')}</option>
+                {(channels ?? []).map((c) => (
+                  <option key={c.id} value={c.id}>
+                    #{c.name}
+                  </option>
+                ))}
+              </select>
+            </Field>
+
+            <p className="text-[11px] text-faint">{t('svm.cfg.raidHint', { wl: String(cfg.whitelistIds.length), bl: String(cfg.blrankIds.length) })}</p>
           </div>
         </div>
       )}

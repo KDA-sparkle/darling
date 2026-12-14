@@ -38,6 +38,36 @@ export interface SvmOption {
 
 export type SvmPunishAction = 'mute' | 'kick' | 'ban'
 
+/** Level of an antiraid protection. "max" ignores the whitelist. */
+export type SvmGuardLevel = 'off' | 'on' | 'max'
+
+/** Punishment applied to a member who trips an antiraid protection. */
+export type SvmRaidAction = 'derank' | 'kick' | 'ban'
+
+/** The anti-abuse protections, each independently off/on/max. */
+export type SvmRaidFn =
+  | 'antiupdate'
+  | 'antichannel'
+  | 'antirole'
+  | 'antiwebhook'
+  | 'antiunban'
+  | 'antibot'
+  | 'antiban'
+  | 'antieveryone'
+  | 'antideco'
+
+export const SVM_RAID_FNS: SvmRaidFn[] = [
+  'antiupdate',
+  'antichannel',
+  'antirole',
+  'antiwebhook',
+  'antiunban',
+  'antibot',
+  'antiban',
+  'antieveryone',
+  'antideco'
+]
+
 /** A sanction applied automatically once a strike threshold is reached. */
 export interface SvmPunishment {
   strikes: number
@@ -85,7 +115,65 @@ export interface SvmGuildConfig {
   strikeWeights: { spam: number; link: number; mention: number; badword: number }
   /** Ladder of punishments, applied at rising strike counts. */
   punishments: SvmPunishment[]
+
+  // ---- antiraid ----
+  /** Kick waves of joiners when too many arrive at once. */
+  antitoken: boolean
+  /** Full lockdown: kick everyone who joins, whatever the rate. */
+  antitokenLock: boolean
+  /** Joins within antitokenWindow seconds that trip antitoken. */
+  antitokenCount: number
+  antitokenWindow: number
+  /** Minimum account age to join, in ms; null = no check. */
+  creationLimitMs: number | null
+  /** Per-protection level (off/on/max). */
+  raid: Record<SvmRaidFn, SvmGuardLevel>
+  /** antirole / blrank scope: only dangerous perms, or all roles. */
+  antiroleScope: 'danger' | 'all'
+  blrankScope: 'danger' | 'all'
+  /** Rate thresholds for the counted protections (<count> per <window> s). */
+  antibanCount: number
+  antibanWindow: number
+  antieveryoneCount: number
+  antieveryoneWindow: number
+  antidecoCount: number
+  antidecoWindow: number
+  /** Blacklist-rank: these members may never receive roles. */
+  blrank: SvmGuardLevel
+  blrankIds: string[]
+  /** Members/roles exempt from antiraid (not from "max" protections). */
+  whitelistIds: string[]
+  /** Punishment per protection (derank/kick/ban). */
+  raidPunish: Record<SvmRaidFn, SvmRaidAction>
+  /** Channel antiraid actions are logged to, or null. */
+  raidLogChannelId: string | null
+  /** Roles pinged when a raid is detected. */
+  raidPingRoleIds: string[]
 }
+
+export const SVM_DEFAULT_RAID = (): Record<SvmRaidFn, SvmGuardLevel> => ({
+  antiupdate: 'off',
+  antichannel: 'off',
+  antirole: 'off',
+  antiwebhook: 'off',
+  antiunban: 'off',
+  antibot: 'off',
+  antiban: 'off',
+  antieveryone: 'off',
+  antideco: 'off'
+})
+
+export const SVM_DEFAULT_RAID_PUNISH = (): Record<SvmRaidFn, SvmRaidAction> => ({
+  antiupdate: 'derank',
+  antichannel: 'derank',
+  antirole: 'derank',
+  antiwebhook: 'derank',
+  antiunban: 'derank',
+  antibot: 'kick',
+  antiban: 'derank',
+  antieveryone: 'derank',
+  antideco: 'derank'
+})
 
 export const SVM_DEFAULT_PUNISHMENTS = (): SvmPunishment[] => [
   { strikes: 3, action: 'mute', durationMs: 10 * 60_000 },
@@ -186,5 +274,25 @@ export const SVM_DEFAULT_CONFIG = (guildId: string): SvmGuildConfig => ({
   badwords: [],
   strikeWindow: 3600,
   strikeWeights: { spam: 1, link: 1, mention: 1, badword: 1 },
-  punishments: SVM_DEFAULT_PUNISHMENTS()
+  punishments: SVM_DEFAULT_PUNISHMENTS(),
+  antitoken: false,
+  antitokenLock: false,
+  antitokenCount: 10,
+  antitokenWindow: 10,
+  creationLimitMs: null,
+  raid: SVM_DEFAULT_RAID(),
+  antiroleScope: 'danger',
+  blrankScope: 'all',
+  antibanCount: 3,
+  antibanWindow: 3600,
+  antieveryoneCount: 3,
+  antieveryoneWindow: 3600,
+  antidecoCount: 5,
+  antidecoWindow: 60,
+  blrank: 'off',
+  blrankIds: [],
+  whitelistIds: [],
+  raidPunish: SVM_DEFAULT_RAID_PUNISH(),
+  raidLogChannelId: null,
+  raidPingRoleIds: []
 })

@@ -6,30 +6,35 @@ import {
   SVM,
   SVM_DEFAULT_CONFIG,
   SVM_DEFAULT_PUNISHMENTS,
+  SVM_RAID_FNS,
   type SvmBot,
+  type SvmGuardLevel,
   type SvmGuild,
   type SvmGuildConfig,
   type SvmLog,
   type SvmLogLevel,
   type SvmOption,
   type SvmPunishment,
+  type SvmRaidAction,
+  type SvmRaidFn,
   type SvmResult,
   type SvmSanction,
   type SvmSanctionKind,
   type SvmState
 } from '@shared/servermod'
 import type { BhLink } from '@shared/bots'
-import { botHub, type BotGuildInfo, type BotLink, type BotMessage } from '../../bots/hub'
+import { botHub, type BotAuditEntry, type BotGuildInfo, type BotLink, type BotMemberAdd, type BotMessage } from '../../bots/hub'
 import { botRegistry } from '../../bots/registry'
 import { addBotValidated, listBots, revealBot, removeBot as vaultRemoveBot } from '../../bots/vault'
 import { moduleLog } from '../../logging'
 
 const DISCORD_API = 'https://discord.com/api/v10'
 
-// GUILDS | GUILD_MEMBERS | GUILD_MESSAGES | MESSAGE_CONTENT. The last two are
-// needed to read command text; MESSAGE_CONTENT and GUILD_MEMBERS are privileged
-// and must be enabled in the Discord developer portal.
-const INTENTS = (1 << 0) | (1 << 1) | (1 << 9) | (1 << 15)
+// GUILDS | GUILD_MEMBERS | GUILD_MODERATION | GUILD_MESSAGES | MESSAGE_CONTENT.
+// GUILD_MODERATION (1<<2) carries GUILD_AUDIT_LOG_ENTRY_CREATE, the backbone of
+// the antiraid (it names who performed each server action). MESSAGE_CONTENT and
+// GUILD_MEMBERS are privileged and must be enabled in the Discord dev portal.
+const INTENTS = (1 << 0) | (1 << 1) | (1 << 2) | (1 << 9) | (1 << 15)
 
 const PERM_ADMIN = 1n << 3n
 const SEND_MESSAGES = 1n << 11n
@@ -137,7 +142,9 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
       ...base,
       ...stored,
       strikeWeights: { ...base.strikeWeights, ...(stored.strikeWeights ?? {}) },
-      punishments: stored.punishments ?? base.punishments
+      punishments: stored.punishments ?? base.punishments,
+      raid: { ...base.raid, ...(stored.raid ?? {}) },
+      raidPunish: { ...base.raidPunish, ...(stored.raidPunish ?? {}) }
     }
   }
 
@@ -368,6 +375,181 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
     return null
   }
 
+  const levelTok = (tok: string | undefined): SvmGuardLevel | null => {
+    const t = (tok || '').toLowerCase()
+    return t === 'off' || t === 'on' || t === 'max' ? (t as SvmGuardLevel) : null
+  }
+
+  // ---- antiraid -------------------------------------------------------------
+  // Maps a Discord audit-log action type to the protection that watches it.
+  const RAID_FN_OF: Record<number, SvmRaidFn> = {
+    1: 'antiupdate',
+    10: 'antichannel',
+    11: 'antichannel',
+    12: 'antichannel',
+    13: 'antichannel',
+    14: 'antichannel',
+    15: 'antichannel',
+    30: 'antirole',
+    31: 'antirole',
+    32: 'antirole',
+    50: 'antiwebhook',
+    51: 'antiwebhook',
+    52: 'antiwebhook',
+    20: 'antiban',
+    22: 'antiban',
+    23: 'antiunban',
+    27: 'antideco',
+    28: 'antibot'
+  }
+
+  // Rolling-window counters for the rate-limited protections and join waves.
+  const rateHits = new Map<string, number[]>()
+  const bumpRate = (key: string, windowMs: number, limit: number): boolean => {
+    const now = Date.now()
+    const arr = (rateHits.get(key) ?? []).filter((t) => now - t < windowMs)
+    arr.push(now)
+    rateHits.set(key, arr)
+    return arr.length > limit
+  }
+
+  const guildNameOf = (botId: string, guildId: string): string | null =>
+    guildsByBot.get(botId)?.find((g) => g.id === guildId)?.name ?? null
+
+  // Account creation time from a user snowflake (Discord epoch 2015-01-01).
+  const snowflakeTime = (id: string): number => {
+    try {
+      return Number((BigInt(id) >> 22n) + 1420070400000n)
+    } catch {
+      return Date.now()
+    }
+  }
+
+  const raidLog = async (botId: string, guildId: string, guildName: string | null, cfg: SvmGuildConfig, text: string): Promise<void> => {
+    log('warn', `Antiraid — ${text}`, guildName)
+    if (cfg.raidLogChannelId) {
+      const ping = cfg.raidPingRoleIds.map((r) => `<@&${r}>`).join(' ')
+      try {
+        await rest(botId, `/channels/${cfg.raidLogChannelId}/messages`, {
+          method: 'POST',
+          body: { content: `${ping} 🚨 ${text}`.trim().slice(0, 1900), allowed_mentions: { parse: ['roles'] } }
+        })
+      } catch {
+        /* ignore */
+      }
+    }
+  }
+
+  // Is this member shielded from a protection? "max" level ignores the whitelist.
+  const isExemptRaid = async (botId: string, guildId: string, userId: string, cfg: SvmGuildConfig, level: SvmGuardLevel): Promise<boolean> => {
+    if (level === 'max') return false
+    if (cfg.whitelistIds.includes(userId)) return true
+    try {
+      const mr = await rest(botId, `/guilds/${guildId}/members/${userId}`)
+      if (mr && mr.ok) {
+        const mem = (await mr.json()) as { roles?: string[] }
+        if ((mem.roles ?? []).some((r) => cfg.whitelistIds.includes(r))) return true
+      }
+    } catch {
+      /* treat as not exempt */
+    }
+    return false
+  }
+
+  // Punish the member who tripped a protection (derank / kick / ban).
+  const raidPunishMember = async (botId: string, guildId: string, guildName: string | null, userId: string, action: SvmRaidAction): Promise<void> => {
+    try {
+      if (action === 'ban') {
+        await rest(botId, `/guilds/${guildId}/bans/${userId}`, { method: 'PUT', body: { delete_message_seconds: 0 }, reason: 'antiraid' })
+      } else if (action === 'kick') {
+        await rest(botId, `/guilds/${guildId}/members/${userId}`, { method: 'DELETE', reason: 'antiraid' })
+      } else {
+        const mr = await rest(botId, `/guilds/${guildId}/members/${userId}`)
+        if (mr && mr.ok) {
+          const mem = (await mr.json()) as { roles: string[] }
+          const roles = rolesByGuild.get(`${botId}:${guildId}`)
+          const keep = mem.roles.filter((rid) => roles?.get(rid)?.managed)
+          await rest(botId, `/guilds/${guildId}/members/${userId}`, { method: 'PATCH', body: { roles: keep }, reason: 'antiraid derank' })
+        }
+      }
+    } catch {
+      log('error', `punition antiraid ${action} ${userId} échouée`, guildName)
+    }
+  }
+
+  // Revert the action when it is cleanly reversible (fresh create / (un)ban / bot add).
+  const revertAudit = async (botId: string, e: BotAuditEntry): Promise<void> => {
+    if (!e.targetId) return
+    try {
+      if (e.actionType === 10) await rest(botId, `/channels/${e.targetId}`, { method: 'DELETE', reason: 'antiraid' })
+      else if (e.actionType === 30) await rest(botId, `/guilds/${e.guildId}/roles/${e.targetId}`, { method: 'DELETE', reason: 'antiraid' })
+      else if (e.actionType === 50) await rest(botId, `/webhooks/${e.targetId}`, { method: 'DELETE', reason: 'antiraid' })
+      else if (e.actionType === 22) await rest(botId, `/guilds/${e.guildId}/bans/${e.targetId}`, { method: 'DELETE', reason: 'antiraid: ban annulé' })
+      else if (e.actionType === 23) await rest(botId, `/guilds/${e.guildId}/bans/${e.targetId}`, { method: 'PUT', body: { delete_message_seconds: 0 }, reason: 'antiraid: unban annulé' })
+      else if (e.actionType === 28) await rest(botId, `/guilds/${e.guildId}/members/${e.targetId}`, { method: 'DELETE', reason: 'antiraid: bot retiré' })
+    } catch {
+      /* best-effort revert */
+    }
+  }
+
+  const handleAudit = async (botId: string, e: BotAuditEntry): Promise<void> => {
+    const cfg = cfgOf(botId, e.guildId)
+    if (!cfg.enabled) return
+    const guildName = guildNameOf(botId, e.guildId)
+
+    // Blacklist-rank: a listed member must never gain roles.
+    if (e.actionType === 25 && cfg.blrank !== 'off' && e.targetId && cfg.blrankIds.includes(e.targetId)) {
+      await ensureGuildMeta(botId, e.guildId)
+      await raidPunishMember(botId, e.guildId, guildName, e.targetId, 'derank')
+      await raidLog(botId, e.guildId, guildName, cfg, `blacklist rank : rôles retirés à <@${e.targetId}>`)
+      return
+    }
+
+    const fn = RAID_FN_OF[e.actionType]
+    if (!fn) return
+    const level = cfg.raid[fn]
+    if (level === 'off') return
+    // antirole "danger" scope ignores plain role updates (rename/colour).
+    if (fn === 'antirole' && cfg.antiroleScope === 'danger' && e.actionType === 31) return
+    const uid = e.userId
+    if (!uid) return
+    const self = botHub.selfOf(botId)
+    if (self && uid === self.id) return
+    await ensureGuildMeta(botId, e.guildId)
+    if (ownerByGuild.get(`${botId}:${e.guildId}`) === uid) return
+    if (await isExemptRaid(botId, e.guildId, uid, cfg, level)) return
+
+    // Rate-limited protections only trip once the threshold is exceeded.
+    if (fn === 'antiban' && !bumpRate(`${botId}:${e.guildId}:antiban:${uid}`, cfg.antibanWindow * 1000, cfg.antibanCount)) return
+    if (fn === 'antideco' && !bumpRate(`${botId}:${e.guildId}:antideco:${uid}`, cfg.antidecoWindow * 1000, cfg.antidecoCount)) return
+
+    await revertAudit(botId, e)
+    await raidPunishMember(botId, e.guildId, guildName, uid, cfg.raidPunish[fn])
+    await raidLog(botId, e.guildId, guildName, cfg, `${fn} déclenché par <@${uid}> (punition ${cfg.raidPunish[fn]})`)
+  }
+
+  const handleMemberAdd = async (botId: string, mem: BotMemberAdd): Promise<void> => {
+    const cfg = cfgOf(botId, mem.guildId)
+    if (!cfg.enabled) return
+    const guildName = guildNameOf(botId, mem.guildId)
+    const name = mem.globalName ?? mem.username
+    const kick = async (why: string): Promise<void> => {
+      await rest(botId, `/guilds/${mem.guildId}/members/${mem.userId}`, { method: 'DELETE', reason: why })
+      await raidLog(botId, mem.guildId, guildName, cfg, `${why} : ${name} (${mem.userId}) expulsé`)
+    }
+    if (cfg.creationLimitMs && Date.now() - snowflakeTime(mem.userId) < cfg.creationLimitMs) {
+      await kick('compte trop récent')
+      return
+    }
+    if (cfg.antitokenLock) {
+      await kick('serveur verrouillé')
+      return
+    }
+    if (cfg.antitoken && bumpRate(`${botId}:${mem.guildId}:antitoken`, cfg.antitokenWindow * 1000, cfg.antitokenCount)) {
+      await kick('antitoken : vague de connexions')
+    }
+  }
+
   // ---- command handling -----------------------------------------------------
   const HELP = [
     '**Modération** — préfixe configurable',
@@ -379,7 +561,9 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
     '`sanctions <membre>` · `del sanction <membre> <n>` · `clear sanction <membre>`',
     '**Réglages** `settings` · `prefix <p>` · `say <msg>` · `timeout on/off` · `clear limit <n>` · `set muterole <rôle>`',
     '**Automod** `antispam on/off | <n>/<sec>` · `antilink on/off | invite/all` · `antimassmention on/off | <n>` · `antibadword on/off` · `badword add/del/list` · `clear badwords`',
-    '**Strikes** `strike [<spam/link/mention/badword> <n>]` · `punish` · `add punish <strikes> <mute/kick/ban> [durée]` · `del punish <n>` · `punish setup`'
+    '**Strikes** `strike [<spam/link/mention/badword> <n>]` · `punish` · `add punish <strikes> <mute/kick/ban> [durée]` · `del punish <n>` · `punish setup`',
+    '**Antiraid** `secur [off/on/max]` · `antitoken on/off/lock | <n>/<durée>` · `creation limit <durée>` · `antiupdate/antichannel/antirole/antiwebhook/antiunban/antibot off/on/max` · `antiban/antieveryone/antideco off/on/max | <n>/<durée>` · `antirole danger/all`',
+    '**Antiraid** `blrank on/off/max | danger/all | add/del <membre>` · `punition <protection/all> <derank/kick/ban>` · `wl <membre>` · `unwl <membre>` · `clear wl` · `clear webhooks` · `raidlog on/off [salon]` · `raidping <rôles>`'
   ].join('\n')
 
   const handleMessage = async (botId: string, m: BotMessage): Promise<void> => {
@@ -388,6 +572,18 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
     const cfg = cfgOf(botId, guildId)
     if (!cfg.enabled) return
     await runAutomod(botId, guildId, guildsByBot.get(botId)?.find((g) => g.id === guildId)?.name ?? null, cfg, m)
+    // antiraid: rate-limited @everyone / @here abuse.
+    if (cfg.raid.antieveryone !== 'off' && m.mentionEveryone) {
+      await ensureGuildMeta(botId, guildId)
+      const lvl = cfg.raid.antieveryone
+      const exempt = lvl !== 'max' && (canModerate(botId, guildId, m) || cfg.whitelistIds.includes(m.authorId) || m.memberRoleIds.some((r) => cfg.whitelistIds.includes(r)))
+      if (!exempt && bumpRate(`${botId}:${guildId}:antieveryone:${m.authorId}`, cfg.antieveryoneWindow * 1000, cfg.antieveryoneCount)) {
+        const gn = guildNameOf(botId, guildId)
+        await rest(botId, `/channels/${m.channelId}/messages/${m.id}`, { method: 'DELETE', reason: 'antieveryone' })
+        await raidPunishMember(botId, guildId, gn, m.authorId, cfg.raidPunish.antieveryone)
+        await raidLog(botId, guildId, gn, cfg, `antieveryone déclenché par <@${m.authorId}> (punition ${cfg.raidPunish.antieveryone})`)
+      }
+    }
     if (!m.content.startsWith(cfg.prefix)) return
     const body = m.content.slice(cfg.prefix.length).trim()
     if (!body) return
@@ -422,6 +618,17 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
     } else if (cmd === 'clear' && rest0[0]?.toLowerCase() === 'sanction') {
       cmd = 'clearsanction'
       rest0 = rest0.slice(1)
+    } else if (cmd === 'creation' && rest0[0]?.toLowerCase() === 'limit') {
+      cmd = 'creationlimit'
+      rest0 = rest0.slice(1)
+    } else if (cmd === 'clear' && rest0[0]?.toLowerCase() === 'webhooks') {
+      cmd = 'clearwebhooks'
+      rest0 = rest0.slice(1)
+    } else if (cmd === 'clear' && rest0[0]?.toLowerCase() === 'wl') {
+      cmd = 'clearwl'
+      rest0 = rest0.slice(1)
+    } else if (cmd === 'security') {
+      cmd = 'secur'
     }
 
     const guildName = guildsByBot.get(botId)?.find((g) => g.id === guildId)?.name ?? null
@@ -822,6 +1029,195 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
           break
         }
 
+        // ---- antiraid ----
+        case 'antiupdate':
+        case 'antichannel':
+        case 'antiwebhook':
+        case 'antiunban':
+        case 'antibot': {
+          const lvl = levelTok(rest0[0])
+          if (!lvl) return void (await reply(botId, m.channelId, `Usage : \`${cmd} off/on/max\``))
+          patchCfg(botId, guildId, { raid: { ...cfg.raid, [cmd]: lvl } })
+          await reply(botId, m.channelId, `✅ ${cmd} : ${lvl}`)
+          break
+        }
+        case 'antirole': {
+          const scope = (rest0[0] || '').toLowerCase()
+          if (scope === 'danger' || scope === 'all') {
+            patchCfg(botId, guildId, { antiroleScope: scope, raid: { ...cfg.raid, antirole: cfg.raid.antirole === 'off' ? 'on' : cfg.raid.antirole } })
+            await reply(botId, m.channelId, `✅ antirole : ${scope === 'danger' ? 'rôles dangereux' : 'tous les rôles'}`)
+          } else {
+            const lvl = levelTok(rest0[0])
+            if (!lvl) return void (await reply(botId, m.channelId, 'Usage : `antirole off/on/max` ou `antirole danger/all`'))
+            patchCfg(botId, guildId, { raid: { ...cfg.raid, antirole: lvl } })
+            await reply(botId, m.channelId, `✅ antirole : ${lvl}`)
+          }
+          break
+        }
+        case 'antiban':
+        case 'antieveryone':
+        case 'antideco': {
+          const lvl = levelTok(rest0[0])
+          const sens = /^(\d+)\/(.+)$/.exec(rest0[0] || '')
+          if (lvl) {
+            patchCfg(botId, guildId, { raid: { ...cfg.raid, [cmd]: lvl } })
+            await reply(botId, m.channelId, `✅ ${cmd} : ${lvl}`)
+          } else if (sens && parseDuration(sens[2])) {
+            const win = Math.round((parseDuration(sens[2]) as number) / 1000)
+            const count = Number(sens[1])
+            const keep: SvmGuardLevel = cfg.raid[cmd as SvmRaidFn] === 'off' ? 'on' : cfg.raid[cmd as SvmRaidFn]
+            const patch =
+              cmd === 'antiban'
+                ? { antibanCount: count, antibanWindow: win }
+                : cmd === 'antieveryone'
+                  ? { antieveryoneCount: count, antieveryoneWindow: win }
+                  : { antidecoCount: count, antidecoWindow: win }
+            patchCfg(botId, guildId, { ...patch, raid: { ...cfg.raid, [cmd]: keep } })
+            await reply(botId, m.channelId, `✅ ${cmd} : ${count} / ${win}s`)
+          } else {
+            await reply(botId, m.channelId, `Usage : \`${cmd} off/on/max\` ou \`${cmd} <nombre>/<durée>\``)
+          }
+          break
+        }
+        case 'antitoken': {
+          const t = (rest0[0] || '').toLowerCase()
+          const sens = /^(\d+)\/(.+)$/.exec(rest0[0] || '')
+          if (t === 'on') patchCfg(botId, guildId, { antitoken: true, antitokenLock: false })
+          else if (t === 'off') patchCfg(botId, guildId, { antitoken: false, antitokenLock: false })
+          else if (t === 'lock') patchCfg(botId, guildId, { antitoken: true, antitokenLock: true })
+          else if (sens && parseDuration(sens[2])) patchCfg(botId, guildId, { antitoken: true, antitokenCount: Number(sens[1]), antitokenWindow: Math.round((parseDuration(sens[2]) as number) / 1000) })
+          else return void (await reply(botId, m.channelId, 'Usage : `antitoken on/off/lock` ou `antitoken <nombre>/<durée>`'))
+          await reply(botId, m.channelId, '✅ antitoken mis à jour.')
+          break
+        }
+        case 'creationlimit': {
+          const t = (rest0[0] || '').toLowerCase()
+          if (t === 'off' || t === '0') patchCfg(botId, guildId, { creationLimitMs: null })
+          else {
+            const d = parseDuration(rest0[0] || '')
+            if (!d) return void (await reply(botId, m.channelId, 'Usage : `creation limit <durée>` (ex: 7d) ou `creation limit off`'))
+            patchCfg(botId, guildId, { creationLimitMs: d })
+          }
+          await reply(botId, m.channelId, '✅ Limite de création mise à jour.')
+          break
+        }
+        case 'secur': {
+          const lvl = levelTok(rest0[0])
+          if (lvl) {
+            const raid = { ...cfg.raid }
+            for (const f of SVM_RAID_FNS) raid[f] = lvl
+            patchCfg(botId, guildId, { raid })
+            await reply(botId, m.channelId, `✅ Antiraid réglé sur \`${lvl}\` pour toutes les protections.`)
+          } else {
+            const list = SVM_RAID_FNS.map((f) => `${f} \`${cfg.raid[f]}\``).join(' · ')
+            await reply(
+              botId,
+              m.channelId,
+              [
+                `🛡️ **Antiraid** — ${guildName ?? guildId}`,
+                list,
+                `antitoken ${cfg.antitokenLock ? '`lock`' : cfg.antitoken ? '`on`' : '`off`'} (${cfg.antitokenCount}/${cfg.antitokenWindow}s) · creation limit ${cfg.creationLimitMs ? `${Math.round(cfg.creationLimitMs / 60000)}min` : 'off'}`,
+                `antiban ${cfg.antibanCount}/${cfg.antibanWindow}s · antieveryone ${cfg.antieveryoneCount}/${cfg.antieveryoneWindow}s · antideco ${cfg.antidecoCount}/${cfg.antidecoWindow}s`,
+                `whitelist ${cfg.whitelistIds.length} · blrank \`${cfg.blrank}\` (${cfg.blrankIds.length}, ${cfg.blrankScope}) · raidlog ${cfg.raidLogChannelId ? `<#${cfg.raidLogChannelId}>` : 'off'}`,
+                `punitions : ${SVM_RAID_FNS.map((f) => `${f}→${cfg.raidPunish[f]}`).join(', ')}`
+              ].join('\n')
+            )
+          }
+          break
+        }
+        case 'blrank': {
+          const sub = (rest0[0] || '').toLowerCase()
+          const lvl = levelTok(sub)
+          if (lvl) {
+            patchCfg(botId, guildId, { blrank: lvl })
+            await reply(botId, m.channelId, `✅ blacklist rank : ${lvl}`)
+          } else if (sub === 'danger' || sub === 'all') {
+            patchCfg(botId, guildId, { blrankScope: sub })
+            await reply(botId, m.channelId, `✅ blacklist rank : ${sub === 'danger' ? 'rôles dangereux' : 'tous les rôles'}`)
+          } else if (sub === 'add' || sub === 'del') {
+            const ids = parseTargets(rest0.slice(1).join(' '))
+            if (!ids.length) return void (await reply(botId, m.channelId, 'Usage : `blrank add/del <membre>`'))
+            const next = sub === 'add' ? Array.from(new Set([...cfg.blrankIds, ...ids])) : cfg.blrankIds.filter((x) => !ids.includes(x))
+            patchCfg(botId, guildId, { blrankIds: next })
+            await reply(botId, m.channelId, `✅ blacklist rank : ${next.length} membre(s).`)
+          } else {
+            await reply(botId, m.channelId, cfg.blrankIds.length ? `📛 Blacklist rank (${cfg.blrankIds.length}) : ${cfg.blrankIds.map((x) => `<@${x}>`).join(', ')}` : 'Blacklist rank vide.')
+          }
+          break
+        }
+        case 'punition': {
+          const action = (rest0[rest0.length - 1] || '').toLowerCase()
+          const first = (rest0[0] || '').toLowerCase()
+          if (!['derank', 'kick', 'ban'].includes(action)) return void (await reply(botId, m.channelId, 'Usage : `punition <protection/all> <derank/kick/ban>`'))
+          if (first === 'all') {
+            const rp = { ...cfg.raidPunish }
+            for (const f of SVM_RAID_FNS) rp[f] = action as SvmRaidAction
+            patchCfg(botId, guildId, { raidPunish: rp })
+            await reply(botId, m.channelId, `✅ Punition de toutes les protections : ${action}.`)
+          } else if (SVM_RAID_FNS.includes(first as SvmRaidFn)) {
+            patchCfg(botId, guildId, { raidPunish: { ...cfg.raidPunish, [first]: action as SvmRaidAction } })
+            await reply(botId, m.channelId, `✅ Punition ${first} : ${action}.`)
+          } else {
+            await reply(botId, m.channelId, `Protection inconnue. Au choix : ${SVM_RAID_FNS.join(', ')}, all.`)
+          }
+          break
+        }
+        case 'wl': {
+          const ids: string[] = argStr.match(/\d{15,25}/g) ?? []
+          if (!ids.length) {
+            await reply(botId, m.channelId, cfg.whitelistIds.length ? `✅ Whitelist (${cfg.whitelistIds.length}) : ${cfg.whitelistIds.map((x) => `<@${x}>`).join(', ')}` : 'Whitelist vide.')
+          } else {
+            patchCfg(botId, guildId, { whitelistIds: Array.from(new Set([...cfg.whitelistIds, ...ids])) })
+            await reply(botId, m.channelId, `✅ ${ids.length} ajouté(s) à la whitelist.`)
+          }
+          break
+        }
+        case 'unwl': {
+          const ids: string[] = argStr.match(/\d{15,25}/g) ?? []
+          if (!ids.length) return void (await reply(botId, m.channelId, 'Usage : `unwl <@membre/ID>`'))
+          patchCfg(botId, guildId, { whitelistIds: cfg.whitelistIds.filter((x) => !ids.includes(x)) })
+          await reply(botId, m.channelId, '✅ Retiré de la whitelist.')
+          break
+        }
+        case 'clearwl': {
+          patchCfg(botId, guildId, { whitelistIds: [] })
+          await reply(botId, m.channelId, '✅ Whitelist vidée.')
+          break
+        }
+        case 'clearwebhooks': {
+          const r = await rest(botId, `/guilds/${guildId}/webhooks`)
+          if (!r || !r.ok) return void (await reply(botId, m.channelId, '❌ Lecture des webhooks impossible.'))
+          const hooks = (await r.json()) as { id: string }[]
+          let n = 0
+          for (const h of hooks) {
+            const d = await rest(botId, `/webhooks/${h.id}`, { method: 'DELETE', reason: `clear webhooks par ${modName}` })
+            if (d && d.ok) n++
+          }
+          log('ok', `clear webhooks : ${n} supprimé(s)`, guildName)
+          await reply(botId, m.channelId, `✅ ${n} webhook(s) supprimé(s).`)
+          break
+        }
+        case 'raidlog': {
+          const v = onoff(rest0[0])
+          if (v === true) {
+            const ch = /(\d{15,25})/.exec(rest0.slice(1).join(' '))?.[1] ?? m.channelId
+            patchCfg(botId, guildId, { raidLogChannelId: ch })
+            await reply(botId, m.channelId, `✅ Logs antiraid : <#${ch}>`)
+          } else if (v === false) {
+            patchCfg(botId, guildId, { raidLogChannelId: null })
+            await reply(botId, m.channelId, '✅ Logs antiraid désactivés.')
+          } else {
+            await reply(botId, m.channelId, 'Usage : `raidlog on/off [salon]`')
+          }
+          break
+        }
+        case 'raidping': {
+          const roles: string[] = argStr.match(/\d{15,25}/g) ?? []
+          patchCfg(botId, guildId, { raidPingRoleIds: roles })
+          await reply(botId, m.channelId, roles.length ? `✅ Rôles pingés en cas de raid : ${roles.length}.` : '✅ Plus aucun rôle pingé.')
+          break
+        }
+
         default:
           // unknown command: stay silent (another module or the prefix may differ)
           break
@@ -844,6 +1240,8 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
         emit()
       },
       onMessage: (msg) => void handleMessage(botId, msg),
+      onMemberAdd: (mem) => void handleMemberAdd(botId, mem),
+      onAuditLog: (entry) => void handleAudit(botId, entry),
       onStatus: (link, detail) => {
         linkByBot.set(botId, { link: bhLink(link), detail: detail ?? null })
         if (detail === 'intents-privilegies-desactives') log('error', 'Active les intents « Message Content » et « Server Members » dans le portail développeur Discord', null)
