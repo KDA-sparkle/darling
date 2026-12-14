@@ -15,7 +15,7 @@ import {
 } from '@shared/autoresponder'
 import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
-import { makeConsumer } from '../../selfbot/consumer'
+import { makeMultiConsumer } from '../../selfbot/multiConsumer'
 import { createPerAccountStore } from '../../selfbot/perAccountStore'
 import AutoResponderDriver from './autoresponder.js'
 
@@ -115,146 +115,139 @@ export function setupAutoResponder(getWindow: () => BrowserWindow | null): () =>
   })
   saveStats()
 
-  const driver = new (AutoResponderDriver as unknown as { new (): DriverLike })()
-
-  let link: ArpLink = 'offline'
-  let tag: string | null = null
-  let error: string | null = null
-  let logs: ArpLog[] = []
-
   const currentId = (): string | null => store.getCurrentAccountId()
-
-  // The driver bumps rule counters in place on the config object it holds, so
-  // keep that live object for the current account and persist it on change.
-  let live: ArpConfig = store.getConfig(currentId())
-
-  // Load the current account's config + enabled into the driver.
-  const applyToDriver = (): void => {
-    const id = currentId()
-    live = store.getConfig(id)
-    driver.setConfig(live)
-    driver.setEnabled(store.getEnabled(id))
-  }
-  applyToDriver()
-
-  // Persist `live` for the current account and hand the stored copy back to
-  // the driver, so in-place counter bumps keep landing in the store.
-  const commit = (): void => {
-    const id = currentId()
-    if (id) live = store.setConfig(id, live)
-    driver.setConfig(live)
-  }
-
   const accounts = (): ArpAccountRef[] =>
     listEntries().map((e) => ({ id: e.id, label: e.label, username: e.username }))
 
+  // Per account, in memory: the live config object the driver bumps counters on,
+  // plus the response log. `liveFor` loads from the store on first use so rule
+  // editing works even when the account is not currently running.
+  const liveByAcct = new Map<string, ArpConfig>()
+  const liveFor = (id: string | null): ArpConfig => {
+    if (!id) return { ...ARP_DEFAULT_CONFIG, rules: [] }
+    let v = liveByAcct.get(id)
+    if (!v) {
+      v = store.getConfig(id)
+      liveByAcct.set(id, v)
+    }
+    return v
+  }
+  const logsByAcct = new Map<string, ArpLog[]>()
+  const logsFor = (id: string | null): ArpLog[] => (id ? logsByAcct.get(id) ?? [] : [])
+
+  // Persist an account's live config and hand the stored copy back to its driver,
+  // so in-place counter bumps keep landing in the store.
+  const commitFor = (id: string | null): void => {
+    if (!id) return
+    const v = store.setConfig(id, liveFor(id))
+    liveByAcct.set(id, v)
+    const d = multi.driverFor(id) as DriverLike | null
+    if (d) d.setConfig(v)
+  }
+
   const state = (): ArpState => {
     const id = currentId()
+    const st = multi.statusFor(id)
     return {
-      link,
-      tag,
-      error,
+      link: st.link as ArpLink,
+      tag: st.tag,
+      error: st.error,
       accountId: id,
       accounts: accounts(),
       enabled: store.getEnabled(id),
-      config: live,
+      config: liveFor(id),
       stats: statsFor(id),
-      logs
+      logs: logsFor(id)
     }
   }
 
-  const push = (): void => {
+  const send = (): void => {
     getWindow()?.webContents.send(ARP.event, state())
   }
+  const sendIfSelected = (id: string): void => {
+    if (id === currentId()) send()
+  }
 
-  driver.on('status', (s) => {
-    link = s.link
-    tag = s.tag
-    error = s.error
-    push()
-  })
-  driver.on('fired', (f) => {
-    const st = statsFor(currentId())
-    st.totalResponses += 1
-    st.lastRule = f.rule
-    st.lastAt = f.at
-    logs = [{ rule: f.rule, author: f.author, guild: f.guild, at: f.at }, ...logs].slice(0, MAX_LOGS)
-    saveStats()
-    commit()
-    push()
-  })
-  driver.on('tick', () => {
-    // Rule counters live on the shared config object; just persist + refresh.
-    commit()
-    push()
-  })
-  driver.on('log', (l) => {
-    if (l.level === 'error') flog.error(l.text)
-    else if (l.level === 'warn') flog.warn(l.text)
-    else flog.info(l.text)
-  })
+  const createDriver = (id: string): DriverLike => {
+    const driver = new (AutoResponderDriver as unknown as { new (): DriverLike })()
+    driver.on('fired', (f) => {
+      const st = statsFor(id)
+      st.totalResponses += 1
+      st.lastRule = f.rule
+      st.lastAt = f.at
+      logsByAcct.set(id, [{ rule: f.rule, author: f.author, guild: f.guild, at: f.at }, ...logsFor(id)].slice(0, MAX_LOGS))
+      saveStats()
+      commitFor(id)
+      sendIfSelected(id)
+      multi.refresh()
+    })
+    driver.on('tick', () => {
+      commitFor(id)
+      sendIfSelected(id)
+    })
+    driver.on('log', (l) => {
+      if (l.level === 'error') flog.error(l.text)
+      else if (l.level === 'warn') flog.warn(l.text)
+      else flog.info(l.text)
+    })
+    return driver
+  }
 
-  const consumer = makeConsumer({
+  const multi = makeMultiConsumer<ArpConfig>({
     id: 'autoresponder',
     nameKey: 'mod.autoresponder.name',
-    getActivity: () => ({ count: statsFor(currentId()).totalResponses, labelKey: 'sbact.sent' }),
-    driver,
-    getAccountId: () => currentId(),
-    setAccountId: (id) => {
-      // Flush the outgoing account's live counters before switching.
-      commit()
-      store.setCurrentAccountId(id)
-      // Load the newly selected account's own settings into the driver.
-      applyToDriver()
+    store,
+    createDriver,
+    onAttach: (id, driver) => {
+      const v = store.getConfig(id)
+      liveByAcct.set(id, v)
+      ;(driver as DriverLike).setConfig(v)
     },
-    onStatus: (l, tg, err) => {
-      link = l
-      tag = tg
-      error = err
+    onActiveChange: (_id, driver, on) => (driver as DriverLike).setEnabled(on),
+    onStatus: (id, l, tg, err) => {
       if (l === 'online') flog.info(`compte connecté : ${tg ?? '?'}`)
       else if (l === 'error') flog.error(`erreur : ${err ?? '?'}`)
-      push()
+      sendIfSelected(id)
     },
-    onActiveChange: (on) => {
-      store.setEnabled(currentId(), on)
-      driver.setEnabled(on)
-      push()
-    }
+    getActivity: (id) => ({ count: statsFor(id).totalResponses, labelKey: 'sbact.sent' })
   })
+
+  void multi.resumeSaved()
 
   // ---- IPC ------------------------------------------------------------------
   ipcMain.handle(ARP.getState, (): ArpState => state())
   ipcMain.handle(ARP.setAccount, (_e, id: string | null): ArpState => {
-    consumer.setAccount(id || null)
+    store.setCurrentAccountId(id || null)
+    send()
     return state()
   })
   ipcMain.handle(ARP.connect, async (): Promise<ArpState> => {
-    await consumer.connect()
-    driver.setEnabled(store.getEnabled(currentId()))
+    await multi.setEnabledFor(currentId(), true)
     return state()
   })
   ipcMain.handle(ARP.disconnect, (): ArpState => {
-    consumer.disconnect()
+    void multi.setEnabledFor(currentId(), false)
     return state()
   })
-  ipcMain.handle(ARP.setEnabled, (_e, on: boolean): ArpState => {
-    store.setEnabled(currentId(), !!on)
-    driver.setEnabled(!!on)
-    push()
+  ipcMain.handle(ARP.setEnabled, async (_e, on: boolean): Promise<ArpState> => {
+    await multi.setEnabledFor(currentId(), !!on)
     return state()
   })
   ipcMain.handle(ARP.setGlobals, (_e, patch: Partial<ArpGlobals>): ArpState => {
+    const id = currentId()
     const clean: Partial<ArpGlobals> = {}
     for (const k of GLOBAL_KEYS) {
       if (patch && k in patch) (clean as Record<string, unknown>)[k] = patch[k]
     }
-    live = { ...live, ...clean }
-    commit()
-    push()
+    liveByAcct.set(id ?? '', { ...liveFor(id), ...clean })
+    commitFor(id)
+    send()
     return state()
   })
   ipcMain.handle(ARP.saveRule, (_e, rule: ArpRule): ArpState => {
     if (!rule || !rule.id) return state()
+    const id = currentId()
+    const live = liveFor(id)
     const idx = live.rules.findIndex((r) => r.id === rule.id)
     if (idx >= 0) {
       // Preserve runtime counters the UI does not send back.
@@ -263,42 +256,47 @@ export function setupAutoResponder(getWindow: () => BrowserWindow | null): () =>
     } else {
       live.rules = [...live.rules, rule]
     }
-    commit()
-    push()
+    commitFor(id)
+    send()
     return state()
   })
-  ipcMain.handle(ARP.deleteRule, (_e, id: string): ArpState => {
-    live.rules = live.rules.filter((r) => r.id !== id)
-    commit()
-    push()
+  ipcMain.handle(ARP.deleteRule, (_e, ruleId: string): ArpState => {
+    const id = currentId()
+    const live = liveFor(id)
+    live.rules = live.rules.filter((r) => r.id !== ruleId)
+    commitFor(id)
+    send()
     return state()
   })
-  ipcMain.handle(ARP.toggleRule, (_e, id: string): ArpState => {
-    live.rules = live.rules.map((r) => (r.id === id ? { ...r, enabled: !r.enabled } : r))
-    commit()
-    push()
+  ipcMain.handle(ARP.toggleRule, (_e, ruleId: string): ArpState => {
+    const id = currentId()
+    const live = liveFor(id)
+    live.rules = live.rules.map((r) => (r.id === ruleId ? { ...r, enabled: !r.enabled } : r))
+    commitFor(id)
+    send()
     return state()
   })
   ipcMain.handle(ARP.clearStats, (): ArpState => {
     const id = currentId()
     if (id) stats[id] = EMPTY_STATS()
     saveStats()
+    const live = liveFor(id)
     live.rules = live.rules.map((r) => ({ ...r, triggersCount: 0, lastTriggered: 0 }))
-    commit()
-    push()
+    commitFor(id)
+    send()
     return state()
   })
   ipcMain.handle(ARP.clearLog, (): ArpState => {
-    logs = []
-    push()
+    logsByAcct.set(currentId() ?? '', [])
+    send()
     return state()
   })
 
-  flog.info('module Auto Responder prêt (config par compte)')
+  flog.info('module Auto Responder prêt (multi-comptes)')
 
   return () => {
     try {
-      consumer.dispose()
+      multi.dispose()
     } catch {
       /* noop */
     }

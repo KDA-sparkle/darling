@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { DC, type DcAccountRef, type DcAction, type DcEntry, type DcLink, type DcLog, type DcState } from '@shared/dmcloser'
 import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
-import { makeConsumer } from '../../selfbot/consumer'
+import { makeMultiConsumer } from '../../selfbot/multiConsumer'
 import { createPerAccountStore } from '../../selfbot/perAccountStore'
 import DmCloserDriver from './closer.js'
 
@@ -96,126 +96,109 @@ export function setupDmCloser(getWindow: () => BrowserWindow | null): () => void
     sanitize
   })
 
-  // Live counter, per account in memory (reset on restart).
+  // Live counter + logs, per account in memory (reset on restart).
   const closed = new Map<string, number>()
-
-  const driver = new (DmCloserDriver as unknown as { new (): DriverLike })()
-
-  let link: DcLink = 'offline'
-  let tag: string | null = null
-  let error: string | null = null
-  let logs: DcLog[] = []
+  const logsByAcct = new Map<string, DcLog[]>()
+  const logsFor = (id: string | null): DcLog[] => (id ? logsByAcct.get(id) ?? [] : [])
 
   const currentId = (): string | null => store.getCurrentAccountId()
   const accounts = (): DcAccountRef[] =>
     listEntries().map((e) => ({ id: e.id, label: e.label, username: e.username }))
 
-  const applyToDriver = (): void => {
-    const id = currentId()
-    const s = store.getConfig(id)
-    driver.setAction(s.action)
-    driver.setIds(s.entries.map((e) => e.id))
-    driver.setEnabled(store.getEnabled(id))
-  }
-  applyToDriver()
-
   const state = (): DcState => {
     const id = currentId()
     const s = store.getConfig(id)
+    const st = multi.statusFor(id)
     return {
-      link,
-      tag,
-      error,
+      link: st.link as DcLink,
+      tag: st.tag,
+      error: st.error,
       accountId: id,
       accounts: accounts(),
       enabled: store.getEnabled(id),
       action: s.action,
       entries: s.entries,
       closed: id ? closed.get(id) ?? 0 : 0,
-      logs
+      logs: logsFor(id)
     }
   }
 
-  const push = (): void => {
+  const send = (): void => {
     getWindow()?.webContents.send(DC.event, state())
   }
+  const sendIfSelected = (id: string): void => {
+    if (id === currentId()) send()
+  }
 
-  driver.on('status', (s) => {
-    link = s.link
-    tag = s.tag
-    error = s.error
-    if (s.link === 'online') flog.info(`compte connecté : ${s.tag ?? '?'}`)
-    else if (s.link === 'error') flog.error(`erreur : ${s.error ?? '?'}`)
-    push()
-  })
-  driver.on('closed', () => {
-    const id = currentId()
-    if (id) closed.set(id, (closed.get(id) ?? 0) + 1)
-    push()
-  })
-  driver.on('log', (l) => {
-    logs = [{ level: l.level, text: l.text, at: l.at }, ...logs].slice(0, MAX_LOGS)
-    if (l.level === 'error') flog.error(l.text)
-    else if (l.level === 'warn') flog.warn(l.text)
-    else flog.info(l.text)
-    push()
-  })
+  const applyIds = (id: string | null): void => {
+    const d = multi.driverFor(id) as DriverLike | null
+    if (d) d.setIds(store.getConfig(id).entries.map((x) => x.id))
+  }
 
-  // Shared connection: acquire / release the account's single selfbot login
-  // through the hub, and appear as an on/off script in the Selfbot panel.
-  const consumer = makeConsumer({
+  const createDriver = (id: string): DriverLike => {
+    const driver = new (DmCloserDriver as unknown as { new (): DriverLike })()
+    driver.on('closed', () => {
+      closed.set(id, (closed.get(id) ?? 0) + 1)
+      sendIfSelected(id)
+      multi.refresh()
+    })
+    driver.on('log', (l) => {
+      logsByAcct.set(id, [{ level: l.level, text: l.text, at: l.at }, ...logsFor(id)].slice(0, MAX_LOGS))
+      if (l.level === 'error') flog.error(l.text)
+      else if (l.level === 'warn') flog.warn(l.text)
+      else flog.info(l.text)
+      sendIfSelected(id)
+    })
+    return driver
+  }
+
+  const multi = makeMultiConsumer<Stored>({
     id: 'dmcloser',
     nameKey: 'mod.dmcloser.name',
-    getActivity: () => ({ count: closed.get(currentId() ?? '') ?? 0, labelKey: 'sbact.closed' }),
-    driver,
-    getAccountId: () => currentId(),
-    setAccountId: (id) => {
-      store.setCurrentAccountId(id)
-      applyToDriver()
+    store,
+    createDriver,
+    onAttach: (id, driver) => {
+      const s = store.getConfig(id)
+      ;(driver as DriverLike).setAction(s.action)
+      ;(driver as DriverLike).setIds(s.entries.map((e) => e.id))
     },
-    onStatus: (l, tg, err) => {
-      link = l
-      tag = tg
-      error = err
+    onActiveChange: (_id, driver, on) => (driver as DriverLike).setEnabled(on),
+    onStatus: (id, l, tg, err) => {
       if (l === 'online') flog.info(`compte connecté : ${tg ?? '?'}`)
       else if (l === 'error') flog.error(`erreur : ${err ?? '?'}`)
-      push()
+      sendIfSelected(id)
     },
-    // Panel toggle on = connect AND start closing; off = stop + disconnect.
-    onActiveChange: (on) => {
-      store.setEnabled(currentId(), on)
-      driver.setEnabled(on)
-      push()
-    }
+    getActivity: (id) => ({ count: closed.get(id) ?? 0, labelKey: 'sbact.closed' })
   })
+
+  void multi.resumeSaved()
 
   // ---- IPC ------------------------------------------------------------------
   ipcMain.handle(DC.getState, (): DcState => state())
   ipcMain.handle(DC.setAccount, (_e, id: string | null): DcState => {
-    consumer.setAccount(id || null)
+    store.setCurrentAccountId(id || null)
+    send()
     return state()
   })
   ipcMain.handle(DC.connect, async (): Promise<DcState> => {
-    await consumer.connect()
-    driver.setEnabled(store.getEnabled(currentId()))
+    await multi.setEnabledFor(currentId(), true)
     return state()
   })
   ipcMain.handle(DC.disconnect, (): DcState => {
-    consumer.disconnect()
+    void multi.setEnabledFor(currentId(), false)
     return state()
   })
-  ipcMain.handle(DC.setEnabled, (_e, on: boolean): DcState => {
-    store.setEnabled(currentId(), !!on)
-    driver.setEnabled(!!on)
-    push()
+  ipcMain.handle(DC.setEnabled, async (_e, on: boolean): Promise<DcState> => {
+    await multi.setEnabledFor(currentId(), !!on)
     return state()
   })
   ipcMain.handle(DC.setAction, (_e, a: DcAction): DcState => {
     const id = currentId()
     const s = store.getConfig(id)
     store.setConfig(id, { ...s, action: a === 'block' ? 'block' : 'close' })
-    driver.setAction(store.getConfig(id).action)
-    push()
+    const d = multi.driverFor(id) as DriverLike | null
+    if (d) d.setAction(store.getConfig(id).action)
+    send()
     return state()
   })
   ipcMain.handle(DC.addEntry, async (_e, userId: string): Promise<DcState> => {
@@ -223,10 +206,11 @@ export function setupDmCloser(getWindow: () => BrowserWindow | null): () => void
     const id = currentId()
     const s = store.getConfig(id)
     if (gid && /^[0-9]{15,20}$/.test(gid) && !s.entries.some((x) => x.id === gid)) {
-      const username = await driver.resolveName(gid)
+      const d = multi.driverFor(id) as DriverLike | null
+      const username = d ? await d.resolveName(gid) : ''
       store.setConfig(id, { ...s, entries: [...s.entries, { id: gid, username }] })
-      driver.setIds(store.getConfig(id).entries.map((x) => x.id))
-      push()
+      applyIds(id)
+      send()
     }
     return state()
   })
@@ -234,26 +218,28 @@ export function setupDmCloser(getWindow: () => BrowserWindow | null): () => void
     const id = currentId()
     const s = store.getConfig(id)
     store.setConfig(id, { ...s, entries: s.entries.filter((x) => x.id !== String(userId)) })
-    driver.setIds(store.getConfig(id).entries.map((x) => x.id))
-    push()
+    applyIds(id)
+    send()
     return state()
   })
   ipcMain.handle(DC.closeNow, async (_e, userId: string): Promise<DcState> => {
-    await driver.apply(String(userId), null)
+    const d = multi.driverFor(currentId()) as DriverLike | null
+    if (d) await d.apply(String(userId), null)
     return state()
   })
   ipcMain.handle(DC.clearLog, (): DcState => {
-    logs = []
     const id = currentId()
+    logsByAcct.set(id ?? '', [])
     if (id) closed.set(id, 0)
+    send()
     return state()
   })
 
-  flog.info('module Auto DM Closer prêt (config par compte)')
+  flog.info('module Auto DM Closer prêt (multi-comptes)')
 
   return () => {
     try {
-      consumer.dispose()
+      multi.dispose()
     } catch {
       /* noop */
     }

@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { AF, type AfAccountRef, type AfLink, type AfLog, type AfState } from '@shared/autofriend'
 import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
-import { makeConsumer } from '../../selfbot/consumer'
+import { makeMultiConsumer } from '../../selfbot/multiConsumer'
 import { createPerAccountStore } from '../../selfbot/perAccountStore'
 import AutoFriendDriver from './friend.js'
 
@@ -77,135 +77,112 @@ export function setupAutoFriend(getWindow: () => BrowserWindow | null): () => vo
     sanitize
   })
 
-  // Live counter, per account in memory (reset on restart).
+  // Live counter + logs, per account in memory (reset on restart).
   const accepted = new Map<string, number>()
-
-  const driver = new (AutoFriendDriver as unknown as { new (): DriverLike })()
-
-  let link: AfLink = 'offline'
-  let tag: string | null = null
-  let error: string | null = null
-  let logs: AfLog[] = []
+  const logsByAcct = new Map<string, AfLog[]>()
+  const logsFor = (id: string | null): AfLog[] => (id ? logsByAcct.get(id) ?? [] : [])
 
   const currentId = (): string | null => store.getCurrentAccountId()
   const accounts = (): AfAccountRef[] =>
     listEntries().map((e) => ({ id: e.id, label: e.label, username: e.username }))
 
-  const applyToDriver = (): void => {
-    const id = currentId()
-    driver.setMessage(store.getConfig(id).message)
-    driver.setEnabled(store.getEnabled(id))
-  }
-  applyToDriver()
-
   const state = (): AfState => {
     const id = currentId()
+    const st = multi.statusFor(id)
     return {
-      link,
-      tag,
-      error,
+      link: st.link as AfLink,
+      tag: st.tag,
+      error: st.error,
       accountId: id,
       accounts: accounts(),
       enabled: store.getEnabled(id),
       message: store.getConfig(id).message,
       accepted: id ? accepted.get(id) ?? 0 : 0,
-      logs
+      logs: logsFor(id)
     }
   }
 
-  const push = (): void => {
+  const send = (): void => {
     getWindow()?.webContents.send(AF.event, state())
   }
+  const sendIfSelected = (id: string): void => {
+    if (id === currentId()) send()
+  }
 
-  driver.on('status', (s) => {
-    link = s.link
-    tag = s.tag
-    error = s.error
-    if (s.link === 'online') flog.info(`compte connecté : ${s.tag ?? '?'}`)
-    else if (s.link === 'error') flog.error(`erreur : ${s.error ?? '?'}`)
-    push()
-  })
-  driver.on('accepted', () => {
-    const id = currentId()
-    if (id) accepted.set(id, (accepted.get(id) ?? 0) + 1)
-    push()
-  })
-  driver.on('log', (l) => {
-    logs = [{ level: l.level, text: l.text, at: l.at }, ...logs].slice(0, MAX_LOGS)
-    if (l.level === 'error') flog.error(l.text)
-    else if (l.level === 'warn') flog.warn(l.text)
-    else flog.info(l.text)
-    push()
-  })
+  const createDriver = (id: string): DriverLike => {
+    const driver = new (AutoFriendDriver as unknown as { new (): DriverLike })()
+    driver.on('accepted', () => {
+      accepted.set(id, (accepted.get(id) ?? 0) + 1)
+      sendIfSelected(id)
+      multi.refresh()
+    })
+    driver.on('log', (l) => {
+      logsByAcct.set(id, [{ level: l.level, text: l.text, at: l.at }, ...logsFor(id)].slice(0, MAX_LOGS))
+      if (l.level === 'error') flog.error(l.text)
+      else if (l.level === 'warn') flog.warn(l.text)
+      else flog.info(l.text)
+      sendIfSelected(id)
+    })
+    return driver
+  }
 
-  // Shared connection: acquire / release the account's single selfbot login
-  // through the hub, and appear as an on/off script in the Selfbot panel.
-  const consumer = makeConsumer({
+  const multi = makeMultiConsumer<Stored>({
     id: 'autofriend',
     nameKey: 'mod.autofriend.name',
-    getActivity: () => ({ count: accepted.get(currentId() ?? '') ?? 0, labelKey: 'sbact.accepted' }),
-    driver,
-    getAccountId: () => currentId(),
-    setAccountId: (id) => {
-      store.setCurrentAccountId(id)
-      applyToDriver()
-    },
-    onStatus: (l, tg, err) => {
-      link = l
-      tag = tg
-      error = err
+    store,
+    createDriver,
+    onAttach: (id, driver) => (driver as DriverLike).setMessage(store.getConfig(id).message),
+    onActiveChange: (_id, driver, on) => (driver as DriverLike).setEnabled(on),
+    onStatus: (id, l, tg, err) => {
       if (l === 'online') flog.info(`compte connecté : ${tg ?? '?'}`)
       else if (l === 'error') flog.error(`erreur : ${err ?? '?'}`)
-      push()
+      sendIfSelected(id)
     },
-    // Panel toggle on = connect AND start accepting; off = stop + disconnect.
-    onActiveChange: (on) => {
-      store.setEnabled(currentId(), on)
-      driver.setEnabled(on)
-      push()
-    }
+    getActivity: (id) => ({ count: accepted.get(id) ?? 0, labelKey: 'sbact.accepted' })
   })
+
+  void multi.resumeSaved()
 
   // ---- IPC ------------------------------------------------------------------
   ipcMain.handle(AF.getState, (): AfState => state())
   ipcMain.handle(AF.setAccount, (_e, id: string | null): AfState => {
-    consumer.setAccount(id || null)
+    store.setCurrentAccountId(id || null)
+    send()
     return state()
   })
   ipcMain.handle(AF.connect, async (): Promise<AfState> => {
-    await consumer.connect()
-    driver.setEnabled(store.getEnabled(currentId()))
+    await multi.setEnabledFor(currentId(), true)
     return state()
   })
   ipcMain.handle(AF.disconnect, (): AfState => {
-    consumer.disconnect()
+    void multi.setEnabledFor(currentId(), false)
     return state()
   })
-  ipcMain.handle(AF.setEnabled, (_e, on: boolean): AfState => {
-    store.setEnabled(currentId(), !!on)
-    driver.setEnabled(!!on)
-    push()
+  ipcMain.handle(AF.setEnabled, async (_e, on: boolean): Promise<AfState> => {
+    await multi.setEnabledFor(currentId(), !!on)
     return state()
   })
   ipcMain.handle(AF.setMessage, (_e, m: string): AfState => {
     const id = currentId()
     store.setConfig(id, { message: String(m || '') })
-    driver.setMessage(store.getConfig(id).message)
-    push()
+    const d = multi.driverFor(id) as DriverLike | null
+    if (d) d.setMessage(store.getConfig(id).message)
+    send()
     return state()
   })
   ipcMain.handle(AF.clearLog, (): AfState => {
-    logs = []
     const id = currentId()
+    logsByAcct.set(id ?? '', [])
     if (id) accepted.set(id, 0)
+    send()
     return state()
   })
 
-  flog.info('module Auto-accept amis prêt (config par compte)')
+  flog.info('module Auto-accept amis prêt (multi-comptes)')
 
   return () => {
     try {
-      consumer.dispose()
+      multi.dispose()
     } catch {
       /* noop */
     }

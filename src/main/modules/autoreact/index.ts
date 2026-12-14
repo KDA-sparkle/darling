@@ -2,7 +2,7 @@ import { BrowserWindow, ipcMain } from 'electron'
 import { AR, type ArAccountRef, type ArConfig, type ArLink, type ArState } from '@shared/autoreact'
 import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
-import { makeConsumer } from '../../selfbot/consumer'
+import { makeMultiConsumer } from '../../selfbot/multiConsumer'
 import { createPerAccountStore } from '../../selfbot/perAccountStore'
 import AutoReactDriver from './react.js'
 
@@ -62,125 +62,110 @@ export function setupAutoReact(getWindow: () => BrowserWindow | null): () => voi
     if (store.getEnabled(id) !== on) store.setEnabled(id, on)
   }
 
-  // Reaction counters, kept per account in memory (reset on restart).
+  // Reaction counters + logs, kept per account in memory (reset on restart).
   const reactions = new Map<string, number>()
-
-  const driver = new (AutoReactDriver as unknown as { new (): DriverLike })()
-
-  let link: ArLink = 'offline'
-  let tag: string | null = null
-  let error: string | null = null
-  let logs: ArState['logs'] = []
+  const logsByAcct = new Map<string, ArState['logs']>()
+  const logsFor = (id: string | null): ArState['logs'] => (id ? logsByAcct.get(id) ?? [] : [])
 
   const currentId = (): string | null => store.getCurrentAccountId()
-
-  // Push the current account's config (enabled included) into the driver.
-  const applyToDriver = (): void => {
-    driver.setConfig(store.getConfig(currentId()))
-  }
-  applyToDriver()
-
   const accounts = (): ArAccountRef[] =>
     listEntries().map((e) => ({ id: e.id, label: e.label, username: e.username }))
 
   const state = (): ArState => {
     const id = currentId()
+    const st = multi.statusFor(id)
     return {
-      link,
-      tag,
-      error,
+      link: st.link as ArLink,
+      tag: st.tag,
+      error: st.error,
       accountId: id,
       accounts: accounts(),
       config: store.getConfig(id),
       reactions: id ? (reactions.get(id) ?? 0) : 0,
-      logs
+      logs: logsFor(id)
     }
   }
 
-  const push = (): void => {
+  const send = (): void => {
     getWindow()?.webContents.send(AR.event, state())
   }
+  const sendIfSelected = (id: string): void => {
+    if (id === currentId()) send()
+  }
 
-  driver.on('status', (s) => {
-    link = s.link
-    tag = s.tag
-    error = s.error
-    if (s.link === 'online') flog.info(`compte connecté : ${s.tag ?? '?'}`)
-    else if (s.link === 'error') flog.error(`erreur : ${s.error ?? '?'}`)
-    push()
-  })
-  driver.on('log', (l) => {
-    logs = [{ level: l.level, text: l.text, at: l.at }, ...logs].slice(0, MAX_LOGS)
-    push()
-  })
-  driver.on('reaction', () => {
-    const id = currentId()
-    if (id) reactions.set(id, (reactions.get(id) ?? 0) + 1)
-    push()
-  })
+  const createDriver = (id: string): DriverLike => {
+    const driver = new (AutoReactDriver as unknown as { new (): DriverLike })()
+    driver.on('log', (l) => {
+      logsByAcct.set(id, [{ level: l.level, text: l.text, at: l.at }, ...logsFor(id)].slice(0, MAX_LOGS))
+      sendIfSelected(id)
+    })
+    driver.on('reaction', () => {
+      reactions.set(id, (reactions.get(id) ?? 0) + 1)
+      sendIfSelected(id)
+      multi.refresh()
+    })
+    return driver
+  }
 
-  // Shared connection: acquire / release the account's single selfbot login
-  // through the hub, and appear as an on/off script in the Selfbot panel.
-  const consumer = makeConsumer({
+  const multi = makeMultiConsumer<ArConfig>({
     id: 'autoreact',
     nameKey: 'mod.autoreact.name',
-    getActivity: () => ({ count: reactions.get(currentId() ?? '') ?? 0, labelKey: 'sbact.reactions' }),
-    driver,
-    getAccountId: () => currentId(),
-    setAccountId: (id) => {
-      store.setCurrentAccountId(id)
-      // Load the newly selected account's own settings into the driver.
-      applyToDriver()
+    store,
+    createDriver,
+    // config.enabled is the driver's source of truth: keep it true while running.
+    onAttach: (id, driver) => (driver as DriverLike).setConfig({ ...store.getConfig(id), enabled: true }),
+    onActiveChange: (id, driver, on) => {
+      store.patchConfig(id, { enabled: on })
+      ;(driver as DriverLike).setConfig(store.getConfig(id))
     },
-    onStatus: (l, tg, err) => {
-      link = l
-      tag = tg
-      error = err
+    onStatus: (id, l, tg, err) => {
       if (l === 'online') flog.info(`compte connecté : ${tg ?? '?'}`)
       else if (l === 'error') flog.error(`erreur : ${err ?? '?'}`)
-      push()
+      sendIfSelected(id)
     },
-    // Panel toggle on = connect AND start reacting; off = stop + disconnect.
-    onActiveChange: (on) => {
-      const id = currentId()
-      store.patchConfig(id, { enabled: on })
-      store.setEnabled(id, on)
-      applyToDriver()
-      push()
-    }
+    getActivity: (id) => ({ count: reactions.get(id) ?? 0, labelKey: 'sbact.reactions' })
   })
+
+  void multi.resumeSaved()
 
   ipcMain.handle(AR.getState, (): ArState => state())
   ipcMain.handle(AR.setAccount, (_e, id: string | null): ArState => {
-    consumer.setAccount(id || null)
+    store.setCurrentAccountId(id || null)
+    send()
     return state()
   })
-  ipcMain.handle(AR.setConfig, (_e, patch: Partial<ArConfig>): ArState => {
+  ipcMain.handle(AR.setConfig, async (_e, patch: Partial<ArConfig>): Promise<ArState> => {
     const id = currentId()
     const next = store.patchConfig(id, patch || {})
-    store.setEnabled(id, next.enabled)
-    applyToDriver()
+    // Toggling `enabled` in the config starts/stops this account's reactor; any
+    // other change just updates the live driver.
+    if (patch && 'enabled' in patch) {
+      await multi.setEnabledFor(id, !!next.enabled)
+    } else {
+      const d = multi.driverFor(id) as DriverLike | null
+      if (d) d.setConfig(next)
+    }
     return state()
   })
   ipcMain.handle(AR.connect, async (): Promise<ArState> => {
-    applyToDriver()
-    await consumer.connect()
+    await multi.setEnabledFor(currentId(), true)
     return state()
   })
   ipcMain.handle(AR.disconnect, (): ArState => {
-    consumer.disconnect()
+    void multi.setEnabledFor(currentId(), false)
     return state()
   })
   ipcMain.handle(AR.clearLog, (): ArState => {
-    logs = []
+    logsByAcct.set(currentId() ?? '', [])
+    send()
     return state()
   })
 
-  flog.info('module Auto React prêt (config par compte)')
+  flog.info('module Auto React prêt (multi-comptes)')
 
   return () => {
     try {
-      consumer.dispose()
+      multi.dispose()
     } catch {
       /* noop */
     }

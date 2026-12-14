@@ -2,7 +2,7 @@ import { BrowserWindow, ipcMain } from 'electron'
 import { AFK, AFK_DEFAULT_CONFIG, type AfkAccountRef, type AfkConfig, type AfkLink, type AfkLog, type AfkState } from '@shared/afk'
 import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
-import { makeConsumer } from '../../selfbot/consumer'
+import { makeMultiConsumer } from '../../selfbot/multiConsumer'
 import { createPerAccountStore } from '../../selfbot/perAccountStore'
 import AfkDriver from './afk.js'
 
@@ -61,34 +61,18 @@ export function setupAfk(getWindow: () => BrowserWindow | null): () => void {
     return a
   }
 
-  const driver = new (AfkDriver as unknown as { new (): DriverLike })()
-
-  let link: AfkLink = 'offline'
-  let tag: string | null = null
-  let error: string | null = null
-
   const currentId = (): string | null => store.getCurrentAccountId()
-
-  // Push the current account's config + enabled into the driver. Only called
-  // while the driver holds no client (startup, account switch), so setEnabled
-  // never touches the presence here.
-  const applyToDriver = (): void => {
-    const id = currentId()
-    driver.setConfig(store.getConfig(id))
-    driver.setEnabled(store.getEnabled(id))
-  }
-  applyToDriver()
-
   const accounts = (): AfkAccountRef[] =>
     listEntries().map((e) => ({ id: e.id, label: e.label, username: e.username }))
 
   const state = (): AfkState => {
     const id = currentId()
     const a = actFor(id)
+    const st = multi.statusFor(id)
     return {
-      link,
-      tag,
-      error,
+      link: st.link as AfkLink,
+      tag: st.tag,
+      error: st.error,
       accountId: id,
       accounts: accounts(),
       enabled: store.getEnabled(id),
@@ -98,98 +82,88 @@ export function setupAfk(getWindow: () => BrowserWindow | null): () => void {
     }
   }
 
-  const push = (): void => {
+  const send = (): void => {
     getWindow()?.webContents.send(AFK.event, state())
   }
+  const sendIfSelected = (id: string): void => {
+    if (id === currentId()) send()
+  }
 
-  driver.on('status', (s) => {
-    link = s.link
-    tag = s.tag
-    error = s.error
-    if (s.link === 'online') flog.info(`compte connecté : ${s.tag ?? '?'}`)
-    else if (s.link === 'error') flog.error(`erreur : ${s.error ?? '?'}`)
-    push()
-  })
-  driver.on('reply', (r) => {
-    const a = actFor(currentId())
-    if (r.replied) a.repliedCount += 1
-    a.logs = [{ author: r.author, content: r.content, replied: r.replied, at: r.at }, ...a.logs].slice(0, MAX_LOGS)
-    push()
-  })
-  driver.on('log', (l) => {
-    if (l.level === 'error') flog.error(l.text)
-    else if (l.level === 'warn') flog.warn(l.text)
-    else flog.info(l.text)
-  })
+  // One driver per account (Phase 3), AFK replying on each enabled account.
+  const createDriver = (id: string): DriverLike => {
+    const driver = new (AfkDriver as unknown as { new (): DriverLike })()
+    driver.on('reply', (r) => {
+      const a = actFor(id)
+      if (r.replied) a.repliedCount += 1
+      a.logs = [{ author: r.author, content: r.content, replied: r.replied, at: r.at }, ...a.logs].slice(0, MAX_LOGS)
+      sendIfSelected(id)
+      multi.refresh()
+    })
+    driver.on('log', (l) => {
+      if (l.level === 'error') flog.error(l.text)
+      else if (l.level === 'warn') flog.warn(l.text)
+      else flog.info(l.text)
+    })
+    return driver
+  }
 
-  // Shared connection: acquire / release the account's single selfbot login
-  // through the hub, and appear as an on/off script in the Selfbot panel.
-  const consumer = makeConsumer({
+  const multi = makeMultiConsumer<AfkConfig>({
     id: 'afk',
     nameKey: 'mod.afk.name',
-    getActivity: () => ({ count: actFor(currentId()).repliedCount, labelKey: 'sbact.replied' }),
-    driver,
-    getAccountId: () => currentId(),
-    setAccountId: (id) => {
-      store.setCurrentAccountId(id)
-      // Load the newly selected account's own settings into the driver.
-      applyToDriver()
-    },
-    onStatus: (l, tg, err) => {
-      link = l
-      tag = tg
-      error = err
+    store,
+    createDriver,
+    onAttach: (id, driver) => (driver as DriverLike).setConfig(store.getConfig(id)),
+    onActiveChange: (_id, driver, on) => (driver as DriverLike).setEnabled(on),
+    onStatus: (id, l, tg, err) => {
       if (l === 'online') flog.info(`compte connecté : ${tg ?? '?'}`)
       else if (l === 'error') flog.error(`erreur : ${err ?? '?'}`)
-      push()
+      sendIfSelected(id)
     },
-    // Panel toggle on = connect AND start replying; off = stop + disconnect.
-    onActiveChange: (on) => {
-      store.setEnabled(currentId(), on)
-      driver.setEnabled(on)
-      push()
-    }
+    getActivity: (id) => ({ count: actFor(id).repliedCount, labelKey: 'sbact.replied' })
   })
+
+  void multi.resumeSaved()
 
   // ---- IPC ------------------------------------------------------------------
   ipcMain.handle(AFK.getState, (): AfkState => state())
   ipcMain.handle(AFK.setAccount, (_e, id: string | null): AfkState => {
-    consumer.setAccount(id || null)
+    store.setCurrentAccountId(id || null)
+    send()
     return state()
   })
   ipcMain.handle(AFK.connect, async (): Promise<AfkState> => {
-    await consumer.connect()
-    driver.setEnabled(store.getEnabled(currentId()))
+    await multi.setEnabledFor(currentId(), true)
     return state()
   })
   ipcMain.handle(AFK.disconnect, (): AfkState => {
-    consumer.disconnect()
+    void multi.setEnabledFor(currentId(), false)
     return state()
   })
-  ipcMain.handle(AFK.setEnabled, (_e, on: boolean): AfkState => {
-    store.setEnabled(currentId(), !!on)
-    driver.setEnabled(!!on)
-    push()
+  ipcMain.handle(AFK.setEnabled, async (_e, on: boolean): Promise<AfkState> => {
+    await multi.setEnabledFor(currentId(), !!on)
     return state()
   })
   ipcMain.handle(AFK.setConfig, (_e, patch: Partial<AfkConfig>): AfkState => {
     // Config only, as before: editing settings never re-applies the status.
-    driver.setConfig(store.patchConfig(currentId(), patch || {}))
-    push()
+    const next = store.patchConfig(currentId(), patch || {})
+    const d = multi.driverFor(currentId()) as DriverLike | null
+    if (d) d.setConfig(next)
+    send()
     return state()
   })
   ipcMain.handle(AFK.clearLog, (): AfkState => {
     const a = actFor(currentId())
     a.logs = []
     a.repliedCount = 0
+    send()
     return state()
   })
 
-  flog.info('module AFK prêt (config par compte)')
+  flog.info('module AFK prêt (multi-comptes)')
 
   return () => {
     try {
-      consumer.dispose()
+      multi.dispose()
     } catch {
       /* noop */
     }

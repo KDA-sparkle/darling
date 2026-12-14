@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.26.0',
+    date: '2026-12-14',
+    items: [
+      { kind: 'feat', fr: 'Multi-comptes (suite) : AFK, Auto React, Auto Responder, Auto-accept amis et Auto DM Closer tournent maintenant sur plusieurs comptes en même temps, chacun avec ses réglages, son activité et ses compteurs, et reprennent tout seuls au démarrage.', en: 'Multi-account (continued): AFK, Auto React, Auto Responder, Auto Friend Accept and Auto DM Closer now run on several accounts at once, each with its own settings, activity and counters, and auto-resume on startup.' }
+    ]
+  },
+  {
     version: '1.25.0',
     date: '2026-12-14',
     items: [
