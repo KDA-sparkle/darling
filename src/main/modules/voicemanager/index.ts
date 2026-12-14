@@ -16,7 +16,7 @@ import {
 } from '@shared/voicemanager'
 import { listEntries, revealEntry } from '../../vault'
 import { moduleLog } from '../../logging'
-import { makeConsumer } from '../../selfbot/consumer'
+import { makeMultiConsumer } from '../../selfbot/multiConsumer'
 import { createPerAccountStore } from '../../selfbot/perAccountStore'
 import VoiceDriver from './voice.js'
 
@@ -175,34 +175,41 @@ export function setupVoiceManager(getWindow: () => BrowserWindow | null): () => 
   const currentId = (): string | null => store.getCurrentAccountId()
   const current = (): Stored => store.getConfig(currentId())
 
-  const driver = new (VoiceDriver as unknown as { new (): DriverLike })()
-  driver.setAutomation(current().automation)
-
-  // Load the current account's automation into the driver; its secondary pool
-  // is synced as before, only while the primary is online.
-  const applyToDriver = (): void => {
-    driver.setAutomation(current().automation)
-    if (driver.isOnline()) applySecondaries()
+  const IDLE_VOICE: VoiceEvent = {
+    inVoice: false,
+    channelId: null,
+    channelName: null,
+    guildName: null,
+    mute: false,
+    deaf: false,
+    stream: false,
+    video: false,
+    sessionStart: null
   }
 
-  let link: VmLink = 'offline'
-  let tag: string | null = null
-  let error: string | null = null
-  let voice: VoiceEvent = driver.voiceState()
-  let participants: VmParticipant[] = []
-  let secondarySnaps: SecondarySnap[] = []
-  let logs: VmLog[] = []
+  // Live voice state, participants, secondary snapshots and logs, kept per
+  // account so every enabled primary runs its own voice + 24/7 pool at once
+  // (hub rework, Phase 3).
+  const voiceByAcct = new Map<string, VoiceEvent>()
+  const voiceFor = (id: string | null): VoiceEvent => (id ? voiceByAcct.get(id) ?? { ...IDLE_VOICE } : { ...IDLE_VOICE })
+  const participantsByAcct = new Map<string, VmParticipant[]>()
+  const participantsFor = (id: string | null): VmParticipant[] => (id ? participantsByAcct.get(id) ?? [] : [])
+  const snapsByAcct = new Map<string, SecondarySnap[]>()
+  const snapsFor = (id: string | null): SecondarySnap[] => (id ? snapsByAcct.get(id) ?? [] : [])
+  const logsByAcct = new Map<string, VmLog[]>()
+  const logsFor = (id: string | null): VmLog[] => (id ? logsByAcct.get(id) ?? [] : [])
 
   const accounts = (): VmAccountRef[] =>
     listEntries().map((e) => ({ id: e.id, label: e.label, username: e.username }))
 
-  const secondaries = (): VmSecondary[] => {
+  const secondaries = (id: string | null): VmSecondary[] => {
     const refs = listEntries()
-    return current().secondaryIds.map((id) => {
-      const ref = refs.find((e) => e.id === id)
-      const snap = secondarySnaps.find((s) => s.id === id)
+    const snaps = snapsFor(id)
+    return store.getConfig(id).secondaryIds.map((sid) => {
+      const ref = refs.find((e) => e.id === sid)
+      const snap = snaps.find((s) => s.id === sid)
       return {
-        id,
+        id: sid,
         label: ref ? ref.label : '(compte supprimé)',
         username: ref ? ref.username : null,
         link: snap ? snap.link : 'offline',
@@ -215,12 +222,14 @@ export function setupVoiceManager(getWindow: () => BrowserWindow | null): () => 
 
   const state = (): VmState => {
     const id = currentId()
-    const cfg = current()
+    const cfg = store.getConfig(id)
     const tele = teleFor(id)
+    const voice = voiceFor(id)
+    const st = multi.statusFor(id)
     return {
-      link,
-      tag,
-      error,
+      link: st.link as VmLink,
+      tag: st.tag,
+      error: st.error,
       accountId: id,
       accounts: accounts(),
       inVoice: voice.inVoice,
@@ -234,136 +243,147 @@ export function setupVoiceManager(getWindow: () => BrowserWindow | null): () => 
       totalSeconds: tele.totalSeconds,
       sessionStart: voice.sessionStart,
       sessions: tele.sessions,
-      participants,
+      participants: participantsFor(id),
       automation: cfg.automation,
       secondaryIds: cfg.secondaryIds,
-      secondaries: secondaries(),
-      logs
+      secondaries: secondaries(id),
+      logs: logsFor(id)
     }
   }
 
   const push = (): void => {
     getWindow()?.webContents.send(VM.event, state())
   }
-
-  driver.on('status', (s) => {
-    link = s.link
-    tag = s.tag
-    error = s.error
-    if (s.link === 'online') flog.info(`compte connecté : ${s.tag ?? '?'}`)
-    else if (s.link === 'error') flog.error(`erreur : ${s.error ?? '?'}`)
-    push()
-  })
-  driver.on('voice', (v) => {
-    voice = v
-    push()
-  })
-  driver.on('session', (s) => {
-    const tele = teleFor(currentId())
-    tele.totalSeconds += s.seconds
-    tele.sessions = [...tele.sessions, s].slice(-MAX_SESSIONS)
-    saveTelemetry()
-    push()
-  })
-  driver.on('participants', (p) => {
-    participants = p
-    push()
-  })
-  driver.on('secondaries', (s) => {
-    secondarySnaps = s
-    push()
-  })
-  driver.on('log', (l) => {
-    logs = [{ level: l.level, text: l.text, at: l.at }, ...logs].slice(0, MAX_LOGS)
-    if (l.level === 'error') flog.error(l.text)
-    else if (l.level === 'warn') flog.warn(l.text)
-    else flog.info(l.text)
-    push()
-  })
-
-  // Resolve enrolled secondary tokens from the vault and hand them to the driver.
-  const applySecondaries = (): void => {
-    const refs = listEntries()
-    const list: { id: string; token: string; label: string }[] = []
-    for (const id of current().secondaryIds) {
-      const ref = refs.find((e) => e.id === id)
-      if (!ref) continue
-      const token = revealEntry(id)
-      if (token) list.push({ id, token, label: ref.label })
-    }
-    driver.syncSecondaries(list)
+  const sendIfSelected = (id: string): void => {
+    if (id === currentId()) push()
   }
 
-  // Shared connection: acquire / release the active account's single selfbot
-  // login through the hub, and appear as an on/off script in the Selfbot panel.
-  // The secondary 24/7 accounts stay a separate multi-login pool (each is a
-  // different account), re-synced whenever the primary comes online.
-  const consumer = makeConsumer({
+  // Resolve enrolled secondary tokens from the vault and hand them to an
+  // account's live driver (its own separate 24/7 pool).
+  const applySecondariesFor = (id: string): void => {
+    const d = multi.driverFor(id) as DriverLike | null
+    if (!d) return
+    const refs = listEntries()
+    const list: { id: string; token: string; label: string }[] = []
+    for (const sid of store.getConfig(id).secondaryIds) {
+      const ref = refs.find((e) => e.id === sid)
+      if (!ref) continue
+      const token = revealEntry(sid)
+      if (token) list.push({ id: sid, token, label: ref.label })
+    }
+    d.syncSecondaries(list)
+  }
+
+  const createDriver = (id: string): DriverLike => {
+    const driver = new (VoiceDriver as unknown as { new (): DriverLike })()
+    driver.setAutomation(store.getConfig(id).automation)
+    driver.on('voice', (v) => {
+      voiceByAcct.set(id, v)
+      sendIfSelected(id)
+    })
+    driver.on('session', (s) => {
+      const tele = teleFor(id)
+      tele.totalSeconds += s.seconds
+      tele.sessions = [...tele.sessions, s].slice(-MAX_SESSIONS)
+      saveTelemetry()
+      sendIfSelected(id)
+    })
+    driver.on('participants', (p) => {
+      participantsByAcct.set(id, p)
+      sendIfSelected(id)
+    })
+    driver.on('secondaries', (s) => {
+      snapsByAcct.set(id, s)
+      sendIfSelected(id)
+    })
+    driver.on('log', (l) => {
+      logsByAcct.set(id, [{ level: l.level, text: l.text, at: l.at }, ...logsFor(id)].slice(0, MAX_LOGS))
+      if (l.level === 'error') flog.error(l.text)
+      else if (l.level === 'warn') flog.warn(l.text)
+      else flog.info(l.text)
+      sendIfSelected(id)
+    })
+    return driver
+  }
+
+  // Shared connections: run the voice manager on every enabled account at once
+  // through the hub. Each account's secondary 24/7 pool is its own multi-login
+  // set, synced whenever that account's primary comes online.
+  const multi = makeMultiConsumer<Stored>({
     id: 'voicemanager',
     nameKey: 'mod.voicemanager.name',
-    driver,
-    getAccountId: () => currentId(),
-    setAccountId: (id) => {
-      store.setCurrentAccountId(id)
-      // Load the newly selected account's own settings into the driver.
-      applyToDriver()
+    store,
+    createDriver,
+    onAttach: (id, driver) => {
+      ;(driver as DriverLike).setAutomation(store.getConfig(id).automation)
+      applySecondariesFor(id)
     },
-    onStatus: (l, tg, err) => {
-      link = l
-      tag = tg
-      error = err
+    onDispose: (id) => {
+      voiceByAcct.delete(id)
+      participantsByAcct.delete(id)
+      snapsByAcct.delete(id)
+    },
+    onStatus: (id, l, tg, err) => {
       if (l === 'online') {
         flog.info(`compte connecté : ${tg ?? '?'}`)
-        applySecondaries()
+        applySecondariesFor(id)
       } else if (l === 'error') {
         flog.error(`erreur : ${err ?? '?'}`)
       }
-      push()
+      sendIfSelected(id)
     }
   })
+
+  void multi.resumeSaved()
 
   // ---- IPC ------------------------------------------------------------------
   ipcMain.handle(VM.getState, (): VmState => state())
 
   ipcMain.handle(VM.setAccount, (_e, id: string | null): VmState => {
-    consumer.setAccount(id || null)
+    store.setCurrentAccountId(id || null)
+    push()
     return state()
   })
 
   ipcMain.handle(VM.connect, async (): Promise<VmState> => {
-    await consumer.connect()
+    await multi.setEnabledFor(currentId(), true)
     return state()
   })
 
   ipcMain.handle(VM.disconnect, (): VmState => {
-    consumer.disconnect()
+    void multi.setEnabledFor(currentId(), false)
     return state()
   })
 
   ipcMain.handle(VM.join, async (_e, channelId: string): Promise<VmState> => {
-    try {
-      await driver.join(String(channelId))
-    } catch (err) {
-      logs = [{ level: 'error', text: (err as Error).message, at: Date.now() }, ...logs].slice(0, MAX_LOGS)
-      flog.error((err as Error).message)
+    const id = currentId()
+    const d = multi.driverFor(id) as DriverLike | null
+    if (d) {
+      try {
+        await d.join(String(channelId))
+      } catch (err) {
+        logsByAcct.set(id as string, [{ level: 'error', text: (err as Error).message, at: Date.now() }, ...logsFor(id)].slice(0, MAX_LOGS))
+        flog.error((err as Error).message)
+      }
     }
     return state()
   })
 
   ipcMain.handle(VM.leave, (): VmState => {
-    driver.leave()
+    ;(multi.driverFor(currentId()) as DriverLike | null)?.leave()
     return state()
   })
 
   ipcMain.handle(VM.setFlag, (_e, payload: { flag: VmFlag; on: boolean }): VmState => {
-    if (payload && payload.flag) driver.setFlag(payload.flag, !!payload.on)
+    if (payload && payload.flag) (multi.driverFor(currentId()) as DriverLike | null)?.setFlag(payload.flag, !!payload.on)
     return state()
   })
 
   ipcMain.handle(VM.setAutomation, (_e, patch: Partial<VmAutomation>): VmState => {
-    const cfg = current()
-    store.patchConfig(currentId(), { automation: { ...cfg.automation, ...(patch || {}) } })
-    driver.setAutomation(current().automation)
+    const id = currentId()
+    const cfg = store.getConfig(id)
+    store.patchConfig(id, { automation: { ...cfg.automation, ...(patch || {}) } })
+    ;(multi.driverFor(id) as DriverLike | null)?.setAutomation(store.getConfig(id).automation)
     push()
     return state()
   })
@@ -380,35 +400,36 @@ export function setupVoiceManager(getWindow: () => BrowserWindow | null): () => 
     store.patchConfig(id, {
       secondaryIds: Array.isArray(ids) ? ids.filter((x) => typeof x === 'string' && x !== id) : []
     })
-    if (driver.isOnline()) applySecondaries()
+    if (id && multi.isActiveFor(id)) applySecondariesFor(id)
     return state()
   })
 
   ipcMain.handle(VM.joinAll, async (_e, channelId?: string): Promise<VmState> => {
-    await driver.joinAll(channelId ? String(channelId) : undefined)
+    await (multi.driverFor(currentId()) as DriverLike | null)?.joinAll(channelId ? String(channelId) : undefined)
     return state()
   })
 
   ipcMain.handle(VM.leaveAll, (): VmState => {
-    driver.leaveAll()
+    ;(multi.driverFor(currentId()) as DriverLike | null)?.leaveAll()
     return state()
   })
 
   ipcMain.handle(VM.leaveSecondary, (_e, id: string): VmState => {
-    driver.leaveSecondary(String(id))
+    ;(multi.driverFor(currentId()) as DriverLike | null)?.leaveSecondary(String(id))
     return state()
   })
 
   ipcMain.handle(VM.clearLogs, (): VmState => {
-    logs = []
+    const id = currentId()
+    if (id) logsByAcct.set(id, [])
     return state()
   })
 
-  flog.info('module Voice Manager prêt (config par compte)')
+  flog.info('module Voice Manager prêt (multi-comptes)')
 
   return () => {
     try {
-      consumer.dispose()
+      multi.dispose()
     } catch {
       /* noop */
     }

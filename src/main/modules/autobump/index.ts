@@ -5,7 +5,7 @@ import { AB, type AbAccountRef, type AbLink, type AbLog, type AbState, type AbTa
 import { listEntries } from '../../vault'
 import Bumper from './bumper.js'
 import { moduleLog } from '../../logging'
-import { makeConsumer } from '../../selfbot/consumer'
+import { makeMultiConsumer } from '../../selfbot/multiConsumer'
 import { createPerAccountStore } from '../../selfbot/perAccountStore'
 
 // What the per-account store keeps for each account: its own bump tasks
@@ -71,134 +71,141 @@ export function setupAutoBump(getWindow: () => BrowserWindow | null): () => void
 
   const currentId = (): string | null => store.getCurrentAccountId()
 
-  const bumper = new Bumper() as unknown as BumperInstance
-  let logs: AbLog[] = []
-  let saveTimer: NodeJS.Timeout | null = null
-
-  let link: AbLink = 'offline'
-  let tag: string | null = null
-  let error: string | null = null
-
-  // The account whose tasks are currently loaded in the Bumper. Saves always go
-  // to THIS account, never to whatever is "current" at write time.
-  let loadedFor: string | null = currentId()
-  bumper.loadTasks(store.getConfig(loadedFor).tasks)
-
   const send = (channel: string, payload: unknown): void => {
     const win = getWindow()
     if (win && !win.isDestroyed()) win.webContents.send(channel, payload)
   }
-  const flush = (): void => {
-    if (saveTimer) {
-      clearTimeout(saveTimer)
-      saveTimer = null
-    }
-    if (loadedFor) store.setConfig(loadedFor, { tasks: bumper.list() })
+
+  // One Bumper per account, kept alive even while offline so its tasks can be
+  // edited, and so every enabled account bumps on its own login at the same
+  // time (hub rework, Phase 3). Logs and save timers are per account too.
+  const bumpers = new Map<string, BumperInstance>()
+  const logsByAcct = new Map<string, AbLog[]>()
+  const logsFor = (id: string | null): AbLog[] => (id ? logsByAcct.get(id) ?? [] : [])
+  const saveTimers = new Map<string, NodeJS.Timeout>()
+
+  const saveSoonFor = (id: string): void => {
+    const prev = saveTimers.get(id)
+    if (prev) clearTimeout(prev)
+    saveTimers.set(
+      id,
+      setTimeout(() => {
+        saveTimers.delete(id)
+        const b = bumpers.get(id)
+        if (b) store.setConfig(id, { tasks: b.list() })
+      }, 300)
+    )
   }
-  const saveSoon = (): void => {
-    if (saveTimer) clearTimeout(saveTimer)
-    saveTimer = setTimeout(() => {
-      saveTimer = null
-      if (loadedFor) store.setConfig(loadedFor, { tasks: bumper.list() })
-    }, 300)
+  const flushFor = (id: string): void => {
+    const t = saveTimers.get(id)
+    if (t) {
+      clearTimeout(t)
+      saveTimers.delete(id)
+    }
+    const b = bumpers.get(id)
+    if (b) store.setConfig(id, { tasks: b.list() })
   }
 
-  bumper.on('log', (entry: AbLog) => {
-    logs = [...logs, entry].slice(-300)
-    flog.write(entry.level, entry.task ? `[${entry.task}] ${entry.text}` : entry.text)
-    send(AB.log, entry)
-  })
-  bumper.on('tasks', (tasks: AbTask[]) => {
-    send(AB.tasks, tasks)
-    saveSoon()
-  })
+  const sendIfSelected = (id: string, channel: string, payload: unknown): void => {
+    if (id === currentId()) send(channel, payload)
+  }
+
+  // Get (or lazily build) an account's Bumper: its tasks are loaded from the
+  // store and its listeners wired once, keyed by account.
+  const bumperFor = (id: string | null): BumperInstance | null => {
+    if (!id) return null
+    let b = bumpers.get(id)
+    if (!b) {
+      b = new Bumper() as unknown as BumperInstance
+      b.loadTasks(store.getConfig(id).tasks)
+      b.on('log', (entry: AbLog) => {
+        logsByAcct.set(id, [...logsFor(id), entry].slice(-300))
+        flog.write(entry.level, entry.task ? `[${entry.task}] ${entry.text}` : entry.text)
+        sendIfSelected(id, AB.log, entry)
+      })
+      b.on('tasks', (tasks: AbTask[]) => {
+        sendIfSelected(id, AB.tasks, tasks)
+        saveSoonFor(id)
+      })
+      bumpers.set(id, b)
+    }
+    return b
+  }
 
   const accounts = (): AbAccountRef[] =>
     listEntries().map((e) => ({ id: e.id, label: e.label, username: e.username }))
 
-  const state = (): AbState => ({
-    link,
-    tag,
-    error,
-    accountId: currentId(),
-    accounts: accounts(),
-    user: bumper.user,
-    connected: link === 'online',
-    tasks: bumper.list(),
-    logs
-  })
+  const state = (): AbState => {
+    const id = currentId()
+    const b = bumperFor(id)
+    const st = multi.statusFor(id)
+    return {
+      link: st.link as AbLink,
+      tag: st.tag,
+      error: st.error,
+      accountId: id,
+      accounts: accounts(),
+      user: b ? b.user : null,
+      connected: st.link === 'online',
+      tasks: b ? b.list() : [],
+      logs: logsFor(id)
+    }
+  }
 
   const push = (): void => send(AB.event, state())
 
-  // Swap the Bumper's task list to another account's. The consumer always
-  // drops the shared client BEFORE calling setAccountId (setAccount =
-  // disconnect, setAccountId, reconnect), so tick() is a no-op here: no bump can
-  // fire for the outgoing account's tasks on the incoming account. A bump that
-  // was already in flight fails on the dropped client and is discarded
-  // (bumper.bump checks the task is still in its map before updating it).
-  const switchTasks = (id: string | null): void => {
-    flush()
-    loadedFor = id
-    bumper.loadTasks(store.getConfig(id).tasks)
-    send(AB.tasks, bumper.list())
-  }
-
-  // Shared connection: acquire / release the active account's single selfbot
-  // login through the hub, and appear as an on/off script in the Selfbot panel.
-  // Enabled bumps run on their own as soon as the account is online
-  // (useClient -> resume spreads overdue tasks out, as before).
-  const consumer = makeConsumer({
+  // Shared connections: run the bumps on every enabled account at once through
+  // the hub, and appear as an on/off script in the Selfbot panel. Enabled bumps
+  // run on their own as soon as the account is online (useClient -> resume
+  // spreads overdue tasks out, as before).
+  const multi = makeMultiConsumer<Stored>({
     id: 'autobump',
     nameKey: 'mod.autobump.name',
-    getActivity: () => ({ count: bumper.list().reduce((n, t) => n + (t.count || 0), 0), labelKey: 'sbact.bumps' }),
-    driver: bumper,
-    getAccountId: () => currentId(),
-    setAccountId: (id) => {
-      store.setCurrentAccountId(id)
-      if (id !== loadedFor) switchTasks(id)
-    },
-    onStatus: (l, tg, err) => {
-      link = l
-      tag = tg
-      error = err
+    store,
+    // The Bumper instance is the client driver, reused across reconnects.
+    createDriver: (id) => bumperFor(id) as unknown as { useClient(c: unknown): void; dropClient(): void },
+    getActivity: (id) => ({ count: (bumperFor(id)?.list() ?? []).reduce((n, t) => n + (t.count || 0), 0), labelKey: 'sbact.bumps' }),
+    onStatus: (id, l, tg, err) => {
       if (l === 'online') flog.info(`compte connecté : ${tg ?? '?'}`)
       else if (l === 'error') flog.error(`erreur : ${err ?? '?'}`)
-      push()
-    },
-    // No driver-side on/off (each task has its own): just remember, per
-    // account, that the hub switched this script on or off.
-    onActiveChange: (on) => {
-      store.setEnabled(currentId(), on)
+      sendIfSelected(id, AB.event, state())
     }
   })
 
+  void multi.resumeSaved()
+
   ipcMain.handle(AB.getState, () => state())
   ipcMain.handle(AB.setAccount, (_e, id: string | null) => {
-    consumer.setAccount(id || null)
+    store.setCurrentAccountId(id || null)
+    push()
     return state()
   })
   ipcMain.handle(AB.connect, async () => {
-    await consumer.connect()
+    await multi.setEnabledFor(currentId(), true)
     return state()
   })
   ipcMain.handle(AB.disconnect, () => {
-    consumer.disconnect()
+    void multi.setEnabledFor(currentId(), false)
     return state()
   })
-  ipcMain.handle(AB.guilds, () => bumper.getGuilds())
-  ipcMain.handle(AB.channels, (_e, guildId: string) => bumper.getChannels(guildId))
-  ipcMain.handle(AB.commands, (_e, channelId: string) => bumper.getCommands(channelId))
-  ipcMain.handle(AB.saveTask, (_e, data: Partial<AbTask>) => bumper.saveTask(data))
-  ipcMain.handle(AB.removeTask, (_e, id: string) => bumper.removeTask(id))
-  ipcMain.handle(AB.startTask, (_e, id: string) => bumper.startTask(id))
-  ipcMain.handle(AB.stopTask, (_e, id: string) => bumper.stopTask(id))
-  ipcMain.handle(AB.bumpNow, (_e, id: string) => bumper.bumpNow(id))
+  ipcMain.handle(AB.guilds, () => bumperFor(currentId())?.getGuilds() ?? [])
+  ipcMain.handle(AB.channels, (_e, guildId: string) => bumperFor(currentId())?.getChannels(guildId) ?? [])
+  ipcMain.handle(AB.commands, (_e, channelId: string) => bumperFor(currentId())?.getCommands(channelId) ?? Promise.resolve([]))
+  ipcMain.handle(AB.saveTask, (_e, data: Partial<AbTask>) => bumperFor(currentId())?.saveTask(data))
+  ipcMain.handle(AB.removeTask, (_e, id: string) => bumperFor(currentId())?.removeTask(id))
+  ipcMain.handle(AB.startTask, (_e, id: string) => bumperFor(currentId())?.startTask(id))
+  ipcMain.handle(AB.stopTask, (_e, id: string) => bumperFor(currentId())?.stopTask(id))
+  ipcMain.handle(AB.bumpNow, (_e, id: string) => bumperFor(currentId())?.bumpNow(id))
 
-  flog.info('module Auto-Bump prêt (bumps par compte)')
+  flog.info('module Auto-Bump prêt (multi-comptes)')
 
   return () => {
-    consumer.dispose()
-    flush()
+    try {
+      multi.dispose()
+    } catch {
+      /* noop */
+    }
+    for (const id of bumpers.keys()) flushFor(id)
   }
 }
 

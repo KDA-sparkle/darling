@@ -2,7 +2,7 @@ import { BrowserWindow, ipcMain } from 'electron'
 import { UW, UW_DEFAULT_CONFIG, type UwAccountRef, type UwConfig, type UwCounts, type UwLink, type UwLog, type UwState } from '@shared/uwufarm'
 import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
-import { makeConsumer } from '../../selfbot/consumer'
+import { makeMultiConsumer } from '../../selfbot/multiConsumer'
 import { createPerAccountStore } from '../../selfbot/perAccountStore'
 import UwuFarmDriver from './uwufarm.js'
 
@@ -46,164 +46,149 @@ export function setupUwuFarm(getWindow: () => BrowserWindow | null): () => void 
   })
   const currentId = (): string | null => store.getCurrentAccountId()
 
-  // Farm counters, kept per account in memory (reset on restart / when off).
+  // Farm counters + live run state + logs, kept per account in memory, so each
+  // enabled account farms on its own login at once (hub rework, Phase 3).
   const counts = new Map<string, UwCounts>()
   const countsFor = (id: string | null): UwCounts => (id ? (counts.get(id) ?? ZERO_COUNTS()) : ZERO_COUNTS())
-
-  const driver = new (UwuFarmDriver as unknown as { new (): DriverLike })()
-  // Load the current account's config + on/off into the driver.
-  // Only called while the driver holds no client (startup, account switch),
-  // so it never starts a loop by itself.
-  const applyToDriver = (): void => {
-    const id = currentId()
-    driver.setConfig(store.getConfig(id))
-    driver.setEnabled(store.getEnabled(id))
-  }
-  applyToDriver()
-
-  let link: UwLink = 'offline'
-  let tag: string | null = null
-  let error: string | null = null
-  let paused = false
-  let startedAt: number | null = null
-  let logs: UwLog[] = []
+  const pausedByAcct = new Map<string, boolean>()
+  const pausedFor = (id: string | null): boolean => (id ? pausedByAcct.get(id) === true : false)
+  const startedByAcct = new Map<string, number | null>()
+  const startedFor = (id: string | null): number | null => (id ? startedByAcct.get(id) ?? null : null)
+  const logsByAcct = new Map<string, UwLog[]>()
+  const logsFor = (id: string | null): UwLog[] => (id ? logsByAcct.get(id) ?? [] : [])
 
   const accounts = (): UwAccountRef[] =>
     listEntries().map((e) => ({ id: e.id, label: e.label, username: e.username }))
 
-  const state = (): UwState => ({
-    link,
-    tag,
-    error,
-    accountId: currentId(),
-    accounts: accounts(),
-    enabled: store.getEnabled(currentId()),
-    paused,
-    config: store.getConfig(currentId()),
-    counts: countsFor(currentId()),
-    startedAt,
-    logs
-  })
+  const state = (): UwState => {
+    const id = currentId()
+    const st = multi.statusFor(id)
+    return {
+      link: st.link as UwLink,
+      tag: st.tag,
+      error: st.error,
+      accountId: id,
+      accounts: accounts(),
+      enabled: id ? multi.isActiveFor(id) : false,
+      paused: pausedFor(id),
+      config: store.getConfig(id),
+      counts: countsFor(id),
+      startedAt: startedFor(id),
+      logs: logsFor(id)
+    }
+  }
 
   const push = (): void => {
     getWindow()?.webContents.send(UW.event, state())
   }
+  const sendIfSelected = (id: string): void => {
+    if (id === currentId()) push()
+  }
 
-  driver.on('status', (s) => {
-    link = s.link
-    tag = s.tag
-    error = s.error
-    push()
-  })
-  driver.on('count', (k) => {
-    const id = currentId()
-    if (id) {
+  const createDriver = (id: string): DriverLike => {
+    const driver = new (UwuFarmDriver as unknown as { new (): DriverLike })()
+    driver.on('count', (k) => {
       const c = countsFor(id)
       counts.set(id, { ...c, [k]: c[k] + 1 })
-    }
-    push()
-  })
-  driver.on('paused', (p) => {
-    paused = p
-    push()
-  })
-  driver.on('startedAt', (at) => {
-    startedAt = at
-    push()
-  })
-  driver.on('log', (l) => {
-    logs = [l, ...logs].slice(0, MAX_LOGS)
-    if (l.level === 'error') flog.error(l.text)
-    else if (l.level === 'warn' || l.level === 'captcha') flog.warn(l.text)
-    else flog.info(l.text)
-    push()
-  })
+      sendIfSelected(id)
+      multi.refresh()
+    })
+    driver.on('paused', (p) => {
+      pausedByAcct.set(id, p)
+      sendIfSelected(id)
+    })
+    driver.on('startedAt', (at) => {
+      startedByAcct.set(id, at)
+      sendIfSelected(id)
+    })
+    driver.on('log', (l) => {
+      logsByAcct.set(id, [l, ...logsFor(id)].slice(0, MAX_LOGS))
+      if (l.level === 'error') flog.error(l.text)
+      else if (l.level === 'warn' || l.level === 'captcha') flog.warn(l.text)
+      else flog.info(l.text)
+      sendIfSelected(id)
+    })
+    return driver
+  }
 
-  const consumer = makeConsumer({
+  const multi = makeMultiConsumer<UwConfig>({
     id: 'uwufarm',
     nameKey: 'mod.uwufarm.name',
-    driver,
-    getAccountId: () => currentId(),
-    setAccountId: (id) => {
-      store.setCurrentAccountId(id)
-      paused = false
-      startedAt = null
-      // Load the newly selected account's own settings into the driver.
-      applyToDriver()
+    store,
+    createDriver,
+    // Connecting an account starts its farm: load its config and arm the loop.
+    onAttach: (id, driver) => {
+      ;(driver as DriverLike).setConfig(store.getConfig(id))
+      ;(driver as DriverLike).setEnabled(true)
     },
-    onStatus: (l, tg, err) => {
-      link = l
-      tag = tg
-      error = err
+    onActiveChange: (id, _driver, on) => {
+      if (!on) {
+        pausedByAcct.delete(id)
+        startedByAcct.delete(id)
+        counts.delete(id)
+      }
+    },
+    onStatus: (id, l, tg, err) => {
       if (l === 'online') flog.info(`compte connecté : ${tg ?? '?'}`)
       else if (l === 'error') flog.error(`erreur : ${err ?? '?'}`)
-      push()
+      sendIfSelected(id)
     },
-    onActiveChange: (on) => {
-      store.setEnabled(currentId(), on)
-      if (!on) {
-        paused = false
-        startedAt = null
-        const id = currentId()
-        if (id) counts.delete(id)
-      }
-      driver.setEnabled(on)
-      push()
+    getActivity: (id) => {
+      const c = countsFor(id)
+      return { count: c.hunt + c.battle + c.daily + c.sell, labelKey: 'sbact.farmed' }
     }
   })
+
+  void multi.resumeSaved()
 
   // ---- IPC ------------------------------------------------------------------
   ipcMain.handle(UW.getState, (): UwState => state())
   ipcMain.handle(UW.setAccount, (_e, id: string | null): UwState => {
-    consumer.setAccount(id || null)
-    return state()
-  })
-  ipcMain.handle(UW.connect, async (): Promise<UwState> => {
-    await consumer.connect()
-    driver.setEnabled(store.getEnabled(currentId()))
-    return state()
-  })
-  ipcMain.handle(UW.disconnect, (): UwState => {
-    consumer.disconnect()
-    return state()
-  })
-  ipcMain.handle(UW.setEnabled, (_e, on: boolean): UwState => {
-    store.setEnabled(currentId(), !!on)
-    if (!on) {
-      paused = false
-      startedAt = null
-      const id = currentId()
-      if (id) counts.delete(id)
-    }
-    driver.setEnabled(!!on)
+    store.setCurrentAccountId(id || null)
     push()
     return state()
   })
+  ipcMain.handle(UW.connect, async (): Promise<UwState> => {
+    await multi.setEnabledFor(currentId(), true)
+    return state()
+  })
+  ipcMain.handle(UW.disconnect, (): UwState => {
+    void multi.setEnabledFor(currentId(), false)
+    return state()
+  })
+  ipcMain.handle(UW.setEnabled, async (_e, on: boolean): Promise<UwState> => {
+    await multi.setEnabledFor(currentId(), !!on)
+    return state()
+  })
   ipcMain.handle(UW.setConfig, (_e, patch: Partial<UwConfig>): UwState => {
-    driver.setConfig(store.patchConfig(currentId(), patch || {}))
-    // Restart loops if running so new timings/toggles take effect.
-    if (store.getEnabled(currentId()) && link === 'online') {
-      driver.setEnabled(false)
-      driver.setEnabled(true)
+    const id = currentId()
+    const next = store.patchConfig(id, patch || {})
+    const d = multi.driverFor(id) as DriverLike | null
+    if (d) {
+      d.setConfig(next)
+      // Restart loops so new timings/toggles take effect.
+      d.setEnabled(false)
+      d.setEnabled(true)
     }
     push()
     return state()
   })
   ipcMain.handle(UW.resume, (): UwState => {
-    driver.resume()
+    ;(multi.driverFor(currentId()) as DriverLike | null)?.resume()
     return state()
   })
   ipcMain.handle(UW.clearLog, (): UwState => {
-    logs = []
+    const id = currentId()
+    if (id) logsByAcct.set(id, [])
     push()
     return state()
   })
 
-  flog.info('module UwU Farm prêt (config par compte)')
+  flog.info('module UwU Farm prêt (multi-comptes)')
 
   return () => {
     try {
-      consumer.dispose()
+      multi.dispose()
     } catch {
       /* noop */
     }

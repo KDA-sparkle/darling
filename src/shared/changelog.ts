@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.28.0',
+    date: '2026-12-14',
+    items: [
+      { kind: 'feat', fr: 'Multi-comptes (suite) : Présence (Rich Presence), Statut programmé, Voice Manager, UwU Farm et Auto-Bump tournent maintenant sur plusieurs comptes en même temps, chacun avec ses réglages, ses compteurs, son activité vocale et ses tâches, et reprennent tout seuls au démarrage.', en: 'Multi-account (continued): Rich Presence, Timed Status, Voice Manager, UwU Farm and Auto-Bump now run on several accounts at once, each with its own settings, counters, voice activity and tasks, and auto-resume on startup.' }
+    ]
+  },
+  {
     version: '1.27.0',
     date: '2026-12-14',
     items: [

@@ -12,7 +12,7 @@ import {
 } from '@shared/richpresence'
 import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
-import { makeConsumer } from '../../selfbot/consumer'
+import { makeMultiConsumer } from '../../selfbot/multiConsumer'
 import { createPerAccountStore } from '../../selfbot/perAccountStore'
 import { dynValues } from '../../dynvalues/engine'
 import PresenceDriver from './presence.js'
@@ -91,107 +91,94 @@ export function setupRichPresence(getWindow: () => BrowserWindow | null): () => 
     return out
   }
   const signature = (c: PrConfig): string => JSON.stringify(TEXT_FIELDS.map((f) => c[f]))
-  let lastSig = ''
+  // Last applied dynamic-text signature, per account.
+  const lastSigByAcct = new Map<string, string>()
 
-  const driver = new (PresenceDriver as unknown as { new (): DriverLike })()
-  // Seed the driver with the saved config so the hub can apply the presence the
-  // moment the shared client is acquired (useClient applies this.config).
-  const applyToDriver = (): void => {
-    const r = resolved(cfgFor(currentId()))
-    lastSig = signature(r)
-    driver.setConfig(r)
-  }
-  applyToDriver()
-
-  // Dynamic values: re-apply only when a {key} in the presence changed its text.
-  const dynTimer = setInterval(() => {
-    if (!driver.isOnline()) return
-    const c = cfgFor(currentId())
-    if (!TEXT_FIELDS.some((f) => dynValues.hasTokens(c[f]))) return
-    const r = resolved(c)
-    const sig = signature(r)
-    if (sig === lastSig) return
-    lastSig = sig
-    driver.setConfig(r)
-    void driver.apply(r, true)
-  }, DYN_REFRESH_MS)
-
-  let link: PrLink = 'offline'
-  let tag: string | null = null
-  let error: string | null = null
-  let logs: PrLog[] = []
+  // Logs kept per account (hub rework, Phase 3): every enabled account runs its
+  // own presence on its own login at the same time.
+  const logsByAcct = new Map<string, PrLog[]>()
+  const logsFor = (id: string | null): PrLog[] => (id ? logsByAcct.get(id) ?? [] : [])
 
   const accounts = (): PrAccountRef[] =>
     listEntries().map((e) => ({ id: e.id, label: e.label, username: e.username }))
 
-  const state = (): PrState => ({
-    encryptionOk: true,
-    link,
-    tag,
-    error,
-    config: cfgFor(currentId()),
-    accounts: accounts(),
-    logs
-  })
+  const state = (): PrState => {
+    const id = currentId()
+    const st = multi.statusFor(id)
+    return {
+      encryptionOk: true,
+      link: st.link as PrLink,
+      tag: st.tag,
+      error: st.error,
+      config: cfgFor(id),
+      accounts: accounts(),
+      logs: logsFor(id)
+    }
+  }
 
   const push = (): void => {
     getWindow()?.webContents.send(PR.event, state())
   }
+  const sendIfSelected = (id: string): void => {
+    if (id === currentId()) push()
+  }
 
-  driver.on('status', (s) => {
-    link = s.link
-    tag = s.tag
-    error = s.error
-    // Mirror the connection lifecycle to the file log so it can be diagnosed
-    // after the fact (the in-app console is cleared when the window closes).
-    if (s.link === 'online') flog.info(`présence en ligne : ${s.tag ?? '?'}`)
-    else if (s.link === 'error') flog.error(`présence en erreur : ${s.error ?? '?'}`)
-    else if (s.link === 'connecting') flog.info('connexion de la présence en cours')
-    else if (s.link === 'offline') flog.info('présence hors ligne')
-    push()
-  })
-  driver.on('log', (l) => {
-    logs = [{ level: l.level, text: l.text, at: l.at }, ...logs].slice(0, MAX_LOGS)
-    if (l.level === 'error') flog.error(l.text)
-    else if (l.level === 'warn') flog.warn(l.text)
-    else flog.info(l.text)
-    push()
-  })
+  const createDriver = (id: string): DriverLike => {
+    const driver = new (PresenceDriver as unknown as { new (): DriverLike })()
+    driver.on('log', (l) => {
+      logsByAcct.set(id, [{ level: l.level, text: l.text, at: l.at }, ...logsFor(id)].slice(0, MAX_LOGS))
+      if (l.level === 'error') flog.error(l.text)
+      else if (l.level === 'warn') flog.warn(l.text)
+      else flog.info(l.text)
+      sendIfSelected(id)
+    })
+    return driver
+  }
 
-  // Shared connection: acquire / release the account's single selfbot login
+  // Shared connections: run the presence on every enabled account at once
   // through the hub, and appear as an on/off script in the Selfbot panel.
-  const consumer = makeConsumer({
+  const multi = makeMultiConsumer<PrConfig>({
     id: 'richpresence',
     nameKey: 'mod.richpresence.name',
-    driver,
-    getAccountId: () => currentId(),
-    setAccountId: (id) => {
-      store.setCurrentAccountId(id)
-      // Load the newly selected account's own presence into the driver.
-      applyToDriver()
+    store,
+    createDriver,
+    // Seed the account's presence so the hub applies it the moment the shared
+    // client is acquired (useClient applies this.config).
+    onAttach: (id, driver) => {
+      const r = resolved(cfgFor(id))
+      lastSigByAcct.set(id, signature(r))
+      ;(driver as DriverLike).setConfig(r)
     },
-    onStatus: (l, tg, err) => {
-      link = l
-      tag = tg
-      error = err
+    onDispose: (id) => lastSigByAcct.delete(id),
+    onStatus: (id, l, tg, err) => {
       if (l === 'online') flog.info(`présence en ligne : ${tg ?? '?'}`)
       else if (l === 'error') flog.error(`présence en erreur : ${err ?? '?'}`)
       else if (l === 'connecting') flog.info('connexion de la présence en cours')
       else if (l === 'offline') flog.info('présence hors ligne')
-      push()
-    },
-    onActiveChange: (on) => {
-      store.setEnabled(currentId(), on)
-      applyToDriver()
-      push()
+      sendIfSelected(id)
     }
   })
 
-  // ---- auto-start on launch when enabled ------------------------------------
-  if (currentId() && store.getEnabled(currentId())) {
-    flog.info('auto-démarrage de la présence au lancement')
-    void consumer.connect()
-  }
+  // Dynamic values: for each connected account, re-apply only when a {key} in
+  // its presence changed its text.
+  const dynTimer = setInterval(() => {
+    for (const id of store.accountIds()) {
+      if (!multi.isActiveFor(id)) continue
+      const d = multi.driverFor(id) as DriverLike | null
+      if (!d || !d.isOnline()) continue
+      const c = cfgFor(id)
+      if (!TEXT_FIELDS.some((f) => dynValues.hasTokens(c[f]))) continue
+      const r = resolved(c)
+      const sig = signature(r)
+      if (sig === lastSigByAcct.get(id)) continue
+      lastSigByAcct.set(id, sig)
+      d.setConfig(r)
+      void d.apply(r, true)
+    }
+  }, DYN_REFRESH_MS)
+
+  // ---- auto-start on launch for every enabled account -----------------------
+  void multi.resumeSaved()
 
   // ---- IPC ------------------------------------------------------------------
   ipcMain.handle(PR.getState, (): PrState => state())
@@ -202,57 +189,49 @@ export function setupRichPresence(getWindow: () => BrowserWindow | null): () => 
     const { accountId: _acc, enabled: _on, ...fields } = p
     const accountChanged = 'accountId' in p && (p.accountId || null) !== currentId()
     if (accountChanged) {
-      // Move the presence onto the newly chosen account (loads its own config).
-      consumer.setAccount(p.accountId || null)
+      // View-only switch: the other accounts keep running.
+      store.setCurrentAccountId(p.accountId || null)
     }
     const id = currentId()
-    const wasEnabled = store.getEnabled(id)
     if (Object.keys(fields).length) store.patchConfig(id, fields)
-    if ('enabled' in p) store.setEnabled(id, !!p.enabled)
-    applyToDriver()
-    // The "activé" toggle is a real on/off switch, not just an auto-start flag.
-    if ('enabled' in p && !!p.enabled !== wasEnabled) {
-      if (p.enabled) {
-        flog.info('présence activée via l’interrupteur, démarrage')
-        if (!driver.isOnline()) await consumer.connect()
-      } else {
-        consumer.disconnect()
-        flog.info('présence désactivée via l’interrupteur')
-      }
-    } else if (!accountChanged && driver.isOnline()) {
+    // The "activé" toggle is a real on/off switch: start or stop this account.
+    if ('enabled' in p) {
+      await multi.setEnabledFor(id, !!p.enabled)
+    } else if (!accountChanged) {
       // Live-apply field edits (name, type, url…) without reconnecting.
-      const r = resolved(cfgFor(id))
-      lastSig = signature(r)
-      await driver.apply(r)
+      const d = multi.driverFor(id) as DriverLike | null
+      if (d && d.isOnline()) {
+        const r = resolved(cfgFor(id))
+        lastSigByAcct.set(id ?? '', signature(r))
+        d.setConfig(r)
+        await d.apply(r)
+      }
     }
     return state()
   })
 
   ipcMain.handle(PR.start, async (): Promise<PrState> => {
-    await consumer.connect()
+    await multi.setEnabledFor(currentId(), true)
     return state()
   })
 
   ipcMain.handle(PR.stop, (): PrState => {
-    consumer.disconnect()
+    void multi.setEnabledFor(currentId(), false)
     return state()
   })
 
   ipcMain.handle(PR.clearLogs, (): PrState => {
-    logs = []
+    const id = currentId()
+    if (id) logsByAcct.set(id, [])
     return state()
   })
 
-  flog.info(
-    `module Présence prêt (config par compte), ${store.getEnabled(currentId()) ? 'activé' : 'désactivé'}${
-      currentId() ? '' : ' (aucun compte)'
-    }`
-  )
+  flog.info('module Présence prêt (multi-comptes)')
 
   return () => {
     clearInterval(dynTimer)
     try {
-      consumer.dispose()
+      multi.dispose()
     } catch {
       /* noop */
     }
