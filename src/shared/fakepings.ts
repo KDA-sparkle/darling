@@ -5,9 +5,11 @@
 // Drives a Discord *user* token through discord.js-selfbot-v13 (ToS, ban risk)
 // → needsToken:true. Treated as the user's OWN account.
 
+import type { MsgRef } from './msgLink'
+
 export type FpLink = 'offline' | 'connecting' | 'online' | 'error'
 
-export interface FpLog {
+export interface FpLog extends MsgRef {
   text: string
   at: number
   level: string

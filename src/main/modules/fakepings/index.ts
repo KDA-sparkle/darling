@@ -18,6 +18,9 @@ interface LogEvent {
   level: string
   text: string
   at: number
+  guildId?: string | null
+  channelId?: string | null
+  messageId?: string | null
 }
 interface DriverLike {
   useClient(client: unknown): void
@@ -58,7 +61,10 @@ export function setupFakePings(getWindow: () => BrowserWindow | null): () => voi
   const createDriver = (id: string): DriverLike => {
     const driver = new (FakePingsDriver as unknown as { new (): DriverLike })()
     driver.on('log', (l) => {
-      logsByAcct.set(id, [{ level: l.level, text: l.text, at: l.at }, ...logsFor(id)].slice(0, MAX_LOGS))
+      logsByAcct.set(
+        id,
+        [{ level: l.level, text: l.text, at: l.at, guildId: l.guildId, channelId: l.channelId, messageId: l.messageId }, ...logsFor(id)].slice(0, MAX_LOGS)
+      )
       if (l.level === 'error') flog.error(l.text)
       else if (l.level === 'warn') flog.warn(l.text)
       else flog.info(l.text)

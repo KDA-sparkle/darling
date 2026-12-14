@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.33.0',
+    date: '2026-12-14',
+    items: [
+      { kind: 'feat', fr: 'Liens de message cliquables ajoutés à Auto Responder (saute au message qui a déclenché la réponse) et Fake Pings (ouvre le salon marqué). Un clic ouvre le message dans Discord.', en: 'Clickable message links added to Auto Responder (jump to the message that triggered the reply) and Fake Pings (open the channel you marked). One click opens the message in Discord.' }
+    ]
+  },
+  {
     version: '1.32.0',
     date: '2026-12-14',
     items: [

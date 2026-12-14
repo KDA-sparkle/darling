@@ -37,6 +37,9 @@ interface FiredEvent {
   author: string
   guild: string
   at: number
+  guildId?: string | null
+  channelId?: string | null
+  messageId?: string | null
 }
 interface DriverLike {
   useClient(client: unknown): void
@@ -175,7 +178,13 @@ export function setupAutoResponder(getWindow: () => BrowserWindow | null): () =>
       st.totalResponses += 1
       st.lastRule = f.rule
       st.lastAt = f.at
-      logsByAcct.set(id, [{ rule: f.rule, author: f.author, guild: f.guild, at: f.at }, ...logsFor(id)].slice(0, MAX_LOGS))
+      logsByAcct.set(
+        id,
+        [
+          { rule: f.rule, author: f.author, guild: f.guild, at: f.at, guildId: f.guildId, channelId: f.channelId, messageId: f.messageId },
+          ...logsFor(id)
+        ].slice(0, MAX_LOGS)
+      )
       saveStats()
       commitFor(id)
       sendIfSelected(id)

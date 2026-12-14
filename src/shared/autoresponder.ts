@@ -7,6 +7,8 @@
 // Drives a Discord *user* token through discord.js-selfbot-v13 (ToS, ban risk)
 // → needsToken:true. Treated as the user's OWN account.
 
+import type { MsgRef } from './msgLink'
+
 export type ArpLink = 'offline' | 'connecting' | 'online' | 'error'
 
 export type ArpMatchType = 'contains' | 'exact' | 'startswith' | 'endswith' | 'regex' | 'all_of' | 'any_of'
@@ -76,7 +78,7 @@ export interface ArpStats {
   lastAt: number
 }
 
-export interface ArpLog {
+export interface ArpLog extends MsgRef {
   rule: string
   author: string
   guild: string

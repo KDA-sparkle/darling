@@ -13,8 +13,15 @@ class FakePingsDriver extends EventEmitter {
     this.client = null
   }
 
-  log(level, text) {
-    this.emit('log', { level, text, at: Date.now() })
+  log(level, text, ref) {
+    this.emit('log', {
+      level,
+      text,
+      at: Date.now(),
+      guildId: ref && ref.guildId != null ? ref.guildId : null,
+      channelId: ref && ref.channelId != null ? ref.channelId : null,
+      messageId: ref && ref.messageId != null ? ref.messageId : null
+    })
   }
 
   isOnline() {
@@ -40,7 +47,11 @@ class FakePingsDriver extends EventEmitter {
       await this.client.api.channels[ch.id].messages[messageId].ack.post({
         data: { manual: true, mention_count: n }
       })
-      this.log('ok', `${n} fausse(s) mention(s) envoyée(s) sur ${ch.name || ch.id}`)
+      this.log('ok', `${n} fausse(s) mention(s) envoyée(s) sur ${ch.name || ch.id}`, {
+        guildId: ch.guild ? String(ch.guild.id) : null,
+        channelId: String(ch.id),
+        messageId: String(messageId)
+      })
       return { ok: true }
     } catch (err) {
       const msg = err && err.message ? err.message : String(err)

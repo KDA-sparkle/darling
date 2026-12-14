@@ -291,7 +291,11 @@ class AutoResponderDriver extends EventEmitter {
           rule: rule.name || rule.id,
           author: message.author.username || String(message.author.id),
           guild: message.guild ? message.guild.name : 'DM',
-          at: now
+          at: now,
+          // Ids of the triggering message, so the page can link straight to it.
+          guildId: message.guild ? String(message.guild.id) : null,
+          channelId: String(message.channel.id),
+          messageId: String(message.id)
         })
         this.emit('tick')
         break

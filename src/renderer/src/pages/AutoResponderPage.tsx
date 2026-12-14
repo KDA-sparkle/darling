@@ -4,6 +4,7 @@ import { MessageSquare, Power, Plus, Pencil, Trash2, Check, X } from 'lucide-rea
 import { useApp } from '../lib/store'
 import { cx } from '../lib/format'
 import { Card, SectionTitle, Toggle, Field, ConsoleBox, EmptyState } from '../components/ui'
+import { MsgLink } from '../components/MsgLink'
 import {
   ARP_DEFAULT_CONFIG,
   newArpRule,
@@ -372,9 +373,14 @@ export function AutoResponderPage(): ReactNode {
               <span className="text-faint">{t('arr.logEmpty')}</span>
             ) : (
               state.logs.map((l, i) => (
-                <div key={i}>
-                  <span className="text-faint">{new Date(l.at).toLocaleTimeString()} </span>
-                  <b className="text-ink">{l.rule}</b> · {l.author} · {l.guild}
+                <div key={i} className="flex items-center gap-1.5">
+                  <span className="min-w-0 flex-1 truncate">
+                    <span className="text-faint">{new Date(l.at).toLocaleTimeString()} </span>
+                    <b className="text-ink">{l.rule}</b> · {l.author} · {l.guild}
+                  </span>
+                  {l.messageId ? (
+                    <MsgLink guildId={l.guildId} channelId={l.channelId} messageId={l.messageId} className="shrink-0 text-[11px]" />
+                  ) : null}
                 </div>
               ))
             )}

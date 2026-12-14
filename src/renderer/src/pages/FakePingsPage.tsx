@@ -4,6 +4,7 @@ import { Bell, Power, Send, Trash2, AlertTriangle } from 'lucide-react'
 import { useApp } from '../lib/store'
 import { cx } from '../lib/format'
 import { Card, SectionTitle, Field, ConsoleBox, EmptyState } from '../components/ui'
+import { MsgLink } from '../components/MsgLink'
 import type { FpState } from '@shared/fakepings'
 
 const EMPTY: FpState = {
@@ -135,9 +136,17 @@ export function FakePingsPage(): ReactNode {
               <span className="text-faint">{t('fp.logEmpty')}</span>
             ) : (
               state.logs.map((l, i) => (
-                <div key={i} className={cx(l.level === 'error' && 'text-rose-400', l.level === 'warn' && 'text-amber-400', l.level === 'love' && 'text-accent')}>
-                  <span className="text-faint">{new Date(l.at).toLocaleTimeString()} </span>
-                  {l.text}
+                <div
+                  key={i}
+                  className={cx('flex items-center gap-1.5', l.level === 'error' && 'text-rose-400', l.level === 'warn' && 'text-amber-400', l.level === 'love' && 'text-accent')}
+                >
+                  <span className="min-w-0 flex-1 truncate">
+                    <span className="text-faint">{new Date(l.at).toLocaleTimeString()} </span>
+                    {l.text}
+                  </span>
+                  {l.messageId ? (
+                    <MsgLink guildId={l.guildId} channelId={l.channelId} messageId={l.messageId} className="shrink-0 text-[11px]" />
+                  ) : null}
                 </div>
               ))
             )}
