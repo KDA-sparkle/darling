@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.39.0',
+    date: '2026-12-14',
+    items: [
+      { kind: 'feat', fr: 'Gestion : activation bot par bot. Chaque bot a maintenant son propre interrupteur Gestion (au lieu d\'un seul global), réglable depuis le Bot Hub (toggle sur chaque carte) comme depuis la page Gestion (pastilles). Depuis le Bot Hub, un bouton « Gestion » sur chaque bot ouvre directement sa page de réglages, déjà calée sur ce bot.', en: 'Server Manager: per-bot enable. Each bot now has its own Server Manager switch (instead of one global one), toggled from the Bot Hub (a toggle on each bot card) or the Server Manager page (the bot pills). From the Bot Hub, a "Server Manager" button on each bot opens its settings page already focused on that bot.' }
+    ]
+  },
+  {
     version: '1.38.0',
     date: '2026-12-14',
     items: [

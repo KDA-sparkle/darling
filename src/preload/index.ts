@@ -361,6 +361,7 @@ const servermod: ServerModApi = {
   addBot: (label, token) => ipcRenderer.invoke(SVM.addBot, label, token),
   removeBot: (botId) => ipcRenderer.invoke(SVM.removeBot, botId),
   setGuildConfig: (botId, guildId, patch) => ipcRenderer.invoke(SVM.setGuildConfig, botId, guildId, patch),
+  setBotEnabled: (botId, enabled) => ipcRenderer.invoke(SVM.setBotEnabled, botId, enabled),
   listRoles: (botId, guildId) => ipcRenderer.invoke(SVM.listRoles, botId, guildId),
   listChannels: (botId, guildId) => ipcRenderer.invoke(SVM.listChannels, botId, guildId),
   getSanctions: (botId, guildId, userId) => ipcRenderer.invoke(SVM.getSanctions, botId, guildId, userId),

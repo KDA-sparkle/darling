@@ -8,6 +8,7 @@ import {
   Plus,
   Search,
   Server,
+  ShieldCheck,
   Trash2,
   X
 } from 'lucide-react'
@@ -17,6 +18,7 @@ import { Card, SectionTitle, Row, Toggle, EmptyState, Field } from '../component
 import { ModuleIcon } from '../components/ModuleIcon'
 import type { ModuleId } from '@shared/modules'
 import type { BhLink, BhState } from '@shared/bots'
+import type { SvmState } from '@shared/servermod'
 
 const EMPTY: BhState = {
   encryptionOk: true,
@@ -94,12 +96,21 @@ function AddBot({ onAdded }: { onAdded: () => void }): ReactNode {
 export function BotHubPage(): ReactNode {
   const { t, navigate } = useApp()
   const [state, setState] = useState<BhState>(EMPTY)
+  const [svm, setSvm] = useState<SvmState | null>(null)
   const [query, setQuery] = useState('')
 
   useEffect(() => {
     void window.bothub.getState().then(setState)
     return window.bothub.onEvent(setState)
   }, [])
+  useEffect(() => {
+    void window.servermod.getState().then(setSvm)
+    return window.servermod.onEvent(setSvm)
+  }, [])
+
+  const svmBot = (id: string): { enabled: boolean } | undefined => svm?.bots.find((b) => b.id === id)
+  const openGestion = (id: string): void => void window.servermod.setBot(id).then(() => navigate('servermod' as ModuleId))
+  const toggleGestion = (id: string, on: boolean): void => void window.servermod.setBotEnabled(id, on).then(setSvm)
 
   const setEnabled = (id: string, on: boolean): void => {
     void window.bothub.setEnabled(id, on).then(setState)
@@ -191,6 +202,14 @@ export function BotHubPage(): ReactNode {
                     <span className={cx('rounded-full px-2.5 py-0.5 text-[10.5px] font-medium ring-1', LINK_STYLE[link])}>
                       {t(`bh.link.${link}`)}
                     </span>
+                    {svmBot(b.id) && (
+                      <span className="flex items-center gap-1.5 rounded-lg border border-line/10 px-2 py-1" title={t('bh.gestion.hint')}>
+                        <button className="flex items-center gap-1 text-[11.5px] font-medium text-ink/80 transition hover:text-accent" onClick={() => openGestion(b.id)}>
+                          <ShieldCheck className="size-3.5" /> {t('bh.gestion')}
+                        </button>
+                        <Toggle on={svmBot(b.id)?.enabled ?? false} onChange={(v) => toggleGestion(b.id, v)} />
+                      </span>
+                    )}
                     {lv?.previewing ? (
                       <button className="btn-quiet !py-1.5 text-[12px]" onClick={() => unpreview(b.id)} title={t('bh.preview.stop')}>
                         <PlugZap className="size-4" /> {t('bh.preview.stop')}

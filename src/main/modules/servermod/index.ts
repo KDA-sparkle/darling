@@ -76,6 +76,8 @@ interface PersistBot {
   guilds: Record<string, SvmGuildConfig>
   // guildId -> userId -> sanctions
   sanctions: Record<string, Record<string, SvmSanction[]>>
+  /** Per-bot Gestion switch; absent means enabled (back-compat). */
+  enabled?: boolean
   control?: BotControl
   blacklist?: BlacklistEntry[]
   // guildId -> keyword -> response
@@ -198,17 +200,22 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
     }
   }
 
+  // A bot runs only when the subsystem is on AND this bot is individually enabled.
+  const botEnabled = (botId: string): boolean => store.bots[botId]?.enabled !== false
+
   // ---- public state ---------------------------------------------------------
   const publicBot = (b: { id: string; label: string; botName: string | null; botAvatar: string | null }): SvmBot => {
     const ls = linkByBot.get(b.id)
+    const on = botEnabled(b.id)
     return {
       id: b.id,
       label: b.label,
       botName: b.botName,
       botAvatar: b.botAvatar,
-      link: store.running ? ls?.link ?? 'connecting' : 'offline',
+      link: store.running && on ? ls?.link ?? 'connecting' : 'offline',
       detail: ls?.detail ?? null,
-      guildCount: guildsByBot.get(b.id)?.length ?? 0
+      guildCount: guildsByBot.get(b.id)?.length ?? 0,
+      enabled: on
     }
   }
 
@@ -2374,6 +2381,7 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
 
   const startAll = (): void => {
     for (const b of listBots()) {
+      if (!botEnabled(b.id)) continue
       acquire(b.id)
       for (const rem of store.bots[b.id]?.reminders ?? []) scheduleReminder(b.id, rem)
     }
@@ -2463,6 +2471,29 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
     return state()
   })
 
+  ipcMain.handle(SVM.setBotEnabled, (_e, botId: string, enabled: boolean) => {
+    const id = String(botId)
+    if (!listBots().some((b) => b.id === id)) return state()
+    botOf(id).enabled = !!enabled
+    persist()
+    // Enabling a bot starts the subsystem if it was off; apply the change live.
+    if (enabled) {
+      if (!store.running) {
+        store.running = true
+        persist()
+      }
+      acquire(id)
+      for (const rem of store.bots[id]?.reminders ?? []) scheduleReminder(id, rem)
+    } else if (connected.has(id)) {
+      botHub.release(id, 'servermod')
+      connected.delete(id)
+      linkByBot.delete(id)
+    }
+    log(enabled ? 'ok' : 'info', `Gestion ${enabled ? 'activée' : 'désactivée'} pour ce bot`)
+    emit()
+    return state()
+  })
+
   ipcMain.handle(SVM.listRoles, async (_e, botId: string, guildId: string): Promise<SvmOption[]> => {
     await ensureGuildMeta(String(botId), String(guildId))
     const roles = rolesByGuild.get(`${botId}:${guildId}`)
@@ -2507,6 +2538,7 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
     ipcMain.removeHandler(SVM.addBot)
     ipcMain.removeHandler(SVM.removeBot)
     ipcMain.removeHandler(SVM.setGuildConfig)
+    ipcMain.removeHandler(SVM.setBotEnabled)
     ipcMain.removeHandler(SVM.listRoles)
     ipcMain.removeHandler(SVM.listChannels)
     ipcMain.removeHandler(SVM.getSanctions)

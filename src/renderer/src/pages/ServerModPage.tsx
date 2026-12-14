@@ -48,13 +48,14 @@ function BotsCard({ s, refresh }: { s: SvmState; refresh: () => void }): ReactNo
             return (
               <div
                 key={b.id}
-                className={cx('flex items-center gap-2 rounded-lg border px-2.5 py-1.5', shown ? 'border-accent/60 bg-accent/10' : 'border-line/10')}
+                className={cx('flex items-center gap-2 rounded-lg border px-2.5 py-1.5', shown ? 'border-accent/60 bg-accent/10' : 'border-line/10', !b.enabled && 'opacity-60')}
               >
                 <button onClick={() => window.servermod.setBot(b.id).then(refresh)} className="flex items-center gap-1.5 text-[12px] font-medium text-ink">
                   <span className={cx('size-2 rounded-full', b.link === 'live' ? 'bg-ok' : b.link === 'connecting' ? 'bg-amber-400' : b.link === 'error' ? 'bg-rose-500' : 'bg-line/30')} />
                   {b.botName || b.label}
                   <span className="text-faint">· {b.guildCount}</span>
                 </button>
+                <Toggle on={b.enabled} onChange={(v) => window.servermod.setBotEnabled(b.id, v).then(refresh)} />
                 <button onClick={() => window.servermod.removeBot(b.id).then(refresh)} className="text-faint transition hover:text-rose-400" title={t('svm.bots.remove')}>
                   <Trash2 className="size-3.5" />
                 </button>

@@ -20,6 +20,8 @@ export interface SvmBot {
   link: BhLink
   detail: string | null
   guildCount: number
+  /** Whether Gestion runs this particular bot (per-bot switch). */
+  enabled: boolean
 }
 
 /** A guild the current bot is in. */
@@ -262,6 +264,7 @@ export const SVM = {
   addBot: 'svm:addBot',
   removeBot: 'svm:removeBot',
   setGuildConfig: 'svm:setGuildConfig',
+  setBotEnabled: 'svm:setBotEnabled',
   listRoles: 'svm:listRoles',
   listChannels: 'svm:listChannels',
   getSanctions: 'svm:getSanctions',
@@ -277,6 +280,7 @@ export interface ServerModApi {
   addBot(label: string, token: string): Promise<SvmResult>
   removeBot(botId: string): Promise<SvmState>
   setGuildConfig(botId: string, guildId: string, patch: Partial<SvmGuildConfig>): Promise<SvmState>
+  setBotEnabled(botId: string, enabled: boolean): Promise<SvmState>
   listRoles(botId: string, guildId: string): Promise<SvmOption[]>
   listChannels(botId: string, guildId: string): Promise<SvmOption[]>
   getSanctions(botId: string, guildId: string, userId: string): Promise<SvmSanction[]>
