@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.35.0',
+    date: '2026-12-14',
+    items: [
+      { kind: 'feat', fr: 'Gestion (bot) vague 2 — Automodération + réglages, par serveur. Protections : antispam, antilink (invite/all), antimassmention, mots interdits, avec moteur strikes → punition graduée (mute/kick/ban). Nouvelles commandes de réglage en jeu : settings, prefix, say, timeout, clear limit, set muterole, muterole, antispam/antilink/antimassmention/antibadword, badword add/del/list, clear badwords, strike, punish, add/del punish, punish setup. Extras : banlist, unbanall, lockall/unlockall, slowmode, temprole/untemprole, clear all sanctions. Les protections s\'activent et se règlent aussi depuis la page, serveur par serveur.', en: 'Server Manager (bot) wave 2 — Automod + settings, per server. Protections: anti-spam, anti-link (invite/all), anti-mass-mention, banned words, with a strikes → escalating punishment engine (mute/kick/ban). New in-chat setting commands: settings, prefix, say, timeout, clear limit, set muterole, muterole, antispam/antilink/antimassmention/antibadword, badword add/del/list, clear badwords, strike, punish, add/del punish, punish setup. Extras: banlist, unbanall, lockall/unlockall, slowmode, temprole/untemprole, clear all sanctions. Protections can also be toggled and tuned from the page, server by server.' }
+    ]
+  },
+  {
     version: '1.34.0',
     date: '2026-12-14',
     items: [

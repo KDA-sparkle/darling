@@ -5,12 +5,14 @@ import { randomUUID } from 'node:crypto'
 import {
   SVM,
   SVM_DEFAULT_CONFIG,
+  SVM_DEFAULT_PUNISHMENTS,
   type SvmBot,
   type SvmGuild,
   type SvmGuildConfig,
   type SvmLog,
   type SvmLogLevel,
   type SvmOption,
+  type SvmPunishment,
   type SvmResult,
   type SvmSanction,
   type SvmSanctionKind,
@@ -106,6 +108,10 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
   const guildsByBot = new Map<string, BotGuildInfo[]>()
   const rolesByGuild = new Map<string, Map<string, RoleMeta>>() // `${botId}:${guildId}`
   const ownerByGuild = new Map<string, string>()
+  // automod runtime state, keyed `${botId}:${guildId}:${userId}`
+  const msgTimes = new Map<string, number[]>()
+  const strikeHits = new Map<string, number[]>() // timestamps, one per strike weight unit
+  const lastPunish = new Map<string, number>() // highest punishment strike-threshold already applied
   let currentBotId: string | null = null
   let logs: SvmLog[] = []
 
@@ -121,9 +127,18 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
     if (!store.bots[botId]) store.bots[botId] = emptyBot()
     return store.bots[botId]
   }
+  // Merge stored config over current defaults, so configs saved by an older
+  // version gain any new fields (automod, strike/punish) instead of undefined.
   const cfgOf = (botId: string, guildId: string): SvmGuildConfig => {
-    const b = botOf(botId)
-    return b.guilds[guildId] ?? SVM_DEFAULT_CONFIG(guildId)
+    const stored = botOf(botId).guilds[guildId]
+    const base = SVM_DEFAULT_CONFIG(guildId)
+    if (!stored) return base
+    return {
+      ...base,
+      ...stored,
+      strikeWeights: { ...base.strikeWeights, ...(stored.strikeWeights ?? {}) },
+      punishments: stored.punishments ?? base.punishments
+    }
   }
 
   // ---- public state ---------------------------------------------------------
@@ -253,15 +268,118 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
     }
   }
 
+  const patchCfg = (botId: string, guildId: string, patch: Partial<SvmGuildConfig>): void => {
+    const b = botOf(botId)
+    b.guilds[guildId] = { ...cfgOf(botId, guildId), ...patch, guildId }
+    persist()
+    emit()
+  }
+
+  // ---- automod + strike -> punish ------------------------------------------
+  const keyU = (botId: string, guildId: string, userId: string): string => `${botId}:${guildId}:${userId}`
+
+  const autoLog = async (botId: string, guildId: string, guildName: string | null, cfg: SvmGuildConfig, kind: SvmSanctionKind, userId: string, reason: string): Promise<void> => {
+    addSanction(botId, guildId, { kind, targetId: userId, targetName: userId, modId: 'automod', modName: 'AutoMod', reason })
+    log('warn', `AutoMod ${kind} <@${userId}> — ${reason}`, guildName)
+    if (cfg.logChannelId) await reply(botId, cfg.logChannelId, `🤖 **AutoMod ${kind.toUpperCase()}** <@${userId}> — ${reason}`)
+  }
+
+  const applyAction = async (botId: string, guildId: string, guildName: string | null, cfg: SvmGuildConfig, userId: string, action: SvmPunishment['action'], durationMs: number | null, reason: string): Promise<void> => {
+    if (action === 'kick') {
+      const r = await rest(botId, `/guilds/${guildId}/members/${userId}`, { method: 'DELETE', reason })
+      if (r && r.ok) await autoLog(botId, guildId, guildName, cfg, 'kick', userId, reason)
+    } else if (action === 'ban') {
+      const r = await rest(botId, `/guilds/${guildId}/bans/${userId}`, { method: 'PUT', body: { delete_message_seconds: 0 }, reason })
+      if (r && r.ok) {
+        await autoLog(botId, guildId, guildName, cfg, 'ban', userId, reason)
+        if (durationMs) setTimeout(() => void rest(botId, `/guilds/${guildId}/bans/${userId}`, { method: 'DELETE', reason: 'ban auto expiré' }), durationMs)
+      }
+    } else {
+      const ms = Math.min(durationMs ?? MAX_TIMEOUT_MS, MAX_TIMEOUT_MS)
+      if (cfg.useTimeout || !cfg.muteRoleId) {
+        const until = new Date(Date.now() + ms).toISOString()
+        await rest(botId, `/guilds/${guildId}/members/${userId}`, { method: 'PATCH', body: { communication_disabled_until: until }, reason })
+      } else {
+        await rest(botId, `/guilds/${guildId}/members/${userId}/roles/${cfg.muteRoleId}`, { method: 'PUT', reason })
+        if (durationMs) setTimeout(() => void rest(botId, `/guilds/${guildId}/members/${userId}/roles/${cfg.muteRoleId}`, { method: 'DELETE', reason: 'mute auto expiré' }), durationMs)
+      }
+      await autoLog(botId, guildId, guildName, cfg, 'mute', userId, reason)
+    }
+  }
+
+  const addStrikes = (key: string, weight: number, windowMs: number): number => {
+    const now = Date.now()
+    const arr = (strikeHits.get(key) ?? []).filter((t) => now - t < windowMs)
+    for (let i = 0; i < Math.max(1, weight); i++) arr.push(now)
+    strikeHits.set(key, arr)
+    return arr.length
+  }
+
+  const evalPunish = async (botId: string, guildId: string, guildName: string | null, cfg: SvmGuildConfig, userId: string, count: number): Promise<void> => {
+    const ladder = [...cfg.punishments].sort((a, b) => a.strikes - b.strikes)
+    let chosen: SvmPunishment | null = null
+    for (const p of ladder) if (count >= p.strikes) chosen = p
+    if (!chosen) return
+    const key = keyU(botId, guildId, userId)
+    if ((lastPunish.get(key) ?? 0) >= chosen.strikes) return
+    lastPunish.set(key, chosen.strikes)
+    await applyAction(botId, guildId, guildName, cfg, userId, chosen.action, chosen.durationMs, `${count} strikes`)
+  }
+
+  const runAutomod = async (botId: string, guildId: string, guildName: string | null, cfg: SvmGuildConfig, m: BotMessage): Promise<void> => {
+    if (!(cfg.antispam || cfg.antilink || cfg.antimassmention || cfg.antibadword)) return
+    await ensureGuildMeta(botId, guildId)
+    if (canModerate(botId, guildId, m)) return // staff are exempt
+
+    let violated: { kind: 'spam' | 'link' | 'mention' | 'badword'; weight: number; label: string } | null = null
+    if (cfg.antilink) {
+      const invite = /(discord\.gg\/|discord(app)?\.com\/invite\/)/i
+      const anyUrl = /(https?:\/\/|www\.)/i
+      if ((cfg.antilinkMode === 'all' ? anyUrl : invite).test(m.content)) violated = { kind: 'link', weight: cfg.strikeWeights.link, label: 'lien interdit' }
+    }
+    if (!violated && cfg.antimassmention) {
+      const n = m.mentionIds.length + (m.mentionEveryone ? 1 : 0)
+      if (n >= cfg.antimassmentionCount) violated = { kind: 'mention', weight: cfg.strikeWeights.mention, label: 'spam de mentions' }
+    }
+    if (!violated && cfg.antibadword && cfg.badwords.length) {
+      const low = m.content.toLowerCase()
+      if (cfg.badwords.some((w) => w && low.includes(w.toLowerCase()))) violated = { kind: 'badword', weight: cfg.strikeWeights.badword, label: 'mot interdit' }
+    }
+    if (!violated && cfg.antispam) {
+      const key = keyU(botId, guildId, m.authorId)
+      const now = Date.now()
+      const w = cfg.antispamWindow * 1000
+      const arr = (msgTimes.get(key) ?? []).filter((t) => now - t < w)
+      arr.push(now)
+      msgTimes.set(key, arr)
+      if (arr.length > cfg.antispamCount) violated = { kind: 'spam', weight: cfg.strikeWeights.spam, label: 'spam' }
+    }
+    if (!violated) return
+    await rest(botId, `/channels/${m.channelId}/messages/${m.id}`, { method: 'DELETE', reason: `automod ${violated.kind}` })
+    const count = addStrikes(keyU(botId, guildId, m.authorId), violated.weight, cfg.strikeWindow * 1000)
+    log('warn', `AutoMod ${violated.label} de ${m.authorName} (${count} strikes)`, guildName)
+    await evalPunish(botId, guildId, guildName, cfg, m.authorId, count)
+  }
+
+  const onoff = (tok: string | undefined): boolean | null => {
+    const t = (tok || '').toLowerCase()
+    if (t === 'on' || t === 'true' || t === 'oui') return true
+    if (t === 'off' || t === 'false' || t === 'non') return false
+    return null
+  }
+
   // ---- command handling -----------------------------------------------------
   const HELP = [
     '**Modération** — préfixe configurable',
-    '`clear <n> [membre]` · `warn <membre> [raison]`',
+    '`clear <n> [membre]` · `clear all sanctions` · `warn <membre> [raison]`',
     '`mute/tempmute/unmute <membre> [durée] [raison]`',
-    '`kick/ban/tempban/unban <membre> [durée] [raison]`',
-    '`addrole/delrole <membre> <rôle>` · `derank <membre>`',
-    '`lock/unlock [salon]`',
-    '`sanctions <membre>` · `del sanction <membre> <n>` · `clear sanction <membre>`'
+    '`kick/ban/tempban/unban <membre> [durée] [raison]` · `banlist` · `unbanall`',
+    '`addrole/delrole <membre> <rôle>` · `derank <membre>` · `temprole <membre> <rôle> <durée>`',
+    '`lock/unlock [salon]` · `lockall/unlockall` · `slowmode <durée> [salon]`',
+    '`sanctions <membre>` · `del sanction <membre> <n>` · `clear sanction <membre>`',
+    '**Réglages** `settings` · `prefix <p>` · `say <msg>` · `timeout on/off` · `clear limit <n>` · `set muterole <rôle>`',
+    '**Automod** `antispam on/off | <n>/<sec>` · `antilink on/off | invite/all` · `antimassmention on/off | <n>` · `antibadword on/off` · `badword add/del/list` · `clear badwords`',
+    '**Strikes** `strike [<spam/link/mention/badword> <n>]` · `punish` · `add punish <strikes> <mute/kick/ban> [durée]` · `del punish <n>` · `punish setup`'
   ].join('\n')
 
   const handleMessage = async (botId: string, m: BotMessage): Promise<void> => {
@@ -269,6 +387,7 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
     const guildId = m.guildId
     const cfg = cfgOf(botId, guildId)
     if (!cfg.enabled) return
+    await runAutomod(botId, guildId, guildsByBot.get(botId)?.find((g) => g.id === guildId)?.name ?? null, cfg, m)
     if (!m.content.startsWith(cfg.prefix)) return
     const body = m.content.slice(cfg.prefix.length).trim()
     if (!body) return
@@ -278,6 +397,27 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
     // two-word commands
     if (cmd === 'del' && rest0[0]?.toLowerCase() === 'sanction') {
       cmd = 'delsanction'
+      rest0 = rest0.slice(1)
+    } else if (cmd === 'del' && rest0[0]?.toLowerCase() === 'punish') {
+      cmd = 'delpunish'
+      rest0 = rest0.slice(1)
+    } else if (cmd === 'add' && rest0[0]?.toLowerCase() === 'punish') {
+      cmd = 'addpunish'
+      rest0 = rest0.slice(1)
+    } else if (cmd === 'set' && rest0[0]?.toLowerCase() === 'muterole') {
+      cmd = 'setmuterole'
+      rest0 = rest0.slice(1)
+    } else if (cmd === 'punish' && rest0[0]?.toLowerCase() === 'setup') {
+      cmd = 'punishsetup'
+      rest0 = rest0.slice(1)
+    } else if (cmd === 'clear' && rest0[0]?.toLowerCase() === 'all' && rest0[1]?.toLowerCase() === 'sanctions') {
+      cmd = 'clearallsanctions'
+      rest0 = rest0.slice(2)
+    } else if (cmd === 'clear' && rest0[0]?.toLowerCase() === 'limit') {
+      cmd = 'clearlimit'
+      rest0 = rest0.slice(1)
+    } else if (cmd === 'clear' && rest0[0]?.toLowerCase() === 'badwords') {
+      cmd = 'clearbadwords'
       rest0 = rest0.slice(1)
     } else if (cmd === 'clear' && rest0[0]?.toLowerCase() === 'sanction') {
       cmd = 'clearsanction'
@@ -450,6 +590,238 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
           await reply(botId, m.channelId, '✅ Casier vidé.')
           break
         }
+        case 'clearallsanctions': {
+          botOf(botId).sanctions[guildId] = {}
+          persist()
+          await reply(botId, m.channelId, '✅ Tous les casiers de ce serveur sont vidés.')
+          break
+        }
+
+        // ---- settings ----
+        case 'settings': {
+          const yn = (b: boolean): string => (b ? 'on' : 'off')
+          await reply(
+            botId,
+            m.channelId,
+            [
+              `⚙️ **Réglages** — ${guildName ?? guildId}`,
+              `préfixe \`${cfg.prefix}\` · clear max ${cfg.clearLimit} · mute ${cfg.useTimeout ? 'timeout' : 'rôle'}`,
+              `logs ${cfg.logChannelId ? `<#${cfg.logChannelId}>` : 'off'} · rôles mod : ${cfg.modRoleIds.length}`,
+              `antispam ${yn(cfg.antispam)} (${cfg.antispamCount}/${cfg.antispamWindow}s) · antilink ${yn(cfg.antilink)} (${cfg.antilinkMode})`,
+              `antimassmention ${yn(cfg.antimassmention)} (${cfg.antimassmentionCount}) · antibadword ${yn(cfg.antibadword)} (${cfg.badwords.length} mots)`,
+              `punitions : ${cfg.punishments.map((p) => `${p.strikes}→${p.action}`).join(', ') || 'aucune'}`
+            ].join('\n')
+          )
+          break
+        }
+        case 'prefix': {
+          const p = (rest0[0] || '').slice(0, 5)
+          if (!p) return void (await reply(botId, m.channelId, `Préfixe actuel : \`${cfg.prefix}\``))
+          patchCfg(botId, guildId, { prefix: p })
+          await reply(botId, m.channelId, `✅ Préfixe : \`${p}\``)
+          break
+        }
+        case 'say': {
+          if (argStr.trim()) {
+            await reply(botId, m.channelId, argStr.trim())
+            await rest(botId, `/channels/${m.channelId}/messages/${m.id}`, { method: 'DELETE' })
+          }
+          break
+        }
+        case 'timeout': {
+          const v = onoff(rest0[0])
+          if (v === null) return void (await reply(botId, m.channelId, 'Usage : `timeout on/off`'))
+          patchCfg(botId, guildId, { useTimeout: v })
+          await reply(botId, m.channelId, `✅ Mutes via ${v ? 'timeout Discord' : 'rôle muet'}.`)
+          break
+        }
+        case 'clearlimit': {
+          const n = Math.min(Math.max(1, parseInt(rest0[0] || '0', 10) || 0), 100)
+          if (!n) return void (await reply(botId, m.channelId, 'Usage : `clear limit <nombre>`'))
+          patchCfg(botId, guildId, { clearLimit: n })
+          await reply(botId, m.channelId, `✅ Limite de clear : ${n}`)
+          break
+        }
+        case 'setmuterole': {
+          const role = resolveRole(botId, guildId, rest0.join(' '))
+          if (!role) return void (await reply(botId, m.channelId, 'Usage : `set muterole <rôle>`'))
+          patchCfg(botId, guildId, { muteRoleId: role.id, useTimeout: false })
+          await reply(botId, m.channelId, `✅ Rôle muet : ${role.name}`)
+          break
+        }
+        case 'muterole': {
+          const r = await rest(botId, `/guilds/${guildId}/roles`, { method: 'POST', body: { name: 'Muted', permissions: '0' }, reason: 'muterole' })
+          if (!r || !r.ok) return void (await reply(botId, m.channelId, '❌ Création du rôle impossible (permissions ?).'))
+          const role = (await r.json()) as { id: string }
+          rolesByGuild.delete(`${botId}:${guildId}`)
+          patchCfg(botId, guildId, { muteRoleId: role.id, useTimeout: false })
+          await reply(botId, m.channelId, '✅ Rôle « Muted » créé et défini. Pense à lui retirer la parole dans tes salons.')
+          break
+        }
+
+        // ---- automod ----
+        case 'antispam': {
+          const v = onoff(rest0[0])
+          const sens = /^(\d+)\/(\d+)$/.exec(rest0[0] || '')
+          if (v !== null) patchCfg(botId, guildId, { antispam: v })
+          else if (sens) patchCfg(botId, guildId, { antispamCount: Number(sens[1]), antispamWindow: Number(sens[2]), antispam: true })
+          else return void (await reply(botId, m.channelId, 'Usage : `antispam on/off` ou `antispam <n>/<sec>`'))
+          await reply(botId, m.channelId, '✅ Antispam mis à jour.')
+          break
+        }
+        case 'antilink': {
+          const v = onoff(rest0[0])
+          const mode = (rest0[0] || '').toLowerCase()
+          if (v !== null) patchCfg(botId, guildId, { antilink: v })
+          else if (mode === 'invite' || mode === 'all') patchCfg(botId, guildId, { antilinkMode: mode, antilink: true })
+          else return void (await reply(botId, m.channelId, 'Usage : `antilink on/off` ou `antilink invite/all`'))
+          await reply(botId, m.channelId, '✅ Antilink mis à jour.')
+          break
+        }
+        case 'antimassmention': {
+          const v = onoff(rest0[0])
+          const n = parseInt(rest0[0] || '', 10)
+          if (v !== null) patchCfg(botId, guildId, { antimassmention: v })
+          else if (n > 0) patchCfg(botId, guildId, { antimassmentionCount: n, antimassmention: true })
+          else return void (await reply(botId, m.channelId, 'Usage : `antimassmention on/off` ou `antimassmention <n>`'))
+          await reply(botId, m.channelId, '✅ Antimassmention mis à jour.')
+          break
+        }
+        case 'antibadword': {
+          const v = onoff(rest0[0])
+          if (v === null) return void (await reply(botId, m.channelId, 'Usage : `antibadword on/off`'))
+          patchCfg(botId, guildId, { antibadword: v })
+          await reply(botId, m.channelId, '✅ Antibadword mis à jour.')
+          break
+        }
+        case 'badword': {
+          const sub = (rest0[0] || '').toLowerCase()
+          const word = rest0.slice(1).join(' ').trim().toLowerCase()
+          if (sub === 'list') return void (await reply(botId, m.channelId, cfg.badwords.length ? `Mots interdits : ${cfg.badwords.join(', ')}` : 'Aucun mot interdit.'))
+          if (sub === 'add' && word) {
+            if (!cfg.badwords.includes(word)) patchCfg(botId, guildId, { badwords: [...cfg.badwords, word] })
+            return void (await reply(botId, m.channelId, '✅ Mot ajouté.'))
+          }
+          if (sub === 'del' && word) {
+            patchCfg(botId, guildId, { badwords: cfg.badwords.filter((w) => w !== word) })
+            return void (await reply(botId, m.channelId, '✅ Mot retiré.'))
+          }
+          await reply(botId, m.channelId, 'Usage : `badword add/del <mot>` ou `badword list`')
+          break
+        }
+        case 'clearbadwords': {
+          patchCfg(botId, guildId, { badwords: [] })
+          await reply(botId, m.channelId, '✅ Liste des mots interdits vidée.')
+          break
+        }
+
+        // ---- strikes / punish ----
+        case 'strike': {
+          const trig = (rest0[0] || '').toLowerCase()
+          const n = parseInt(rest0[1] || '', 10)
+          const map: Record<string, keyof SvmGuildConfig['strikeWeights']> = { spam: 'spam', link: 'link', mention: 'mention', badword: 'badword' }
+          if (map[trig] && n >= 0) {
+            patchCfg(botId, guildId, { strikeWeights: { ...cfg.strikeWeights, [map[trig]]: n } })
+            await reply(botId, m.channelId, `✅ ${trig} = ${n} strike(s).`)
+          } else {
+            const w = cfg.strikeWeights
+            await reply(botId, m.channelId, `Strikes par infraction : spam ${w.spam} · link ${w.link} · mention ${w.mention} · badword ${w.badword}\nFenêtre : ${cfg.strikeWindow}s`)
+          }
+          break
+        }
+        case 'punish': {
+          const ladder = [...cfg.punishments].sort((a, b) => a.strikes - b.strikes)
+          await reply(botId, m.channelId, ladder.length ? `📊 Punitions :\n${ladder.map((p, i) => `\`${i + 1}\` ${p.strikes} strikes → ${p.action}${p.durationMs ? ` (${Math.round(p.durationMs / 60000)}min)` : ''}`).join('\n')}` : 'Aucune punition configurée.')
+          break
+        }
+        case 'addpunish': {
+          const strikes = parseInt(rest0[0] || '', 10)
+          const action = (rest0[1] || '').toLowerCase()
+          const dur = rest0[2] ? parseDuration(rest0[2]) : null
+          if (!strikes || !['mute', 'kick', 'ban'].includes(action)) return void (await reply(botId, m.channelId, 'Usage : `add punish <strikes> <mute/kick/ban> [durée]`'))
+          const punishments = [...cfg.punishments.filter((p) => p.strikes !== strikes), { strikes, action: action as SvmPunishment['action'], durationMs: dur }]
+          patchCfg(botId, guildId, { punishments })
+          await reply(botId, m.channelId, `✅ Punition : ${strikes} strikes → ${action}.`)
+          break
+        }
+        case 'delpunish': {
+          const ladder = [...cfg.punishments].sort((a, b) => a.strikes - b.strikes)
+          const idx = parseInt(rest0[0] || '', 10)
+          if (!idx || idx > ladder.length) return void (await reply(botId, m.channelId, 'Usage : `del punish <n>`'))
+          const target = ladder[idx - 1]
+          patchCfg(botId, guildId, { punishments: cfg.punishments.filter((p) => p.strikes !== target.strikes) })
+          await reply(botId, m.channelId, '✅ Punition supprimée.')
+          break
+        }
+        case 'punishsetup': {
+          patchCfg(botId, guildId, { punishments: SVM_DEFAULT_PUNISHMENTS() })
+          await reply(botId, m.channelId, '✅ Punitions par défaut rétablies (3→mute, 5→kick, 7→ban).')
+          break
+        }
+
+        // ---- moderation extras ----
+        case 'banlist': {
+          const r = await rest(botId, `/guilds/${guildId}/bans?limit=100`)
+          if (!r || !r.ok) return void (await reply(botId, m.channelId, '❌ Lecture impossible.'))
+          const bans = (await r.json()) as { user: { id: string; username: string } }[]
+          await reply(botId, m.channelId, bans.length ? `🔨 ${bans.length} ban(s) :\n${bans.slice(0, 20).map((b) => `• ${b.user.username} (${b.user.id})`).join('\n')}` : 'Aucun ban.')
+          break
+        }
+        case 'unbanall': {
+          const r = await rest(botId, `/guilds/${guildId}/bans?limit=1000`)
+          if (!r || !r.ok) return void (await reply(botId, m.channelId, '❌ Lecture impossible.'))
+          const bans = (await r.json()) as { user: { id: string } }[]
+          let n = 0
+          for (const b of bans.slice(0, 200)) {
+            const d = await rest(botId, `/guilds/${guildId}/bans/${b.user.id}`, { method: 'DELETE', reason: `unbanall par ${modName}` })
+            if (d && d.ok) n++
+          }
+          log('ok', `unbanall : ${n} débannis`, guildName)
+          await reply(botId, m.channelId, `✅ ${n} membre(s) débanni(s).`)
+          break
+        }
+        case 'lockall':
+        case 'unlockall': {
+          const r = await rest(botId, `/guilds/${guildId}/channels`)
+          if (!r || !r.ok) return void (await reply(botId, m.channelId, '❌ Lecture impossible.'))
+          const chans = (await r.json()) as { id: string; type: number }[]
+          let n = 0
+          for (const ch of chans.filter((c) => c.type === 0 || c.type === 5)) {
+            const d = await rest(botId, `/channels/${ch.id}/permissions/${guildId}`, { method: 'PUT', body: { type: 0, deny: cmd === 'lockall' ? SEND_MESSAGES.toString() : '0', allow: '0' }, reason: `${cmd} par ${modName}` })
+            if (d && d.ok) n++
+          }
+          log('ok', `${cmd} : ${n} salon(s)`, guildName)
+          await reply(botId, m.channelId, cmd === 'lockall' ? `🔒 ${n} salon(s) fermé(s).` : `🔓 ${n} salon(s) ouvert(s).`)
+          break
+        }
+        case 'slowmode': {
+          const secs = parseDuration(rest0[0] || '') ? Math.round((parseDuration(rest0[0] || '') as number) / 1000) : parseInt(rest0[0] || '', 10) || 0
+          const chId = /(\d{15,25})/.exec(rest0.slice(1).join(' '))?.[1] ?? m.channelId
+          await rest(botId, `/channels/${chId}`, { method: 'PATCH', body: { rate_limit_per_user: Math.min(Math.max(0, secs), 21600) }, reason: `slowmode par ${modName}` })
+          await reply(botId, m.channelId, `✅ Mode lent : ${Math.min(Math.max(0, secs), 21600)}s.`)
+          break
+        }
+        case 'temprole':
+        case 'untemprole': {
+          const t = parseTargets(argStr)
+          const role = resolveRole(botId, guildId, rest0.join(' '))
+          if (!t.length || !role) return void (await reply(botId, m.channelId, `Usage : \`${cmd} <membre> <rôle> ${cmd === 'temprole' ? '<durée>' : ''}\``))
+          if (cmd === 'temprole') {
+            const dtok = rest0.find((x) => parseDuration(x))
+            const dur = dtok ? parseDuration(dtok) : null
+            if (!dur) return void (await reply(botId, m.channelId, 'Durée invalide (ex: 10m, 2h, 1d).'))
+            for (const uid of t) {
+              await rest(botId, `/guilds/${guildId}/members/${uid}/roles/${role.id}`, { method: 'PUT', reason: `temprole par ${modName}` })
+              setTimeout(() => void rest(botId, `/guilds/${guildId}/members/${uid}/roles/${role.id}`, { method: 'DELETE', reason: 'temprole expiré' }), dur)
+            }
+            await reply(botId, m.channelId, `✅ Rôle temporaire ajouté à ${t.length} membre(s).`)
+          } else {
+            for (const uid of t) await rest(botId, `/guilds/${guildId}/members/${uid}/roles/${role.id}`, { method: 'DELETE', reason: `untemprole par ${modName}` })
+            await reply(botId, m.channelId, `✅ Rôle retiré.`)
+          }
+          break
+        }
+
         default:
           // unknown command: stay silent (another module or the prefix may differ)
           break

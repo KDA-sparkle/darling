@@ -83,6 +83,7 @@ function GuildCard({ botId, guild, cfg, refresh }: { botId: string; guild: SvmGu
   const [open, setOpen] = useState(false)
   const [roles, setRoles] = useState<SvmOption[] | null>(null)
   const [channels, setChannels] = useState<SvmOption[] | null>(null)
+  const [bw, setBw] = useState(cfg.badwords.join(', '))
 
   useEffect(() => {
     if (!open || roles) return
@@ -168,6 +169,65 @@ function GuildCard({ botId, guild, cfg, refresh }: { botId: string; guild: SvmGu
               </div>
             )}
           </Field>
+
+          <div className="space-y-3 rounded-lg border border-line/10 bg-white/[0.02] p-3">
+            <div className="text-[11px] font-semibold uppercase tracking-[0.1em] text-faint">{t('svm.cfg.automod')}</div>
+            <div className="flex items-center justify-between">
+              <span className="text-[12px] text-muted">{t('svm.cfg.antispam')}</span>
+              <div className="flex items-center gap-2">
+                {cfg.antispam && (
+                  <span className="text-[11px] text-faint">
+                    {cfg.antispamCount}/{cfg.antispamWindow}s
+                  </span>
+                )}
+                <Toggle on={cfg.antispam} onChange={(v) => patch({ antispam: v })} />
+              </div>
+            </div>
+            <div className="flex items-center justify-between">
+              <span className="text-[12px] text-muted">{t('svm.cfg.antilink')}</span>
+              <div className="flex items-center gap-2">
+                {cfg.antilink && (
+                  <select className="input h-7 w-24 py-0 text-[11px]" value={cfg.antilinkMode} onChange={(e) => patch({ antilinkMode: e.target.value as 'invite' | 'all' })}>
+                    <option value="invite">invite</option>
+                    <option value="all">all</option>
+                  </select>
+                )}
+                <Toggle on={cfg.antilink} onChange={(v) => patch({ antilink: v })} />
+              </div>
+            </div>
+            <div className="flex items-center justify-between">
+              <span className="text-[12px] text-muted">{t('svm.cfg.antimassmention')}</span>
+              <div className="flex items-center gap-2">
+                {cfg.antimassmention && (
+                  <input className="input h-7 w-16 py-0 text-[11px]" type="number" min={2} value={cfg.antimassmentionCount} onChange={(e) => patch({ antimassmentionCount: Math.max(2, Number(e.target.value) || 2) })} />
+                )}
+                <Toggle on={cfg.antimassmention} onChange={(v) => patch({ antimassmention: v })} />
+              </div>
+            </div>
+            <div className="flex items-center justify-between">
+              <span className="text-[12px] text-muted">{t('svm.cfg.antibadword')}</span>
+              <Toggle on={cfg.antibadword} onChange={(v) => patch({ antibadword: v })} />
+            </div>
+            {cfg.antibadword && (
+              <Field label={t('svm.cfg.badwords')} hint={t('svm.cfg.badwordsHint')}>
+                <input
+                  className="input"
+                  value={bw}
+                  onChange={(e) => setBw(e.target.value)}
+                  onBlur={() =>
+                    patch({
+                      badwords: bw
+                        .split(',')
+                        .map((w) => w.trim().toLowerCase())
+                        .filter(Boolean)
+                    })
+                  }
+                  placeholder="mot1, mot2, …"
+                />
+              </Field>
+            )}
+            <p className="text-[11px] text-faint">{t('svm.cfg.punishHint', { ladder: cfg.punishments.map((p) => `${p.strikes}→${p.action}`).join(', ') || '—' })}</p>
+          </div>
         </div>
       )}
     </div>

@@ -36,7 +36,17 @@ export interface SvmOption {
   name: string
 }
 
-/** Per-(bot, guild) moderation settings. */
+export type SvmPunishAction = 'mute' | 'kick' | 'ban'
+
+/** A sanction applied automatically once a strike threshold is reached. */
+export interface SvmPunishment {
+  strikes: number
+  action: SvmPunishAction
+  /** For mute/ban: how long, in ms; null = permanent. */
+  durationMs: number | null
+}
+
+/** Per-(bot, guild) moderation + automod settings. */
 export interface SvmGuildConfig {
   guildId: string
   /** Command prefix on this guild (default "+"). */
@@ -53,7 +63,35 @@ export interface SvmGuildConfig {
   logChannelId: string | null
   /** Max messages a single clear may delete. */
   clearLimit: number
+
+  // ---- automod ----
+  antispam: boolean
+  /** Messages within antispamWindow seconds that trigger antispam. */
+  antispamCount: number
+  antispamWindow: number
+  antilink: boolean
+  /** "invite" catches only Discord invites, "all" catches any URL. */
+  antilinkMode: 'invite' | 'all'
+  antimassmention: boolean
+  /** Mentions in a single message that trigger antimassmention. */
+  antimassmentionCount: number
+  antibadword: boolean
+  badwords: string[]
+
+  // ---- strike -> punish ----
+  /** Window, in seconds, over which strikes accumulate. */
+  strikeWindow: number
+  /** Strikes added per kind of automod violation. */
+  strikeWeights: { spam: number; link: number; mention: number; badword: number }
+  /** Ladder of punishments, applied at rising strike counts. */
+  punishments: SvmPunishment[]
 }
+
+export const SVM_DEFAULT_PUNISHMENTS = (): SvmPunishment[] => [
+  { strikes: 3, action: 'mute', durationMs: 10 * 60_000 },
+  { strikes: 5, action: 'kick', durationMs: null },
+  { strikes: 7, action: 'ban', durationMs: null }
+]
 
 export type SvmSanctionKind = 'warn' | 'mute' | 'unmute' | 'kick' | 'ban' | 'unban'
 
@@ -136,5 +174,17 @@ export const SVM_DEFAULT_CONFIG = (guildId: string): SvmGuildConfig => ({
   muteRoleId: null,
   useTimeout: true,
   logChannelId: null,
-  clearLimit: 100
+  clearLimit: 100,
+  antispam: false,
+  antispamCount: 5,
+  antispamWindow: 5,
+  antilink: false,
+  antilinkMode: 'invite',
+  antimassmention: false,
+  antimassmentionCount: 8,
+  antibadword: false,
+  badwords: [],
+  strikeWindow: 3600,
+  strikeWeights: { spam: 1, link: 1, mention: 1, badword: 1 },
+  punishments: SVM_DEFAULT_PUNISHMENTS()
 })
