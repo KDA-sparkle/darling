@@ -269,6 +269,7 @@ safeExpose('autobump', autobump)
 const badges: BadgesApi = {
   getState: () => ipcRenderer.invoke(BG.getState),
   useToken: (opts) => ipcRenderer.invoke(BG.useToken, opts),
+  setAccount: (id) => ipcRenderer.invoke(BG.setAccount, id),
   forget: () => ipcRenderer.invoke(BG.forget),
   setCookie: (cookie) => ipcRenderer.invoke(BG.setCookie, cookie),
   pickExe: () => ipcRenderer.invoke(BG.pickExe),

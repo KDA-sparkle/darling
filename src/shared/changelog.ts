@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.32.0',
+    date: '2026-12-14',
+    items: [
+      { kind: 'feat', fr: 'Multi-comptes : Badges garde chaque compte connecté à part (cookie, empreinte, totaux et journaux par compte). Plusieurs comptes peuvent farmer heures de jeu, variété, stream et Live Idle en même temps ; un sélecteur de comptes permet de passer de l\'un à l\'autre sans couper les autres.', en: 'Multi-account: Badges keeps each connected account separate (cookie, fingerprint, totals and logs per account). Several accounts can farm game time, variety, stream and Live Idle at once; an account switcher lets you move between them without stopping the others.' }
+    ]
+  },
+  {
     version: '1.31.0',
     date: '2026-12-14',
     items: [

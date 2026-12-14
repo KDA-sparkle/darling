@@ -447,7 +447,7 @@ function ProfileMirror({ profile, presence }: { profile: BgProfile; presence: Bg
 }
 
 export function Badges(): ReactNode {
-  const { t } = useApp()
+  const { t, vault } = useApp()
   const [s, setS] = useState<BgState | null>(null)
   const [busy, setBusy] = useState(false)
   const [cookie, setCookie] = useState('')
@@ -481,6 +481,14 @@ export function Badges(): ReactNode {
     } finally {
       setBusy(false)
     }
+  }
+
+  // Label for a connected account: the vault entry's name, or the live user for
+  // a pasted (raw) token.
+  const acctLabel = (id: string, user: string | null): string => {
+    if (id.startsWith('raw:')) return user || t('tok.paste')
+    const v = vault.find((x) => x.id === id)
+    return v?.username || v?.label || user || id.slice(0, 8)
   }
 
   const pickFingerprint = async (): Promise<void> => {
@@ -562,6 +570,35 @@ export function Badges(): ReactNode {
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-[360px_minmax(0,1fr)]">
         {/* ---------------------------------------------------- left: controls */}
         <div className="space-y-5">
+          {s && s.accounts.length > 0 && (
+            <div className="flex flex-wrap gap-2">
+              {s.accounts.map((a) => {
+                const activeAcct = a.running != null || a.streamLive || a.idleActive
+                const shown = a.id === s.currentId
+                return (
+                  <button
+                    key={a.id}
+                    onClick={() => window.badges.setAccount(a.id).then(setS)}
+                    className={cx(
+                      'flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11.5px] font-medium transition',
+                      shown
+                        ? 'border-accent/60 bg-accent/10 text-ink'
+                        : 'border-line/10 text-muted hover:border-line/25 hover:text-ink'
+                    )}
+                    title={activeAcct ? t('bg.acctActive') : undefined}
+                  >
+                    <span
+                      className={cx(
+                        'size-2 shrink-0 rounded-full',
+                        activeAcct ? 'bg-ok shadow-[0_0_6px_var(--ok)]' : 'bg-line/30'
+                      )}
+                    />
+                    {acctLabel(a.id, a.user)}
+                  </button>
+                )
+              })}
+            </div>
+          )}
           <TokenPicker
             connected={!!s?.hasToken}
             connectedLabel={s?.user ? t('tok.connected', { user: s.user }) : ''}

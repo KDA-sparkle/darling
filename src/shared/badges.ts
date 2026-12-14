@@ -149,6 +149,17 @@ export interface BgLiveIdle {
   beats: number
 }
 
+/** One connected account, as summarised for the account switcher. Several
+ *  accounts can be connected and farming at once; the page shows one at a
+ *  time (`currentId`) while the others keep running in the background. */
+export interface BgAccount {
+  id: string
+  user: string | null
+  running: BgRunning
+  streamLive: boolean
+  idleActive: boolean
+}
+
 export interface BgState {
   hasToken: boolean
   user: string | null
@@ -163,6 +174,10 @@ export interface BgState {
   profile: BgProfile | null
   presence: BgPresence | null
   logs: BgLog[]
+  /** Every connected account, so the UI can switch between them. */
+  accounts: BgAccount[]
+  /** The account these fields describe (the one the page is showing). */
+  currentId: string | null
 }
 
 export interface BgResult {
@@ -174,6 +189,7 @@ export interface BgResult {
 export const BG = {
   getState: 'bg:getState',
   useToken: 'bg:useToken',
+  setAccount: 'bg:setAccount',
   forget: 'bg:forget',
   setCookie: 'bg:setCookie',
   pickExe: 'bg:pickExe',
@@ -202,7 +218,12 @@ export interface BgImport {
 
 export interface BadgesApi {
   getState(): Promise<BgState>
+  /** Connect an account. Keeps any other connected accounts running and makes
+   *  this the shown one. */
   useToken(opts: { vaultId?: string; token?: string }): Promise<BgResult>
+  /** Switch which connected account the page shows (does not disconnect any). */
+  setAccount(id: string): Promise<BgState>
+  /** Disconnect the shown account only. */
   forget(): Promise<BgState>
   setCookie(cookie: string): Promise<BgState>
   /** Open a file dialog and return the chosen .exe path (or ''). */
