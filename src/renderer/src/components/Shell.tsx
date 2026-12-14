@@ -25,6 +25,7 @@ import { TwitchNotif } from '../pages/TwitchNotif'
 import { DbSearch } from '../pages/DbSearch'
 import { Greeter } from '../pages/Greeter'
 import { ServerMod } from '../pages/ServerModPage'
+import { LinkPage } from '../pages/LinkPage'
 import { Checker } from '../pages/Checker'
 import { Onliner } from '../pages/Onliner'
 import { QuickMsg } from '../pages/QuickMsg'
@@ -127,6 +128,7 @@ export function Shell(): ReactNode {
   else if (route === 'dbsearch') page = <DbSearch />
   else if (route === 'greeter') page = <Greeter />
   else if (route === 'servermod') page = <ServerMod />
+  else if (route === 'link') page = <LinkPage />
   else if (route === 'checker') page = <Checker />
   else if (route === 'onliner') page = <Onliner />
   else if (route === 'stats') page = <StatsPage />

@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.41.0',
+    date: '2026-12-14',
+    items: [
+      { kind: 'feat', fr: 'Nouveau module « Lien téléphone » (base, côté PC). Il prépare le pilotage de Darling depuis un futur APK Android : un bot relais crée un salon privé, tout passe chiffré de bout en bout, et le token du bot ne quitte jamais le PC. L’app mobile arrive ensuite.', en: 'New "Phone Link" module (foundation, PC side). It sets up driving Darling from a future Android APK: a relay bot opens a private channel, everything is end-to-end encrypted, and the bot token never leaves the PC. The mobile app comes next.' }
+    ]
+  },
+  {
     version: '1.40.0',
     date: '2026-12-14',
     items: [

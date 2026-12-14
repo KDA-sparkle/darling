@@ -16,6 +16,7 @@ import { setupTwitch } from './modules/twitch'
 import { setupDbSearch } from './modules/dbsearch'
 import { setupGreeter } from './modules/greeter'
 import { setupServerMod } from './modules/servermod'
+import { setupLink } from './modules/link'
 import { setupChecker } from './modules/checker'
 import { setupOnliner } from './modules/onliner'
 import { setupQuickMsg } from './modules/quickmsg'
@@ -105,6 +106,7 @@ let stopTwitch: (() => void) | null = null
 let stopDbSearch: (() => void) | null = null
 let stopGreeter: (() => void) | null = null
 let stopServerMod: (() => void) | null = null
+let stopLink: (() => void) | null = null
 let stopChecker: (() => void) | null = null
 let stopOnliner: (() => void) | null = null
 let stopQuickMsg: (() => void) | null = null
@@ -270,6 +272,7 @@ if (!gotLock) {
     stopDbSearch = guard('dbsearch', () => setupDbSearch(() => mainWindow))
     stopGreeter = guard('greeter', () => setupGreeter(() => mainWindow))
     stopServerMod = guard('servermod', () => setupServerMod(() => mainWindow))
+    stopLink = guard('link', () => setupLink(() => mainWindow))
     stopChecker = guard('checker', () => setupChecker(() => mainWindow))
     stopOnliner = guard('onliner', () => setupOnliner(() => mainWindow))
     stopQuickMsg = guard('quickmsg', () => setupQuickMsg(() => mainWindow))
@@ -366,6 +369,7 @@ if (!gotLock) {
     stopDbSearch?.()
     stopGreeter?.()
     stopServerMod?.()
+    stopLink?.()
     stopChecker?.()
     stopOnliner?.()
     stopQuickMsg?.()

@@ -9,6 +9,7 @@ import { TW, type TwApi, type TwState } from '@shared/twitch'
 import { DS, type DsApi, type DsProgress } from '@shared/dbsearch'
 import { GR, type GrApi, type GrState } from '@shared/greeter'
 import { SVM, type ServerModApi, type SvmState } from '@shared/servermod'
+import { LINK, type LinkApi, type LinkUiState } from '@shared/link'
 import { CK, type CkApi, type CkState } from '@shared/checker'
 import { ON, type OnApi, type OnState } from '@shared/onliner'
 import { QM, type QmApi, type QmState } from '@shared/quickmsg'
@@ -375,6 +376,20 @@ const servermod: ServerModApi = {
   }
 }
 safeExpose('servermod', servermod)
+
+// ------------------------------------------- Phone Link module bridge
+const link: LinkApi = {
+  getState: () => ipcRenderer.invoke(LINK.getState),
+  setEnabled: (on) => ipcRenderer.invoke(LINK.setEnabled, on),
+  beginPair: (botId, channelId) => ipcRenderer.invoke(LINK.beginPair, botId, channelId),
+  unpair: () => ipcRenderer.invoke(LINK.unpair),
+  onEvent: (cb) => {
+    const handler = (_e: IpcRendererEvent, s: LinkUiState): void => cb(s)
+    ipcRenderer.on(LINK.event, handler)
+    return () => ipcRenderer.removeListener(LINK.event, handler)
+  }
+}
+safeExpose('link', link)
 
 // ------------------------------------------- Ticket Manager module bridge
 const tickets: TkApi = {

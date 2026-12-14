@@ -22,6 +22,7 @@ export type ModuleId =
   | 'tracker'
   | 'tickets'
   | 'servermod'
+  | 'link'
   | 'notifications'
   | 'jsonstudio'
   | 'modmanager'
@@ -977,6 +978,16 @@ export const MODULES: ModuleMeta[] = [
     group: 'server',
     needsToken: false,
     origin: 'crow bots gestion',
+    status: 'ready'
+  },
+  {
+    id: 'link',
+    nameKey: 'mod.link.name',
+    descKey: 'mod.link.desc',
+    icon: 'Smartphone',
+    group: 'tools',
+    needsToken: false,
+    origin: 'phone companion',
     status: 'ready'
   },
   {
