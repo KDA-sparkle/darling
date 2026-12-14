@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { CLIB, CLIB_DEFAULT_CONFIG, type ClibAccountRef, type ClibAddInput, type ClibCommand, type ClibConfig, type ClibLink, type ClibLog, type ClibState } from '@shared/cmdlib'
 import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
-import { makeConsumer } from '../../selfbot/consumer'
+import { makeMultiConsumer } from '../../selfbot/multiConsumer'
 import { createPerAccountStore } from '../../selfbot/perAccountStore'
 import CmdLibDriver from './cmdlib.js'
 
@@ -146,20 +146,10 @@ export function setupCmdLib(getWindow: () => BrowserWindow | null): () => void {
     return l
   }
 
-  const driver = new (CmdLibDriver as unknown as { new (): DriverLike })()
-
-  let link: ClibLink = 'offline'
-  let tag: string | null = null
-  let error: string | null = null
-  let logs: ClibLog[] = []
-
-  // Push the current account's config + collecting flag into the driver.
-  const applyToDriver = (): void => {
-    const id = currentId()
-    driver.setConfig(store.getConfig(id))
-    driver.setEnabled(store.getEnabled(id))
-  }
-  applyToDriver()
+  // Logs kept per account, so several accounts collect at once (hub rework,
+  // Phase 3). Collecting is coupled to the connection.
+  const logsByAcct = new Map<string, ClibLog[]>()
+  const logsFor = (id: string | null): ClibLog[] => (id ? logsByAcct.get(id) ?? [] : [])
 
   const accounts = (): ClibAccountRef[] =>
     listEntries().map((e) => ({ id: e.id, label: e.label, username: e.username }))
@@ -167,107 +157,101 @@ export function setupCmdLib(getWindow: () => BrowserWindow | null): () => void {
   const state = (): ClibState => {
     const id = currentId()
     const l = libFor(id)
+    const st = multi.statusFor(id)
     return {
-      link,
-      tag,
-      error,
+      link: st.link as ClibLink,
+      tag: st.tag,
+      error: st.error,
       accountId: id,
       accounts: accounts(),
-      collecting: store.getEnabled(id),
+      collecting: id ? multi.isActiveFor(id) : false,
       config: store.getConfig(id),
       commands: l.commands,
       lastExport: l.lastExport,
-      logs
+      logs: logsFor(id)
     }
   }
 
   const push = (): void => {
     getWindow()?.webContents.send(CLIB.event, state())
   }
+  const sendIfSelected = (id: string): void => {
+    if (id === currentId()) push()
+  }
 
-  driver.on('status', (s) => {
-    link = s.link
-    tag = s.tag
-    error = s.error
-    push()
-  })
-  driver.on('collect', (c) => {
-    const cmd = c.command.trim()
-    if (!cmd) return
-    const id = currentId()
-    const l = libFor(id)
-    const existing = l.commands.find((x) => x.command.toLowerCase() === cmd.toLowerCase())
-    if (existing) {
-      existing.uses += 1
-      existing.lastAt = Date.now()
-    } else {
-      if (l.commands.length >= MAX_COMMANDS) return
-      l.commands = [
-        { id: makeId(), command: cmd, category: store.getConfig(id).collectCategory || '', description: '', favorite: false, uses: 1, lastAt: Date.now(), addedAt: Date.now() },
-        ...l.commands
-      ]
-      flog.info(`commande collectée : ${cmd}`)
-    }
-    saveLibs()
-    push()
-  })
-  driver.on('log', (l) => {
-    logs = [l, ...logs].slice(0, MAX_LOGS)
-    if (l.level === 'error') flog.error(l.text)
-    else if (l.level === 'warn') flog.warn(l.text)
-    else flog.info(l.text)
-    push()
-  })
+  const createDriver = (id: string): DriverLike => {
+    const driver = new (CmdLibDriver as unknown as { new (): DriverLike })()
+    driver.on('collect', (c) => {
+      const cmd = c.command.trim()
+      if (!cmd) return
+      const l = libFor(id)
+      const existing = l.commands.find((x) => x.command.toLowerCase() === cmd.toLowerCase())
+      if (existing) {
+        existing.uses += 1
+        existing.lastAt = Date.now()
+      } else {
+        if (l.commands.length >= MAX_COMMANDS) return
+        l.commands = [
+          { id: makeId(), command: cmd, category: store.getConfig(id).collectCategory || '', description: '', favorite: false, uses: 1, lastAt: Date.now(), addedAt: Date.now() },
+          ...l.commands
+        ]
+        flog.info(`commande collectée : ${cmd}`)
+      }
+      saveLibs()
+      sendIfSelected(id)
+    })
+    driver.on('log', (l) => {
+      logsByAcct.set(id, [l, ...logsFor(id)].slice(0, MAX_LOGS))
+      if (l.level === 'error') flog.error(l.text)
+      else if (l.level === 'warn') flog.warn(l.text)
+      else flog.info(l.text)
+      sendIfSelected(id)
+    })
+    return driver
+  }
 
-  const consumer = makeConsumer({
+  const multi = makeMultiConsumer<ClibConfig>({
     id: 'cmdlib',
     nameKey: 'mod.cmdlib.name',
-    driver,
-    getAccountId: () => currentId(),
-    setAccountId: (id) => {
-      store.setCurrentAccountId(id)
-      // Load the newly selected account's own settings into the driver.
-      applyToDriver()
+    store,
+    createDriver,
+    // Connecting starts collecting: load config and arm it.
+    onAttach: (id, driver) => {
+      ;(driver as DriverLike).setConfig(store.getConfig(id))
+      ;(driver as DriverLike).setEnabled(true)
     },
-    onStatus: (l, tg, err) => {
-      link = l
-      tag = tg
-      error = err
+    onStatus: (id, l, tg, err) => {
       if (l === 'online') flog.info(`compte connecté : ${tg ?? '?'}`)
       else if (l === 'error') flog.error(`erreur : ${err ?? '?'}`)
-      push()
-    },
-    onActiveChange: (on) => {
-      store.setEnabled(currentId(), on)
-      driver.setEnabled(on)
-      push()
+      sendIfSelected(id)
     }
   })
+
+  void multi.resumeSaved()
 
   // ---- IPC ------------------------------------------------------------------
   ipcMain.handle(CLIB.getState, (): ClibState => state())
   ipcMain.handle(CLIB.setAccount, (_e, id: string | null): ClibState => {
-    consumer.setAccount(id || null)
-    return state()
-  })
-  ipcMain.handle(CLIB.connect, async (): Promise<ClibState> => {
-    await consumer.connect()
-    driver.setEnabled(store.getEnabled(currentId()))
-    return state()
-  })
-  ipcMain.handle(CLIB.disconnect, (): ClibState => {
-    consumer.disconnect()
-    return state()
-  })
-  ipcMain.handle(CLIB.setCollecting, (_e, on: boolean): ClibState => {
-    store.setEnabled(currentId(), !!on)
-    driver.setEnabled(!!on)
+    store.setCurrentAccountId(id || null)
     push()
     return state()
   })
+  ipcMain.handle(CLIB.connect, async (): Promise<ClibState> => {
+    await multi.setEnabledFor(currentId(), true)
+    return state()
+  })
+  ipcMain.handle(CLIB.disconnect, (): ClibState => {
+    void multi.setEnabledFor(currentId(), false)
+    return state()
+  })
+  ipcMain.handle(CLIB.setCollecting, async (_e, on: boolean): Promise<ClibState> => {
+    await multi.setEnabledFor(currentId(), !!on)
+    return state()
+  })
   ipcMain.handle(CLIB.setConfig, (_e, patch: Partial<ClibConfig>): ClibState => {
-    store.patchConfig(currentId(), patch || {})
-    applyToDriver()
+    const id = currentId()
+    store.patchConfig(id, patch || {})
+    ;(multi.driverFor(id) as DriverLike | null)?.setConfig(store.getConfig(id))
     push()
     return state()
   })
@@ -365,16 +349,17 @@ export function setupCmdLib(getWindow: () => BrowserWindow | null): () => void {
     return state()
   })
   ipcMain.handle(CLIB.clearLog, (): ClibState => {
-    logs = []
+    const id = currentId()
+    if (id) logsByAcct.set(id, [])
     push()
     return state()
   })
 
-  flog.info('module Command Library prêt (config par compte)')
+  flog.info('module Command Library prêt (multi-comptes)')
 
   return () => {
     try {
-      consumer.dispose()
+      multi.dispose()
     } catch {
       /* noop */
     }

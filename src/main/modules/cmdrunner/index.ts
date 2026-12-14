@@ -2,7 +2,7 @@ import { BrowserWindow, ipcMain } from 'electron'
 import { CR, CR_DEFAULT_CONFIG, CR_INTERVAL_FLOOR, CR_MAX_COMMANDS, type CrAccountRef, type CrCommand, type CrConfig, type CrLink, type CrLog, type CrStat, type CrState } from '@shared/cmdrunner'
 import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
-import { makeConsumer } from '../../selfbot/consumer'
+import { makeMultiConsumer } from '../../selfbot/multiConsumer'
 import { createPerAccountStore } from '../../selfbot/perAccountStore'
 import CmdRunnerDriver from './cmdrunner.js'
 
@@ -63,112 +63,94 @@ export function setupCmdRunner(getWindow: () => BrowserWindow | null): () => voi
   const statsByAccount = new Map<string, Record<string, CrStat>>()
   const statsFor = (id: string | null): Record<string, CrStat> => (id ? statsByAccount.get(id) || {} : {})
 
-  const driver = new (CmdRunnerDriver as unknown as { new (): DriverLike })()
-
-  let link: CrLink = 'offline'
-  let tag: string | null = null
-  let error: string | null = null
-  let logs: CrLog[] = []
+  // Logs kept per account, so several accounts run their commands at once (hub
+  // rework, Phase 3). Running is coupled to the connection.
+  const logsByAcct = new Map<string, CrLog[]>()
+  const logsFor = (id: string | null): CrLog[] => (id ? logsByAcct.get(id) ?? [] : [])
 
   const currentId = (): string | null => store.getCurrentAccountId()
   const accounts = (): CrAccountRef[] =>
     listEntries().map((e) => ({ id: e.id, label: e.label, username: e.username }))
 
-  // Push the current account's config + enabled into the driver.
-  const applyToDriver = (): void => {
-    const id = currentId()
-    driver.setConfig(store.getConfig(id))
-    driver.setEnabled(store.getEnabled(id))
-  }
-  applyToDriver()
-
   const state = (): CrState => {
     const id = currentId()
+    const st = multi.statusFor(id)
     return {
-      link,
-      tag,
-      error,
+      link: st.link as CrLink,
+      tag: st.tag,
+      error: st.error,
       accountId: id,
       accounts: accounts(),
-      enabled: store.getEnabled(id),
+      enabled: id ? multi.isActiveFor(id) : false,
       config: store.getConfig(id),
       stats: statsFor(id),
-      logs
+      logs: logsFor(id)
     }
   }
 
   const push = (): void => {
     getWindow()?.webContents.send(CR.event, state())
   }
+  const sendIfSelected = (id: string): void => {
+    if (id === currentId()) push()
+  }
 
-  driver.on('status', (s) => {
-    link = s.link
-    tag = s.tag
-    error = s.error
-    push()
-  })
-  driver.on('sent', (s) => {
-    const id = currentId()
-    if (id) {
+  const createDriver = (id: string): DriverLike => {
+    const driver = new (CmdRunnerDriver as unknown as { new (): DriverLike })()
+    driver.on('sent', (s) => {
       const stats = statsFor(id)
       const prev = stats[s.id] || { sent: 0, lastAt: null }
       statsByAccount.set(id, { ...stats, [s.id]: { sent: prev.sent + 1, lastAt: s.at } })
-    }
-    push()
-  })
-  driver.on('log', (l) => {
-    logs = [l, ...logs].slice(0, MAX_LOGS)
-    if (l.level === 'error') flog.error(l.text)
-    else if (l.level === 'warn') flog.warn(l.text)
-    else flog.info(l.text)
-    push()
-  })
+      sendIfSelected(id)
+      multi.refresh()
+    })
+    driver.on('log', (l) => {
+      logsByAcct.set(id, [l, ...logsFor(id)].slice(0, MAX_LOGS))
+      if (l.level === 'error') flog.error(l.text)
+      else if (l.level === 'warn') flog.warn(l.text)
+      else flog.info(l.text)
+      sendIfSelected(id)
+    })
+    return driver
+  }
 
-  const consumer = makeConsumer({
+  const multi = makeMultiConsumer<CrConfig>({
     id: 'cmdrunner',
     nameKey: 'mod.cmdrunner.name',
-    getActivity: () => ({ count: Object.values(statsFor(currentId())).reduce((n, s) => n + (s.sent || 0), 0), labelKey: 'sbact.sent' }),
-    driver,
-    getAccountId: () => currentId(),
-    setAccountId: (id) => {
-      store.setCurrentAccountId(id)
-      // Load the newly selected account's own commands into the driver.
-      applyToDriver()
+    store,
+    createDriver,
+    // Connecting starts the scheduled commands: load config and arm it.
+    onAttach: (id, driver) => {
+      ;(driver as DriverLike).setConfig(store.getConfig(id))
+      ;(driver as DriverLike).setEnabled(true)
     },
-    onStatus: (l, tg, err) => {
-      link = l
-      tag = tg
-      error = err
+    getActivity: (id) => ({ count: Object.values(statsFor(id)).reduce((n, s) => n + (s.sent || 0), 0), labelKey: 'sbact.sent' }),
+    onStatus: (id, l, tg, err) => {
       if (l === 'online') flog.info(`compte connecté : ${tg ?? '?'}`)
       else if (l === 'error') flog.error(`erreur : ${err ?? '?'}`)
-      push()
-    },
-    onActiveChange: (on) => {
-      store.setEnabled(currentId(), on)
-      driver.setEnabled(on)
-      push()
+      sendIfSelected(id)
     }
   })
+
+  void multi.resumeSaved()
 
   // ---- IPC ------------------------------------------------------------------
   ipcMain.handle(CR.getState, (): CrState => state())
   ipcMain.handle(CR.setAccount, (_e, id: string | null): CrState => {
-    consumer.setAccount(id || null)
+    store.setCurrentAccountId(id || null)
+    push()
     return state()
   })
   ipcMain.handle(CR.connect, async (): Promise<CrState> => {
-    await consumer.connect()
-    driver.setEnabled(store.getEnabled(currentId()))
+    await multi.setEnabledFor(currentId(), true)
     return state()
   })
   ipcMain.handle(CR.disconnect, (): CrState => {
-    consumer.disconnect()
+    void multi.setEnabledFor(currentId(), false)
     return state()
   })
-  ipcMain.handle(CR.setEnabled, (_e, on: boolean): CrState => {
-    store.setEnabled(currentId(), !!on)
-    driver.setEnabled(!!on)
-    push()
+  ipcMain.handle(CR.setEnabled, async (_e, on: boolean): Promise<CrState> => {
+    await multi.setEnabledFor(currentId(), !!on)
     return state()
   })
   ipcMain.handle(CR.setConfig, (_e, patch: Partial<CrConfig>): CrState => {
@@ -181,21 +163,22 @@ export function setupCmdRunner(getWindow: () => BrowserWindow | null): () => voi
         statsByAccount.set(id, Object.fromEntries(Object.entries(statsFor(id)).filter(([k]) => live.has(k))))
       }
     }
-    applyToDriver()
+    ;(multi.driverFor(id) as DriverLike | null)?.setConfig(store.getConfig(id))
     push()
     return state()
   })
   ipcMain.handle(CR.clearLog, (): CrState => {
-    logs = []
+    const id = currentId()
+    if (id) logsByAcct.set(id, [])
     push()
     return state()
   })
 
-  flog.info('module Command Runner prêt (config par compte)')
+  flog.info('module Command Runner prêt (multi-comptes)')
 
   return () => {
     try {
-      consumer.dispose()
+      multi.dispose()
     } catch {
       /* noop */
     }

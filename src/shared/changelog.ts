@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.31.0',
+    date: '2026-12-14',
+    items: [
+      { kind: 'feat', fr: 'Multi-comptes (divers) : Random Nickname, Guild Tag Changer, Ticket Replier, Command Runner et Command Library gardent chacun leur compte connecté à part. Plusieurs comptes peuvent tourner en même temps, chacun avec ses réglages, ses compteurs et ses journaux. Changer le compte affiché ne coupe plus les autres.', en: 'Multi-account (misc): Random Nickname, Guild Tag Changer, Ticket Replier, Command Runner and Command Library each keep their own account connected. Several accounts can run at once, each with its own settings, counters and logs. Switching the shown account no longer disconnects the others.' }
+    ]
+  },
+  {
     version: '1.30.0',
     date: '2026-12-14',
     items: [

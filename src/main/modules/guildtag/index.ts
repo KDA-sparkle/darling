@@ -2,7 +2,7 @@ import { BrowserWindow, ipcMain } from 'electron'
 import { GT, type GtAccountRef, type GtConfig, type GtLink, type GtState } from '@shared/guildtag'
 import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
-import { makeConsumer } from '../../selfbot/consumer'
+import { makeMultiConsumer } from '../../selfbot/multiConsumer'
 import { createPerAccountStore } from '../../selfbot/perAccountStore'
 import GuildTagDriver from './tag.js'
 
@@ -63,135 +63,131 @@ export function setupGuildTag(getWindow: () => BrowserWindow | null): () => void
   }
   const currentId = (): string | null => store.getCurrentAccountId()
 
-  const driver = new (GuildTagDriver as unknown as { new (): DriverLike })()
-  // Push the current account's config into the driver.
-  const applyToDriver = (): void => {
-    driver.setConfig(store.getConfig(currentId()))
-  }
-  applyToDriver()
-
-  let link: GtLink = 'offline'
-  let tag: string | null = null
-  let error: string | null = null
-  let running = false
-  let currentIndex = 0
-  let logs: GtState['logs'] = []
+  // Running flag, current index and logs kept per account, so several accounts
+  // rotate their tag at once (hub rework, Phase 3).
+  const runningByAcct = new Map<string, boolean>()
+  const indexByAcct = new Map<string, number>()
+  const logsByAcct = new Map<string, GtState['logs']>()
+  const logsFor = (id: string | null): GtState['logs'] => (id ? logsByAcct.get(id) ?? [] : [])
 
   const accounts = (): GtAccountRef[] =>
     listEntries().map((e) => ({ id: e.id, label: e.label, username: e.username }))
 
-  const state = (): GtState => ({
-    link,
-    tag,
-    error,
-    accountId: currentId(),
-    accounts: accounts(),
-    config: store.getConfig(currentId()),
-    running,
-    currentIndex,
-    logs
-  })
+  const state = (): GtState => {
+    const id = currentId()
+    const st = multi.statusFor(id)
+    return {
+      link: st.link as GtLink,
+      tag: st.tag,
+      error: st.error,
+      accountId: id,
+      accounts: accounts(),
+      config: store.getConfig(id),
+      running: id ? runningByAcct.get(id) === true : false,
+      currentIndex: id ? indexByAcct.get(id) ?? 0 : 0,
+      logs: logsFor(id)
+    }
+  }
 
   const push = (): void => {
     getWindow()?.webContents.send(GT.event, state())
   }
+  const sendIfSelected = (id: string): void => {
+    if (id === currentId()) push()
+  }
 
-  driver.on('status', (s) => {
-    link = s.link
-    tag = s.tag
-    error = s.error
-    if (s.link === 'online') flog.info(`compte connecté : ${s.tag ?? '?'}`)
-    else if (s.link === 'error') flog.error(`erreur : ${s.error ?? '?'}`)
-    push()
-  })
-  driver.on('log', (l) => {
-    logs = [{ level: l.level, text: l.text, at: l.at }, ...logs].slice(0, MAX_LOGS)
-    push()
-  })
-  driver.on('running', (r) => {
-    running = r
-    push()
-  })
-  driver.on('index', (i) => {
-    currentIndex = i
-    push()
-  })
+  const createDriver = (id: string): DriverLike => {
+    const driver = new (GuildTagDriver as unknown as { new (): DriverLike })()
+    driver.on('log', (l) => {
+      logsByAcct.set(id, [{ level: l.level, text: l.text, at: l.at }, ...logsFor(id)].slice(0, MAX_LOGS))
+      sendIfSelected(id)
+    })
+    driver.on('running', (r) => {
+      runningByAcct.set(id, r)
+      sendIfSelected(id)
+    })
+    driver.on('index', (i) => {
+      indexByAcct.set(id, i)
+      sendIfSelected(id)
+    })
+    return driver
+  }
 
-  // Shared connection: acquire / release the account's single selfbot login
-  // through the hub, and appear as an on/off script in the Selfbot panel.
-  const consumer = makeConsumer({
+  const multi = makeMultiConsumer<GtConfig>({
     id: 'guildtag',
     nameKey: 'mod.guildtag.name',
-    driver,
-    getAccountId: () => currentId(),
-    setAccountId: (id) => {
-      store.setCurrentAccountId(id)
-      // Load the newly selected account's own tags into the driver.
-      applyToDriver()
+    store,
+    createDriver,
+    // config.enabled is the driver's source of truth: keep it true and start the
+    // rotation while running.
+    onAttach: (id, driver) => {
+      ;(driver as DriverLike).setConfig({ ...store.getConfig(id), enabled: true })
+      ;(driver as DriverLike).start()
     },
-    onStatus: (l, tg, err) => {
-      link = l
-      tag = tg
-      error = err
-      if (l === 'offline') running = false
+    onActiveChange: (id, driver, on) => {
+      store.patchConfig(id, { enabled: on })
+      if (on) (driver as DriverLike).start()
+      else (driver as DriverLike).stop()
+    },
+    onDispose: (id) => runningByAcct.set(id, false),
+    onStatus: (id, l, tg, err) => {
+      if (l !== 'online') runningByAcct.set(id, false)
       if (l === 'online') flog.info(`compte connecté : ${tg ?? '?'}`)
       else if (l === 'error') flog.error(`erreur : ${err ?? '?'}`)
-      push()
-    },
-    // Panel toggle on = connect AND rotate the tag; off = stop + disconnect.
-    onActiveChange: (on) => {
-      const id = currentId()
-      store.patchConfig(id, { enabled: on })
-      store.setEnabled(id, on)
-      applyToDriver()
-      if (on) driver.start()
-      else driver.stop()
-      push()
+      sendIfSelected(id)
     }
   })
 
+  void multi.resumeSaved()
+
   ipcMain.handle(GT.getState, (): GtState => state())
   ipcMain.handle(GT.setAccount, (_e, id: string | null): GtState => {
-    consumer.setAccount(id || null)
+    store.setCurrentAccountId(id || null)
+    push()
     return state()
   })
-  ipcMain.handle(GT.setConfig, (_e, patch: Partial<GtConfig>): GtState => {
+  ipcMain.handle(GT.setConfig, async (_e, patch: Partial<GtConfig>): Promise<GtState> => {
     const id = currentId()
     const next = store.patchConfig(id, patch || {})
-    store.setEnabled(id, next.enabled)
-    applyToDriver()
+    if (patch && 'enabled' in patch) {
+      await multi.setEnabledFor(id, next.enabled === true)
+    } else {
+      ;(multi.driverFor(id) as DriverLike | null)?.setConfig(next)
+    }
     return state()
   })
   ipcMain.handle(GT.connect, async (): Promise<GtState> => {
-    await consumer.connect()
+    await multi.setEnabledFor(currentId(), true)
     return state()
   })
   ipcMain.handle(GT.disconnect, (): GtState => {
-    consumer.disconnect()
-    running = false
+    void multi.setEnabledFor(currentId(), false)
     return state()
   })
   ipcMain.handle(GT.start, (): GtState => {
-    driver.start()
+    ;(multi.driverFor(currentId()) as DriverLike | null)?.start()
     return state()
   })
   ipcMain.handle(GT.stop, (): GtState => {
-    driver.stop()
+    ;(multi.driverFor(currentId()) as DriverLike | null)?.stop()
     return state()
   })
   ipcMain.handle(GT.applyNow, async (_e, index: number) => {
-    return driver.applyIndex(Number(index) || 0)
+    const d = multi.driverFor(currentId()) as DriverLike | null
+    if (!d) return { ok: false, error: 'compte-hors-ligne' }
+    return d.applyIndex(Number(index) || 0)
   })
   ipcMain.handle(GT.clearLog, (): GtState => {
-    logs = []
+    const id = currentId()
+    if (id) logsByAcct.set(id, [])
     return state()
   })
 
-  flog.info('module Guild Tag Changer prêt (config par compte)')
+  flog.info('module Guild Tag Changer prêt (multi-comptes)')
 
   return () => {
     try {
-      consumer.dispose()
+      multi.dispose()
     } catch {
       /* noop */
     }

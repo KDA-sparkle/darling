@@ -2,7 +2,7 @@ import { BrowserWindow, ipcMain } from 'electron'
 import { TR, TR_DEFAULT_CONFIG, type TrAccountRef, type TrConfig, type TrLink, type TrLog, type TrState } from '@shared/ticketreply'
 import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
-import { makeConsumer } from '../../selfbot/consumer'
+import { makeMultiConsumer } from '../../selfbot/multiConsumer'
 import { createPerAccountStore } from '../../selfbot/perAccountStore'
 import TicketReplyDriver from './ticketreply.js'
 
@@ -63,109 +63,95 @@ export function setupTicketReply(getWindow: () => BrowserWindow | null): () => v
     return a
   }
 
-  const driver = new (TicketReplyDriver as unknown as { new (): DriverLike })()
-  // Load the current account's config + on/off into the driver.
-  // Only called while the driver holds no client (startup, account switch),
-  // so it never starts a loop by itself.
-  const applyToDriver = (): void => {
-    const id = currentId()
-    driver.setConfig(store.getConfig(id))
-    driver.setEnabled(store.getEnabled(id))
-  }
-  applyToDriver()
-
-  let link: TrLink = 'offline'
-  let tag: string | null = null
-  let error: string | null = null
-
   const accounts = (): TrAccountRef[] =>
     listEntries().map((e) => ({ id: e.id, label: e.label, username: e.username }))
 
-  const state = (): TrState => ({
-    link,
-    tag,
-    error,
-    accountId: currentId(),
-    accounts: accounts(),
-    enabled: store.getEnabled(currentId()),
-    config: store.getConfig(currentId()),
-    guilds: driver.listGuilds(),
-    repliedCount: actFor(currentId()).count,
-    logs: actFor(currentId()).logs
-  })
+  const state = (): TrState => {
+    const id = currentId()
+    const st = multi.statusFor(id)
+    const a = actFor(id)
+    return {
+      link: st.link as TrLink,
+      tag: st.tag,
+      error: st.error,
+      accountId: id,
+      accounts: accounts(),
+      enabled: id ? multi.isActiveFor(id) : false,
+      config: store.getConfig(id),
+      guilds: (multi.driverFor(id) as DriverLike | null)?.listGuilds() ?? [],
+      repliedCount: a.count,
+      logs: a.logs
+    }
+  }
 
   const push = (): void => {
     getWindow()?.webContents.send(TR.event, state())
   }
+  const sendIfSelected = (id: string): void => {
+    if (id === currentId()) push()
+  }
 
-  driver.on('status', (s) => {
-    link = s.link
-    tag = s.tag
-    error = s.error
-    push()
-  })
-  driver.on('replied', (r) => {
-    const a = actFor(currentId())
-    a.count += 1
-    a.logs = [{ guild: r.guild, channel: r.channel, at: r.at }, ...a.logs].slice(0, MAX_LOGS)
-    flog.info(`ticket répondu : ${r.guild} #${r.channel}`)
-    push()
-  })
-  driver.on('log', (l) => {
-    if (l.level === 'error') flog.error(l.text)
-    else if (l.level === 'warn') flog.warn(l.text)
-    else flog.info(l.text)
-  })
+  const createDriver = (id: string): DriverLike => {
+    const driver = new (TicketReplyDriver as unknown as { new (): DriverLike })()
+    driver.on('replied', (r) => {
+      const a = actFor(id)
+      a.count += 1
+      a.logs = [{ guild: r.guild, channel: r.channel, at: r.at }, ...a.logs].slice(0, MAX_LOGS)
+      flog.info(`ticket répondu : ${r.guild} #${r.channel}`)
+      sendIfSelected(id)
+      multi.refresh()
+    })
+    driver.on('log', (l) => {
+      if (l.level === 'error') flog.error(l.text)
+      else if (l.level === 'warn') flog.warn(l.text)
+      else flog.info(l.text)
+    })
+    return driver
+  }
 
-  const consumer = makeConsumer({
+  const multi = makeMultiConsumer<TrConfig>({
     id: 'ticketreply',
     nameKey: 'mod.ticketreply.name',
-    getActivity: () => ({ count: actFor(currentId()).count, labelKey: 'sbact.replied' }),
-    driver,
-    getAccountId: () => currentId(),
-    setAccountId: (id) => {
-      store.setCurrentAccountId(id)
-      // Load the newly selected account's own settings into the driver.
-      applyToDriver()
+    store,
+    createDriver,
+    // Connecting starts auto-replying: load config and arm it.
+    onAttach: (id, driver) => {
+      ;(driver as DriverLike).setConfig(store.getConfig(id))
+      ;(driver as DriverLike).setEnabled(true)
     },
-    onStatus: (l, tg, err) => {
-      link = l
-      tag = tg
-      error = err
+    getActivity: (id) => ({ count: actFor(id).count, labelKey: 'sbact.replied' }),
+    onStatus: (id, l, tg, err) => {
       if (l === 'online') flog.info(`compte connecté : ${tg ?? '?'}`)
       else if (l === 'error') flog.error(`erreur : ${err ?? '?'}`)
-      push()
-    },
-    onActiveChange: (on) => {
-      store.setEnabled(currentId(), on)
-      driver.setEnabled(on)
-      push()
+      sendIfSelected(id)
     }
   })
+
+  void multi.resumeSaved()
 
   // ---- IPC ------------------------------------------------------------------
   ipcMain.handle(TR.getState, (): TrState => state())
   ipcMain.handle(TR.setAccount, (_e, id: string | null): TrState => {
-    consumer.setAccount(id || null)
-    return state()
-  })
-  ipcMain.handle(TR.connect, async (): Promise<TrState> => {
-    await consumer.connect()
-    driver.setEnabled(store.getEnabled(currentId()))
-    return state()
-  })
-  ipcMain.handle(TR.disconnect, (): TrState => {
-    consumer.disconnect()
-    return state()
-  })
-  ipcMain.handle(TR.setEnabled, (_e, on: boolean): TrState => {
-    store.setEnabled(currentId(), !!on)
-    driver.setEnabled(!!on)
+    store.setCurrentAccountId(id || null)
     push()
     return state()
   })
+  ipcMain.handle(TR.connect, async (): Promise<TrState> => {
+    await multi.setEnabledFor(currentId(), true)
+    return state()
+  })
+  ipcMain.handle(TR.disconnect, (): TrState => {
+    void multi.setEnabledFor(currentId(), false)
+    return state()
+  })
+  ipcMain.handle(TR.setEnabled, async (_e, on: boolean): Promise<TrState> => {
+    await multi.setEnabledFor(currentId(), !!on)
+    return state()
+  })
   ipcMain.handle(TR.setConfig, (_e, patch: Partial<TrConfig>): TrState => {
-    driver.setConfig(store.patchConfig(currentId(), patch || {}))
+    const id = currentId()
+    const next = store.patchConfig(id, patch || {})
+    ;(multi.driverFor(id) as DriverLike | null)?.setConfig(next)
     push()
     return state()
   })
@@ -177,11 +163,11 @@ export function setupTicketReply(getWindow: () => BrowserWindow | null): () => v
     return state()
   })
 
-  flog.info('module Ticket Replier prêt (config par compte)')
+  flog.info('module Ticket Replier prêt (multi-comptes)')
 
   return () => {
     try {
-      consumer.dispose()
+      multi.dispose()
     } catch {
       /* noop */
     }

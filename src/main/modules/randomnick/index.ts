@@ -11,7 +11,7 @@ import {
 } from '@shared/randomnick'
 import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
-import { makeConsumer } from '../../selfbot/consumer'
+import { makeMultiConsumer } from '../../selfbot/multiConsumer'
 import { createPerAccountStore } from '../../selfbot/perAccountStore'
 import RandomNickDriver from './randomnick.js'
 
@@ -75,121 +75,109 @@ export function setupRandomNick(getWindow: () => BrowserWindow | null): () => vo
     return a
   }
 
-  const driver = new (RandomNickDriver as unknown as { new (): DriverLike })()
-  // Load the current account's config + on/off into the driver.
-  // Only called while the driver holds no client (startup, account switch),
-  // so it never starts a loop by itself.
-  const applyToDriver = (): void => {
-    const id = currentId()
-    driver.setConfig(store.getConfig(id))
-    driver.setEnabled(store.getEnabled(id))
-  }
-  applyToDriver()
-
-  let link: RnLink = 'offline'
-  let tag: string | null = null
-  let error: string | null = null
-  let guilds: RnGuildRef[] = []
+  // Live guild list kept per account, so each enabled account rotates on its own
+  // login at once (hub rework, Phase 3). Rotation is coupled to the connection.
+  const guildsByAcct = new Map<string, RnGuildRef[]>()
 
   const accounts = (): RnAccountRef[] =>
     listEntries().map((e) => ({ id: e.id, label: e.label, username: e.username }))
 
-  const state = (): RnState => ({
-    link,
-    tag,
-    error,
-    accountId: currentId(),
-    accounts: accounts(),
-    guilds,
-    enabled: store.getEnabled(currentId()),
-    config: store.getConfig(currentId()),
-    lastNick: actFor(currentId()).lastNick,
-    rolledCount: actFor(currentId()).count,
-    logs: actFor(currentId()).logs
-  })
+  const state = (): RnState => {
+    const id = currentId()
+    const st = multi.statusFor(id)
+    const a = actFor(id)
+    return {
+      link: st.link as RnLink,
+      tag: st.tag,
+      error: st.error,
+      accountId: id,
+      accounts: accounts(),
+      guilds: id ? guildsByAcct.get(id) ?? [] : [],
+      enabled: id ? multi.isActiveFor(id) : false,
+      config: store.getConfig(id),
+      lastNick: a.lastNick,
+      rolledCount: a.count,
+      logs: a.logs
+    }
+  }
 
   const push = (): void => {
     getWindow()?.webContents.send(RN.event, state())
   }
+  const sendIfSelected = (id: string): void => {
+    if (id === currentId()) push()
+  }
 
-  driver.on('status', (s) => {
-    link = s.link
-    tag = s.tag
-    error = s.error
-    push()
-  })
-  driver.on('guilds', (g) => {
-    guilds = g
-    push()
-  })
-  driver.on('rolled', (r) => {
-    const a = actFor(currentId())
-    a.lastNick = r.nick
-    if (r.ok) a.count += 1
-    a.logs = [{ nick: r.nick, guild: r.guild, ok: r.ok, at: r.at }, ...a.logs].slice(0, MAX_LOGS)
-    push()
-  })
-  driver.on('log', (l) => {
-    if (l.level === 'error') flog.error(l.text)
-    else if (l.level === 'warn') flog.warn(l.text)
-    else flog.info(l.text)
-  })
+  const createDriver = (id: string): DriverLike => {
+    const driver = new (RandomNickDriver as unknown as { new (): DriverLike })()
+    driver.on('guilds', (g) => {
+      guildsByAcct.set(id, g)
+      sendIfSelected(id)
+    })
+    driver.on('rolled', (r) => {
+      const a = actFor(id)
+      a.lastNick = r.nick
+      if (r.ok) a.count += 1
+      a.logs = [{ nick: r.nick, guild: r.guild, ok: r.ok, at: r.at }, ...a.logs].slice(0, MAX_LOGS)
+      sendIfSelected(id)
+    })
+    driver.on('log', (l) => {
+      if (l.level === 'error') flog.error(l.text)
+      else if (l.level === 'warn') flog.warn(l.text)
+      else flog.info(l.text)
+    })
+    return driver
+  }
 
-  const consumer = makeConsumer({
+  const multi = makeMultiConsumer<RnConfig>({
     id: 'randomnick',
     nameKey: 'mod.randomnick.name',
-    driver,
-    getAccountId: () => currentId(),
-    setAccountId: (id) => {
-      store.setCurrentAccountId(id)
-      guilds = []
-      // Load the newly selected account's own settings into the driver.
-      applyToDriver()
+    store,
+    createDriver,
+    // Connecting starts auto-rotation: load config and arm it.
+    onAttach: (id, driver) => {
+      ;(driver as DriverLike).setConfig(store.getConfig(id))
+      ;(driver as DriverLike).setEnabled(true)
     },
-    onStatus: (l, tg, err) => {
-      link = l
-      tag = tg
-      error = err
+    onDispose: (id) => guildsByAcct.delete(id),
+    onStatus: (id, l, tg, err) => {
+      if (l !== 'online') guildsByAcct.set(id, [])
       if (l === 'online') flog.info(`compte connecté : ${tg ?? '?'}`)
       else if (l === 'error') flog.error(`erreur : ${err ?? '?'}`)
-      push()
-    },
-    // Panel toggle on = start auto-rotating; off = stop (manual rolls still work).
-    onActiveChange: (on) => {
-      store.setEnabled(currentId(), on)
-      driver.setEnabled(on)
-      push()
+      sendIfSelected(id)
     }
   })
+
+  void multi.resumeSaved()
 
   // ---- IPC ------------------------------------------------------------------
   ipcMain.handle(RN.getState, (): RnState => state())
   ipcMain.handle(RN.setAccount, (_e, id: string | null): RnState => {
-    consumer.setAccount(id || null)
-    return state()
-  })
-  ipcMain.handle(RN.connect, async (): Promise<RnState> => {
-    await consumer.connect()
-    driver.setEnabled(store.getEnabled(currentId()))
-    return state()
-  })
-  ipcMain.handle(RN.disconnect, (): RnState => {
-    consumer.disconnect()
-    return state()
-  })
-  ipcMain.handle(RN.setEnabled, (_e, on: boolean): RnState => {
-    store.setEnabled(currentId(), !!on)
-    driver.setEnabled(!!on)
+    store.setCurrentAccountId(id || null)
     push()
     return state()
   })
+  ipcMain.handle(RN.connect, async (): Promise<RnState> => {
+    await multi.setEnabledFor(currentId(), true)
+    return state()
+  })
+  ipcMain.handle(RN.disconnect, (): RnState => {
+    void multi.setEnabledFor(currentId(), false)
+    return state()
+  })
+  ipcMain.handle(RN.setEnabled, async (_e, on: boolean): Promise<RnState> => {
+    await multi.setEnabledFor(currentId(), !!on)
+    return state()
+  })
   ipcMain.handle(RN.setConfig, (_e, patch: Partial<RnConfig>): RnState => {
-    driver.setConfig(store.patchConfig(currentId(), patch || {}))
+    const id = currentId()
+    const next = store.patchConfig(id, patch || {})
+    ;(multi.driverFor(id) as DriverLike | null)?.setConfig(next)
     push()
     return state()
   })
   ipcMain.handle(RN.rollNow, async (): Promise<RnState> => {
-    await driver.roll()
+    await (multi.driverFor(currentId()) as DriverLike | null)?.roll()
     return state()
   })
   ipcMain.handle(RN.clearLog, (): RnState => {
@@ -199,11 +187,11 @@ export function setupRandomNick(getWindow: () => BrowserWindow | null): () => vo
     return state()
   })
 
-  flog.info('module Random Nickname prêt (config par compte)')
+  flog.info('module Random Nickname prêt (multi-comptes)')
 
   return () => {
     try {
-      consumer.dispose()
+      multi.dispose()
     } catch {
       /* noop */
     }
