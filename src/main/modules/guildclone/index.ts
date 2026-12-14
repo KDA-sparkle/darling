@@ -2,7 +2,7 @@ import { BrowserWindow, ipcMain } from 'electron'
 import { GC, GC_DEFAULT_CONFIG, type GcAccountRef, type GcConfig, type GcGuild, type GcLink, type GcLog, type GcState } from '@shared/guildclone'
 import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
-import { makeConsumer } from '../../selfbot/consumer'
+import { makeMultiConsumer } from '../../selfbot/multiConsumer'
 import { createPerAccountStore } from '../../selfbot/perAccountStore'
 import GuildCloneDriver from './guildclone.js'
 
@@ -46,129 +46,131 @@ export function setupGuildClone(getWindow: () => BrowserWindow | null): () => vo
   })
   const currentId = (): string | null => store.getCurrentAccountId()
 
-  const driver = new (GuildCloneDriver as unknown as { new (): DriverLike })()
-  // Push the current account's config into the driver.
-  const applyToDriver = (): void => {
-    driver.setConfig(store.getConfig(currentId()))
-  }
-  applyToDriver()
-
-  let link: GcLink = 'offline'
-  let tag: string | null = null
-  let error: string | null = null
-  let running = false
-  let guilds: GcGuild[] = []
-  let logs: GcLog[] = []
+  // Running flag, guild list and logs kept per account, so several accounts can
+  // stay connected and clone at once (hub rework, Phase 3).
+  const runningByAcct = new Map<string, boolean>()
+  const guildsByAcct = new Map<string, GcGuild[]>()
+  const logsByAcct = new Map<string, GcLog[]>()
+  const logsFor = (id: string | null): GcLog[] => (id ? logsByAcct.get(id) ?? [] : [])
 
   const accounts = (): GcAccountRef[] =>
     listEntries().map((e) => ({ id: e.id, label: e.label, username: e.username }))
 
-  const state = (): GcState => ({
-    link,
-    tag,
-    error,
-    accountId: currentId(),
-    accounts: accounts(),
-    config: store.getConfig(currentId()),
-    running,
-    guilds,
-    logs
-  })
+  const state = (): GcState => {
+    const id = currentId()
+    const st = multi.statusFor(id)
+    return {
+      link: st.link as GcLink,
+      tag: st.tag,
+      error: st.error,
+      accountId: id,
+      accounts: accounts(),
+      config: store.getConfig(id),
+      running: id ? runningByAcct.get(id) === true : false,
+      guilds: id ? guildsByAcct.get(id) ?? [] : [],
+      logs: logsFor(id)
+    }
+  }
 
   const push = (): void => {
     getWindow()?.webContents.send(GC.event, state())
   }
+  const sendIfSelected = (id: string): void => {
+    if (id === currentId()) push()
+  }
 
-  const refreshGuilds = (): void => {
+  const refreshGuildsFor = (id: string): void => {
+    const d = multi.driverFor(id) as DriverLike | null
     try {
-      guilds = driver.isOnline() ? driver.listGuilds() : []
+      guildsByAcct.set(id, d && d.isOnline() ? d.listGuilds() : [])
     } catch {
-      guilds = []
+      guildsByAcct.set(id, [])
     }
   }
 
-  driver.on('status', (s) => {
-    link = s.link
-    tag = s.tag
-    error = s.error
-    refreshGuilds()
-    push()
-  })
-  driver.on('running', (r) => {
-    running = r
-    push()
-  })
-  driver.on('log', (l) => {
-    logs = [l, ...logs].slice(0, MAX_LOGS)
-    if (l.level === 'error') flog.error(l.text)
-    else if (l.level === 'warn') flog.warn(l.text)
-    else flog.info(l.text)
-    push()
-  })
+  const createDriver = (id: string): DriverLike => {
+    const driver = new (GuildCloneDriver as unknown as { new (): DriverLike })()
+    driver.on('running', (r) => {
+      runningByAcct.set(id, r)
+      sendIfSelected(id)
+    })
+    driver.on('log', (l) => {
+      logsByAcct.set(id, [l, ...logsFor(id)].slice(0, MAX_LOGS))
+      if (l.level === 'error') flog.error(l.text)
+      else if (l.level === 'warn') flog.warn(l.text)
+      else flog.info(l.text)
+      sendIfSelected(id)
+    })
+    return driver
+  }
 
-  const consumer = makeConsumer({
+  const multi = makeMultiConsumer<GcConfig>({
     id: 'guildclone',
     nameKey: 'mod.guildclone.name',
-    driver,
-    getAccountId: () => currentId(),
-    setAccountId: (id) => {
-      store.setCurrentAccountId(id)
-      // Load the newly selected account's own settings into the driver.
-      applyToDriver()
+    store,
+    createDriver,
+    onAttach: (id, driver) => (driver as DriverLike).setConfig(store.getConfig(id)),
+    onDispose: (id) => {
+      runningByAcct.delete(id)
+      guildsByAcct.delete(id)
     },
-    onStatus: (l, tg, err) => {
-      link = l
-      tag = tg
-      error = err
+    onStatus: (id, l, tg, err) => {
       if (l === 'online') flog.info(`compte connecté : ${tg ?? '?'}`)
       else if (l === 'error') flog.error(`erreur : ${err ?? '?'}`)
-      refreshGuilds()
-      push()
+      refreshGuildsFor(id)
+      sendIfSelected(id)
     }
   })
+
+  void multi.resumeSaved()
 
   // ---- IPC ------------------------------------------------------------------
   ipcMain.handle(GC.getState, (): GcState => state())
   ipcMain.handle(GC.setAccount, (_e, id: string | null): GcState => {
-    consumer.setAccount(id || null)
+    store.setCurrentAccountId(id || null)
+    push()
     return state()
   })
   ipcMain.handle(GC.connect, async (): Promise<GcState> => {
-    await consumer.connect()
-    refreshGuilds()
+    await multi.setEnabledFor(currentId(), true)
+    const id = currentId()
+    if (id) refreshGuildsFor(id)
     push()
     return state()
   })
   ipcMain.handle(GC.disconnect, (): GcState => {
-    consumer.disconnect()
-    guilds = []
+    const id = currentId()
+    void multi.setEnabledFor(id, false)
+    if (id) guildsByAcct.set(id, [])
     return state()
   })
   ipcMain.handle(GC.setConfig, (_e, patch: Partial<GcConfig>): GcState => {
-    store.patchConfig(currentId(), patch || {})
-    applyToDriver()
+    const id = currentId()
+    store.patchConfig(id, patch || {})
+    ;(multi.driverFor(id) as DriverLike | null)?.setConfig(store.getConfig(id))
     push()
     return state()
   })
   ipcMain.handle(GC.run, async (): Promise<GcState> => {
-    void driver.run()
+    void (multi.driverFor(currentId()) as DriverLike | null)?.run()
     return state()
   })
   ipcMain.handle(GC.stop, (): GcState => {
-    driver.stop()
+    ;(multi.driverFor(currentId()) as DriverLike | null)?.stop()
     return state()
   })
   ipcMain.handle(GC.clearLog, (): GcState => {
-    logs = []
+    const id = currentId()
+    if (id) logsByAcct.set(id, [])
     push()
     return state()
   })
 
-  flog.info('module Server Clone prêt (config par compte)')
+  flog.info('module Server Clone prêt (multi-comptes)')
 
   return () => {
     try {
-      consumer.dispose()
+      multi.dispose()
     } catch {
       /* noop */
     }

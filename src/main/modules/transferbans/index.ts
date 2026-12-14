@@ -2,7 +2,7 @@ import { BrowserWindow, ipcMain } from 'electron'
 import { TB, type TbAccountRef, type TbGuild, type TbLink, type TbProgress, type TbState } from '@shared/transferbans'
 import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
-import { makeConsumer } from '../../selfbot/consumer'
+import { makeMultiConsumer } from '../../selfbot/multiConsumer'
 import { createPerAccountStore } from '../../selfbot/perAccountStore'
 import TransferBansDriver from './transfer.js'
 
@@ -48,99 +48,116 @@ export function setupTransferBans(getWindow: () => BrowserWindow | null): () => 
   const store = createPerAccountStore<Record<string, never>>({ module: 'transferbans', defaults: {} })
   const currentId = (): string | null => store.getCurrentAccountId()
 
-  const driver = new (TransferBansDriver as unknown as { new (): DriverLike })()
-
-  let link: TbLink = 'offline'
-  let tag: string | null = null
-  let error: string | null = null
-  let guilds: TbGuild[] = []
-  let progress: TbProgress = { ...IDLE_PROGRESS }
-  let logs: TbState['logs'] = []
+  // Guild list, progress and logs kept per account (hub rework, Phase 3).
+  const guildsByAcct = new Map<string, TbGuild[]>()
+  const progressByAcct = new Map<string, TbProgress>()
+  const progressFor = (id: string | null): TbProgress => (id ? progressByAcct.get(id) ?? { ...IDLE_PROGRESS } : { ...IDLE_PROGRESS })
+  const logsByAcct = new Map<string, TbState['logs']>()
+  const logsFor = (id: string | null): TbState['logs'] => (id ? logsByAcct.get(id) ?? [] : [])
 
   const accounts = (): TbAccountRef[] =>
     listEntries().map((e) => ({ id: e.id, label: e.label, username: e.username }))
 
-  const state = (): TbState => ({ link, tag, error, accountId: currentId(), accounts: accounts(), guilds, progress, logs })
+  const state = (): TbState => {
+    const id = currentId()
+    const st = multi.statusFor(id)
+    return {
+      link: st.link as TbLink,
+      tag: st.tag,
+      error: st.error,
+      accountId: id,
+      accounts: accounts(),
+      guilds: id ? guildsByAcct.get(id) ?? [] : [],
+      progress: progressFor(id),
+      logs: logsFor(id)
+    }
+  }
 
   const push = (): void => {
     getWindow()?.webContents.send(TB.event, state())
   }
+  const sendIfSelected = (id: string): void => {
+    if (id === currentId()) push()
+  }
 
-  driver.on('status', (s) => {
-    link = s.link
-    tag = s.tag
-    error = s.error
-    if (s.link === 'offline') guilds = []
-    if (s.link === 'online') flog.info(`compte connecté : ${s.tag ?? '?'}`)
-    else if (s.link === 'error') flog.error(`erreur : ${s.error ?? '?'}`)
-    push()
-  })
-  driver.on('log', (l) => {
-    logs = [{ level: l.level, text: l.text, at: l.at }, ...logs].slice(0, MAX_LOGS)
-    push()
-  })
-  driver.on('guilds', (g) => {
-    guilds = g
-    push()
-  })
-  driver.on('progress', (p) => {
-    progress = p
-    push()
-  })
+  const createDriver = (id: string): DriverLike => {
+    const driver = new (TransferBansDriver as unknown as { new (): DriverLike })()
+    driver.on('log', (l) => {
+      logsByAcct.set(id, [{ level: l.level, text: l.text, at: l.at }, ...logsFor(id)].slice(0, MAX_LOGS))
+      sendIfSelected(id)
+    })
+    driver.on('guilds', (g) => {
+      guildsByAcct.set(id, g)
+      sendIfSelected(id)
+    })
+    driver.on('progress', (p) => {
+      progressByAcct.set(id, p)
+      sendIfSelected(id)
+    })
+    return driver
+  }
 
-  const consumer = makeConsumer({
+  const multi = makeMultiConsumer<Record<string, never>>({
     id: 'transferbans',
     nameKey: 'mod.transferbans.name',
-    driver,
-    getAccountId: () => currentId(),
-    setAccountId: (id) => {
-      store.setCurrentAccountId(id)
+    store,
+    createDriver,
+    onDispose: (id) => {
+      guildsByAcct.delete(id)
+      progressByAcct.delete(id)
     },
-    onStatus: (l, tg, err) => {
-      link = l
-      tag = tg
-      error = err
+    onStatus: (id, l, tg, err) => {
+      if (l !== 'online') guildsByAcct.set(id, [])
       if (l === 'online') flog.info(`compte connecté : ${tg ?? '?'}`)
       else if (l === 'error') flog.error(`erreur : ${err ?? '?'}`)
-      push()
+      sendIfSelected(id)
     }
   })
 
+  void multi.resumeSaved()
+
   ipcMain.handle(TB.getState, (): TbState => state())
   ipcMain.handle(TB.setAccount, (_e, id: string | null): TbState => {
-    consumer.setAccount(id || null)
+    store.setCurrentAccountId(id || null)
+    push()
     return state()
   })
   ipcMain.handle(TB.connect, async (): Promise<TbState> => {
-    await consumer.connect()
+    await multi.setEnabledFor(currentId(), true)
     return state()
   })
   ipcMain.handle(TB.disconnect, (): TbState => {
-    consumer.disconnect()
-    progress = { ...IDLE_PROGRESS }
+    const id = currentId()
+    void multi.setEnabledFor(id, false)
+    if (id) progressByAcct.set(id, { ...IDLE_PROGRESS })
     return state()
   })
   ipcMain.handle(TB.refresh, (): TbState => {
-    guilds = driver.listGuilds()
+    const id = currentId()
+    const d = multi.driverFor(id) as DriverLike | null
+    if (id && d) guildsByAcct.set(id, d.listGuilds())
     return state()
   })
-  ipcMain.handle(TB.transfer, async (_e, sourceId: string, targetId: string) =>
-    driver.transfer(String(sourceId || ''), String(targetId || ''))
-  )
+  ipcMain.handle(TB.transfer, async (_e, sourceId: string, targetId: string) => {
+    const d = multi.driverFor(currentId()) as DriverLike | null
+    if (!d) return { ok: false, error: 'compte-hors-ligne' }
+    return d.transfer(String(sourceId || ''), String(targetId || ''))
+  })
   ipcMain.handle(TB.cancel, (): TbState => {
-    driver.cancel()
+    ;(multi.driverFor(currentId()) as DriverLike | null)?.cancel()
     return state()
   })
   ipcMain.handle(TB.clearLog, (): TbState => {
-    logs = []
+    const id = currentId()
+    if (id) logsByAcct.set(id, [])
     return state()
   })
 
-  flog.info('module Transfer Bans prêt')
+  flog.info('module Transfer Bans prêt (multi-comptes)')
 
   return () => {
     try {
-      consumer.dispose()
+      multi.dispose()
     } catch {
       /* noop */
     }

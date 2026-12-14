@@ -4,7 +4,7 @@ import { existsSync, mkdirSync } from 'node:fs'
 import { DU, DU_DEFAULT_CONFIG, DU_MAX_LIMIT, type DuAccountRef, type DuConfig, type DuLink, type DuLog, type DuProgress, type DuState } from '@shared/dump'
 import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
-import { makeConsumer } from '../../selfbot/consumer'
+import { makeMultiConsumer } from '../../selfbot/multiConsumer'
 import { createPerAccountStore } from '../../selfbot/perAccountStore'
 import DumpDriver from './dump.js'
 
@@ -50,111 +50,108 @@ export function setupDump(getWindow: () => BrowserWindow | null): () => void {
   })
   const currentId = (): string | null => store.getCurrentAccountId()
 
-  const driver = new (DumpDriver as unknown as { new (): DriverLike })()
-  // Push the current account's config into the driver.
-  const applyToDriver = (): void => {
-    driver.setConfig(store.getConfig(currentId()))
-  }
-  applyToDriver()
-  driver.setOutDir(outDir)
-
-  let link: DuLink = 'offline'
-  let tag: string | null = null
-  let error: string | null = null
-  let progress: DuProgress = { running: false, fetched: 0, lastPath: null }
-  let logs: DuLog[] = []
+  // Progress and logs kept per account, so several accounts can dump at once
+  // (hub rework, Phase 3).
+  const progressByAcct = new Map<string, DuProgress>()
+  const progressFor = (id: string | null): DuProgress => (id ? progressByAcct.get(id) ?? { running: false, fetched: 0, lastPath: null } : { running: false, fetched: 0, lastPath: null })
+  const logsByAcct = new Map<string, DuLog[]>()
+  const logsFor = (id: string | null): DuLog[] => (id ? logsByAcct.get(id) ?? [] : [])
 
   const accounts = (): DuAccountRef[] =>
     listEntries().map((e) => ({ id: e.id, label: e.label, username: e.username }))
 
-  const state = (): DuState => ({
-    link,
-    tag,
-    error,
-    accountId: currentId(),
-    accounts: accounts(),
-    config: store.getConfig(currentId()),
-    progress,
-    logs
-  })
+  const state = (): DuState => {
+    const id = currentId()
+    const st = multi.statusFor(id)
+    return {
+      link: st.link as DuLink,
+      tag: st.tag,
+      error: st.error,
+      accountId: id,
+      accounts: accounts(),
+      config: store.getConfig(id),
+      progress: progressFor(id),
+      logs: logsFor(id)
+    }
+  }
 
   const push = (): void => {
     getWindow()?.webContents.send(DU.event, state())
   }
+  const sendIfSelected = (id: string): void => {
+    if (id === currentId()) push()
+  }
 
-  driver.on('status', (s) => {
-    link = s.link
-    tag = s.tag
-    error = s.error
-    push()
-  })
-  driver.on('progress', (p) => {
-    progress = p
-    push()
-  })
-  driver.on('running', (r) => {
-    progress = { ...progress, running: r }
-    push()
-  })
-  driver.on('log', (l) => {
-    logs = [l, ...logs].slice(0, MAX_LOGS)
-    if (l.level === 'error') flog.error(l.text)
-    else if (l.level === 'warn') flog.warn(l.text)
-    else flog.info(l.text)
-    push()
-  })
+  const createDriver = (id: string): DriverLike => {
+    const driver = new (DumpDriver as unknown as { new (): DriverLike })()
+    driver.setOutDir(outDir)
+    driver.on('progress', (p) => {
+      progressByAcct.set(id, p)
+      sendIfSelected(id)
+    })
+    driver.on('running', (r) => {
+      progressByAcct.set(id, { ...progressFor(id), running: r })
+      sendIfSelected(id)
+    })
+    driver.on('log', (l) => {
+      logsByAcct.set(id, [l, ...logsFor(id)].slice(0, MAX_LOGS))
+      if (l.level === 'error') flog.error(l.text)
+      else if (l.level === 'warn') flog.warn(l.text)
+      else flog.info(l.text)
+      sendIfSelected(id)
+    })
+    return driver
+  }
 
-  const consumer = makeConsumer({
+  const multi = makeMultiConsumer<DuConfig>({
     id: 'dump',
     nameKey: 'mod.dump.name',
-    driver,
-    getAccountId: () => currentId(),
-    setAccountId: (id) => {
-      store.setCurrentAccountId(id)
-      // Load the newly selected account's own settings into the driver.
-      applyToDriver()
-    },
-    onStatus: (l, tg, err) => {
-      link = l
-      tag = tg
-      error = err
+    store,
+    createDriver,
+    onAttach: (id, driver) => (driver as DriverLike).setConfig(store.getConfig(id)),
+    onDispose: (id) => progressByAcct.delete(id),
+    onStatus: (id, l, tg, err) => {
       if (l === 'online') flog.info(`compte connecté : ${tg ?? '?'}`)
       else if (l === 'error') flog.error(`erreur : ${err ?? '?'}`)
-      push()
+      sendIfSelected(id)
     }
   })
+
+  void multi.resumeSaved()
 
   // ---- IPC ------------------------------------------------------------------
   ipcMain.handle(DU.getState, (): DuState => state())
   ipcMain.handle(DU.setAccount, (_e, id: string | null): DuState => {
-    consumer.setAccount(id || null)
+    store.setCurrentAccountId(id || null)
+    push()
     return state()
   })
   ipcMain.handle(DU.connect, async (): Promise<DuState> => {
-    await consumer.connect()
+    await multi.setEnabledFor(currentId(), true)
     return state()
   })
   ipcMain.handle(DU.disconnect, (): DuState => {
-    consumer.disconnect()
+    void multi.setEnabledFor(currentId(), false)
     return state()
   })
   ipcMain.handle(DU.setConfig, (_e, patch: Partial<DuConfig>): DuState => {
-    store.patchConfig(currentId(), patch || {})
-    applyToDriver()
+    const id = currentId()
+    store.patchConfig(id, patch || {})
+    ;(multi.driverFor(id) as DriverLike | null)?.setConfig(store.getConfig(id))
     push()
     return state()
   })
   ipcMain.handle(DU.run, async (): Promise<DuState> => {
-    void driver.run()
+    void (multi.driverFor(currentId()) as DriverLike | null)?.run()
     return state()
   })
   ipcMain.handle(DU.stop, (): DuState => {
-    driver.stop()
+    ;(multi.driverFor(currentId()) as DriverLike | null)?.stop()
     return state()
   })
   ipcMain.handle(DU.openFolder, async (): Promise<DuState> => {
     try {
-      const target = driver.getLastFolder() || outDir
+      const target = (multi.driverFor(currentId()) as DriverLike | null)?.getLastFolder() || outDir
       if (!existsSync(target)) mkdirSync(target, { recursive: true })
       await shell.openPath(target)
     } catch (err) {
@@ -163,16 +160,17 @@ export function setupDump(getWindow: () => BrowserWindow | null): () => void {
     return state()
   })
   ipcMain.handle(DU.clearLog, (): DuState => {
-    logs = []
+    const id = currentId()
+    if (id) logsByAcct.set(id, [])
     push()
     return state()
   })
 
-  flog.info('module Dump prêt (config par compte)')
+  flog.info('module Dump prêt (multi-comptes)')
 
   return () => {
     try {
-      consumer.dispose()
+      multi.dispose()
     } catch {
       /* noop */
     }

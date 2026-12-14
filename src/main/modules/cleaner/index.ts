@@ -2,7 +2,7 @@ import { BrowserWindow, ipcMain } from 'electron'
 import { CL, clEmptyProgress, type ClAccountRef, type ClLink, type ClLog, type ClProgress, type ClState, type ClTask } from '@shared/cleaner'
 import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
-import { makeConsumer } from '../../selfbot/consumer'
+import { makeMultiConsumer } from '../../selfbot/multiConsumer'
 import { createPerAccountStore } from '../../selfbot/perAccountStore'
 import CleanerDriver from './clean.js'
 
@@ -44,97 +44,115 @@ export function setupCleaner(getWindow: () => BrowserWindow | null): () => void 
   const store = createPerAccountStore<Record<string, never>>({ module: 'cleaner', defaults: {} })
   const currentId = (): string | null => store.getCurrentAccountId()
 
-  const driver = new (CleanerDriver as unknown as { new (): DriverLike })()
-
-  let link: ClLink = 'offline'
-  let tag: string | null = null
-  let error: string | null = null
-  let progress: Record<ClTask, ClProgress> = clEmptyProgress()
-  let logs: ClLog[] = []
+  // Per-task progress and logs kept per account, so several accounts can clean
+  // at once (hub rework, Phase 3).
+  const progressByAcct = new Map<string, Record<ClTask, ClProgress>>()
+  const progressFor = (id: string | null): Record<ClTask, ClProgress> => {
+    if (!id) return clEmptyProgress()
+    let p = progressByAcct.get(id)
+    if (!p) {
+      p = clEmptyProgress()
+      progressByAcct.set(id, p)
+    }
+    return p
+  }
+  const logsByAcct = new Map<string, ClLog[]>()
+  const logsFor = (id: string | null): ClLog[] => (id ? logsByAcct.get(id) ?? [] : [])
 
   const accounts = (): ClAccountRef[] =>
     listEntries().map((e) => ({ id: e.id, label: e.label, username: e.username }))
 
-  const state = (): ClState => ({ link, tag, error, accountId: currentId(), accounts: accounts(), progress, logs })
+  const state = (): ClState => {
+    const id = currentId()
+    const st = multi.statusFor(id)
+    return {
+      link: st.link as ClLink,
+      tag: st.tag,
+      error: st.error,
+      accountId: id,
+      accounts: accounts(),
+      progress: progressFor(id),
+      logs: logsFor(id)
+    }
+  }
 
   const push = (): void => {
     getWindow()?.webContents.send(CL.event, state())
   }
+  const sendIfSelected = (id: string): void => {
+    if (id === currentId()) push()
+  }
 
-  driver.on('status', (s) => {
-    link = s.link
-    tag = s.tag
-    error = s.error
-    if (s.link === 'online') flog.info(`compte connecté : ${s.tag ?? '?'}`)
-    else if (s.link === 'error') flog.error(`erreur : ${s.error ?? '?'}`)
-    push()
-  })
-  driver.on('progress', (p) => {
-    progress = {
-      ...progress,
-      [p.task]: { running: p.running, done: p.done, failed: p.failed, total: p.total, note: p.note }
-    }
-    push()
-  })
-  driver.on('log', (l) => {
-    logs = [{ level: l.level, text: l.text, at: l.at }, ...logs].slice(0, MAX_LOGS)
-    if (l.level === 'error') flog.error(l.text)
-    else if (l.level === 'warn') flog.warn(l.text)
-    else flog.info(l.text)
-    push()
-  })
+  const createDriver = (id: string): DriverLike => {
+    const driver = new (CleanerDriver as unknown as { new (): DriverLike })()
+    driver.on('progress', (p) => {
+      progressByAcct.set(id, {
+        ...progressFor(id),
+        [p.task]: { running: p.running, done: p.done, failed: p.failed, total: p.total, note: p.note }
+      })
+      sendIfSelected(id)
+    })
+    driver.on('log', (l) => {
+      logsByAcct.set(id, [{ level: l.level, text: l.text, at: l.at }, ...logsFor(id)].slice(0, MAX_LOGS))
+      if (l.level === 'error') flog.error(l.text)
+      else if (l.level === 'warn') flog.warn(l.text)
+      else flog.info(l.text)
+      sendIfSelected(id)
+    })
+    return driver
+  }
 
-  const consumer = makeConsumer({
+  const multi = makeMultiConsumer<Record<string, never>>({
     id: 'cleaner',
     nameKey: 'mod.cleaner.name',
-    driver,
-    getAccountId: () => currentId(),
-    setAccountId: (id) => {
-      store.setCurrentAccountId(id)
-    },
-    onStatus: (l, tg, err) => {
-      link = l
-      tag = tg
-      error = err
+    store,
+    createDriver,
+    onDispose: (id) => progressByAcct.delete(id),
+    onStatus: (id, l, tg, err) => {
       if (l === 'online') flog.info(`compte connecté : ${tg ?? '?'}`)
       else if (l === 'error') flog.error(`erreur : ${err ?? '?'}`)
-      push()
+      sendIfSelected(id)
     }
   })
+
+  void multi.resumeSaved()
 
   // ---- IPC ------------------------------------------------------------------
   ipcMain.handle(CL.getState, (): ClState => state())
   ipcMain.handle(CL.setAccount, (_e, id: string | null): ClState => {
-    consumer.setAccount(id || null)
+    store.setCurrentAccountId(id || null)
+    push()
     return state()
   })
   ipcMain.handle(CL.connect, async (): Promise<ClState> => {
-    await consumer.connect()
+    await multi.setEnabledFor(currentId(), true)
     return state()
   })
   ipcMain.handle(CL.disconnect, (): ClState => {
-    consumer.disconnect()
-    progress = clEmptyProgress()
+    const id = currentId()
+    void multi.setEnabledFor(id, false)
+    if (id) progressByAcct.set(id, clEmptyProgress())
     return state()
   })
   ipcMain.handle(CL.run, (_e, task: ClTask): ClState => {
-    void driver.run(task)
+    void (multi.driverFor(currentId()) as DriverLike | null)?.run(task)
     return state()
   })
   ipcMain.handle(CL.stop, (_e, task: ClTask): ClState => {
-    driver.stop(task)
+    ;(multi.driverFor(currentId()) as DriverLike | null)?.stop(task)
     return state()
   })
   ipcMain.handle(CL.clearLog, (): ClState => {
-    logs = []
+    const id = currentId()
+    if (id) logsByAcct.set(id, [])
     return state()
   })
 
-  flog.info('module Account Cleaner prêt')
+  flog.info('module Account Cleaner prêt (multi-comptes)')
 
   return () => {
     try {
-      consumer.dispose()
+      multi.dispose()
     } catch {
       /* noop */
     }

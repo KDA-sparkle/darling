@@ -13,7 +13,7 @@ import {
 } from '@shared/privacysweep'
 import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
-import { makeConsumer } from '../../selfbot/consumer'
+import { makeMultiConsumer } from '../../selfbot/multiConsumer'
 import { createPerAccountStore } from '../../selfbot/perAccountStore'
 import PrivacySweepDriver from './privacysweep.js'
 
@@ -60,155 +60,159 @@ export function setupPrivacySweep(getWindow: () => BrowserWindow | null): () => 
   })
   const currentId = (): string | null => store.getCurrentAccountId()
 
-  const driver = new (PrivacySweepDriver as unknown as { new (): DriverLike })()
-  // Load the current account's config into the driver.
-  const applyToDriver = (): void => {
-    const id = currentId()
-    driver.setConfig(store.getConfig(id))
-  }
-  applyToDriver()
-
-  let link: PsLink = 'offline'
-  let tag: string | null = null
-  let error: string | null = null
-  let scanning = false
-  let findings: PsFinding[] = []
-  let stats: PsStats = { scanned: 0, flagged: 0, deleted: 0, failed: 0 }
-  let logs: PsLog[] = []
+  // Scanning flag, findings, stats and logs kept per account, so several
+  // accounts can sweep at once (hub rework, Phase 3).
+  const ZERO_STATS = (): PsStats => ({ scanned: 0, flagged: 0, deleted: 0, failed: 0 })
+  const scanningByAcct = new Map<string, boolean>()
+  const findingsByAcct = new Map<string, PsFinding[]>()
+  const findingsFor = (id: string | null): PsFinding[] => (id ? findingsByAcct.get(id) ?? [] : [])
+  const statsByAcct = new Map<string, PsStats>()
+  const statsFor = (id: string | null): PsStats => (id ? statsByAcct.get(id) ?? ZERO_STATS() : ZERO_STATS())
+  const logsByAcct = new Map<string, PsLog[]>()
+  const logsFor = (id: string | null): PsLog[] => (id ? logsByAcct.get(id) ?? [] : [])
 
   const accounts = (): PsAccountRef[] =>
     listEntries().map((e) => ({ id: e.id, label: e.label, username: e.username }))
 
-  const state = (): PsState => ({
-    link,
-    tag,
-    error,
-    accountId: currentId(),
-    accounts: accounts(),
-    config: store.getConfig(currentId()),
-    scanning,
-    findings,
-    stats,
-    logs
-  })
+  const state = (): PsState => {
+    const id = currentId()
+    const st = multi.statusFor(id)
+    return {
+      link: st.link as PsLink,
+      tag: st.tag,
+      error: st.error,
+      accountId: id,
+      accounts: accounts(),
+      config: store.getConfig(id),
+      scanning: id ? scanningByAcct.get(id) === true : false,
+      findings: findingsFor(id),
+      stats: statsFor(id),
+      logs: logsFor(id)
+    }
+  }
 
   const push = (): void => {
     getWindow()?.webContents.send(PS.event, state())
   }
+  const sendIfSelected = (id: string): void => {
+    if (id === currentId()) push()
+  }
 
-  driver.on('status', (s) => {
-    link = s.link
-    tag = s.tag
-    error = s.error
-    push()
-  })
-  driver.on('scanning', (on) => {
-    scanning = on
-    if (on) {
-      findings = []
-      stats = { scanned: 0, flagged: 0, deleted: 0, failed: 0 }
-    }
-    push()
-  })
-  driver.on('finding', (f) => {
-    findings = [...findings, f]
-    push()
-  })
-  driver.on('stats', (s) => {
-    stats = { ...stats, scanned: s.scanned, flagged: s.flagged }
-    push()
-  })
-  driver.on('removed', (r) => {
-    if (r.ok) {
-      findings = findings.filter((f) => !(f.channelId === r.channelId && f.messageId === r.messageId))
-      stats = { ...stats, deleted: stats.deleted + 1, flagged: Math.max(0, stats.flagged - 1) }
-    } else {
-      stats = { ...stats, failed: stats.failed + 1 }
-    }
-    push()
-  })
-  driver.on('log', (l) => {
-    logs = [l, ...logs].slice(0, MAX_LOGS)
-    if (l.level === 'error') flog.error(l.text)
-    else if (l.level === 'warn') flog.warn(l.text)
-    else flog.info(l.text)
-    push()
-  })
+  const createDriver = (id: string): DriverLike => {
+    const driver = new (PrivacySweepDriver as unknown as { new (): DriverLike })()
+    driver.on('scanning', (on) => {
+      scanningByAcct.set(id, on)
+      if (on) {
+        findingsByAcct.set(id, [])
+        statsByAcct.set(id, ZERO_STATS())
+      }
+      sendIfSelected(id)
+    })
+    driver.on('finding', (f) => {
+      findingsByAcct.set(id, [...findingsFor(id), f])
+      sendIfSelected(id)
+    })
+    driver.on('stats', (s) => {
+      statsByAcct.set(id, { ...statsFor(id), scanned: s.scanned, flagged: s.flagged })
+      sendIfSelected(id)
+    })
+    driver.on('removed', (r) => {
+      const cur = statsFor(id)
+      if (r.ok) {
+        findingsByAcct.set(id, findingsFor(id).filter((f) => !(f.channelId === r.channelId && f.messageId === r.messageId)))
+        statsByAcct.set(id, { ...cur, deleted: cur.deleted + 1, flagged: Math.max(0, cur.flagged - 1) })
+      } else {
+        statsByAcct.set(id, { ...cur, failed: cur.failed + 1 })
+      }
+      sendIfSelected(id)
+    })
+    driver.on('log', (l) => {
+      logsByAcct.set(id, [l, ...logsFor(id)].slice(0, MAX_LOGS))
+      if (l.level === 'error') flog.error(l.text)
+      else if (l.level === 'warn') flog.warn(l.text)
+      else flog.info(l.text)
+      sendIfSelected(id)
+    })
+    return driver
+  }
 
-  const consumer = makeConsumer({
+  const multi = makeMultiConsumer<PsConfig>({
     id: 'privacysweep',
     nameKey: 'mod.privacysweep.name',
-    driver,
-    getAccountId: () => currentId(),
-    setAccountId: (id) => {
-      store.setCurrentAccountId(id)
-      // Findings and stats came from the previous account: start clean.
-      findings = []
-      stats = { scanned: 0, flagged: 0, deleted: 0, failed: 0 }
-      // Load the newly selected account's own settings into the driver.
-      applyToDriver()
+    store,
+    createDriver,
+    onAttach: (id, driver) => (driver as DriverLike).setConfig(store.getConfig(id)),
+    onDispose: (id) => {
+      scanningByAcct.delete(id)
+      findingsByAcct.delete(id)
+      statsByAcct.delete(id)
     },
-    onStatus: (l, tg, err) => {
-      link = l
-      tag = tg
-      error = err
+    onStatus: (id, l, tg, err) => {
       if (l === 'online') flog.info(`compte connecté : ${tg ?? '?'}`)
       else if (l === 'error') flog.error(`erreur : ${err ?? '?'}`)
-      push()
+      sendIfSelected(id)
     }
   })
+
+  void multi.resumeSaved()
 
   // ---- IPC ------------------------------------------------------------------
   ipcMain.handle(PS.getState, (): PsState => state())
   ipcMain.handle(PS.setAccount, (_e, id: string | null): PsState => {
-    consumer.setAccount(id || null)
+    store.setCurrentAccountId(id || null)
+    push()
     return state()
   })
   ipcMain.handle(PS.connect, async (): Promise<PsState> => {
-    await consumer.connect()
+    await multi.setEnabledFor(currentId(), true)
     return state()
   })
   ipcMain.handle(PS.disconnect, (): PsState => {
-    consumer.disconnect()
+    void multi.setEnabledFor(currentId(), false)
     return state()
   })
   ipcMain.handle(PS.setConfig, (_e, patch: Partial<PsConfig>): PsState => {
-    driver.setConfig(store.patchConfig(currentId(), patch || {}))
+    const id = currentId()
+    const next = store.patchConfig(id, patch || {})
+    ;(multi.driverFor(id) as DriverLike | null)?.setConfig(next)
     push()
     return state()
   })
   ipcMain.handle(PS.scan, async (): Promise<PsState> => {
-    void driver.scan()
+    void (multi.driverFor(currentId()) as DriverLike | null)?.scan()
     return state()
   })
   ipcMain.handle(PS.stop, (): PsState => {
-    driver.stop()
+    ;(multi.driverFor(currentId()) as DriverLike | null)?.stop()
     return state()
   })
   ipcMain.handle(PS.deleteOne, async (_e, channelId: string, messageId: string): Promise<PsState> => {
-    await driver.deleteOne(channelId, messageId)
+    await (multi.driverFor(currentId()) as DriverLike | null)?.deleteOne(channelId, messageId)
     return state()
   })
   ipcMain.handle(PS.deleteAll, async (): Promise<PsState> => {
-    await driver.deleteAll([...findings])
+    const id = currentId()
+    await (multi.driverFor(id) as DriverLike | null)?.deleteAll([...findingsFor(id)])
     return state()
   })
   ipcMain.handle(PS.clearFindings, (): PsState => {
-    findings = []
+    const id = currentId()
+    if (id) findingsByAcct.set(id, [])
     push()
     return state()
   })
   ipcMain.handle(PS.clearLog, (): PsState => {
-    logs = []
+    const id = currentId()
+    if (id) logsByAcct.set(id, [])
     push()
     return state()
   })
 
-  flog.info('module Privacy Sweep prêt (config par compte)')
+  flog.info('module Privacy Sweep prêt (multi-comptes)')
 
   return () => {
     try {
-      consumer.dispose()
+      multi.dispose()
     } catch {
       /* noop */
     }

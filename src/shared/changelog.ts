@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.30.0',
+    date: '2026-12-14',
+    items: [
+      { kind: 'feat', fr: 'Multi-comptes (outils) : Server Clone, Dump, Account Cleaner, Transfer Bans, Emoji Copier, Message Wiper, DM Purge et Privacy Sweep gardent chacun leur compte connecté à part. Plusieurs comptes peuvent lancer leurs opérations en même temps, chacun avec sa progression, ses résultats et ses journaux.', en: 'Multi-account (tools): Server Clone, Dump, Account Cleaner, Transfer Bans, Emoji Copier, Message Wiper, DM Purge and Privacy Sweep each keep their own account connected. Several accounts can run their operations at once, each with its own progress, results and logs.' }
+    ]
+  },
+  {
     version: '1.29.0',
     date: '2026-12-14',
     items: [

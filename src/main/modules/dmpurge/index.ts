@@ -2,7 +2,7 @@ import { BrowserWindow, ipcMain } from 'electron'
 import { DP, DP_DEFAULT_CONFIG, DP_MAX_AMOUNT, type DpAccountRef, type DpConfig, type DpLink, type DpLog, type DpProgress, type DpState } from '@shared/dmpurge'
 import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
-import { makeConsumer } from '../../selfbot/consumer'
+import { makeMultiConsumer } from '../../selfbot/multiConsumer'
 import { createPerAccountStore } from '../../selfbot/perAccountStore'
 import DmPurgeDriver from './dmpurge.js'
 
@@ -44,114 +44,113 @@ export function setupDmPurge(getWindow: () => BrowserWindow | null): () => void 
   })
   const currentId = (): string | null => store.getCurrentAccountId()
 
-  const driver = new (DmPurgeDriver as unknown as { new (): DriverLike })()
-  // Load the current account's config into the driver.
-  const applyToDriver = (): void => {
-    const id = currentId()
-    driver.setConfig(store.getConfig(id))
-  }
-  applyToDriver()
-
-  let link: DpLink = 'offline'
-  let tag: string | null = null
-  let error: string | null = null
-  let progress: DpProgress = { running: false, scanned: 0, deleted: 0, failed: 0, target: 0 }
-  let logs: DpLog[] = []
+  // Progress and logs kept per account, so several accounts can purge at once
+  // (hub rework, Phase 3).
+  const IDLE: DpProgress = { running: false, scanned: 0, deleted: 0, failed: 0, target: 0 }
+  const progressByAcct = new Map<string, DpProgress>()
+  const progressFor = (id: string | null): DpProgress => (id ? progressByAcct.get(id) ?? { ...IDLE } : { ...IDLE })
+  const logsByAcct = new Map<string, DpLog[]>()
+  const logsFor = (id: string | null): DpLog[] => (id ? logsByAcct.get(id) ?? [] : [])
 
   const accounts = (): DpAccountRef[] =>
     listEntries().map((e) => ({ id: e.id, label: e.label, username: e.username }))
 
-  const state = (): DpState => ({
-    link,
-    tag,
-    error,
-    accountId: currentId(),
-    accounts: accounts(),
-    config: store.getConfig(currentId()),
-    progress,
-    logs
-  })
+  const state = (): DpState => {
+    const id = currentId()
+    const st = multi.statusFor(id)
+    return {
+      link: st.link as DpLink,
+      tag: st.tag,
+      error: st.error,
+      accountId: id,
+      accounts: accounts(),
+      config: store.getConfig(id),
+      progress: progressFor(id),
+      logs: logsFor(id)
+    }
+  }
 
   const push = (): void => {
     getWindow()?.webContents.send(DP.event, state())
   }
+  const sendIfSelected = (id: string): void => {
+    if (id === currentId()) push()
+  }
 
-  driver.on('status', (s) => {
-    link = s.link
-    tag = s.tag
-    error = s.error
-    push()
-  })
-  driver.on('progress', (p) => {
-    progress = p
-    push()
-  })
-  driver.on('log', (l) => {
-    logs = [l, ...logs].slice(0, MAX_LOGS)
-    if (l.level === 'error') flog.error(l.text)
-    else if (l.level === 'warn') flog.warn(l.text)
-    else flog.info(l.text)
-    push()
-  })
+  const createDriver = (id: string): DriverLike => {
+    const driver = new (DmPurgeDriver as unknown as { new (): DriverLike })()
+    driver.on('progress', (p) => {
+      progressByAcct.set(id, p)
+      sendIfSelected(id)
+    })
+    driver.on('log', (l) => {
+      logsByAcct.set(id, [l, ...logsFor(id)].slice(0, MAX_LOGS))
+      if (l.level === 'error') flog.error(l.text)
+      else if (l.level === 'warn') flog.warn(l.text)
+      else flog.info(l.text)
+      sendIfSelected(id)
+    })
+    return driver
+  }
 
-  const consumer = makeConsumer({
+  const multi = makeMultiConsumer<DpConfig>({
     id: 'dmpurge',
     nameKey: 'mod.dmpurge.name',
-    driver,
-    getAccountId: () => currentId(),
-    setAccountId: (id) => {
-      store.setCurrentAccountId(id)
-      // Load the newly selected account's own settings into the driver.
-      applyToDriver()
-    },
-    onStatus: (l, tg, err) => {
-      link = l
-      tag = tg
-      error = err
+    store,
+    createDriver,
+    onAttach: (id, driver) => (driver as DriverLike).setConfig(store.getConfig(id)),
+    onDispose: (id) => progressByAcct.delete(id),
+    onStatus: (id, l, tg, err) => {
       if (l === 'online') flog.info(`compte connecté : ${tg ?? '?'}`)
       else if (l === 'error') flog.error(`erreur : ${err ?? '?'}`)
-      push()
+      sendIfSelected(id)
     }
   })
+
+  void multi.resumeSaved()
 
   // ---- IPC ------------------------------------------------------------------
   ipcMain.handle(DP.getState, (): DpState => state())
   ipcMain.handle(DP.setAccount, (_e, id: string | null): DpState => {
-    consumer.setAccount(id || null)
+    store.setCurrentAccountId(id || null)
+    push()
     return state()
   })
   ipcMain.handle(DP.connect, async (): Promise<DpState> => {
-    await consumer.connect()
+    await multi.setEnabledFor(currentId(), true)
     return state()
   })
   ipcMain.handle(DP.disconnect, (): DpState => {
-    consumer.disconnect()
+    void multi.setEnabledFor(currentId(), false)
     return state()
   })
   ipcMain.handle(DP.setConfig, (_e, patch: Partial<DpConfig>): DpState => {
-    driver.setConfig(store.patchConfig(currentId(), patch || {}))
+    const id = currentId()
+    const next = store.patchConfig(id, patch || {})
+    ;(multi.driverFor(id) as DriverLike | null)?.setConfig(next)
     push()
     return state()
   })
   ipcMain.handle(DP.purge, async (): Promise<DpState> => {
-    void driver.purge()
+    void (multi.driverFor(currentId()) as DriverLike | null)?.purge()
     return state()
   })
   ipcMain.handle(DP.stop, (): DpState => {
-    driver.stop()
+    ;(multi.driverFor(currentId()) as DriverLike | null)?.stop()
     return state()
   })
   ipcMain.handle(DP.clearLog, (): DpState => {
-    logs = []
+    const id = currentId()
+    if (id) logsByAcct.set(id, [])
     push()
     return state()
   })
 
-  flog.info('module DM Purge prêt (config par compte)')
+  flog.info('module DM Purge prêt (multi-comptes)')
 
   return () => {
     try {
-      consumer.dispose()
+      multi.dispose()
     } catch {
       /* noop */
     }

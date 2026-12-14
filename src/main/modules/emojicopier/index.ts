@@ -10,7 +10,7 @@ import {
 } from '@shared/emojicopier'
 import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
-import { makeConsumer } from '../../selfbot/consumer'
+import { makeMultiConsumer } from '../../selfbot/multiConsumer'
 import { createPerAccountStore } from '../../selfbot/perAccountStore'
 import EmojiCopierDriver from './emoji.js'
 
@@ -45,116 +45,125 @@ export function setupEmojiCopier(getWindow: () => BrowserWindow | null): () => v
   const store = createPerAccountStore<Record<string, never>>({ module: 'emojicopier', defaults: {} })
   const currentId = (): string | null => store.getCurrentAccountId()
 
-  const driver = new (EmojiCopierDriver as unknown as { new (): DriverLike })()
-
-  let link: EcLink = 'offline'
-  let tag: string | null = null
-  let error: string | null = null
-  let guilds: EcGuildRef[] = []
-  let copying = false
-  let progress: EcProgress | null = null
-  let logs: EcState['logs'] = []
+  // Guild list, copying flag, progress and logs kept per account, so several
+  // accounts can copy at once (hub rework, Phase 3).
+  const guildsByAcct = new Map<string, EcGuildRef[]>()
+  const copyingByAcct = new Map<string, boolean>()
+  const progressByAcct = new Map<string, EcProgress | null>()
+  const logsByAcct = new Map<string, EcState['logs']>()
+  const logsFor = (id: string | null): EcState['logs'] => (id ? logsByAcct.get(id) ?? [] : [])
 
   const accounts = (): EcAccountRef[] =>
     listEntries().map((e) => ({ id: e.id, label: e.label, username: e.username }))
 
-  const state = (): EcState => ({
-    link,
-    tag,
-    error,
-    accountId: currentId(),
-    accounts: accounts(),
-    guilds,
-    copying,
-    progress,
-    logs
-  })
+  const state = (): EcState => {
+    const id = currentId()
+    const st = multi.statusFor(id)
+    return {
+      link: st.link as EcLink,
+      tag: st.tag,
+      error: st.error,
+      accountId: id,
+      accounts: accounts(),
+      guilds: id ? guildsByAcct.get(id) ?? [] : [],
+      copying: id ? copyingByAcct.get(id) === true : false,
+      progress: id ? progressByAcct.get(id) ?? null : null,
+      logs: logsFor(id)
+    }
+  }
 
   const push = (): void => {
     getWindow()?.webContents.send(EC.event, state())
   }
+  const sendIfSelected = (id: string): void => {
+    if (id === currentId()) push()
+  }
 
-  driver.on('status', (s) => {
-    link = s.link
-    tag = s.tag
-    error = s.error
-    if (s.link === 'online') flog.info(`compte connecté : ${s.tag ?? '?'}`)
-    else if (s.link === 'error') flog.error(`erreur : ${s.error ?? '?'}`)
-    push()
-  })
-  driver.on('log', (l) => {
-    logs = [{ level: l.level, text: l.text, at: l.at }, ...logs].slice(0, MAX_LOGS)
-    push()
-  })
-  driver.on('guilds', (g) => {
-    guilds = g
-    push()
-  })
-  driver.on('progress', (p) => {
-    progress = p
-    push()
-  })
+  const createDriver = (id: string): DriverLike => {
+    const driver = new (EmojiCopierDriver as unknown as { new (): DriverLike })()
+    driver.on('log', (l) => {
+      logsByAcct.set(id, [{ level: l.level, text: l.text, at: l.at }, ...logsFor(id)].slice(0, MAX_LOGS))
+      sendIfSelected(id)
+    })
+    driver.on('guilds', (g) => {
+      guildsByAcct.set(id, g)
+      sendIfSelected(id)
+    })
+    driver.on('progress', (p) => {
+      progressByAcct.set(id, p)
+      sendIfSelected(id)
+    })
+    return driver
+  }
 
-  const consumer = makeConsumer({
+  const multi = makeMultiConsumer<Record<string, never>>({
     id: 'emojicopier',
     nameKey: 'mod.emojicopier.name',
-    driver,
-    getAccountId: () => currentId(),
-    setAccountId: (id) => {
-      store.setCurrentAccountId(id)
+    store,
+    createDriver,
+    onDispose: (id) => {
+      guildsByAcct.delete(id)
+      progressByAcct.delete(id)
     },
-    onStatus: (l, tg, err) => {
-      link = l
-      tag = tg
-      error = err
+    onStatus: (id, l, tg, err) => {
       if (l === 'online') flog.info(`compte connecté : ${tg ?? '?'}`)
       else if (l === 'error') flog.error(`erreur : ${err ?? '?'}`)
-      push()
+      sendIfSelected(id)
     }
   })
 
+  void multi.resumeSaved()
+
   ipcMain.handle(EC.getState, (): EcState => state())
   ipcMain.handle(EC.setAccount, (_e, id: string | null): EcState => {
-    consumer.setAccount(id || null)
+    store.setCurrentAccountId(id || null)
+    push()
     return state()
   })
   ipcMain.handle(EC.connect, async (): Promise<EcState> => {
-    await consumer.connect()
+    await multi.setEnabledFor(currentId(), true)
     return state()
   })
   ipcMain.handle(EC.disconnect, (): EcState => {
-    consumer.disconnect()
-    guilds = []
-    progress = null
+    const id = currentId()
+    void multi.setEnabledFor(id, false)
+    if (id) {
+      guildsByAcct.set(id, [])
+      progressByAcct.set(id, null)
+    }
     return state()
   })
   ipcMain.handle(
     EC.copy,
     async (_e, opts: { sourceId: string; targetId: string; mode: EcMode }) => {
-      if (copying) return { ok: false, error: 'Copie déjà en cours' }
-      copying = true
-      progress = null
+      const id = currentId()
+      const d = multi.driverFor(id) as DriverLike | null
+      if (!id || !d) return { ok: false, error: 'compte-hors-ligne' }
+      if (copyingByAcct.get(id)) return { ok: false, error: 'Copie déjà en cours' }
+      copyingByAcct.set(id, true)
+      progressByAcct.set(id, null)
       push()
-      const r = await driver.copy(String(opts.sourceId), String(opts.targetId), opts.mode)
-      copying = false
+      const r = await d.copy(String(opts.sourceId), String(opts.targetId), opts.mode)
+      copyingByAcct.set(id, false)
       push()
       return r
     }
   )
   ipcMain.handle(EC.cancel, (): EcState => {
-    driver.cancel()
+    ;(multi.driverFor(currentId()) as DriverLike | null)?.cancel()
     return state()
   })
   ipcMain.handle(EC.clearLog, (): EcState => {
-    logs = []
+    const id = currentId()
+    if (id) logsByAcct.set(id, [])
     return state()
   })
 
-  flog.info('module Emoji Copier prêt')
+  flog.info('module Emoji Copier prêt (multi-comptes)')
 
   return () => {
     try {
-      consumer.dispose()
+      multi.dispose()
     } catch {
       /* noop */
     }
