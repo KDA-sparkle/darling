@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.42.2',
+    date: '2026-12-15',
+    items: [
+      { kind: 'fix', fr: 'Bots : fin des reconnexions en boucle (environ toutes les 50 s) quand un même bot est partagé par plusieurs usages, par exemple le relais du Lien téléphone et la Modération. La connexion reste stable.', en: 'Bots: fixed the reconnect loop (about every 50s) when one bot is shared by several uses, e.g. the Phone Link relay and Moderation. The connection now stays stable.' }
+    ]
+  },
+  {
     version: '1.42.1',
     date: '2026-12-15',
     items: [

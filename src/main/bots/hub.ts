@@ -644,8 +644,14 @@ class BotHub extends EventEmitter {
     })
 
     ws.on('close', (code: number) => {
+      // Ignore a stale socket: after a reconnect (e.g. a consumer widened the
+      // intents) the previous socket closes a moment later. If we let it run,
+      // it would clear the NEW socket's heartbeat timers and schedule yet
+      // another reconnect, zombie-killing each fresh connection ~45s later in
+      // an endless loop. Only the current socket's close drives the reconnect.
+      if (c.ws !== ws) return
       this.clearTimers(c)
-      if (c.ws === ws) c.ws = null
+      c.ws = null
       if (c.stopped) return
       // 4014 = disallowed (privileged) intents not enabled in the dev portal.
       if (code === 4014) {
