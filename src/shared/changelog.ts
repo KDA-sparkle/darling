@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.45.0',
+    date: '2026-12-15',
+    items: [
+      { kind: 'feat', fr: 'Gestion : giveaways. `giveaway <durée> [nb] <lot>` lance un tirage (réaction 🎉), `end giveaway <id>` le termine tout de suite, `reroll [id]` retire au sort. Les giveaways survivent au redémarrage.', en: 'Server Manager: giveaways. `giveaway <duration> [count] <prize>` starts a 🎉 draw, `end giveaway <id>` ends it now, `reroll [id]` draws again. Giveaways survive a restart.' }
+    ]
+  },
+  {
     version: '1.44.0',
     date: '2026-12-15',
     items: [

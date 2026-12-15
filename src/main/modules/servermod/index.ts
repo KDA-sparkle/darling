@@ -72,6 +72,16 @@ interface SvmReminder {
   at: number
   repeatMs: number | null
 }
+interface SvmGiveaway {
+  id: string // the giveaway message id
+  guildId: string
+  channelId: string
+  prize: string
+  winners: number
+  at: number // end time
+  ended: boolean
+  wonBy?: string[] // last drawn winner ids, for reroll
+}
 interface PersistBot {
   guilds: Record<string, SvmGuildConfig>
   // guildId -> userId -> sanctions
@@ -83,6 +93,7 @@ interface PersistBot {
   // guildId -> keyword -> response
   custom?: Record<string, Record<string, string>>
   reminders?: SvmReminder[]
+  giveaways?: SvmGiveaway[]
   // messageId -> roleIds (button role menus)
   rolemenus?: Record<string, string[]>
   // guildId -> command -> allowed role/member ids (on top of mod roles)
@@ -975,6 +986,57 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
     reminderTimers.set(rem.id, setTimeout(() => void fireReminder(botId, rem), delay))
   }
 
+  // ---- giveaways ----
+  const GIVEAWAY_EMOJI = '🎉'
+  const giveawayTimers = new Map<string, ReturnType<typeof setTimeout>>()
+  // Pull the entrants who reacted with the giveaway emoji (up to 100), minus bots.
+  const giveawayEntrants = async (botId: string, g: SvmGiveaway): Promise<string[]> => {
+    const r = await rest(botId, `/channels/${g.channelId}/messages/${g.id}/reactions/${encodeURIComponent(GIVEAWAY_EMOJI)}?limit=100`)
+    if (!r || !r.ok) return []
+    const users = (await r.json()) as { id: string; bot?: boolean }[]
+    return users.filter((u) => !u.bot).map((u) => u.id)
+  }
+  const pickWinners = (ids: string[], n: number): string[] => {
+    const pool = [...ids]
+    const out: string[] = []
+    while (pool.length && out.length < n) out.push(pool.splice(Math.floor(Math.random() * pool.length), 1)[0])
+    return out
+  }
+  const endGiveaway = async (botId: string, g: SvmGiveaway): Promise<void> => {
+    const entrants = await giveawayEntrants(botId, g)
+    const won = pickWinners(entrants, Math.max(1, g.winners))
+    g.ended = true
+    g.wonBy = won
+    persist()
+    const tmr = giveawayTimers.get(g.id)
+    if (tmr) {
+      clearTimeout(tmr)
+      giveawayTimers.delete(g.id)
+    }
+    const announce = won.length
+      ? `🎉 **Giveaway terminé !**\nLot : **${g.prize}**\nGagnant(s) : ${won.map((id) => `<@${id}>`).join(', ')}`
+      : `🎉 **Giveaway terminé !**\nLot : **${g.prize}**\nAucune participation, pas de gagnant.`
+    await rest(botId, `/channels/${g.channelId}/messages`, {
+      method: 'POST',
+      body: { content: announce, allowed_mentions: { users: won } }
+    })
+    await rest(botId, `/channels/${g.channelId}/messages/${g.id}`, {
+      method: 'PATCH',
+      body: { content: `🎉 **GIVEAWAY TERMINÉ** — ${g.prize}\n${won.length ? `Gagnant(s) : ${won.map((id) => `<@${id}>`).join(', ')}` : 'Aucun gagnant.'}` }
+    }).catch(() => {})
+  }
+  const scheduleGiveaway = (botId: string, g: SvmGiveaway): void => {
+    if (g.ended) return
+    const existing = giveawayTimers.get(g.id)
+    if (existing) clearTimeout(existing)
+    const delay = Math.max(0, g.at - Date.now())
+    if (delay > 2_000_000_000) {
+      giveawayTimers.set(g.id, setTimeout(() => scheduleGiveaway(botId, g), 2_000_000_000))
+      return
+    }
+    giveawayTimers.set(g.id, setTimeout(() => void endGiveaway(botId, g), delay))
+  }
+
   // ---- component interactions (role menus, suggestion votes) ----
   const ackInteraction = async (i: BotInteraction, type: number, data?: unknown): Promise<void> => {
     try {
@@ -1045,7 +1107,8 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
     '**Mod+** `cmute/tempcmute/uncmute <membre>` · `mutelist` · `unmuteall` · `noderank add/del <rôle>` · `massiverole/unmassiverole <rôle> [rôle]` · `piconly add/del [salon]` · `public on/off` · `perms` · `set perm <cmd> <rôle>` · `del perm <rôle>` · `clear perms`',
     '**Bot** `set name/pic/profil` · `theme <hex>` · `stream/playto/watch/listen/compet [texte]` · `remove activity` · `online/idle/dnd/invisible` · `server list` · `invite/leave <id>` · `mp <membre> <msg>` · `mainprefix <p>` · `bl/unbl/blinfo/bl list/clear bl`',
     '**Communauté** `rolemenu <rôles>` · `suggestion settings` · `suggestion <msg>` · `leaderboard suggestion` · `reminder <durée> <msg>` · `reminder list` · `tempvoc <id salon>/off` · `custom <mot> <réponse>` · `custom del <mot>` · `customlist` · `clear custom` · `emoji backup <nom>` · `backup list` · `load/delete emoji backup <nom>`',
-    '**Divers** `calc <calcul>` · `choose <a, b, c>` · `wiki <mot>` · `wiki search <mot>` · `loading <durée> <msg>` · `sync <salon/catégorie/all>` · `renew [salon]`'
+    '**Divers** `calc <calcul>` · `choose <a, b, c>` · `wiki <mot>` · `wiki search <mot>` · `loading <durée> <msg>` · `sync <salon/catégorie/all>` · `renew [salon]`',
+    '**Giveaways** `giveaway <durée> [nb] <lot>` · `end giveaway <id>` · `reroll [id]`'
   ].join('\n')
 
   const handleMessage = async (botId: string, m: BotMessage): Promise<void> => {
@@ -1122,6 +1185,9 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
       cmd = 'secur'
     } else if (cmd === 'wiki' && rest0[0]?.toLowerCase() === 'search') {
       cmd = 'wikisearch'
+      rest0 = rest0.slice(1)
+    } else if (cmd === 'end' && rest0[0]?.toLowerCase() === 'giveaway') {
+      cmd = 'endgiveaway'
       rest0 = rest0.slice(1)
     } else if (cmd === 'boost' && rest0[0]?.toLowerCase() === 'embed') {
       cmd = 'boostembed'
@@ -2431,6 +2497,72 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
           break
         }
 
+        case 'giveaway': {
+          const ms = parseDuration(rest0[0] || '')
+          if (ms === null || ms < 10_000 || ms > 2_592_000_000) {
+            await reply(botId, m.channelId, 'Usage : `giveaway <durée> [nb gagnants] <lot>` — ex. `giveaway 1h 2 Nitro` (durée 10s à 30j)')
+            break
+          }
+          let winners = 1
+          let prizeFrom = 1
+          if (/^\d{1,2}$/.test(rest0[1] || '')) {
+            winners = Math.max(1, Math.min(20, Number(rest0[1])))
+            prizeFrom = 2
+          }
+          const prize = rest0.slice(prizeFrom).join(' ').trim() || 'un lot'
+          const endsAt = Date.now() + ms
+          const human = rest0[0]
+          const post = await rest(botId, `/channels/${m.channelId}/messages`, {
+            method: 'POST',
+            body: { content: `🎉 **GIVEAWAY** 🎉\nLot : **${prize}**\nRéagis avec ${GIVEAWAY_EMOJI} pour participer !\nGagnant(s) : **${winners}** · Fin dans **${human}**`, allowed_mentions: { parse: [] } }
+          })
+          if (!post || !post.ok) {
+            await reply(botId, m.channelId, '❌ Impossible de lancer le giveaway.')
+            break
+          }
+          const msg = (await post.json()) as { id: string }
+          await rest(botId, `/channels/${m.channelId}/messages/${msg.id}/reactions/${encodeURIComponent(GIVEAWAY_EMOJI)}/@me`, { method: 'PUT' })
+          const g: SvmGiveaway = { id: msg.id, guildId, channelId: m.channelId, prize, winners, at: endsAt, ended: false }
+          const b = botOf(botId)
+          b.giveaways = b.giveaways ?? []
+          b.giveaways.push(g)
+          persist()
+          scheduleGiveaway(botId, g)
+          break
+        }
+
+        case 'endgiveaway': {
+          const id = (rest0[0] || '').replace(/\D/g, '')
+          const b = botOf(botId)
+          const g = (b.giveaways ?? []).find((x) => x.id === id && x.guildId === guildId && !x.ended)
+          if (!g) {
+            await reply(botId, m.channelId, 'Giveaway introuvable (donne l’ID du message du giveaway en cours).')
+            break
+          }
+          await endGiveaway(botId, g)
+          break
+        }
+
+        case 'reroll': {
+          const id = (rest0[0] || '').replace(/\D/g, '')
+          const b = botOf(botId)
+          const list = (b.giveaways ?? []).filter((x) => x.guildId === guildId && x.ended)
+          const g = id ? list.find((x) => x.id === id) : list.sort((a, c) => c.at - a.at)[0]
+          if (!g) {
+            await reply(botId, m.channelId, 'Aucun giveaway terminé à rejouer.')
+            break
+          }
+          const entrants = await giveawayEntrants(botId, g)
+          const won = pickWinners(entrants, Math.max(1, g.winners))
+          g.wonBy = won
+          persist()
+          await rest(botId, `/channels/${g.channelId}/messages`, {
+            method: 'POST',
+            body: won.length ? { content: `🎉 Nouveau tirage pour **${g.prize}** : ${won.map((x) => `<@${x}>`).join(', ')}`, allowed_mentions: { users: won } } : { content: 'Aucune participation à rejouer.', allowed_mentions: { parse: [] } }
+          })
+          break
+        }
+
         case 'calc': {
           const r = safeCalc(argStr)
           if (r === null) await reply(botId, m.channelId, '❌ Calcul invalide. Exemple : `calc (3 + 4) * 2`')
@@ -2635,6 +2767,7 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
       if (!botEnabled(b.id)) continue
       acquire(b.id)
       for (const rem of store.bots[b.id]?.reminders ?? []) scheduleReminder(b.id, rem)
+      for (const g of store.bots[b.id]?.giveaways ?? []) if (!g.ended) scheduleGiveaway(b.id, g)
     }
   }
   const stopAll = (): void => {
@@ -2645,6 +2778,8 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
     presenceTimers.clear()
     for (const tmr of reminderTimers.values()) clearTimeout(tmr)
     reminderTimers.clear()
+    for (const tmr of giveawayTimers.values()) clearTimeout(tmr)
+    giveawayTimers.clear()
   }
 
   const startRunning = (): void => {
@@ -2735,6 +2870,7 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
       }
       acquire(id)
       for (const rem of store.bots[id]?.reminders ?? []) scheduleReminder(id, rem)
+      for (const g of store.bots[id]?.giveaways ?? []) if (!g.ended) scheduleGiveaway(id, g)
     } else if (connected.has(id)) {
       botHub.release(id, 'servermod')
       connected.delete(id)
