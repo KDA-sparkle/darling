@@ -1,0 +1,124 @@
+// The phone app's own strings. Module names come from the desktop dictionary.
+import names from 'virtual:module-names'
+
+export type Lang = 'fr' | 'en'
+export const lang: Lang = navigator.language?.toLowerCase().startsWith('fr') ? 'fr' : 'en'
+
+const fr = {
+  appTagline: 'Pilote Darling depuis ton téléphone.',
+  pairTitle: 'Relier ton PC',
+  pairStep1: 'Sur le PC, ouvre Darling, module Liaison téléphone, et lance l’appairage.',
+  pairStep2: 'Scanne le QR affiché, ou colle le code copié.',
+  scan: 'Scanner le QR',
+  paste: 'Coller le code',
+  pasteHint: 'Colle ici le code d’appairage copié depuis le PC.',
+  pair: 'Relier',
+  cancel: 'Annuler',
+  badCode: 'Ce code n’est pas un code d’appairage Darling. Copie-le en entier depuis le PC.',
+  badVersion: 'Ce code vient d’une autre version de Darling. Mets à jour l’app.',
+  scanFailed: 'Le scan n’a pas abouti. Tu peux coller le code à la place.',
+  privacy: 'Le téléphone ne reçoit jamais tes tokens. Tout ce qui passe par Discord est chiffré avec une clé que seuls ton PC et ce téléphone connaissent.',
+  online: 'PC en ligne',
+  offline: 'PC hors ligne',
+  connecting: 'Connexion…',
+  netError: 'Pas de connexion Internet sur le téléphone.',
+  offlineHint: 'Le PC est éteint, en veille, ou Darling est fermé. Les commandes reviendront quand il sera de retour.',
+  lastSeen: 'Vu {time}',
+  justNow: 'à l’instant',
+  minutesAgo: 'il y a {n} min',
+  hoursAgo: 'il y a {n} h',
+  at: 'le {date}',
+  modules: 'Modules',
+  bots: 'Bots',
+  noModules: 'Aucun module bot sur ce PC.',
+  noBots: 'Aucun bot dans le coffre du PC.',
+  servers: '{n} serveur(s)',
+  linkLive: 'actif',
+  linkConnecting: 'connexion',
+  linkError: 'erreur',
+  linkOffline: 'arrêté',
+  refused: 'Le PC a refusé : {detail}',
+  timeout: 'Pas de réponse du PC. Rien n’a été confirmé.',
+  network: 'Commande non envoyée. Vérifie la connexion.',
+  refresh: 'Actualiser',
+  settings: 'Réglages',
+  forget: 'Oublier ce PC',
+  forgetConfirm: 'Oublier ce PC sur ce téléphone ? Pour couper l’accès pour de bon, dissocie aussi le téléphone depuis Darling sur le PC.',
+  revokedTitle: 'Liaison coupée',
+  revokedBody: 'Ce téléphone a été dissocié depuis le PC. Lance un nouvel appairage pour le relier à nouveau.',
+  repair: 'Relier à nouveau',
+  version: 'Version {v}',
+  updateTitle: 'Mise à jour {v} disponible',
+  updateBody: 'Téléchargement automatique, Android te demandera de confirmer l’installation.',
+  updatePermission: 'Autorise Darling Remote à installer des applis, puis appuie à nouveau sur Installer.',
+  updateError: 'Le téléchargement a échoué. Réessaie plus tard.',
+  updateAction: 'Installer'
+}
+type Key = keyof typeof fr
+const en: Record<Key, string> = {
+  appTagline: 'Control Darling from your phone.',
+  pairTitle: 'Link your PC',
+  pairStep1: 'On the PC, open Darling, Phone Link module, and start pairing.',
+  pairStep2: 'Scan the QR code shown, or paste the copied code.',
+  scan: 'Scan the QR code',
+  paste: 'Paste the code',
+  pasteHint: 'Paste the pairing code copied from the PC here.',
+  pair: 'Link',
+  cancel: 'Cancel',
+  badCode: 'This is not a Darling pairing code. Copy it whole from the PC.',
+  badVersion: 'This code comes from another version of Darling. Update the app.',
+  scanFailed: 'The scan did not work. You can paste the code instead.',
+  privacy: 'The phone never receives your tokens. Everything that goes through Discord is encrypted with a key only your PC and this phone know.',
+  online: 'PC online',
+  offline: 'PC offline',
+  connecting: 'Connecting…',
+  netError: 'The phone has no Internet connection.',
+  offlineHint: 'The PC is off, asleep, or Darling is closed. Controls come back when it does.',
+  lastSeen: 'Seen {time}',
+  justNow: 'just now',
+  minutesAgo: '{n} min ago',
+  hoursAgo: '{n} h ago',
+  at: 'on {date}',
+  modules: 'Modules',
+  bots: 'Bots',
+  noModules: 'No bot modules on this PC.',
+  noBots: 'No bots in the PC vault.',
+  servers: '{n} server(s)',
+  linkLive: 'running',
+  linkConnecting: 'connecting',
+  linkError: 'error',
+  linkOffline: 'stopped',
+  refused: 'The PC refused: {detail}',
+  timeout: 'No answer from the PC. Nothing was confirmed.',
+  network: 'Command not sent. Check the connection.',
+  refresh: 'Refresh',
+  settings: 'Settings',
+  forget: 'Forget this PC',
+  forgetConfirm: 'Forget this PC on this phone? To cut access for good, also unpair the phone from Darling on the PC.',
+  revokedTitle: 'Link cut',
+  revokedBody: 'This phone was unpaired from the PC. Start a new pairing to link it again.',
+  repair: 'Link again',
+  version: 'Version {v}',
+  updateTitle: 'Update {v} available',
+  updateBody: 'Downloaded for you, Android will ask you to confirm the install.',
+  updatePermission: 'Allow Darling Remote to install apps, then tap Install again.',
+  updateError: 'The download failed. Try again later.',
+  updateAction: 'Install'
+}
+
+export function t(key: Key, vars?: Record<string, string | number>): string {
+  let s = (lang === 'fr' ? fr : en)[key]
+  for (const [k, v] of Object.entries(vars ?? {})) s = s.split(`{${k}}`).join(String(v))
+  return s
+}
+
+/** A module name as the desktop shows it. */
+export const moduleName = (nameKey: string): string => names[lang][nameKey] ?? names.fr[nameKey] ?? nameKey
+
+export function ago(at: number, now = Date.now()): string {
+  const s = Math.max(0, (now - at) / 1000)
+  if (s < 60) return t('justNow')
+  if (s < 3600) return t('minutesAgo', { n: Math.floor(s / 60) })
+  if (s < 86400) return t('hoursAgo', { n: Math.floor(s / 3600) })
+  return t('at', { date: new Date(at).toLocaleDateString(lang) })
+}

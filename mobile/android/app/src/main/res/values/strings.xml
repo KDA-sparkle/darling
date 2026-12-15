@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Darling Remote</string>
+    <string name="title_activity_main">Darling Remote</string>
+    <string name="package_name">dev.darling.remote</string>
+    <string name="custom_url_scheme">dev.darling.remote</string>
+</resources>

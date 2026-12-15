@@ -1,0 +1,61 @@
+import { App as CapApp } from '@capacitor/app'
+import type { LinkPairing } from '@shared/link'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { LinkClient, type CmdResult, type Counters, type LinkView } from './link/client'
+import { http } from './link/http'
+import { forgetPairing, loadPairing, saveCounters, savePairing } from './link/store'
+
+export type Phase = { kind: 'loading' } | { kind: 'unpaired' } | { kind: 'paired'; view: LinkView }
+
+export function useLink(): {
+  phase: Phase
+  pair: (p: LinkPairing) => Promise<void>
+  forget: () => Promise<void>
+  setFeature: (id: string, on: boolean) => Promise<CmdResult>
+  refresh: () => Promise<void>
+} {
+  const [phase, setPhase] = useState<Phase>({ kind: 'loading' })
+  const client = useRef<LinkClient | null>(null)
+
+  const start = useCallback((pairing: LinkPairing, counters: Counters) => {
+    client.current?.pause()
+    const c = new LinkClient(pairing, {
+      http,
+      counters,
+      saveCounters: (x) => saveCounters(pairing, x),
+      onView: (view) => {
+        if (client.current === c) setPhase({ kind: 'paired', view })
+      }
+    })
+    client.current = c
+    void c.resume()
+  }, [])
+
+  useEffect(() => {
+    void loadPairing()
+      .then((s) => (s ? start(s.pairing, s.counters) : setPhase({ kind: 'unpaired' })))
+      .catch(() => setPhase({ kind: 'unpaired' }))
+    // Polling stops in the background: Discord is only asked while the app is open.
+    const sub = CapApp.addListener('appStateChange', ({ isActive }) => {
+      if (isActive) void client.current?.resume()
+      else client.current?.pause()
+    })
+    return () => {
+      void sub.then((h) => h.remove())
+      client.current?.pause()
+    }
+  }, [start])
+
+  return {
+    phase,
+    pair: async (p) => start(p, await savePairing(p)),
+    forget: async () => {
+      client.current?.pause()
+      client.current = null
+      await forgetPairing()
+      setPhase({ kind: 'unpaired' })
+    },
+    setFeature: (id, on) => client.current?.setFeature(id, on) ?? Promise.resolve({ ok: false, error: 'network' }),
+    refresh: () => client.current?.refresh() ?? Promise.resolve()
+  }
+}
