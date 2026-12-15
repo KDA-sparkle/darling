@@ -51,8 +51,15 @@ let lastEditAt = 0
 let pendingState = false
 let unsubFeatures: (() => void) | null = null
 const acks: LinkAck[] = []
-// chunk reassembly for phone -> host: mid -> { parts, got }
-const chunks = new Map<string, { parts: number; got: Map<number, string> }>()
+// chunk reassembly for phone -> host: mid -> { parts, got, at }
+const chunks = new Map<string, { parts: number; got: Map<number, string>; at: number }>()
+// hard caps so a forged (but authenticated) frame cannot grow memory without bound
+const CHUNK_MAX_PARTS = 8
+const CHUNK_TTL_MS = 30_000
+
+function sweepChunks(now: number): void {
+  for (const [mid, agg] of chunks) if (now - agg.at > CHUNK_TTL_MS) chunks.delete(mid)
+}
 
 function uiState(): LinkUiState {
   const botId = getBotId()
@@ -149,20 +156,32 @@ function onRelayContent(content: string): void {
   } catch {
     return
   }
-  if (!env || env.from !== 'remote' || typeof env.seq !== 'number') return
-  if (!acceptRemoteSeq(env.seq)) return // stale / replayed
+  // Shape + version checks before anything is persisted. The replay counter is
+  // NEVER touched until open() proves the sender holds the key: otherwise anyone
+  // who can post in the relay channel could send a huge seq with no key, poison
+  // the persisted counter, and lock out every real phone command for good.
+  if (!env || env.from !== 'remote' || env.v !== LINK_PROTOCOL_VERSION) return
+  if (typeof env.seq !== 'number' || !Number.isSafeInteger(env.seq)) return
   let part: string
   try {
-    part = open(p.key, env)
+    part = open(p.key, env) // verifies key + AAD, which binds seq/mid/part/parts
   } catch {
-    return // bad key / tampered
+    return // bad key / tampered / forged
   }
+  // Authenticated: only now is it safe to advance the replay guard.
+  if (!acceptRemoteSeq(env.seq)) return // stale / replayed
+  const now = Date.now()
   if (env.mid && typeof env.part === 'number' && typeof env.parts === 'number') {
+    if (env.parts < 1 || env.parts > CHUNK_MAX_PARTS) return
+    if (env.part < 0 || env.part >= env.parts) return
+    sweepChunks(now)
     let agg = chunks.get(env.mid)
     if (!agg) {
-      agg = { parts: env.parts, got: new Map() }
+      agg = { parts: env.parts, got: new Map(), at: now }
       chunks.set(env.mid, agg)
     }
+    if (agg.parts !== env.parts) return // inconsistent framing for this mid
+    agg.at = now
     agg.got.set(env.part, part)
     if (agg.got.size < agg.parts) return
     let full = ''
