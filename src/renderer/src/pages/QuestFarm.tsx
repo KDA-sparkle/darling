@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { KeyRound, Play, Radar, RefreshCw, ScrollText, Square, Swords, Trash2 } from 'lucide-react'
+import { KeyRound, Play, Radar, RefreshCw, ScrollText, ShieldAlert, Square, Swords, Trash2 } from 'lucide-react'
 import { useApp } from '../lib/store'
 import { cx } from '../lib/format'
 import { Card, ConsoleBox, EmptyState, PageHeader, Segmented, SectionTitle } from '../components/ui'
@@ -150,6 +150,11 @@ export function QuestFarm(): ReactNode {
       <PageHeader icon={<Swords className="size-6" />} title={t('mod.questfarm.name')} subtitle={t('mod.questfarm.desc')} />
 
       <TokenWarning />
+
+      <div className="flex items-start gap-2.5 rounded-xl border border-warn/30 bg-warn/5 p-3.5 text-[12px] leading-relaxed text-warn">
+        <ShieldAlert className="mt-0.5 size-4 shrink-0" />
+        <span>{t('qf.ageWarn')}</span>
+      </div>
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-[320px_minmax(0,1fr)]">
         <div className="space-y-5">

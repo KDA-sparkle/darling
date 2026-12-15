@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.42.1',
+    date: '2026-12-15',
+    items: [
+      { kind: 'fix', fr: 'Farm de quêtes : un avertissement rappelle que les quêtes sont réservées aux comptes majeurs. Sur un compte adolescent ou enfant elles sont bloquées, et tenter de les farmer expose à une sanction rapide.', en: 'Quest Farm: a warning now reminds you that quests are for adult accounts only. On a teen or child account they are blocked, and trying to farm them risks a quick sanction.' }
+    ]
+  },
+  {
     version: '1.42.0',
     date: '2026-12-15',
     items: [

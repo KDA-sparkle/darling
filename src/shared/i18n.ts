@@ -3073,6 +3073,8 @@ const fr: Dict = {
   'qf.achBypass': 'Bypass des succès en activité',
   'qf.achWarn':
     "Le bypass crée une autorisation OAuth sur ton compte puis la révoque aussitôt. Si tu joues réellement à une activité pendant un run, il peut te couper l'accès : laisse-le décoché dans ce cas. C'est aussi la partie la plus surveillée.",
+  'qf.ageWarn':
+    "Les quêtes sont réservées aux comptes adultes. N'utilise ce module que sur un compte majeur : sur un compte adolescent ou enfant, les quêtes sont bloquées et tenter de les farmer expose à une sanction rapide du compte.",
   'qf.tab.quests': 'Quêtes',
   'qf.tab.oauth': 'Autorisations',
   'qf.tab.journal': 'Journal',
@@ -6197,6 +6199,8 @@ const en: Dict = {
   'qf.achBypass': 'Achievement-in-activity bypass',
   'qf.achWarn':
     'The bypass creates an OAuth grant on your account then revokes it right away. If you are actually playing an activity during a run, it may cut your access: leave it off in that case. It is also the most closely monitored part.',
+  'qf.ageWarn':
+    'Quests are for adult accounts only. Use this module on an adult account only: on a teen or child account, quests are blocked and trying to farm them risks a quick account sanction.',
   'qf.tab.quests': 'Quests',
   'qf.tab.oauth': 'Authorizations',
   'qf.tab.journal': 'Journal',
