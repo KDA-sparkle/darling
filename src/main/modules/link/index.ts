@@ -24,7 +24,7 @@ import {
 import { botHub } from '../../bots/hub'
 import { listBots, revealBot } from '../../bots/vault'
 import { open, seal } from './crypto'
-import { buildFeatures, onFeatureChange, setFeature } from './snapshot'
+import { buildFeatures, buildSbFeatures, onFeatureChange, onSbFeatureChange, setFeature, setSbFeature } from './snapshot'
 import {
   acceptRemoteSeq,
   clearPairing,
@@ -50,6 +50,7 @@ let editThrottle: ReturnType<typeof setTimeout> | null = null
 let lastEditAt = 0
 let pendingState = false
 let unsubFeatures: (() => void) | null = null
+let unsubSbFeatures: (() => void) | null = null
 const acks: LinkAck[] = []
 // chunk reassembly for phone -> host: mid -> { parts, got, at }
 const chunks = new Map<string, { parts: number; got: Map<number, string>; at: number }>()
@@ -80,7 +81,7 @@ function buildSnapshot(): LinkSnapshot {
     const st = botHub.statusOf(b.id)
     return { id: b.id, label: b.label, link: st.link, guildCount: botHub.guildCount(b.id), enabled: st.link === 'live' }
   })
-  return { hostOnline: true, bots, features: buildFeatures() }
+  return { hostOnline: true, bots, features: buildFeatures(), sbFeatures: buildSbFeatures() }
 }
 
 async function writeState(): Promise<void> {
@@ -124,6 +125,10 @@ async function applyCmd(cmd: LinkCommand): Promise<{ ok: boolean; error?: string
   try {
     if (cmd.kind === 'setFeature' || cmd.kind === 'startSubsystem') {
       await setFeature(cmd.id, cmd.on)
+      return { ok: true }
+    }
+    if (cmd.kind === 'setSbFeature') {
+      await setSbFeature(cmd.id, cmd.accountId ?? null, cmd.on)
       return { ok: true }
     }
     // setBotEnabled (per-bot Gestion) has no direct main-process entry yet.
@@ -212,6 +217,7 @@ function startRuntime(): void {
     onStatus: () => emit()
   })
   unsubFeatures = onFeatureChange(() => publishState())
+  unsubSbFeatures = onSbFeatureChange(() => publishState())
   heartbeat = setInterval(() => void writeState(), LINK_STATE_HEARTBEAT_MS)
   void writeState()
 }
@@ -232,6 +238,10 @@ function stopRuntime(): void {
   if (unsubFeatures) {
     unsubFeatures()
     unsubFeatures = null
+  }
+  if (unsubSbFeatures) {
+    unsubSbFeatures()
+    unsubSbFeatures = null
   }
   chunks.clear()
 }

@@ -7,8 +7,9 @@
 // in index.ts, which has the vault and servermod to hand; this file stays
 // self-contained on the registry.
 
-import type { LinkFeature } from '@shared/link'
+import type { LinkFeature, LinkSbFeature } from '@shared/link'
 import { botRegistry } from '../../bots/registry'
+import { registry as sbRegistry } from '../../selfbot/registry'
 
 /** Map the Bot Hub feature registry onto the snapshot's feature list (no secrets). */
 export function buildFeatures(): LinkFeature[] {
@@ -29,4 +30,33 @@ export async function setFeature(id: string, on: boolean): Promise<void> {
 export function onFeatureChange(fn: () => void): () => void {
   botRegistry.on('change', fn)
   return () => botRegistry.off('change', fn)
+}
+
+/**
+ * Map the selfbot registry onto the snapshot (no secrets). Each module carries
+ * its per-account on/off and live status; the account `tag` is the label. For a
+ * legacy single-account module (no `accounts`), we synthesize one entry.
+ */
+export function buildSbFeatures(): LinkSbFeature[] {
+  return sbRegistry.list().map((f) => {
+    const accounts =
+      f.accounts && f.accounts.length > 0
+        ? f.accounts.map((a) => ({ accountId: a.accountId, enabled: a.enabled, link: a.link, tag: a.tag }))
+        : f.accountId
+          ? [{ accountId: f.accountId, enabled: f.enabled, link: f.link, tag: f.tag }]
+          : []
+    return { id: f.id, nameKey: f.nameKey, enabled: f.enabled, link: f.link, accounts }
+  })
+}
+
+/** Flip a selfbot module on/off, optionally for one account (the setSbFeature command). */
+export async function setSbFeature(id: string, accountId: string | null | undefined, on: boolean): Promise<void> {
+  if (accountId === undefined || accountId === null) await sbRegistry.setEnabled(id, on)
+  else await sbRegistry.setEnabledFor(id, accountId, on)
+}
+
+/** Subscribe to selfbot registry changes. Returns an unsubscribe. */
+export function onSbFeatureChange(fn: () => void): () => void {
+  sbRegistry.on('change', fn)
+  return () => sbRegistry.off('change', fn)
 }

@@ -151,6 +151,28 @@ export interface LinkSnapshot {
   bots: LinkBot[]
   /** Script/module toggles, from the bot registry and modules. */
   features: LinkFeature[]
+  /**
+   * Selfbot modules, one per registered feature, with their per-account state.
+   * Additive (v1.1): an older remote simply ignores it. No token or secret.
+   */
+  sbFeatures?: LinkSbFeature[]
+}
+/** A selfbot module as the remote sees it: on/off per account, live status, no secret. */
+export interface LinkSbFeature {
+  id: string
+  nameKey: string
+  enabled: boolean
+  /** 'offline' | 'connecting' | 'live' | 'error' */
+  link: string
+  /** One entry per account the module runs on. `tag` is the account's label. */
+  accounts: LinkSbAccount[]
+}
+export interface LinkSbAccount {
+  accountId: string
+  enabled: boolean
+  /** 'offline' | 'connecting' | 'live' | 'error' */
+  link: string
+  tag: string | null
 }
 export interface LinkBot {
   id: string
@@ -177,6 +199,9 @@ export type LinkCommand =
   | { kind: 'setFeature'; id: string; on: boolean }
   | { kind: 'setBotEnabled'; botId: string; on: boolean }
   | { kind: 'startSubsystem'; id: string; on: boolean }
+  // Additive (v1.1): toggle a selfbot module, optionally for one account.
+  // Omit accountId (or null) to toggle the module as a whole.
+  | { kind: 'setSbFeature'; id: string; accountId?: string | null; on: boolean }
 
 // ---- pairing ---------------------------------------------------------------
 /**

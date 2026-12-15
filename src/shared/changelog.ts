@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.44.0',
+    date: '2026-12-15',
+    items: [
+      { kind: 'feat', fr: 'Lien téléphone : le téléphone voit et pilote maintenant TOUS les modules selfbot, compte par compte (allumer/éteindre à distance), en plus des scripts du hub bots. Un pas de plus vers « tout gérer depuis le tel ».', en: 'Phone Link: the phone now sees and controls ALL selfbot modules, account by account (toggle remotely), on top of the bot-hub scripts. One step closer to managing everything from the phone.' }
+    ]
+  },
+  {
     version: '1.43.0',
     date: '2026-12-15',
     items: [
