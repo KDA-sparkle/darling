@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.42.0',
+    date: '2026-12-15',
+    items: [
+      { kind: 'feat', fr: 'Lien téléphone : le code d’appairage s’affiche maintenant en QR, à scanner directement depuis l’app mobile (le copier-coller reste possible).', en: 'Phone Link: the pairing code now shows as a QR to scan straight from the mobile app (copy-paste still works).' }
+    ]
+  },
+  {
     version: '1.41.0',
     date: '2026-12-14',
     items: [

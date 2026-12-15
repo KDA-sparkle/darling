@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { useEffect, useState } from 'react'
+import QRCode from 'qrcode'
 import { Smartphone, Power, Link2, Link2Off, Copy, Check } from 'lucide-react'
 import { useApp } from '../lib/store'
 import { cx } from '../lib/format'
@@ -31,6 +32,7 @@ export function LinkPage(): ReactNode {
   const [botId, setBotId] = useState('')
   const [channel, setChannel] = useState('')
   const [payload, setPayload] = useState<string | null>(null)
+  const [qr, setQr] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState<string | null>(null)
   const [copied, setCopied] = useState(false)
@@ -43,6 +45,25 @@ export function LinkPage(): ReactNode {
     void window.bothub.getState().then((s) => setBots(s.bots))
     return window.bothub.onEvent((s) => setBots(s.bots))
   }, [])
+  // Render the pairing code as a QR the phone can scan: raw base64, no prefix,
+  // error-correction level M (the phone strips whitespace before decoding).
+  useEffect(() => {
+    if (!payload) {
+      setQr(null)
+      return
+    }
+    let alive = true
+    void QRCode.toDataURL(payload, { errorCorrectionLevel: 'M', margin: 2, width: 232 })
+      .then((url) => {
+        if (alive) setQr(url)
+      })
+      .catch(() => {
+        if (alive) setQr(null)
+      })
+    return () => {
+      alive = false
+    }
+  }, [payload])
 
   const toggle = (on: boolean): void => void window.link.setEnabled(on).then(setUi)
 
@@ -151,6 +172,11 @@ export function LinkPage(): ReactNode {
           <div className="mt-5 space-y-2">
             <p className="text-[12.5px] font-medium text-ink">{t('link.payloadTitle')}</p>
             <p className="text-[11.5px] text-faint">{t('link.payloadHint')}</p>
+            {qr && (
+              <div className="flex justify-center py-1">
+                <img src={qr} alt="" width={232} height={232} className="rounded-lg bg-white p-3 shadow-sm ring-1 ring-black/5" />
+              </div>
+            )}
             <textarea className="input h-28 font-mono text-[11px]" readOnly value={payload} />
             <button type="button" className="btn btn-quiet" onClick={copy}>
               {copied ? <Check className="size-4 text-emerald-400" /> : <Copy className="size-4" />}
