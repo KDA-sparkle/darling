@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.43.0',
+    date: '2026-12-15',
+    items: [
+      { kind: 'feat', fr: 'Gestion (Server Manager) : nouvelles commandes de bot sur tes serveurs. `calc` (calculs), `choose` (tirage au sort), `wiki` et `wiki search` (Wikipédia), `loading` (barre de chargement), `sync` (synchronise les permissions d’un salon avec sa catégorie) et `renew` (recrée un salon à neuf).', en: 'Server Manager: new bot commands for your servers. `calc` (math), `choose` (random pick), `wiki` and `wiki search` (Wikipedia), `loading` (progress bar), `sync` (sync a channel’s permissions with its category) and `renew` (recreate a channel fresh).' }
+    ]
+  },
+  {
     version: '1.42.2',
     date: '2026-12-15',
     items: [

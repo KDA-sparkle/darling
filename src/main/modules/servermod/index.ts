@@ -122,6 +122,94 @@ const parseDuration = (s: string): number | null => {
   return n * mult
 }
 
+// Safe arithmetic evaluator for the `calc` command. No eval: it tokenizes, then
+// runs shunting-yard to RPN, so only numbers and + - * / % ^ with parentheses
+// and unary +/- are ever computed. Any other character makes it return null.
+const safeCalc = (input: string): number | null => {
+  const src = (input || '').trim()
+  if (!src || src.length > 200) return null
+  const tokens: string[] = []
+  const re = /\s*([0-9]*\.?[0-9]+|[-+*/%^()])/y
+  let i = 0
+  while (i < src.length) {
+    if (/\s/.test(src[i])) {
+      i++
+      continue
+    }
+    re.lastIndex = i
+    const mm = re.exec(src)
+    if (!mm) return null
+    tokens.push(mm[1])
+    i = re.lastIndex
+  }
+  if (tokens.length === 0) return null
+  const prec: Record<string, number> = { '+': 1, '-': 1, '*': 2, '/': 2, '%': 2, '^': 3 }
+  const out: string[] = []
+  const ops: string[] = []
+  let prev: 'num' | 'op' | '(' | ')' | null = null
+  for (const tk of tokens) {
+    if (/^[0-9.]/.test(tk)) {
+      out.push(tk)
+      prev = 'num'
+    } else if (tk === '(') {
+      ops.push(tk)
+      prev = '('
+    } else if (tk === ')') {
+      while (ops.length && ops[ops.length - 1] !== '(') out.push(ops.pop() as string)
+      if (!ops.length) return null
+      ops.pop()
+      prev = ')'
+    } else {
+      let op = tk
+      if ((op === '-' || op === '+') && (prev === null || prev === '(' || prev === 'op')) {
+        ops.push('u' + op)
+        prev = 'op'
+        continue
+      }
+      while (ops.length && ops[ops.length - 1] !== '(') {
+        const top = ops[ops.length - 1]
+        const tp = top.startsWith('u') ? 4 : prec[top]
+        const cp = prec[op]
+        if (tp > cp || (tp === cp && op !== '^')) out.push(ops.pop() as string)
+        else break
+      }
+      ops.push(op)
+      prev = 'op'
+    }
+  }
+  while (ops.length) {
+    const o = ops.pop() as string
+    if (o === '(') return null
+    out.push(o)
+  }
+  const st: number[] = []
+  for (const tk of out) {
+    if (/^[0-9.]/.test(tk)) st.push(Number(tk))
+    else if (tk === 'u-') {
+      const a = st.pop()
+      if (a === undefined) return null
+      st.push(-a)
+    } else if (tk === 'u+') {
+      if (st.length === 0) return null
+    } else {
+      const b = st.pop()
+      const a = st.pop()
+      if (a === undefined || b === undefined) return null
+      let r: number
+      if (tk === '+') r = a + b
+      else if (tk === '-') r = a - b
+      else if (tk === '*') r = a * b
+      else if (tk === '/') r = b === 0 ? NaN : a / b
+      else if (tk === '%') r = b === 0 ? NaN : a % b
+      else if (tk === '^') r = Math.pow(a, b)
+      else return null
+      st.push(r)
+    }
+  }
+  if (st.length !== 1) return null
+  return Number.isFinite(st[0]) ? Math.round(st[0] * 1e10) / 1e10 : null
+}
+
 // Pull user ids out of a parameter string: mentions or raw ids, several allowed
 // when separated by ",," (the Crow Bots convention).
 const parseTargets = (raw: string): string[] => {
@@ -956,7 +1044,8 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
     '**Outils** `serverinfo` · `user/member [membre]` · `role <rôle>` · `channel [salon]` · `pic/banner [membre]` · `server pic/banner` · `snipe` · `emoji <émoji>` · `boosters` · `alladmins` · `allbots` · `botadmins` · `rolemembers <rôle>`',
     '**Mod+** `cmute/tempcmute/uncmute <membre>` · `mutelist` · `unmuteall` · `noderank add/del <rôle>` · `massiverole/unmassiverole <rôle> [rôle]` · `piconly add/del [salon]` · `public on/off` · `perms` · `set perm <cmd> <rôle>` · `del perm <rôle>` · `clear perms`',
     '**Bot** `set name/pic/profil` · `theme <hex>` · `stream/playto/watch/listen/compet [texte]` · `remove activity` · `online/idle/dnd/invisible` · `server list` · `invite/leave <id>` · `mp <membre> <msg>` · `mainprefix <p>` · `bl/unbl/blinfo/bl list/clear bl`',
-    '**Communauté** `rolemenu <rôles>` · `suggestion settings` · `suggestion <msg>` · `leaderboard suggestion` · `reminder <durée> <msg>` · `reminder list` · `tempvoc <id salon>/off` · `custom <mot> <réponse>` · `custom del <mot>` · `customlist` · `clear custom` · `emoji backup <nom>` · `backup list` · `load/delete emoji backup <nom>`'
+    '**Communauté** `rolemenu <rôles>` · `suggestion settings` · `suggestion <msg>` · `leaderboard suggestion` · `reminder <durée> <msg>` · `reminder list` · `tempvoc <id salon>/off` · `custom <mot> <réponse>` · `custom del <mot>` · `customlist` · `clear custom` · `emoji backup <nom>` · `backup list` · `load/delete emoji backup <nom>`',
+    '**Divers** `calc <calcul>` · `choose <a, b, c>` · `wiki <mot>` · `wiki search <mot>` · `loading <durée> <msg>` · `sync <salon/catégorie/all>` · `renew [salon]`'
   ].join('\n')
 
   const handleMessage = async (botId: string, m: BotMessage): Promise<void> => {
@@ -1031,6 +1120,9 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
       rest0 = rest0.slice(1)
     } else if (cmd === 'security') {
       cmd = 'secur'
+    } else if (cmd === 'wiki' && rest0[0]?.toLowerCase() === 'search') {
+      cmd = 'wikisearch'
+      rest0 = rest0.slice(1)
     } else if (cmd === 'boost' && rest0[0]?.toLowerCase() === 'embed') {
       cmd = 'boostembed'
       rest0 = rest0.slice(1)
@@ -1103,7 +1195,7 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
 
     await ensureGuildMeta(botId, guildId)
     // Utility commands anyone may run when public commands are on.
-    const PUBLIC_CMDS = new Set(['serverinfo', 'vocinfo', 'user', 'member', 'role', 'channel', 'pic', 'avatar', 'banner', 'serverpic', 'serverbanner', 'snipe', 'boosters', 'alladmins', 'allbots', 'botadmins', 'rolemembers', 'emoji', 'suggestion', 'customlist'])
+    const PUBLIC_CMDS = new Set(['serverinfo', 'vocinfo', 'user', 'member', 'role', 'channel', 'pic', 'avatar', 'banner', 'serverpic', 'serverbanner', 'snipe', 'boosters', 'alladmins', 'allbots', 'botadmins', 'rolemembers', 'emoji', 'suggestion', 'customlist', 'calc', 'choose', 'wiki', 'wikisearch'])
     const mayUse = (): boolean => {
       if (canModerate(botId, guildId, m)) return true
       const cp = botOf(botId).cmdPerms?.[guildId]?.[cmd]
@@ -2336,6 +2428,165 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
           if (b.emojiBackups) delete b.emojiBackups[name]
           persist()
           await reply(botId, m.channelId, '✅ Backup supprimée.')
+          break
+        }
+
+        case 'calc': {
+          const r = safeCalc(argStr)
+          if (r === null) await reply(botId, m.channelId, '❌ Calcul invalide. Exemple : `calc (3 + 4) * 2`')
+          else await reply(botId, m.channelId, `🧮 \`${argStr}\` = **${r}**`)
+          break
+        }
+
+        case 'choose': {
+          const opts = argStr
+            .split(/,,|,/)
+            .map((s) => s.trim())
+            .filter(Boolean)
+          if (opts.length < 2) await reply(botId, m.channelId, 'Donne au moins deux options : `choose pizza, pâtes, sushi`')
+          else await reply(botId, m.channelId, `🎲 Je choisis : **${opts[Math.floor(Math.random() * opts.length)]}**`)
+          break
+        }
+
+        case 'loading': {
+          const ms = parseDuration(rest0[0] || '')
+          const text = rest0.slice(1).join(' ') || 'Chargement'
+          if (ms === null || ms < 1000 || ms > 600_000) {
+            await reply(botId, m.channelId, 'Durée invalide (1s à 10m). Exemple : `loading 10s Patiente`')
+            break
+          }
+          const steps = 10
+          const bar = (k: number): string => '█'.repeat(k) + '░'.repeat(steps - k)
+          const post = await rest(botId, `/channels/${m.channelId}/messages`, {
+            method: 'POST',
+            body: { content: `${text}\n\`${bar(0)}\` 0%`, allowed_mentions: { parse: [] } }
+          })
+          if (!post || !post.ok) break
+          const msg = (await post.json()) as { id: string }
+          for (let k = 1; k <= steps; k++) {
+            setTimeout(
+              () => {
+                void rest(botId, `/channels/${m.channelId}/messages/${msg.id}`, {
+                  method: 'PATCH',
+                  body: { content: `${text}\n\`${bar(k)}\` ${k * 10}%${k === steps ? ' ✅' : ''}` }
+                })
+              },
+              Math.round((ms * k) / steps)
+            )
+          }
+          break
+        }
+
+        case 'sync': {
+          const target = (rest0[0] || '').toLowerCase()
+          if (!target) {
+            await reply(botId, m.channelId, 'Usage : `sync <salon/catégorie/all>`')
+            break
+          }
+          const chRes = await rest(botId, `/guilds/${guildId}/channels`)
+          if (!chRes || !chRes.ok) break
+          const channels = (await chRes.json()) as { id: string; name: string; type: number; parent_id: string | null; permission_overwrites?: unknown[] }[]
+          const byId = new Map(channels.map((c) => [c.id, c]))
+          const syncOne = async (ch: { id: string; parent_id: string | null }): Promise<boolean> => {
+            if (!ch.parent_id) return false
+            const parent = byId.get(ch.parent_id)
+            if (!parent) return false
+            const r = await rest(botId, `/channels/${ch.id}`, { method: 'PATCH', body: { permission_overwrites: parent.permission_overwrites ?? [] }, reason: `sync par ${modName}` })
+            return !!(r && r.ok)
+          }
+          let count = 0
+          if (target === 'all') {
+            for (const ch of channels) if (await syncOne(ch)) count++
+          } else {
+            const mm = /<#(\d+)>/.exec(rest0[0]) ?? (/^\d{15,25}$/.test(rest0[0]) ? [rest0[0], rest0[0]] : null)
+            const tid = mm ? mm[1] : null
+            const found = tid ? byId.get(tid) : channels.find((c) => c.name.toLowerCase() === target)
+            if (!found) {
+              await reply(botId, m.channelId, 'Salon ou catégorie introuvable.')
+              break
+            }
+            if (found.type === 4) {
+              for (const ch of channels) if (ch.parent_id === found.id && (await syncOne(ch))) count++
+            } else if (await syncOne(found)) count++
+          }
+          await reply(botId, m.channelId, `✅ ${count} salon(s) synchronisé(s) avec leur catégorie.`)
+          break
+        }
+
+        case 'renew': {
+          const t = rest0[0]
+          const mm = t ? (/<#(\d+)>/.exec(t) ?? (/^\d{15,25}$/.test(t) ? [t, t] : null)) : null
+          const chId = mm ? mm[1] : m.channelId
+          const cur = await rest(botId, `/channels/${chId}`)
+          if (!cur || !cur.ok) {
+            await reply(botId, m.channelId, 'Salon introuvable.')
+            break
+          }
+          const ch = (await cur.json()) as {
+            name: string
+            type: number
+            topic?: string | null
+            parent_id?: string | null
+            position?: number
+            nsfw?: boolean
+            rate_limit_per_user?: number
+            permission_overwrites?: unknown[]
+          }
+          const created = await rest(botId, `/guilds/${guildId}/channels`, {
+            method: 'POST',
+            reason: `renew par ${modName}`,
+            body: {
+              name: ch.name,
+              type: ch.type,
+              topic: ch.topic ?? undefined,
+              parent_id: ch.parent_id ?? undefined,
+              position: ch.position,
+              nsfw: ch.nsfw,
+              rate_limit_per_user: ch.rate_limit_per_user,
+              permission_overwrites: ch.permission_overwrites ?? []
+            }
+          })
+          if (!created || !created.ok) {
+            await reply(botId, m.channelId, '❌ Échec de la recréation du salon.')
+            break
+          }
+          const nw = (await created.json()) as { id: string }
+          await rest(botId, `/channels/${chId}`, { method: 'DELETE', reason: `renew par ${modName}` })
+          await reply(botId, nw.id, `✅ Salon recréé par ${modName}.`)
+          break
+        }
+
+        case 'wiki':
+        case 'wikisearch': {
+          const q = argStr.trim()
+          if (!q) {
+            await reply(botId, m.channelId, 'Donne un mot-clé : `wiki tour Eiffel`')
+            break
+          }
+          try {
+            if (cmd === 'wikisearch') {
+              const sr = await fetch(`https://fr.wikipedia.org/w/rest.php/v1/search/page?q=${encodeURIComponent(q)}&limit=5`, {
+                headers: { 'User-Agent': 'Darling/1.0', Accept: 'application/json' }
+              })
+              if (!sr.ok) throw new Error('http')
+              const sj = (await sr.json()) as { pages?: { title: string; description?: string }[] }
+              const list = (sj.pages ?? []).map((p) => `• ${p.title}${p.description ? ` — ${p.description}` : ''}`).join('\n')
+              await reply(botId, m.channelId, list ? `🔎 Résultats Wikipédia :\n${list}` : 'Aucun résultat.')
+            } else {
+              const r = await fetch(`https://fr.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(q.replace(/\s+/g, '_'))}`, {
+                headers: { 'User-Agent': 'Darling/1.0', Accept: 'application/json' }
+              })
+              if (!r.ok) {
+                await reply(botId, m.channelId, `Aucun article trouvé pour « ${q} ». Essaie \`wiki search ${q}\`.`)
+              } else {
+                const j = (await r.json()) as { title?: string; extract?: string; content_urls?: { desktop?: { page?: string } } }
+                const url = j.content_urls?.desktop?.page ? `\n${j.content_urls.desktop.page}` : ''
+                await reply(botId, m.channelId, `📖 **${j.title ?? q}**\n${(j.extract ?? '').slice(0, 1500)}${url}`)
+              }
+            }
+          } catch {
+            await reply(botId, m.channelId, '❌ Wikipédia indisponible pour le moment.')
+          }
           break
         }
 
