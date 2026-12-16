@@ -58,6 +58,14 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.56.0',
+    date: '2026-12-17',
+    items: [
+      { kind: 'feat', fr: 'Bot Hub : la personnalisation du bot (nom, avatar, statut en ligne/absent/ne pas déranger, activité) est maintenant directement sur chaque bot du hub, via le bouton « Personnaliser ». Un interrupteur « garder les bots en ligne » y est aussi, car le statut ne s’affiche que si le bot est maintenu connecté.', en: 'Bot Hub: bot customization (name, avatar, online/idle/dnd status, activity) is now right on each bot in the hub, via the "Customize" button. A "keep bots online" switch sits there too, since the status only shows while the bot is kept connected.' },
+      { kind: 'fix', fr: 'App mobile : la mise à jour automatique est réparée. L’APK de chaque version porte désormais le bon numéro de version, donc le téléphone détecte et propose les nouvelles versions tout seul.', en: 'Mobile app: auto-update is fixed. Each release APK now carries the correct version number, so the phone detects and offers new versions on its own.' }
+    ]
+  },
+  {
     version: '1.55.0',
     date: '2026-12-16',
     items: [

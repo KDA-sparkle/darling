@@ -50,10 +50,20 @@ jobs:
           npm run build
           npx cap sync android
 
-      - name: Version from mobile/package.json
+      - name: Version
         id: ver
+        env:
+          TAG: ${{ github.event.release.tag_name }}
         run: |
-          v=$(node -p "require('./package.json').version")
+          # On a release, the version is the tag (v1.55.0 -> 1.55.0) so the APK
+          # tracks the desktop version and self-update can tell newer from older.
+          # On a manual run (debug), fall back to mobile/package.json.
+          if [ "${{ github.event_name }}" = "release" ]; then
+            v="${TAG#v}"
+          else
+            v=$(node -p "require('./package.json').version")
+          fi
+          echo "$v" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || v="0.0.0"
           IFS=. read -r a b c <<< "$v"
           echo "name=$v" >> "$GITHUB_OUTPUT"
           echo "code=$((a * 10000 + b * 100 + c))" >> "$GITHUB_OUTPUT"

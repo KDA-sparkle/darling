@@ -9,6 +9,7 @@ import {
   Search,
   Server,
   ShieldCheck,
+  SlidersHorizontal,
   Trash2,
   X
 } from 'lucide-react'
@@ -16,9 +17,11 @@ import { useApp } from '../lib/store'
 import { cx } from '../lib/format'
 import { Card, SectionTitle, Row, Toggle, EmptyState, Field } from '../components/ui'
 import { ModuleIcon } from '../components/ModuleIcon'
+import { BotCustomize } from '../components/BotCustomize'
 import type { ModuleId } from '@shared/modules'
 import type { BhLink, BhState } from '@shared/bots'
 import type { SvmState } from '@shared/servermod'
+import type { TwState } from '@shared/twitch'
 
 const EMPTY: BhState = {
   encryptionOk: true,
@@ -97,7 +100,9 @@ export function BotHubPage(): ReactNode {
   const { t, navigate } = useApp()
   const [state, setState] = useState<BhState>(EMPTY)
   const [svm, setSvm] = useState<SvmState | null>(null)
+  const [tw, setTw] = useState<TwState | null>(null)
   const [query, setQuery] = useState('')
+  const [openBot, setOpenBot] = useState<string | null>(null)
 
   useEffect(() => {
     void window.bothub.getState().then(setState)
@@ -107,6 +112,13 @@ export function BotHubPage(): ReactNode {
     void window.servermod.getState().then(setSvm)
     return window.servermod.onEvent(setSvm)
   }, [])
+  useEffect(() => {
+    void window.twitch.getState().then(setTw)
+    return window.twitch.onEvent(setTw)
+  }, [])
+
+  const refreshTw = (): void => void window.twitch.getState().then(setTw)
+  const setKeepOnline = (on: boolean): void => void window.twitch.setKeepOnline(on).then(setTw)
 
   const svmBot = (id: string): { enabled: boolean } | undefined => svm?.bots.find((b) => b.id === id)
   const openGestion = (id: string): void => void window.servermod.setBot(id).then(() => navigate('servermod' as ModuleId))
@@ -166,6 +178,11 @@ export function BotHubPage(): ReactNode {
       {/* Shared bot vault: one card per bot, with live status + servers + preview */}
       <Card>
         <SectionTitle title={t('bh.bots.title')} hint={t('bh.bots.hint')} />
+        {hasBots && (
+          <Row label={t('tw.keep.title')} hint={t('tw.keep.hint')}>
+            <Toggle on={tw?.keepOnline ?? false} onChange={setKeepOnline} label={t('bh.enable')} />
+          </Row>
+        )}
         {!hasBots ? (
           <EmptyState icon={<Bot className="size-6" />} text={t('bh.bots.none')} />
         ) : (
@@ -174,8 +191,10 @@ export function BotHubPage(): ReactNode {
               const lv = state.live[b.id]
               const link: BhLink = lv?.link ?? 'offline'
               const online = link === 'live'
+              const twBot = tw?.bots.find((x) => x.id === b.id)
               return (
-                <div key={b.id} className="panel flex flex-wrap items-center gap-3 p-3">
+                <div key={b.id} className="panel overflow-hidden">
+                  <div className="flex flex-wrap items-center gap-3 p-3">
                   <div className="relative shrink-0">
                     {b.botAvatar ? (
                       <img src={b.botAvatar} alt="" className="size-10 rounded-full border border-accent/20 object-cover" />
@@ -210,6 +229,15 @@ export function BotHubPage(): ReactNode {
                         <Toggle on={svmBot(b.id)?.enabled ?? false} onChange={(v) => toggleGestion(b.id, v)} />
                       </span>
                     )}
+                    {twBot && (
+                      <button
+                        className={cx('btn-quiet !py-1.5 text-[12px]', openBot === b.id && '!text-accent')}
+                        onClick={() => setOpenBot(openBot === b.id ? null : b.id)}
+                        title={t('tw.cust.title')}
+                      >
+                        <SlidersHorizontal className="size-4" />
+                      </button>
+                    )}
                     {lv?.previewing ? (
                       <button className="btn-quiet !py-1.5 text-[12px]" onClick={() => unpreview(b.id)} title={t('bh.preview.stop')}>
                         <PlugZap className="size-4" /> {t('bh.preview.stop')}
@@ -230,6 +258,8 @@ export function BotHubPage(): ReactNode {
                   {link === 'error' && lv?.detail && (
                     <div className="w-full text-[11px] text-rose-300/80">{lv.detail}</div>
                   )}
+                  </div>
+                  {openBot === b.id && twBot && <BotCustomize b={twBot} refresh={refreshTw} />}
                 </div>
               )
             })}
