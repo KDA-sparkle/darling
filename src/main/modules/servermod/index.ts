@@ -30,6 +30,7 @@ import {
   type BotInteraction,
   type BotLink,
   type BotMemberAdd,
+  type BotMemberRemove,
   type BotMemberUpdate,
   type BotMessage,
   type BotMessageDelete,
@@ -734,7 +735,43 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
     }
     if (cfg.antitoken && bumpRate(`${botId}:${mem.guildId}:antitoken`, cfg.antitokenWindow * 1000, cfg.antitokenCount)) {
       await kick('antitoken : vague de connexions')
+      return
     }
+    // join settings: autorole, welcome message, welcome DM.
+    if (cfg.joinRoleIds?.length) {
+      for (const rid of cfg.joinRoleIds) await rest(botId, `/guilds/${mem.guildId}/members/${mem.userId}/roles/${rid}`, { method: 'PUT', reason: 'autorole' }).catch(() => {})
+    }
+    if (cfg.joinChannelId && cfg.joinMessage) {
+      await reply(botId, cfg.joinChannelId, fillPlaceholders(cfg.joinMessage, mem.userId, name, guildName, mem.memberCount))
+    }
+    if (cfg.joinDm) await sendDm(botId, mem.userId, fillPlaceholders(cfg.joinDm, mem.userId, name, guildName, mem.memberCount))
+  }
+
+  // Substitutes {user} {username} {server} {count} in join/leave templates.
+  const fillPlaceholders = (tpl: string, userId: string, username: string, guildName: string | null, count: number | null): string =>
+    tpl
+      .replace(/\{user\}/g, `<@${userId}>`)
+      .replace(/\{username\}/g, username)
+      .replace(/\{server\}/g, guildName ?? '')
+      .replace(/\{count\}/g, count != null ? String(count) : '')
+
+  // Opens a DM channel with a user and sends one message; errors are swallowed.
+  const sendDm = async (botId: string, userId: string, content: string): Promise<void> => {
+    try {
+      const cr = await rest(botId, '/users/@me/channels', { method: 'POST', body: { recipient_id: userId } })
+      if (!cr || !cr.ok) return
+      const ch = (await cr.json()) as { id: string }
+      await rest(botId, `/channels/${ch.id}/messages`, { method: 'POST', body: { content: content.slice(0, 1900), allowed_mentions: { parse: [] } } })
+    } catch {
+      /* ignore */
+    }
+  }
+
+  const handleMemberRemove = async (botId: string, mem: BotMemberRemove): Promise<void> => {
+    const cfg = cfgOf(botId, mem.guildId)
+    if (!cfg.enabled || !cfg.leaveChannelId || !cfg.leaveMessage) return
+    const guildName = guildNameOf(botId, mem.guildId)
+    await reply(botId, cfg.leaveChannelId, fillPlaceholders(cfg.leaveMessage, mem.userId, mem.username, guildName, null))
   }
 
   // ---- logs -----------------------------------------------------------------
@@ -1132,7 +1169,8 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
     '**Divers** `calc <calcul>` · `choose <a, b, c>` · `wiki <mot>` · `wiki search <mot>` · `loading <durée> <msg>` · `sync <salon/catégorie/all>` · `renew [salon]`',
     '**Giveaways** `giveaway <durée> [nb] <lot>` · `end giveaway <id>` · `reroll [id]`',
     '**Vocal** `voicemove <départ> <arrivée>` · `voicekick <membre...>` · `cleanup [salon]` · `bringall <salon>`',
-    '**Serveur** `restrict <émoji> <rôle>` · `unrestrict <émoji>` · `autoreact add/del <salon> <émoji>` · `autoreact list` · `create <émoji> [nom]`'
+    '**Serveur** `restrict <émoji> <rôle>` · `unrestrict <émoji>` · `autoreact add/del <salon> <émoji>` · `autoreact list` · `create <émoji> [nom]`',
+    '**Arrivées/Départs** `join settings` · `join message/channel/dm <…/off>` · `join role add/del <rôle>` · `join test` · `leave settings` · `leave message/channel <…/off>` · `leave test`'
   ].join('\n')
 
   const handleMessage = async (botId: string, m: BotMessage): Promise<void> => {
@@ -2251,6 +2289,75 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
           await reply(botId, m.channelId, secs === 0 ? '✅ Les commandes seront supprimées immédiatement.' : `✅ Les commandes seront supprimées après ${secs}s.`)
           break
         }
+        case 'join':
+        case 'leave': {
+          const isJoin = cmd === 'join'
+          const sub = (rest0[0] || '').toLowerCase()
+          const valStr = rest0.slice(1).join(' ').trim()
+          const off = /^(off|none|aucun|disable)$/i.test(valStr)
+          if (sub === 'settings' || sub === '') {
+            const lines = isJoin
+              ? [
+                  `**Message** : ${cfg.joinMessage ? `\`${cfg.joinMessage}\`` : 'aucun'}`,
+                  `**Salon** : ${cfg.joinChannelId ? `<#${cfg.joinChannelId}>` : 'aucun'}`,
+                  `**Autorole** : ${cfg.joinRoleIds?.length ? cfg.joinRoleIds.map((r) => `<@&${r}>`).join(' ') : 'aucun'}`,
+                  `**DM** : ${cfg.joinDm ? `\`${cfg.joinDm}\`` : 'aucun'}`,
+                  '',
+                  'Réglages : `join message <texte/off>` · `join channel <salon/off>` · `join role add/del <rôle>` · `join dm <texte/off>` · `join test`',
+                  'Variables : `{user}` `{username}` `{server}` `{count}`'
+                ]
+              : [
+                  `**Message** : ${cfg.leaveMessage ? `\`${cfg.leaveMessage}\`` : 'aucun'}`,
+                  `**Salon** : ${cfg.leaveChannelId ? `<#${cfg.leaveChannelId}>` : 'aucun'}`,
+                  '',
+                  'Réglages : `leave message <texte/off>` · `leave channel <salon/off>` · `leave test`',
+                  'Variables : `{user}` `{username}` `{server}`'
+                ]
+            await postEmbed(botId, m.channelId, isJoin ? '👋 Arrivées' : '🚪 Départs', lines.join('\n'), cfg.embedColor)
+            break
+          }
+          if (sub === 'message') {
+            if (isJoin) patchCfg(botId, guildId, { joinMessage: off || !valStr ? null : valStr })
+            else patchCfg(botId, guildId, { leaveMessage: off || !valStr ? null : valStr })
+            await reply(botId, m.channelId, off || !valStr ? '✅ Message retiré.' : '✅ Message enregistré.')
+            break
+          }
+          if (sub === 'channel') {
+            const ch = /(\d{15,25})/.exec(valStr)?.[1] ?? (off ? null : m.channelId)
+            if (isJoin) patchCfg(botId, guildId, { joinChannelId: ch })
+            else patchCfg(botId, guildId, { leaveChannelId: ch })
+            await reply(botId, m.channelId, ch ? `✅ Salon défini sur <#${ch}>.` : '✅ Salon retiré.')
+            break
+          }
+          if (isJoin && sub === 'role') {
+            const act = (rest0[1] || '').toLowerCase()
+            const rid = /(\d{15,25})/.exec(rest0.slice(2).join(' '))?.[1]
+            if ((act !== 'add' && act !== 'del') || !rid) return void (await reply(botId, m.channelId, 'Usage : `join role add/del <rôle>`'))
+            const cur = cfg.joinRoleIds ?? []
+            const next = act === 'add' ? Array.from(new Set([...cur, rid])) : cur.filter((x) => x !== rid)
+            patchCfg(botId, guildId, { joinRoleIds: next })
+            await reply(botId, m.channelId, act === 'add' ? `✅ <@&${rid}> sera donné à l’arrivée.` : `✅ <@&${rid}> retiré de l’autorole.`)
+            break
+          }
+          if (isJoin && sub === 'dm') {
+            patchCfg(botId, guildId, { joinDm: off || !valStr ? null : valStr })
+            await reply(botId, m.channelId, off || !valStr ? '✅ DM de bienvenue retiré.' : '✅ DM de bienvenue enregistré.')
+            break
+          }
+          if (sub === 'test') {
+            const gn = guildName
+            if (isJoin) {
+              if (cfg.joinChannelId && cfg.joinMessage) await reply(botId, cfg.joinChannelId, fillPlaceholders(cfg.joinMessage, modId, modName, gn, null))
+              if (cfg.joinDm) await sendDm(botId, modId, fillPlaceholders(cfg.joinDm, modId, modName, gn, null))
+            } else if (cfg.leaveChannelId && cfg.leaveMessage) {
+              await reply(botId, cfg.leaveChannelId, fillPlaceholders(cfg.leaveMessage, modId, modName, gn, null))
+            }
+            await reply(botId, m.channelId, '✅ Test envoyé.')
+            break
+          }
+          await reply(botId, m.channelId, isJoin ? 'Usage : `join settings`' : 'Usage : `leave settings`')
+          break
+        }
         case 'perms': {
           const cp = botOf(botId).cmdPerms?.[guildId] ?? {}
           const entries = Object.entries(cp).filter(([, v]) => v.length)
@@ -3016,6 +3123,7 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
       onVoiceState: (vs) => void handleVoiceState(botId, vs),
       onMemberUpdate: (mu) => void handleMemberUpdate(botId, mu),
       onMemberAdd: (mem) => void handleMemberAdd(botId, mem),
+      onMemberRemove: (mem) => void handleMemberRemove(botId, mem),
       onInteraction: (i) => void handleInteraction(botId, i),
       onAuditLog: (entry) => void handleAudit(botId, entry),
       onStatus: (link, detail) => {

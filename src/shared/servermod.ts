@@ -197,6 +197,20 @@ export interface SvmGuildConfig {
   suggestionChannelId: string | null
   /** "Join to create" hub voice channel for temp voice, or null. */
   tempvocHubId: string | null
+
+  // ---- join / leave (optional, back-compat) ----
+  /** Welcome message posted when a member joins; {user} {username} {server} {count} are substituted. */
+  joinMessage?: string | null
+  /** Channel the welcome message is posted in, or null. */
+  joinChannelId?: string | null
+  /** Roles automatically granted on join (autorole). */
+  joinRoleIds?: string[]
+  /** Private welcome DM sent to the joiner; same placeholders as joinMessage. */
+  joinDm?: string | null
+  /** Goodbye message posted when a member leaves; {user} {username} {server} are substituted. */
+  leaveMessage?: string | null
+  /** Channel the goodbye message is posted in, or null. */
+  leaveChannelId?: string | null
 }
 
 export const SVM_DEFAULT_RAID = (): Record<SvmRaidFn, SvmGuardLevel> => ({

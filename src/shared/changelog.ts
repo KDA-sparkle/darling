@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.50.0',
+    date: '2026-12-16',
+    items: [
+      { kind: 'feat', fr: 'Gestion : arrivées et départs. `join settings` / `leave settings` configurent le message de bienvenue/adieu, le salon, l’autorole (`join role add/del`) et le DM de bienvenue, avec les variables `{user}` `{username}` `{server}` `{count}`. `join test` / `leave test` pour prévisualiser.', en: 'Server Manager: joins and leaves. `join settings` / `leave settings` configure the welcome/goodbye message, channel, autorole (`join role add/del`) and welcome DM, with `{user}` `{username}` `{server}` `{count}` variables. `join test` / `leave test` to preview.' }
+    ]
+  },
+  {
     version: '1.49.0',
     date: '2026-12-16',
     items: [
