@@ -58,6 +58,14 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.51.0',
+    date: '2026-12-16',
+    items: [
+      { kind: 'feat', fr: 'Gestion : système de tickets. `ticket panel [salon]` poste un bouton d’ouverture, `ticket category/role/log` configurent la catégorie, les rôles support et les logs ; dans un ticket, `claim`, `rename <nom>`, `add/del <membre>` et `close [raison]`.', en: 'Server Manager: ticket system. `ticket panel [channel]` posts an open button, `ticket category/role/log` set the category, support roles and logs; inside a ticket, `claim`, `rename <name>`, `add/del <member>` and `close [reason]`.' },
+      { kind: 'fix', fr: 'Gestion : la commande `help` n’est plus coupée (envoyée en plusieurs messages).', en: 'Server Manager: the `help` command is no longer cut off (sent across several messages).' }
+    ]
+  },
+  {
     version: '1.50.0',
     date: '2026-12-16',
     items: [

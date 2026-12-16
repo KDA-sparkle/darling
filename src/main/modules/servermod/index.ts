@@ -51,6 +51,8 @@ const INTENTS = (1 << 0) | (1 << 1) | (1 << 2) | (1 << 7) | (1 << 9) | (1 << 15)
 
 const PERM_ADMIN = 1n << 3n
 const SEND_MESSAGES = 1n << 11n
+const VIEW_CHANNEL = 1n << 10n
+const READ_HISTORY = 1n << 16n
 const MAX_TIMEOUT_MS = 28 * 24 * 3600 * 1000
 
 interface BotControl {
@@ -103,6 +105,17 @@ interface PersistBot {
   emojiBackups?: Record<string, { name: string; url: string }[]>
   // suggestion messageId -> { up:Set ids, down:Set ids } kept in memory; counts persisted
   suggestions?: Record<string, { guildId: string; up: string[]; down: string[] }>
+  // guildId -> ticket system config
+  tickets?: Record<string, TicketConfig>
+  // channelId -> open ticket record
+  openTickets?: Record<string, { guildId: string; openerId: string; claimedBy?: string | null }>
+}
+
+interface TicketConfig {
+  categoryId: string | null
+  supportRoleIds: string[]
+  logChannelId: string | null
+  counter: number
 }
 interface Store {
   running: boolean
@@ -1109,8 +1122,86 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
     }
   }
 
+  // ---- tickets --------------------------------------------------------------
+  const TICKET_ALLOW = (VIEW_CHANNEL | SEND_MESSAGES | READ_HISTORY).toString()
+  const ticketCfgOf = (botId: string, guildId: string): TicketConfig => {
+    const b = botOf(botId)
+    b.tickets = b.tickets ?? {}
+    b.tickets[guildId] = b.tickets[guildId] ?? { categoryId: null, supportRoleIds: [], logChannelId: null, counter: 0 }
+    return b.tickets[guildId]
+  }
+  const createTicket = async (botId: string, guildId: string, openerId: string, openerName: string): Promise<string | null> => {
+    const tc = ticketCfgOf(botId, guildId)
+    const overwrites = [
+      { id: guildId, type: 0, deny: VIEW_CHANNEL.toString() },
+      { id: openerId, type: 1, allow: TICKET_ALLOW },
+      ...tc.supportRoleIds.map((r) => ({ id: r, type: 0, allow: TICKET_ALLOW }))
+    ]
+    const safe = (openerName || 'membre').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 20) || 'membre'
+    const body: Record<string, unknown> = { name: `ticket-${safe}`, type: 0, permission_overwrites: overwrites }
+    if (tc.categoryId) body.parent_id = tc.categoryId
+    const cr = await rest(botId, `/guilds/${guildId}/channels`, { method: 'POST', body, reason: `ticket de ${openerName}` })
+    if (!cr || !cr.ok) return null
+    const ch = (await cr.json()) as { id: string }
+    tc.counter += 1
+    const b = botOf(botId)
+    b.openTickets = b.openTickets ?? {}
+    b.openTickets[ch.id] = { guildId, openerId, claimedBy: null }
+    persist()
+    await rest(botId, `/channels/${ch.id}/messages`, {
+      method: 'POST',
+      body: {
+        content: `<@${openerId}>`,
+        embeds: [{ title: '🎫 Ticket ouvert', description: 'Un membre du staff va te répondre. Décris ta demande en détail.', color: 0x8b5cf6 }],
+        components: [
+          {
+            type: 1,
+            components: [
+              { type: 2, style: 1, label: 'Prendre en charge', custom_id: 'svmticket:claim' },
+              { type: 2, style: 4, label: 'Fermer', custom_id: 'svmticket:close' }
+            ]
+          }
+        ],
+        allowed_mentions: { parse: ['users'] }
+      }
+    })
+    return ch.id
+  }
+  const closeTicket = async (botId: string, channelId: string, byLabel: string, reason: string | null): Promise<boolean> => {
+    const b = botOf(botId)
+    const rec = b.openTickets?.[channelId]
+    if (!rec) return false
+    const tc = b.tickets?.[rec.guildId]
+    if (tc?.logChannelId) {
+      await postEmbed(botId, tc.logChannelId, '🔒 Ticket fermé', `**Ouvert par :** <@${rec.openerId}>\n**Fermé par :** ${byLabel}${reason ? `\n**Raison :** ${reason}` : ''}`, 0xf43f5e)
+    }
+    delete b.openTickets![channelId]
+    persist()
+    await reply(botId, channelId, '🔒 Fermeture du ticket dans 5 secondes…')
+    setTimeout(() => void rest(botId, `/channels/${channelId}`, { method: 'DELETE', reason: 'ticket fermé' }).catch(() => {}), 5000)
+    return true
+  }
+
   const handleInteraction = async (botId: string, i: BotInteraction): Promise<void> => {
     if (!i.guildId) return
+    if (i.customId === 'svmticket:open') {
+      const id = await createTicket(botId, i.guildId, i.userId, i.username)
+      await ackInteraction(i, 4, { flags: 64, content: id ? `✅ Ton ticket : <#${id}>` : '❌ Impossible de créer le ticket (vérifie les permissions du bot).' })
+      return
+    }
+    if (i.customId === 'svmticket:claim' && i.channelId) {
+      const rec = botOf(botId).openTickets?.[i.channelId]
+      if (!rec) return void (await ackInteraction(i, 4, { flags: 64, content: 'Ce salon n’est pas un ticket.' }))
+      rec.claimedBy = i.userId
+      persist()
+      await ackInteraction(i, 4, { content: `🙋 Ticket pris en charge par <@${i.userId}>.` })
+      return
+    }
+    if (i.customId === 'svmticket:close' && i.channelId) {
+      await ackInteraction(i, 6)
+      await closeTicket(botId, i.channelId, `<@${i.userId}>`, null)
+      return
+    }
     if (i.customId.startsWith('svmrole:')) {
       await ackInteraction(i, 6) // deferred update, no visible change
       const roleId = i.customId.slice('svmrole:'.length)
@@ -1170,7 +1261,8 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
     '**Giveaways** `giveaway <durée> [nb] <lot>` · `end giveaway <id>` · `reroll [id]`',
     '**Vocal** `voicemove <départ> <arrivée>` · `voicekick <membre...>` · `cleanup [salon]` · `bringall <salon>`',
     '**Serveur** `restrict <émoji> <rôle>` · `unrestrict <émoji>` · `autoreact add/del <salon> <émoji>` · `autoreact list` · `create <émoji> [nom]`',
-    '**Arrivées/Départs** `join settings` · `join message/channel/dm <…/off>` · `join role add/del <rôle>` · `join test` · `leave settings` · `leave message/channel <…/off>` · `leave test`'
+    '**Arrivées/Départs** `join settings` · `join message/channel/dm <…/off>` · `join role add/del <rôle>` · `join test` · `leave settings` · `leave message/channel <…/off>` · `leave test`',
+    '**Tickets** `ticket panel [salon]` · `ticket category <catégorie/off>` · `ticket role add/del <rôle>` · `ticket log <salon/off>` · (dans un ticket) `claim` · `rename <nom>` · `add/del <membre>` · `close [raison]`'
   ].join('\n')
 
   const handleMessage = async (botId: string, m: BotMessage): Promise<void> => {
@@ -1328,7 +1420,16 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
     const guildName = guildsByBot.get(botId)?.find((g) => g.id === guildId)?.name ?? null
 
     if (cmd === 'help') {
-      await reply(botId, m.channelId, HELP)
+      // HELP is longer than one Discord message: send it in <1900-char chunks, splitting on line breaks.
+      let chunk = ''
+      for (const line of HELP.split('\n')) {
+        if (chunk.length + line.length + 1 > 1900) {
+          if (chunk) await reply(botId, m.channelId, chunk)
+          chunk = ''
+        }
+        chunk += (chunk ? '\n' : '') + line
+      }
+      if (chunk) await reply(botId, m.channelId, chunk)
       return
     }
 
@@ -2356,6 +2457,94 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
             break
           }
           await reply(botId, m.channelId, isJoin ? 'Usage : `join settings`' : 'Usage : `leave settings`')
+          break
+        }
+
+        // ---- tickets ----
+        case 'ticket': {
+          const sub = (rest0[0] || '').toLowerCase()
+          const tc = ticketCfgOf(botId, guildId)
+          if (sub === 'panel') {
+            const ch = /(\d{15,25})/.exec(rest0.slice(1).join(' '))?.[1] ?? m.channelId
+            await rest(botId, `/channels/${ch}/messages`, {
+              method: 'POST',
+              body: {
+                embeds: [{ title: '🎫 Besoin d’aide ?', description: 'Clique sur le bouton ci-dessous pour ouvrir un ticket avec le staff.', color: cfg.embedColor }],
+                components: [{ type: 1, components: [{ type: 2, style: 1, label: 'Ouvrir un ticket', custom_id: 'svmticket:open' }] }]
+              }
+            })
+            await reply(botId, m.channelId, `✅ Panneau de tickets posté dans <#${ch}>.`)
+            break
+          }
+          if (sub === 'category' || sub === 'categorie') {
+            const id = /(\d{15,25})/.exec(rest0.slice(1).join(' '))?.[1] ?? null
+            tc.categoryId = /^(off|none|aucun)$/i.test(rest0[1] || '') ? null : id
+            persist()
+            await reply(botId, m.channelId, tc.categoryId ? `✅ Catégorie des tickets : <#${tc.categoryId}>.` : '✅ Catégorie retirée (tickets créés à la racine).')
+            break
+          }
+          if (sub === 'role') {
+            const act = (rest0[1] || '').toLowerCase()
+            const rid = /(\d{15,25})/.exec(rest0.slice(2).join(' '))?.[1]
+            if ((act !== 'add' && act !== 'del') || !rid) return void (await reply(botId, m.channelId, 'Usage : `ticket role add/del <rôle>`'))
+            tc.supportRoleIds = act === 'add' ? Array.from(new Set([...tc.supportRoleIds, rid])) : tc.supportRoleIds.filter((x) => x !== rid)
+            persist()
+            await reply(botId, m.channelId, act === 'add' ? `✅ <@&${rid}> voit les tickets.` : `✅ <@&${rid}> retiré du support.`)
+            break
+          }
+          if (sub === 'log') {
+            const id = /(\d{15,25})/.exec(rest0.slice(1).join(' '))?.[1] ?? null
+            tc.logChannelId = /^(off|none|aucun)$/i.test(rest0[1] || '') ? null : id ?? m.channelId
+            persist()
+            await reply(botId, m.channelId, tc.logChannelId ? `✅ Logs des tickets dans <#${tc.logChannelId}>.` : '✅ Logs des tickets désactivés.')
+            break
+          }
+          await postEmbed(
+            botId,
+            m.channelId,
+            '🎫 Système de tickets',
+            [
+              `**Catégorie** : ${tc.categoryId ? `<#${tc.categoryId}>` : 'aucune'}`,
+              `**Rôles support** : ${tc.supportRoleIds.length ? tc.supportRoleIds.map((r) => `<@&${r}>`).join(' ') : 'aucun'}`,
+              `**Logs** : ${tc.logChannelId ? `<#${tc.logChannelId}>` : 'aucun'}`,
+              `**Tickets ouverts au total** : ${tc.counter}`,
+              '',
+              'Réglages : `ticket panel [salon]` · `ticket category <catégorie/off>` · `ticket role add/del <rôle>` · `ticket log <salon/off>`',
+              'Dans un ticket : `claim` · `rename <nom>` · `add/del <membre>` · `close [raison]`'
+            ].join('\n'),
+            cfg.embedColor
+          )
+          break
+        }
+        case 'claim': {
+          const rec = botOf(botId).openTickets?.[m.channelId]
+          if (!rec) return void (await reply(botId, m.channelId, 'Cette commande s’utilise dans un ticket.'))
+          rec.claimedBy = modId
+          persist()
+          await reply(botId, m.channelId, `🙋 Ticket pris en charge par <@${modId}>.`)
+          break
+        }
+        case 'rename': {
+          if (!botOf(botId).openTickets?.[m.channelId]) return void (await reply(botId, m.channelId, 'Cette commande s’utilise dans un ticket.'))
+          const name = argStr.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 90)
+          if (!name) return void (await reply(botId, m.channelId, 'Usage : `rename <nom>`'))
+          await rest(botId, `/channels/${m.channelId}`, { method: 'PATCH', body: { name }, reason: 'ticket renommé' })
+          await reply(botId, m.channelId, `✅ Ticket renommé en \`${name}\`.`)
+          break
+        }
+        case 'add':
+        case 'del': {
+          if (!botOf(botId).openTickets?.[m.channelId]) return void (await reply(botId, m.channelId, 'Cette commande s’utilise dans un ticket.'))
+          const uid = /(\d{15,25})/.exec(argStr)?.[1]
+          if (!uid) return void (await reply(botId, m.channelId, `Usage : \`${cmd} <membre>\``))
+          if (cmd === 'add') await rest(botId, `/channels/${m.channelId}/permissions/${uid}`, { method: 'PUT', body: { type: 1, allow: TICKET_ALLOW, deny: '0' }, reason: 'ticket add' })
+          else await rest(botId, `/channels/${m.channelId}/permissions/${uid}`, { method: 'DELETE', reason: 'ticket del' })
+          await reply(botId, m.channelId, cmd === 'add' ? `✅ <@${uid}> ajouté au ticket.` : `✅ <@${uid}> retiré du ticket.`)
+          break
+        }
+        case 'close': {
+          const ok = await closeTicket(botId, m.channelId, `<@${modId}>`, argStr.trim() || null)
+          if (!ok) await reply(botId, m.channelId, 'Cette commande s’utilise dans un ticket.')
           break
         }
         case 'perms': {
