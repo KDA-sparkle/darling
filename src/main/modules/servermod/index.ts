@@ -278,6 +278,7 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
       .map(([uid]) => uid)
   }
   const memberPrev = new Map<string, { roles: Set<string>; premium: boolean }>() // `${botId}:${guildId}:${userId}` baseline for role/boost diff
+  const announceCache = new Map<string, boolean>() // `${botId}:${channelId}` -> is an announcement channel (lazily fetched for autopublish)
   let currentBotId: string | null = null
   let logs: SvmLog[] = []
 
@@ -500,12 +501,15 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
   }
 
   const runAutomod = async (botId: string, guildId: string, guildName: string | null, cfg: SvmGuildConfig, m: BotMessage): Promise<void> => {
-    if (!(cfg.antispam || cfg.antilink || cfg.antimassmention || cfg.antibadword)) return
+    // Per-channel overrides win over the guild default (true = force on, false = force off).
+    const spamOn = cfg.antispamOverrides?.[m.channelId] ?? cfg.antispam
+    const linkOn = cfg.antilinkOverrides?.[m.channelId] ?? cfg.antilink
+    if (!(spamOn || linkOn || cfg.antimassmention || cfg.antibadword)) return
     await ensureGuildMeta(botId, guildId)
     if (canModerate(botId, guildId, m)) return // staff are exempt
 
     let violated: { kind: 'spam' | 'link' | 'mention' | 'badword'; weight: number; label: string } | null = null
-    if (cfg.antilink) {
+    if (linkOn) {
       const invite = /(discord\.gg\/|discord(app)?\.com\/invite\/)/i
       const anyUrl = /(https?:\/\/|www\.)/i
       if ((cfg.antilinkMode === 'all' ? anyUrl : invite).test(m.content)) violated = { kind: 'link', weight: cfg.strikeWeights.link, label: 'lien interdit' }
@@ -518,7 +522,7 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
       const low = m.content.toLowerCase()
       if (cfg.badwords.some((w) => w && low.includes(w.toLowerCase()))) violated = { kind: 'badword', weight: cfg.strikeWeights.badword, label: 'mot interdit' }
     }
-    if (!violated && cfg.antispam) {
+    if (!violated && spamOn) {
       const key = keyU(botId, guildId, m.authorId)
       const now = Date.now()
       const w = cfg.antispamWindow * 1000
@@ -1116,13 +1120,13 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
     '`lock/unlock [salon]` · `lockall/unlockall` · `slowmode <durée> [salon]`',
     '`sanctions <membre>` · `del sanction <membre> <n>` · `clear sanction <membre>`',
     '**Réglages** `settings` · `prefix <p>` · `say <msg>` · `timeout on/off` · `clear limit <n>` · `set muterole <rôle>`',
-    '**Automod** `antispam on/off | <n>/<sec>` · `antilink on/off | invite/all` · `antimassmention on/off | <n>` · `antibadword on/off` · `badword add/del/list` · `clear badwords`',
+    '**Automod** `antispam on/off | <n>/<sec>` · `antilink on/off | invite/all` · `antimassmention on/off | <n>` · `antibadword on/off` · `badword add/del/list` · `clear badwords` · `spam/link allow/deny/reset [salon]`',
     '**Strikes** `strike [<spam/link/mention/badword> <n>]` · `punish` · `add punish <strikes> <mute/kick/ban> [durée]` · `del punish <n>` · `punish setup`',
     '**Antiraid** `secur [off/on/max]` · `antitoken on/off/lock | <n>/<durée>` · `creation limit <durée>` · `antiupdate/antichannel/antirole/antiwebhook/antiunban/antibot off/on/max` · `antiban/antieveryone/antideco off/on/max | <n>/<durée>` · `antirole danger/all`',
     '**Antiraid** `blrank on/off/max | danger/all | add/del <membre>` · `punition <protection/all> <derank/kick/ban>` · `wl <membre>` · `unwl <membre>` · `clear wl` · `clear webhooks` · `raidlog on/off [salon]` · `raidping <rôles>`',
     '**Logs** `modlog/messagelog/voicelog/rolelog/boostlog on/off [salon]` · `nolog add/del [salon]` · `autoconfiglog` · `boost embed on/off/test` · `set boostembed <texte>`',
     '**Outils** `serverinfo` · `user/member [membre]` · `role <rôle>` · `channel [salon]` · `pic/banner [membre]` · `server pic/banner` · `snipe` · `emoji <émoji>` · `boosters` · `alladmins` · `allbots` · `botadmins` · `rolemembers <rôle>`',
-    '**Mod+** `cmute/tempcmute/uncmute <membre>` · `mutelist` · `unmuteall` · `noderank add/del <rôle>` · `massiverole/unmassiverole <rôle> [rôle]` · `piconly add/del [salon]` · `public on/off` · `perms` · `set perm <cmd> <rôle>` · `del perm <rôle>` · `clear perms`',
+    '**Mod+** `cmute/tempcmute/uncmute <membre>` · `mutelist` · `unmuteall` · `noderank add/del <rôle>` · `massiverole/unmassiverole <rôle> [rôle]` · `piconly add/del [salon]` · `public on/off | allow/deny/reset [salon]` · `autopublish on/off` · `autodelete moderation command <on/off/durée>` · `perms` · `set perm <cmd> <rôle>` · `del perm <rôle>` · `clear perms`',
     '**Bot** `set name/pic/profil` · `theme <hex>` · `stream/playto/watch/listen/compet [texte]` · `remove activity` · `online/idle/dnd/invisible` · `server list` · `invite/leave <id>` · `mp <membre> <msg>` · `mainprefix <p>` · `bl/unbl/blinfo/bl list/clear bl`',
     '**Communauté** `rolemenu <rôles>` · `suggestion settings` · `suggestion <msg>` · `leaderboard suggestion` · `reminder <durée> <msg>` · `reminder list` · `tempvoc <id salon>/off` · `custom <mot> <réponse>` · `custom del <mot>` · `customlist` · `clear custom` · `emoji backup <nom>` · `backup list` · `load/delete emoji backup <nom>`',
     '**Divers** `calc <calcul>` · `choose <a, b, c>` · `wiki <mot>` · `wiki search <mot>` · `loading <durée> <msg>` · `sync <salon/catégorie/all>` · `renew [salon]`',
@@ -1143,6 +1147,17 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
       for (const e of arEmojis) {
         await rest(botId, `/channels/${m.channelId}/messages/${m.id}/reactions/${encodeURIComponent(e)}/@me`, { method: 'PUT' }).catch(() => {})
       }
+    }
+    // autopublish: crosspost messages posted in announcement channels (type 5), with a lazily-cached channel type.
+    if (cfg.autopublish) {
+      const ck = `${botId}:${m.channelId}`
+      let isAnnounce = announceCache.get(ck)
+      if (isAnnounce === undefined) {
+        const cr = await rest(botId, `/channels/${m.channelId}`)
+        isAnnounce = cr && cr.ok ? ((await cr.json()) as { type?: number }).type === 5 : false
+        announceCache.set(ck, isAnnounce)
+      }
+      if (isAnnounce) await rest(botId, `/channels/${m.channelId}/messages/${m.id}/crosspost`, { method: 'POST' }).catch(() => {})
     }
     await runAutomod(botId, guildId, guildsByBot.get(botId)?.find((g) => g.id === guildId)?.name ?? null, cfg, m)
     // antiraid: rate-limited @everyone / @here abuse.
@@ -1293,7 +1308,8 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
       if (canModerate(botId, guildId, m)) return true
       const cp = botOf(botId).cmdPerms?.[guildId]?.[cmd]
       if (cp && (cp.includes(m.authorId) || m.memberRoleIds.some((r) => cp.includes(r)))) return true
-      if (PUBLIC_CMDS.has(cmd) && cfg.publicCommands) return true
+      const publicOn = cfg.publicOverrides?.[m.channelId] ?? cfg.publicCommands
+      if (PUBLIC_CMDS.has(cmd) && publicOn) return true
       return false
     }
     if (!mayUse()) {
@@ -1305,6 +1321,7 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
     const modName = m.authorName
     const modId = m.authorId
 
+    let recognized = true
     try {
       switch (cmd) {
         case 'clear': {
@@ -1576,6 +1593,24 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
         case 'clearbadwords': {
           patchCfg(botId, guildId, { badwords: [] })
           await reply(botId, m.channelId, '✅ Liste des mots interdits vidée.')
+          break
+        }
+        case 'spam':
+        case 'link': {
+          // Per-channel antispam / antilink override. allow = force on, deny = force off, reset = follow guild.
+          const sub = (rest0[0] || '').toLowerCase()
+          const ch = /(\d{15,25})/.exec(rest0.slice(1).join(' '))?.[1] ?? m.channelId
+          const isSpam = cmd === 'spam'
+          const label = isSpam ? 'Antispam' : 'Antilink'
+          const ov = { ...((isSpam ? cfg.antispamOverrides : cfg.antilinkOverrides) ?? {}) }
+          if (sub === 'allow') ov[ch] = true
+          else if (sub === 'deny') ov[ch] = false
+          else if (sub === 'reset') delete ov[ch]
+          else return void (await reply(botId, m.channelId, `Usage : \`${cmd} allow/deny/reset [salon]\``))
+          if (isSpam) patchCfg(botId, guildId, { antispamOverrides: ov })
+          else patchCfg(botId, guildId, { antilinkOverrides: ov })
+          const word = sub === 'allow' ? 'activé' : sub === 'deny' ? 'désactivé' : 'synchronisé avec le serveur'
+          await reply(botId, m.channelId, `✅ ${label} ${word} sur <#${ch}>.`)
           break
         }
 
@@ -2174,10 +2209,46 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
           break
         }
         case 'public': {
+          const sub = (rest0[0] || '').toLowerCase()
+          // Per-channel override: public allow/deny/reset [salon].
+          if (sub === 'allow' || sub === 'deny' || sub === 'reset') {
+            const ch = /(\d{15,25})/.exec(rest0.slice(1).join(' '))?.[1] ?? m.channelId
+            const ov = { ...(cfg.publicOverrides ?? {}) }
+            if (sub === 'allow') ov[ch] = true
+            else if (sub === 'deny') ov[ch] = false
+            else delete ov[ch]
+            patchCfg(botId, guildId, { publicOverrides: ov })
+            const word = sub === 'allow' ? 'autorisées' : sub === 'deny' ? 'refusées' : 'synchronisées avec le serveur'
+            return void (await reply(botId, m.channelId, `✅ Commandes publiques ${word} sur <#${ch}>.`))
+          }
           const v = onoff(rest0[0])
-          if (v === null) return void (await reply(botId, m.channelId, 'Usage : `public on/off`'))
+          if (v === null) return void (await reply(botId, m.channelId, 'Usage : `public on/off` ou `public allow/deny/reset [salon]`'))
           patchCfg(botId, guildId, { publicCommands: v })
           await reply(botId, m.channelId, `✅ Commandes publiques ${v ? 'autorisées' : 'réservées au staff'}.`)
+          break
+        }
+        case 'autopublish': {
+          const v = onoff(rest0[0])
+          if (v === null) return void (await reply(botId, m.channelId, 'Usage : `autopublish on/off`'))
+          patchCfg(botId, guildId, { autopublish: v })
+          await reply(botId, m.channelId, `✅ Publication automatique ${v ? 'activée' : 'désactivée'} dans les salons d’annonces.`)
+          break
+        }
+        case 'autodelete': {
+          // autodelete <moderation/snipe> command <on/off/durée> : delete the invoking command message.
+          const kind = (rest0[1] || '').toLowerCase()
+          const val = (rest0[2] || '').toLowerCase()
+          if (kind === 'reply') return void (await reply(botId, m.channelId, 'ℹ️ Seule la suppression des commandes (`command`) est gérée pour l’instant.'))
+          if (kind !== 'command' && kind !== 'commande') return void (await reply(botId, m.channelId, 'Usage : `autodelete moderation command <on/off/durée>`'))
+          if (val === 'off' || val === 'false') {
+            patchCfg(botId, guildId, { autodeleteCmdSec: undefined })
+            return void (await reply(botId, m.channelId, '✅ Suppression automatique des commandes désactivée.'))
+          }
+          const ms = val === 'on' || val === 'true' ? 0 : parseDuration(val)
+          if (ms === null || ms < 0) return void (await reply(botId, m.channelId, 'Usage : `autodelete moderation command <on/off/durée>`'))
+          const secs = Math.round(ms / 1000)
+          patchCfg(botId, guildId, { autodeleteCmdSec: secs })
+          await reply(botId, m.channelId, secs === 0 ? '✅ Les commandes seront supprimées immédiatement.' : `✅ Les commandes seront supprimées après ${secs}s.`)
           break
         }
         case 'perms': {
@@ -2909,10 +2980,18 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
 
         default:
           // unknown command: stay silent (another module or the prefix may differ)
+          recognized = false
           break
       }
     } catch (e) {
       log('error', `${cmd} : ${(e as Error).message}`, guildName)
+    }
+    // autodelete: remove the invoking command message for recognized commands.
+    if (recognized && cfg.autodeleteCmdSec !== undefined) {
+      const delMs = Math.max(0, cfg.autodeleteCmdSec) * 1000
+      const del = (): void => void rest(botId, `/channels/${m.channelId}/messages/${m.id}`, { method: 'DELETE', reason: 'autodelete' }).catch(() => {})
+      if (delMs === 0) del()
+      else setTimeout(del, delMs)
     }
   }
 

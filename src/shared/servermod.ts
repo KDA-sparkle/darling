@@ -113,6 +113,16 @@ export interface SvmGuildConfig {
   // ---- server tools (optional, back-compat) ----
   /** channelId -> emojis the bot auto-reacts with on every new message there. */
   autoreacts?: Record<string, string[]>
+  /** Per-channel antispam override: true = force on, false = force off, absent = follow guild. */
+  antispamOverrides?: Record<string, boolean>
+  /** Per-channel antilink override: true = force on, false = force off, absent = follow guild. */
+  antilinkOverrides?: Record<string, boolean>
+  /** Per-channel public-commands override: true = allow, false = deny, absent = follow guild. */
+  publicOverrides?: Record<string, boolean>
+  /** Auto-crosspost messages sent in announcement channels. */
+  autopublish?: boolean
+  /** Delete the invoking command message after this many seconds (0 = immediately); absent = off. */
+  autodeleteCmdSec?: number
 
   // ---- strike -> punish ----
   /** Window, in seconds, over which strikes accumulate. */

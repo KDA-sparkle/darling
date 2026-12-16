@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.49.0',
+    date: '2026-12-16',
+    items: [
+      { kind: 'feat', fr: 'Gestion : réglages par salon. `spam/link allow/deny/reset [salon]` force l’antispam/antilink salon par salon, `public allow/deny/reset [salon]` fait de même pour les commandes publiques, `autopublish on/off` republie automatiquement les annonces, et `autodelete moderation command <on/off/durée>` efface les commandes après coup.', en: 'Server Manager: per-channel settings. `spam/link allow/deny/reset [channel]` forces antispam/antilink per channel, `public allow/deny/reset [channel]` does the same for public commands, `autopublish on/off` auto-crossposts announcements, and `autodelete moderation command <on/off/delay>` clears command messages afterwards.' }
+    ]
+  },
+  {
     version: '1.48.0',
     date: '2026-12-16',
     items: [
