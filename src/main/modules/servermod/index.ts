@@ -267,6 +267,16 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
   // log runtime state
   const msgCache = new Map<string, { channelId: string; authorId: string; authorName: string; content: string }>() // messageId -> snapshot, for message log
   const voicePrev = new Map<string, string | null>() // `${botId}:${userId}` -> current voice channel
+  // Guild-scoped voice occupancy, seeded from VOICE_STATE_UPDATE since connect:
+  // `${botId}:${guildId}` -> userId -> channelId. Used by voicemove/bringall/cleanup.
+  const voiceMembers = new Map<string, Map<string, string>>()
+  const voiceOccupants = (botId: string, guildId: string, channelId: string): string[] => {
+    const gm = voiceMembers.get(`${botId}:${guildId}`)
+    if (!gm) return []
+    return Array.from(gm.entries())
+      .filter(([, ch]) => ch === channelId)
+      .map(([uid]) => uid)
+  }
   const memberPrev = new Map<string, { roles: Set<string>; premium: boolean }>() // `${botId}:${guildId}:${userId}` baseline for role/boost diff
   let currentBotId: string | null = null
   let logs: SvmLog[] = []
@@ -793,6 +803,14 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
     const key = `${botId}:${vs.userId}`
     const prev = voicePrev.get(key) ?? null
     voicePrev.set(key, vs.channelId)
+    const gk = `${botId}:${vs.guildId}`
+    let gm = voiceMembers.get(gk)
+    if (!gm) {
+      gm = new Map()
+      voiceMembers.set(gk, gm)
+    }
+    if (vs.channelId) gm.set(vs.userId, vs.channelId)
+    else gm.delete(vs.userId)
     if (prev === vs.channelId) return
     const cfg = cfgOf(botId, vs.guildId)
     if (!cfg.enabled) return
@@ -1108,7 +1126,8 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
     '**Bot** `set name/pic/profil` · `theme <hex>` · `stream/playto/watch/listen/compet [texte]` · `remove activity` · `online/idle/dnd/invisible` · `server list` · `invite/leave <id>` · `mp <membre> <msg>` · `mainprefix <p>` · `bl/unbl/blinfo/bl list/clear bl`',
     '**Communauté** `rolemenu <rôles>` · `suggestion settings` · `suggestion <msg>` · `leaderboard suggestion` · `reminder <durée> <msg>` · `reminder list` · `tempvoc <id salon>/off` · `custom <mot> <réponse>` · `custom del <mot>` · `customlist` · `clear custom` · `emoji backup <nom>` · `backup list` · `load/delete emoji backup <nom>`',
     '**Divers** `calc <calcul>` · `choose <a, b, c>` · `wiki <mot>` · `wiki search <mot>` · `loading <durée> <msg>` · `sync <salon/catégorie/all>` · `renew [salon]`',
-    '**Giveaways** `giveaway <durée> [nb] <lot>` · `end giveaway <id>` · `reroll [id]`'
+    '**Giveaways** `giveaway <durée> [nb] <lot>` · `end giveaway <id>` · `reroll [id]`',
+    '**Vocal** `voicemove <départ> <arrivée>` · `voicekick <membre...>` · `cleanup [salon]` · `bringall <salon>`'
   ].join('\n')
 
   const handleMessage = async (botId: string, m: BotMessage): Promise<void> => {
@@ -2494,6 +2513,79 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
           if (b.emojiBackups) delete b.emojiBackups[name]
           persist()
           await reply(botId, m.channelId, '✅ Backup supprimée.')
+          break
+        }
+
+        case 'voicekick': {
+          const ids: string[] = argStr.match(/\d{15,25}/g) ?? []
+          if (!ids.length) {
+            await reply(botId, m.channelId, 'Usage : `voicekick <membre...>`')
+            break
+          }
+          let n = 0
+          for (const uid of ids) {
+            const r = await rest(botId, `/guilds/${guildId}/members/${uid}`, { method: 'PATCH', body: { channel_id: null }, reason: `voicekick par ${modName}` })
+            if (r && r.ok) n++
+          }
+          await reply(botId, m.channelId, `✅ ${n} membre(s) déconnecté(s) du vocal.`)
+          break
+        }
+
+        case 'cleanup': {
+          const chRef = (t: string | undefined): string | null => {
+            const mm = /<#(\d+)>/.exec(t || '')
+            if (mm) return mm[1]
+            if (/^\d{15,25}$/.test(t || '')) return t as string
+            return null
+          }
+          const target = chRef(rest0[0]) ?? voiceMembers.get(`${botId}:${guildId}`)?.get(m.authorId) ?? null
+          if (!target) {
+            await reply(botId, m.channelId, 'Précise un salon vocal, ou rejoins-en un : `cleanup <salon>`')
+            break
+          }
+          const occ = voiceOccupants(botId, guildId, target)
+          let n = 0
+          for (const uid of occ) {
+            const r = await rest(botId, `/guilds/${guildId}/members/${uid}`, { method: 'PATCH', body: { channel_id: null }, reason: `cleanup par ${modName}` })
+            if (r && r.ok) n++
+          }
+          await reply(botId, m.channelId, `✅ ${n} membre(s) déconnecté(s) de <#${target}>.`)
+          break
+        }
+
+        case 'voicemove': {
+          const refs = (argStr.match(/<#(\d+)>/g) ?? []).map((x) => x.replace(/\D/g, '')).concat(argStr.match(/(?<!#)\b\d{15,25}\b/g) ?? [])
+          const uniq = Array.from(new Set(refs))
+          if (uniq.length < 2) {
+            await reply(botId, m.channelId, 'Usage : `voicemove <salon départ> <salon arrivée>`')
+            break
+          }
+          const [from, to] = uniq
+          const occ = voiceOccupants(botId, guildId, from)
+          let n = 0
+          for (const uid of occ) {
+            const r = await rest(botId, `/guilds/${guildId}/members/${uid}`, { method: 'PATCH', body: { channel_id: to }, reason: `voicemove par ${modName}` })
+            if (r && r.ok) n++
+          }
+          await reply(botId, m.channelId, `✅ ${n} membre(s) déplacé(s) de <#${from}> vers <#${to}>.`)
+          break
+        }
+
+        case 'bringall': {
+          const mm = /<#(\d+)>/.exec(rest0[0] || '') ?? (/^\d{15,25}$/.test(rest0[0] || '') ? [rest0[0], rest0[0]] : null)
+          const to = mm ? mm[1] : null
+          if (!to) {
+            await reply(botId, m.channelId, 'Usage : `bringall <salon vocal>`')
+            break
+          }
+          const gm = voiceMembers.get(`${botId}:${guildId}`)
+          const all = gm ? Array.from(gm.entries()).filter(([, ch]) => ch && ch !== to).map(([uid]) => uid) : []
+          let n = 0
+          for (const uid of all) {
+            const r = await rest(botId, `/guilds/${guildId}/members/${uid}`, { method: 'PATCH', body: { channel_id: to }, reason: `bringall par ${modName}` })
+            if (r && r.ok) n++
+          }
+          await reply(botId, m.channelId, `✅ ${n} membre(s) rassemblé(s) dans <#${to}>.`)
           break
         }
 

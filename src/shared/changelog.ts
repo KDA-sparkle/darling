@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.46.0',
+    date: '2026-12-16',
+    items: [
+      { kind: 'feat', fr: 'Gestion : commandes vocales. `voicemove <départ> <arrivée>` déplace tout le monde d’un salon vocal à un autre, `voicekick <membre>` déconnecte, `cleanup [salon]` vide un salon vocal, `bringall <salon>` rassemble tous les membres en vocal.', en: 'Server Manager: voice commands. `voicemove <from> <to>` moves everyone between voice channels, `voicekick <member>` disconnects, `cleanup [channel]` empties a voice channel, `bringall <channel>` gathers everyone in voice.' }
+    ]
+  },
+  {
     version: '1.45.0',
     date: '2026-12-15',
     items: [
