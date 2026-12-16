@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.48.0',
+    date: '2026-12-16',
+    items: [
+      { kind: 'feat', fr: 'Gestion : `create <émoji> [nom]` copie un émoji (nitro ou d’un autre serveur) sur ton serveur.', en: 'Server Manager: `create <emoji> [name]` copies an emoji (nitro or from another server) onto your server.' }
+    ]
+  },
+  {
     version: '1.47.0',
     date: '2026-12-16',
     items: [

@@ -1128,7 +1128,7 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
     '**Divers** `calc <calcul>` · `choose <a, b, c>` · `wiki <mot>` · `wiki search <mot>` · `loading <durée> <msg>` · `sync <salon/catégorie/all>` · `renew [salon]`',
     '**Giveaways** `giveaway <durée> [nb] <lot>` · `end giveaway <id>` · `reroll [id]`',
     '**Vocal** `voicemove <départ> <arrivée>` · `voicekick <membre...>` · `cleanup [salon]` · `bringall <salon>`',
-    '**Serveur** `restrict <émoji> <rôle>` · `unrestrict <émoji>` · `autoreact add/del <salon> <émoji>` · `autoreact list`'
+    '**Serveur** `restrict <émoji> <rôle>` · `unrestrict <émoji>` · `autoreact add/del <salon> <émoji>` · `autoreact list` · `create <émoji> [nom]`'
   ].join('\n')
 
   const handleMessage = async (botId: string, m: BotMessage): Promise<void> => {
@@ -2521,6 +2521,32 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
           if (b.emojiBackups) delete b.emojiBackups[name]
           persist()
           await reply(botId, m.channelId, '✅ Backup supprimée.')
+          break
+        }
+
+        case 'create': {
+          const em = /<(a)?:(\w+):(\d+)>/.exec(argStr)
+          if (!em) {
+            await reply(botId, m.channelId, 'Donne un émoji (nitro ou d’un autre serveur) : `create <émoji> [nom]`')
+            break
+          }
+          const animated = em[1] === 'a'
+          const srcName = em[2]
+          const emojiId = em[3]
+          const name = (argStr.replace(em[0], '').trim() || srcName).replace(/[^\w]/g, '').slice(0, 32) || srcName
+          try {
+            const img = await fetch(`https://cdn.discordapp.com/emojis/${emojiId}.${animated ? 'gif' : 'png'}`)
+            if (!img.ok) throw new Error('cdn')
+            const b64 = Buffer.from(await img.arrayBuffer()).toString('base64')
+            const dataUri = `data:image/${animated ? 'gif' : 'png'};base64,${b64}`
+            const r = await rest(botId, `/guilds/${guildId}/emojis`, { method: 'POST', body: { name, image: dataUri }, reason: `create par ${modName}` })
+            if (r && r.ok) {
+              const e = (await r.json()) as { id: string; name: string }
+              await reply(botId, m.channelId, `✅ Émoji ajouté : <${animated ? 'a' : ''}:${e.name}:${e.id}>`)
+            } else await reply(botId, m.channelId, '❌ Échec (limite d’émojis atteinte ou permission manquante ?).')
+          } catch {
+            await reply(botId, m.channelId, '❌ Impossible de récupérer l’image de l’émoji.')
+          }
           break
         }
 
