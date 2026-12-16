@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.52.0',
+    date: '2026-12-16',
+    items: [
+      { kind: 'feat', fr: 'Gestion : formulaires. `formulaire create <#salon-log> | Titre | Q1 | Q2 …` crée un formulaire (jusqu’à 5 questions), `formulaire panel <id>` poste un bouton « Répondre » qui ouvre une fenêtre de saisie, et les réponses arrivent dans le salon de log.', en: 'Server Manager: forms. `formulaire create <#log-channel> | Title | Q1 | Q2 …` creates a form (up to 5 questions), `formulaire panel <id>` posts an "Answer" button that opens a modal, and the replies land in the log channel.' }
+    ]
+  },
+  {
     version: '1.51.0',
     date: '2026-12-16',
     items: [

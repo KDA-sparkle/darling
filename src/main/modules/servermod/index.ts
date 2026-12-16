@@ -109,6 +109,8 @@ interface PersistBot {
   tickets?: Record<string, TicketConfig>
   // channelId -> open ticket record
   openTickets?: Record<string, { guildId: string; openerId: string; claimedBy?: string | null }>
+  // form id -> form definition
+  forms?: Record<string, SvmForm>
 }
 
 interface TicketConfig {
@@ -116,6 +118,14 @@ interface TicketConfig {
   supportRoleIds: string[]
   logChannelId: string | null
   counter: number
+}
+
+interface SvmForm {
+  id: string
+  guildId: string
+  title: string
+  logChannelId: string
+  questions: string[]
 }
 interface Store {
   running: boolean
@@ -1202,6 +1212,29 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
       await closeTicket(botId, i.channelId, `<@${i.userId}>`, null)
       return
     }
+    // formulaire: button opens a modal with the questions.
+    if (i.customId.startsWith('svmform:')) {
+      const form = botOf(botId).forms?.[i.customId.slice('svmform:'.length)]
+      if (!form) return void (await ackInteraction(i, 4, { flags: 64, content: 'Ce formulaire n’existe plus.' }))
+      await ackInteraction(i, 9, {
+        custom_id: `svmformsub:${form.id}`,
+        title: form.title.slice(0, 45),
+        components: form.questions.slice(0, 5).map((q, idx) => ({
+          type: 1,
+          components: [{ type: 4, custom_id: `q${idx}`, label: q.slice(0, 45), style: 2, required: true, max_length: 1000 }]
+        }))
+      })
+      return
+    }
+    // formulaire: modal submit posts the answers to the form's log channel.
+    if (i.isModalSubmit && i.customId.startsWith('svmformsub:')) {
+      const form = botOf(botId).forms?.[i.customId.slice('svmformsub:'.length)]
+      if (!form) return void (await ackInteraction(i, 4, { flags: 64, content: 'Ce formulaire n’existe plus.' }))
+      const answers = form.questions.slice(0, 5).map((q, idx) => `**${q}**\n${i.fields?.[`q${idx}`] || '*(vide)*'}`).join('\n\n')
+      await postEmbed(botId, form.logChannelId, `📋 ${form.title}`, `**Par :** <@${i.userId}>\n\n${answers}`, cfgOf(botId, i.guildId).embedColor)
+      await ackInteraction(i, 4, { flags: 64, content: '✅ Merci, ta réponse a été envoyée.' })
+      return
+    }
     if (i.customId.startsWith('svmrole:')) {
       await ackInteraction(i, 6) // deferred update, no visible change
       const roleId = i.customId.slice('svmrole:'.length)
@@ -1262,7 +1295,8 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
     '**Vocal** `voicemove <départ> <arrivée>` · `voicekick <membre...>` · `cleanup [salon]` · `bringall <salon>`',
     '**Serveur** `restrict <émoji> <rôle>` · `unrestrict <émoji>` · `autoreact add/del <salon> <émoji>` · `autoreact list` · `create <émoji> [nom]`',
     '**Arrivées/Départs** `join settings` · `join message/channel/dm <…/off>` · `join role add/del <rôle>` · `join test` · `leave settings` · `leave message/channel <…/off>` · `leave test`',
-    '**Tickets** `ticket panel [salon]` · `ticket category <catégorie/off>` · `ticket role add/del <rôle>` · `ticket log <salon/off>` · (dans un ticket) `claim` · `rename <nom>` · `add/del <membre>` · `close [raison]`'
+    '**Tickets** `ticket panel [salon]` · `ticket category <catégorie/off>` · `ticket role add/del <rôle>` · `ticket log <salon/off>` · (dans un ticket) `claim` · `rename <nom>` · `add/del <membre>` · `close [raison]`',
+    '**Formulaires** `formulaire list` · `formulaire create <#salon-log> | Titre | Q1 | Q2 …` · `formulaire panel <id> [salon]` · `formulaire del <id>`'
   ].join('\n')
 
   const handleMessage = async (botId: string, m: BotMessage): Promise<void> => {
@@ -2545,6 +2579,54 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
         case 'close': {
           const ok = await closeTicket(botId, m.channelId, `<@${modId}>`, argStr.trim() || null)
           if (!ok) await reply(botId, m.channelId, 'Cette commande s’utilise dans un ticket.')
+          break
+        }
+
+        // ---- formulaires ----
+        case 'formulaire': {
+          const b = botOf(botId)
+          b.forms = b.forms ?? {}
+          const sub = (rest0[0] || '').toLowerCase()
+          const guildForms = Object.values(b.forms).filter((f) => f.guildId === guildId)
+          if (sub === 'create') {
+            const parts = rest0.slice(1).join(' ').split('|').map((p) => p.trim()).filter(Boolean)
+            const logCh = /(\d{15,25})/.exec(parts[0] || '')?.[1]
+            const title = parts[1]
+            const questions = parts.slice(2)
+            if (!logCh || !title || !questions.length) return void (await reply(botId, m.channelId, 'Usage : `formulaire create <#salon-log> | Titre | Question 1 | Question 2 …` (max 5 questions)'))
+            const id = Math.random().toString(36).slice(2, 6)
+            b.forms[id] = { id, guildId, title: title.slice(0, 45), logChannelId: logCh, questions: questions.slice(0, 5) }
+            persist()
+            await reply(botId, m.channelId, `✅ Formulaire créé (id \`${id}\`, ${Math.min(questions.length, 5)} question(s)). Poste-le avec \`formulaire panel ${id} [salon]\`.`)
+            break
+          }
+          if (sub === 'panel') {
+            const id = rest0[1]
+            const form = id ? b.forms[id] : undefined
+            if (!form || form.guildId !== guildId) return void (await reply(botId, m.channelId, 'Formulaire introuvable. `formulaire list` pour les voir.'))
+            const ch = /(\d{15,25})/.exec(rest0.slice(2).join(' '))?.[1] ?? m.channelId
+            await rest(botId, `/channels/${ch}/messages`, {
+              method: 'POST',
+              body: {
+                embeds: [{ title: `📋 ${form.title}`, description: 'Clique sur le bouton pour répondre.', color: cfg.embedColor }],
+                components: [{ type: 1, components: [{ type: 2, style: 1, label: 'Répondre', custom_id: `svmform:${form.id}` }] }]
+              }
+            })
+            await reply(botId, m.channelId, `✅ Formulaire posté dans <#${ch}>.`)
+            break
+          }
+          if (sub === 'del' || sub === 'delete') {
+            const id = rest0[1]
+            if (id && b.forms[id] && b.forms[id].guildId === guildId) {
+              delete b.forms[id]
+              persist()
+              return void (await reply(botId, m.channelId, '✅ Formulaire supprimé.'))
+            }
+            return void (await reply(botId, m.channelId, 'Formulaire introuvable.'))
+          }
+          // list / default
+          const list = guildForms.length ? guildForms.map((f) => `• \`${f.id}\` — ${f.title} (${f.questions.length} question(s), log <#${f.logChannelId}>)`).join('\n') : 'Aucun formulaire.'
+          await postEmbed(botId, m.channelId, '📋 Formulaires', `${list}\n\n\`formulaire create <#salon-log> | Titre | Q1 | Q2 …\` · \`formulaire panel <id> [salon]\` · \`formulaire del <id>\``, cfg.embedColor)
           break
         }
         case 'perms': {

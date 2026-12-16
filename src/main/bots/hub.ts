@@ -66,6 +66,10 @@ export interface BotInteraction {
   customId: string
   userId: string
   username: string
+  /** True when this is a modal submission (type 5) rather than a component click (type 3). */
+  isModalSubmit?: boolean
+  /** Modal text-input values, keyed by their custom_id (only on modal submits). */
+  fields?: Record<string, string>
 }
 
 /**
@@ -480,9 +484,10 @@ class BotHub extends EventEmitter {
       }
       for (const cons of c.consumers.values()) cons.handlers.onMemberAdd?.(m)
     } else if (name === 'INTERACTION_CREATE') {
-      // Only message-component interactions (type 3 = buttons/selects); these
-      // are not gated by a privileged intent.
-      if (Number(d['type']) !== 3) return
+      // Message-component (type 3 = buttons/selects) and modal-submit (type 5)
+      // interactions; neither is gated by a privileged intent.
+      const itype = Number(d['type'])
+      if (itype !== 3 && itype !== 5) return
       const data2 = d['data'] as Json | undefined
       const customId = typeof data2?.['custom_id'] === 'string' ? (data2['custom_id'] as string) : ''
       if (!customId) return
@@ -490,6 +495,16 @@ class BotHub extends EventEmitter {
       const user = (member?.['user'] as Json | undefined) ?? (d['user'] as Json | undefined)
       if (!user || typeof user['id'] !== 'string') return
       const msgRef = d['message'] as Json | undefined
+      // Modal submit: collect each text input's custom_id -> value.
+      let fields: Record<string, string> | undefined
+      if (itype === 5 && Array.isArray(data2?.['components'])) {
+        fields = {}
+        for (const row of data2!['components'] as Json[]) {
+          for (const comp of (row['components'] as Json[] | undefined) ?? []) {
+            if (typeof comp['custom_id'] === 'string') fields[comp['custom_id'] as string] = String(comp['value'] ?? '')
+          }
+        }
+      }
       const inter: BotInteraction = {
         id: String(d['id']),
         token: String(d['token']),
@@ -499,7 +514,9 @@ class BotHub extends EventEmitter {
         messageId: msgRef && typeof msgRef['id'] === 'string' ? (msgRef['id'] as string) : null,
         customId,
         userId: user['id'] as string,
-        username: String(user['username'] ?? 'membre')
+        username: String(user['username'] ?? 'membre'),
+        isModalSubmit: itype === 5,
+        fields
       }
       for (const cons of c.consumers.values()) cons.handlers.onInteraction?.(inter)
     } else if (name === 'MESSAGE_CREATE') {
