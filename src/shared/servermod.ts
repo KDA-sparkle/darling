@@ -110,6 +110,10 @@ export interface SvmGuildConfig {
   antibadword: boolean
   badwords: string[]
 
+  // ---- server tools (optional, back-compat) ----
+  /** channelId -> emojis the bot auto-reacts with on every new message there. */
+  autoreacts?: Record<string, string[]>
+
   // ---- strike -> punish ----
   /** Window, in seconds, over which strikes accumulate. */
   strikeWindow: number

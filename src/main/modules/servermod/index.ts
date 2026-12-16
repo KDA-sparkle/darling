@@ -1127,7 +1127,8 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
     '**Communauté** `rolemenu <rôles>` · `suggestion settings` · `suggestion <msg>` · `leaderboard suggestion` · `reminder <durée> <msg>` · `reminder list` · `tempvoc <id salon>/off` · `custom <mot> <réponse>` · `custom del <mot>` · `customlist` · `clear custom` · `emoji backup <nom>` · `backup list` · `load/delete emoji backup <nom>`',
     '**Divers** `calc <calcul>` · `choose <a, b, c>` · `wiki <mot>` · `wiki search <mot>` · `loading <durée> <msg>` · `sync <salon/catégorie/all>` · `renew [salon]`',
     '**Giveaways** `giveaway <durée> [nb] <lot>` · `end giveaway <id>` · `reroll [id]`',
-    '**Vocal** `voicemove <départ> <arrivée>` · `voicekick <membre...>` · `cleanup [salon]` · `bringall <salon>`'
+    '**Vocal** `voicemove <départ> <arrivée>` · `voicekick <membre...>` · `cleanup [salon]` · `bringall <salon>`',
+    '**Serveur** `restrict <émoji> <rôle>` · `unrestrict <émoji>` · `autoreact add/del <salon> <émoji>` · `autoreact list`'
   ].join('\n')
 
   const handleMessage = async (botId: string, m: BotMessage): Promise<void> => {
@@ -1136,6 +1137,13 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
     const cfg = cfgOf(botId, guildId)
     if (!cfg.enabled) return
     cacheMsg(m) // snapshot for delete/edit logging and snipe
+    // server autoreact: add the configured reactions to every new message here.
+    const arEmojis = cfg.autoreacts?.[m.channelId]
+    if (arEmojis && arEmojis.length) {
+      for (const e of arEmojis) {
+        await rest(botId, `/channels/${m.channelId}/messages/${m.id}/reactions/${encodeURIComponent(e)}/@me`, { method: 'PUT' }).catch(() => {})
+      }
+    }
     await runAutomod(botId, guildId, guildsByBot.get(botId)?.find((g) => g.id === guildId)?.name ?? null, cfg, m)
     // antiraid: rate-limited @everyone / @here abuse.
     if (cfg.raid.antieveryone !== 'off' && m.mentionEveryone) {
@@ -2513,6 +2521,65 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
           if (b.emojiBackups) delete b.emojiBackups[name]
           persist()
           await reply(botId, m.channelId, '✅ Backup supprimée.')
+          break
+        }
+
+        case 'restrict':
+        case 'unrestrict': {
+          const em = /<a?:\w+:(\d+)>/.exec(argStr)
+          if (!em) {
+            await reply(botId, m.channelId, 'Donne un émoji du serveur : `restrict <émoji> <rôle...>`')
+            break
+          }
+          const emojiId = em[1]
+          const roleIds = cmd === 'restrict' ? (argStr.replace(em[0], '').match(/\d{15,25}/g) ?? []) : []
+          if (cmd === 'restrict' && roleIds.length === 0) {
+            await reply(botId, m.channelId, 'Donne au moins un rôle : `restrict <émoji> <rôle>`')
+            break
+          }
+          const r = await rest(botId, `/guilds/${guildId}/emojis/${emojiId}`, { method: 'PATCH', body: { roles: roleIds }, reason: `${cmd} par ${modName}` })
+          if (r && r.ok) await reply(botId, m.channelId, cmd === 'restrict' ? `✅ Émoji réservé à ${roleIds.map((x) => `<@&${x}>`).join(', ')}.` : '✅ Émoji de nouveau accessible à tous.')
+          else await reply(botId, m.channelId, '❌ Échec (l’émoji doit être du serveur).')
+          break
+        }
+
+        case 'autoreact': {
+          const sub = (rest0[0] || '').toLowerCase()
+          const b = botOf(botId)
+          const g = b.guilds[guildId]
+          if (sub === 'list') {
+            const map = g?.autoreacts ?? {}
+            const lines = Object.entries(map).map(([ch, es]) => `<#${ch}> : ${es.join(' ')}`)
+            await reply(botId, m.channelId, lines.length ? `Autoreacts :\n${lines.join('\n')}` : 'Aucun autoreact.')
+            break
+          }
+          const chMM = /<#(\d+)>/.exec(rest0[1] || '') ?? (/^\d{15,25}$/.test(rest0[1] || '') ? [rest0[1], rest0[1]] : null)
+          const chId = chMM ? chMM[1] : null
+          const emTok = rest0.slice(2).join(' ').trim()
+          const em = /<a?:\w+:\d+>/.exec(emTok)
+          const emoji = em ? `${/<a?:(\w+):(\d+)>/.exec(em[0])![1]}:${/<a?:(\w+):(\d+)>/.exec(em[0])![2]}` : /[^\u0000-\u007F]/.test(emTok) ? emTok : null
+          if ((sub === 'add' || sub === 'del') && (!chId || !emoji)) {
+            await reply(botId, m.channelId, 'Usage : `autoreact add/del <salon> <émoji>` · `autoreact list`')
+            break
+          }
+          if (g) {
+            g.autoreacts = g.autoreacts ?? {}
+            if (sub === 'add') {
+              const arr = g.autoreacts[chId as string] ?? []
+              if (!arr.includes(emoji as string)) arr.push(emoji as string)
+              g.autoreacts[chId as string] = arr
+              persist()
+              await reply(botId, m.channelId, `✅ Autoreact ajouté sur <#${chId}>.`)
+            } else if (sub === 'del') {
+              const arr = (g.autoreacts[chId as string] ?? []).filter((x) => x !== emoji)
+              if (arr.length) g.autoreacts[chId as string] = arr
+              else delete g.autoreacts[chId as string]
+              persist()
+              await reply(botId, m.channelId, `✅ Autoreact retiré de <#${chId}>.`)
+            } else {
+              await reply(botId, m.channelId, 'Usage : `autoreact add/del <salon> <émoji>` · `autoreact list`')
+            }
+          }
           break
         }
 

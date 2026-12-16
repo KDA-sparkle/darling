@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.47.0',
+    date: '2026-12-16',
+    items: [
+      { kind: 'feat', fr: 'Gestion : `restrict <émoji> <rôle>` réserve un émoji du serveur à certains rôles (`unrestrict` annule), et `autoreact add/del <salon> <émoji>` fait réagir le bot automatiquement à chaque message d’un salon (`autoreact list` pour voir).', en: 'Server Manager: `restrict <emoji> <role>` locks a server emoji to roles (`unrestrict` undoes it), and `autoreact add/del <channel> <emoji>` makes the bot auto-react to every message in a channel (`autoreact list` to view).' }
+    ]
+  },
+  {
     version: '1.46.0',
     date: '2026-12-16',
     items: [
