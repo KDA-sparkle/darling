@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.54.0',
+    date: '2026-12-16',
+    items: [
+      { kind: 'feat', fr: 'Gestion : modmail. `modmail on` ouvre un salon privé (visible par les rôles mod) dès qu’un membre écrit au bot en DM ; le staff répond en écrivant dans le salon, `openmodmail <membre>` ouvre une conversation à l’avance, `close` termine.', en: 'Server Manager: modmail. `modmail on` opens a private channel (visible to mod roles) whenever a member DMs the bot; staff reply by typing in the channel, `openmodmail <member>` starts one proactively, `close` ends it.' }
+    ]
+  },
+  {
     version: '1.53.0',
     date: '2026-12-16',
     items: [

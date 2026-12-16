@@ -45,9 +45,10 @@ const DISCORD_API = 'https://discord.com/api/v10'
 
 // GUILDS | GUILD_MEMBERS | GUILD_MODERATION | GUILD_VOICE_STATES | GUILD_MESSAGES
 // | MESSAGE_CONTENT. GUILD_MODERATION (1<<2) carries GUILD_AUDIT_LOG_ENTRY_CREATE
-// (antiraid + modlog); GUILD_VOICE_STATES (1<<7) powers voicelog. MESSAGE_CONTENT
-// and GUILD_MEMBERS are privileged and must be enabled in the Discord dev portal.
-const INTENTS = (1 << 0) | (1 << 1) | (1 << 2) | (1 << 7) | (1 << 9) | (1 << 15)
+// (antiraid + modlog); GUILD_VOICE_STATES (1<<7) powers voicelog. DIRECT_MESSAGES
+// (1<<12) lets the bot receive DMs for modmail. MESSAGE_CONTENT and GUILD_MEMBERS
+// are privileged and must be enabled in the Discord dev portal.
+const INTENTS = (1 << 0) | (1 << 1) | (1 << 2) | (1 << 7) | (1 << 9) | (1 << 12) | (1 << 15)
 
 const PERM_ADMIN = 1n << 3n
 const SEND_MESSAGES = 1n << 11n
@@ -111,6 +112,10 @@ interface PersistBot {
   openTickets?: Record<string, { guildId: string; openerId: string; claimedBy?: string | null }>
   // form id -> form definition
   forms?: Record<string, SvmForm>
+  // guildId -> modmail config (presence of a record = enabled)
+  modmail?: Record<string, { categoryId: string | null }>
+  // modmail channelId -> { guildId, userId }
+  openModmail?: Record<string, { guildId: string; userId: string }>
 }
 
 interface TicketConfig {
@@ -1192,6 +1197,48 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
     return true
   }
 
+  // ---- modmail --------------------------------------------------------------
+  const chanSafe = (name: string): string => (name || 'membre').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 20) || 'membre'
+  const findModmailChannel = (botId: string, guildId: string, userId: string): string | null => {
+    const open = botOf(botId).openModmail ?? {}
+    return Object.keys(open).find((cid) => open[cid].guildId === guildId && open[cid].userId === userId) ?? null
+  }
+  const openModmailChannel = async (botId: string, guildId: string, userId: string, userName: string): Promise<string | null> => {
+    const b = botOf(botId)
+    const conf = b.modmail?.[guildId]
+    const cfg = cfgOf(botId, guildId)
+    const overwrites = [{ id: guildId, type: 0, deny: VIEW_CHANNEL.toString() }, ...cfg.modRoleIds.map((r) => ({ id: r, type: 0, allow: TICKET_ALLOW }))]
+    const body: Record<string, unknown> = { name: `modmail-${chanSafe(userName)}`, type: 0, permission_overwrites: overwrites }
+    if (conf?.categoryId) body.parent_id = conf.categoryId
+    const cr = await rest(botId, `/guilds/${guildId}/channels`, { method: 'POST', body, reason: 'modmail' })
+    if (!cr || !cr.ok) return null
+    const ch = (await cr.json()) as { id: string }
+    b.openModmail = b.openModmail ?? {}
+    b.openModmail[ch.id] = { guildId, userId }
+    persist()
+    await postEmbed(botId, ch.id, '📬 Modmail ouvert', `Conversation avec <@${userId}> (\`${userId}\`).\nÉcris ici (hors commandes) pour lui répondre en privé. \`close\` pour fermer.`, cfg.embedColor)
+    return ch.id
+  }
+  // Routes an incoming DM to the matching guild's modmail channel.
+  const handleDm = async (botId: string, m: BotMessage): Promise<void> => {
+    const b = botOf(botId)
+    if (!b.modmail || !Object.keys(b.modmail).length) return
+    let target: string | null = null
+    for (const g of guildsByBot.get(botId) ?? []) {
+      if (!b.modmail[g.id]) continue
+      const mr = await rest(botId, `/guilds/${g.id}/members/${m.authorId}`)
+      if (mr && mr.ok) {
+        target = g.id
+        break
+      }
+    }
+    if (!target || !cfgOf(botId, target).enabled) return
+    let channelId = findModmailChannel(botId, target, m.authorId)
+    if (!channelId) channelId = await openModmailChannel(botId, target, m.authorId, m.authorName)
+    if (!channelId) return
+    await postEmbed(botId, channelId, `📩 ${m.authorName}`, m.content.slice(0, 1800) || '*(pièce jointe)*', cfgOf(botId, target).embedColor)
+  }
+
   const handleInteraction = async (botId: string, i: BotInteraction): Promise<void> => {
     if (!i.guildId) return
     if (i.customId === 'svmticket:open') {
@@ -1296,14 +1343,25 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
     '**Serveur** `restrict <émoji> <rôle>` · `unrestrict <émoji>` · `autoreact add/del <salon> <émoji>` · `autoreact list` · `create <émoji> [nom]` · `newsticker [nom]` · `add/del button <lien>` (en réponse à un message du bot)',
     '**Arrivées/Départs** `join settings` · `join message/channel/dm <…/off>` · `join role add/del <rôle>` · `join test` · `leave settings` · `leave message/channel <…/off>` · `leave test`',
     '**Tickets** `ticket panel [salon]` · `ticket category <catégorie/off>` · `ticket role add/del <rôle>` · `ticket log <salon/off>` · (dans un ticket) `claim` · `rename <nom>` · `add/del <membre>` · `close [raison]`',
-    '**Formulaires** `formulaire list` · `formulaire create <#salon-log> | Titre | Q1 | Q2 …` · `formulaire panel <id> [salon]` · `formulaire del <id>`'
+    '**Formulaires** `formulaire list` · `formulaire create <#salon-log> | Titre | Q1 | Q2 …` · `formulaire panel <id> [salon]` · `formulaire del <id>`',
+    '**Modmail** `modmail on/off` · `modmail category <catégorie>` · `openmodmail <membre>` · (dans un modmail) écris pour répondre en DM · `close`'
   ].join('\n')
 
   const handleMessage = async (botId: string, m: BotMessage): Promise<void> => {
-    if (m.authorBot || !m.guildId) return
+    if (m.authorBot) return
+    if (!m.guildId) {
+      await handleDm(botId, m)
+      return
+    }
     const guildId = m.guildId
     const cfg = cfgOf(botId, guildId)
     if (!cfg.enabled) return
+    // modmail: a non-command message in a modmail channel is relayed to the user's DM.
+    const mm = botOf(botId).openModmail?.[m.channelId]
+    if (mm && mm.guildId === guildId && !m.content.startsWith(cfg.prefix)) {
+      if (m.content.trim()) await sendDm(botId, mm.userId, m.content.slice(0, 1900))
+      return
+    }
     cacheMsg(m) // snapshot for delete/edit logging and snipe
     // server autoreact: add the configured reactions to every new message here.
     const arEmojis = cfg.autoreacts?.[m.channelId]
@@ -2583,8 +2641,54 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
           break
         }
         case 'close': {
-          const ok = await closeTicket(botId, m.channelId, `<@${modId}>`, argStr.trim() || null)
-          if (!ok) await reply(botId, m.channelId, 'Cette commande s’utilise dans un ticket.')
+          if (await closeTicket(botId, m.channelId, `<@${modId}>`, argStr.trim() || null)) break
+          const mm2 = botOf(botId).openModmail?.[m.channelId]
+          if (mm2) {
+            delete botOf(botId).openModmail![m.channelId]
+            persist()
+            await sendDm(botId, mm2.userId, 'Ta conversation avec le staff a été fermée.')
+            await reply(botId, m.channelId, '🔒 Modmail fermé dans 5 secondes…')
+            setTimeout(() => void rest(botId, `/channels/${m.channelId}`, { method: 'DELETE', reason: 'modmail fermé' }).catch(() => {}), 5000)
+            break
+          }
+          await reply(botId, m.channelId, 'Cette commande s’utilise dans un ticket ou un modmail.')
+          break
+        }
+        case 'modmail': {
+          const b = botOf(botId)
+          b.modmail = b.modmail ?? {}
+          const sub = (rest0[0] || '').toLowerCase()
+          if (sub === 'off' || sub === 'disable') {
+            delete b.modmail[guildId]
+            persist()
+            return void (await reply(botId, m.channelId, '✅ Modmail désactivé.'))
+          }
+          if (sub === 'category' || sub === 'categorie') {
+            const id = /(\d{15,25})/.exec(rest0.slice(1).join(' '))?.[1] ?? null
+            b.modmail[guildId] = { categoryId: id }
+            persist()
+            return void (await reply(botId, m.channelId, id ? `✅ Modmail activé, tickets sous <#${id}>.` : '✅ Modmail activé (salons à la racine).'))
+          }
+          if (sub === 'on' || sub === '' || sub === 'settings') {
+            if (!b.modmail[guildId]) b.modmail[guildId] = { categoryId: null }
+            persist()
+            const conf = b.modmail[guildId]
+            return void (await postEmbed(botId, m.channelId, '📬 Modmail', [`**État** : activé`, `**Catégorie** : ${conf.categoryId ? `<#${conf.categoryId}>` : 'aucune'}`, '', 'Les membres qui écrivent au bot en DM ouvrent un salon privé visible par les rôles mod. Réglages : `modmail category <catégorie>` · `modmail off` · `openmodmail <membre>`.'].join('\n'), cfg.embedColor))
+          }
+          await reply(botId, m.channelId, 'Usage : `modmail on/off` · `modmail category <catégorie>`')
+          break
+        }
+        case 'openmodmail': {
+          const b = botOf(botId)
+          if (!b.modmail?.[guildId]) return void (await reply(botId, m.channelId, 'Active d’abord le modmail avec `modmail on`.'))
+          const uid = /(\d{15,25})/.exec(argStr)?.[1]
+          if (!uid) return void (await reply(botId, m.channelId, 'Usage : `openmodmail <membre>`'))
+          const existing = findModmailChannel(botId, guildId, uid)
+          if (existing) return void (await reply(botId, m.channelId, `Un modmail est déjà ouvert : <#${existing}>.`))
+          const mr = await rest(botId, `/guilds/${guildId}/members/${uid}`)
+          const name = mr && mr.ok ? ((await mr.json()) as { user?: { username?: string } }).user?.username ?? 'membre' : 'membre'
+          const ch = await openModmailChannel(botId, guildId, uid, name)
+          await reply(botId, m.channelId, ch ? `✅ Modmail ouvert : <#${ch}>.` : '❌ Impossible d’ouvrir le modmail.')
           break
         }
 
