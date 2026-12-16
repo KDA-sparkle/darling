@@ -116,6 +116,16 @@ interface PersistBot {
   modmail?: Record<string, { categoryId: string | null }>
   // modmail channelId -> { guildId, userId }
   openModmail?: Record<string, { guildId: string; userId: string }>
+  // backup name -> full server snapshot
+  serverBackups?: Record<string, ServerBackup>
+}
+
+interface ServerBackup {
+  name: string
+  guildId: string
+  at: number
+  roles: { name: string; color: number; hoist: boolean; permissions: string; mentionable: boolean }[]
+  channels: { name: string; type: number; topic: string | null; nsfw: boolean; parentName: string | null; bitrate?: number; userLimit?: number }[]
 }
 
 interface TicketConfig {
@@ -1344,7 +1354,8 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
     '**Arrivées/Départs** `join settings` · `join message/channel/dm <…/off>` · `join role add/del <rôle>` · `join test` · `leave settings` · `leave message/channel <…/off>` · `leave test`',
     '**Tickets** `ticket panel [salon]` · `ticket category <catégorie/off>` · `ticket role add/del <rôle>` · `ticket log <salon/off>` · (dans un ticket) `claim` · `rename <nom>` · `add/del <membre>` · `close [raison]`',
     '**Formulaires** `formulaire list` · `formulaire create <#salon-log> | Titre | Q1 | Q2 …` · `formulaire panel <id> [salon]` · `formulaire del <id>`',
-    '**Modmail** `modmail on/off` · `modmail category <catégorie>` · `openmodmail <membre>` · (dans un modmail) écris pour répondre en DM · `close`'
+    '**Modmail** `modmail on/off` · `modmail category <catégorie>` · `openmodmail <membre>` · (dans un modmail) écris pour répondre en DM · `close`',
+    '**Backups** `server backup <nom>` · `backup list server` · `load server backup <nom>` (recrée ce qui manque, ne supprime rien) · `delete server backup <nom>`'
   ].join('\n')
 
   const handleMessage = async (botId: string, m: BotMessage): Promise<void> => {
@@ -1486,6 +1497,15 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
     } else if (cmd === 'remove' && rest0[0]?.toLowerCase() === 'activity') {
       cmd = 'removeactivity'
       rest0 = rest0.slice(1)
+    } else if (cmd === 'server' && rest0[0]?.toLowerCase() === 'backup') {
+      cmd = 'serverbackup'
+      rest0 = rest0.slice(1)
+    } else if (cmd === 'delete' && rest0[0]?.toLowerCase() === 'server' && rest0[1]?.toLowerCase() === 'backup') {
+      cmd = 'deleteserverbackup'
+      rest0 = rest0.slice(2)
+    } else if (cmd === 'load' && rest0[0]?.toLowerCase() === 'server' && rest0[1]?.toLowerCase() === 'backup') {
+      cmd = 'loadserverbackup'
+      rest0 = rest0.slice(2)
     } else if (cmd === 'server' && ['pic', 'banner', 'list'].includes(rest0[0]?.toLowerCase())) {
       cmd = 'server' + rest0[0].toLowerCase()
       rest0 = rest0.slice(1)
@@ -3068,9 +3088,93 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
           break
         }
         case 'backuplist': {
+          if ((rest0[0] || '').toLowerCase() === 'server' || (rest0[0] || '').toLowerCase() === 'serveur') {
+            const sbk = botOf(botId).serverBackups ?? {}
+            const sn = Object.values(sbk).filter((b) => b.guildId === guildId)
+            await postEmbed(botId, m.channelId, `💾 Backups serveur (${sn.length})`, sn.map((b) => `• ${b.name} — ${b.roles.length} rôle(s), ${b.channels.length} salon(s), ${new Date(b.at).toLocaleDateString('fr-FR')}`).join('\n') || 'Aucune.', cfg.embedColor)
+            break
+          }
           const bks = botOf(botId).emojiBackups ?? {}
           const names = Object.keys(bks)
           await postEmbed(botId, m.channelId, `💾 Backups émojis (${names.length})`, names.map((n) => `• ${n} (${bks[n].length})`).join('\n') || 'Aucune.', cfg.embedColor)
+          break
+        }
+        case 'serverbackup': {
+          const name = (rest0[0] || 'default').toLowerCase().slice(0, 40)
+          const rr = await rest(botId, `/guilds/${guildId}/roles`)
+          const cr = await rest(botId, `/guilds/${guildId}/channels`)
+          if (!rr || !rr.ok || !cr || !cr.ok) return void (await reply(botId, m.channelId, '❌ Lecture du serveur impossible.'))
+          const roles = (await rr.json()) as { id: string; name: string; color: number; hoist: boolean; permissions: string; mentionable: boolean; managed: boolean }[]
+          const channels = (await cr.json()) as { id: string; name: string; type: number; topic: string | null; nsfw?: boolean; parent_id: string | null; bitrate?: number; user_limit?: number; position: number }[]
+          const idToName = new Map(channels.map((c) => [c.id, c.name]))
+          const backup: ServerBackup = {
+            name,
+            guildId,
+            at: Date.now(),
+            roles: roles
+              .filter((r) => r.id !== guildId && !r.managed)
+              .map((r) => ({ name: r.name, color: r.color, hoist: r.hoist, permissions: r.permissions, mentionable: r.mentionable })),
+            channels: channels
+              .sort((a, b) => a.position - b.position)
+              .map((c) => ({ name: c.name, type: c.type, topic: c.topic ?? null, nsfw: !!c.nsfw, parentName: c.parent_id ? idToName.get(c.parent_id) ?? null : null, bitrate: c.bitrate, userLimit: c.user_limit }))
+          }
+          const b = botOf(botId)
+          b.serverBackups = b.serverBackups ?? {}
+          b.serverBackups[`${guildId}:${name}`] = backup
+          persist()
+          await reply(botId, m.channelId, `✅ Backup serveur « ${name} » : ${backup.roles.length} rôle(s), ${backup.channels.length} salon(s).`)
+          break
+        }
+        case 'deleteserverbackup': {
+          const name = (rest0[0] || '').toLowerCase()
+          const b = botOf(botId)
+          if (b.serverBackups) delete b.serverBackups[`${guildId}:${name}`]
+          persist()
+          await reply(botId, m.channelId, '✅ Backup serveur supprimée.')
+          break
+        }
+        case 'loadserverbackup': {
+          const name = (rest0[0] || 'default').toLowerCase()
+          const backup = botOf(botId).serverBackups?.[`${guildId}:${name}`]
+          if (!backup) return void (await reply(botId, m.channelId, 'Backup introuvable. `backup list server` pour les voir.'))
+          // Non-destructive restore: only (re)create roles and channels missing by name; nothing is deleted.
+          await reply(botId, m.channelId, '♻️ Restauration en cours (création de ce qui manque, rien n’est supprimé)…')
+          const rr = await rest(botId, `/guilds/${guildId}/roles`)
+          const cr = await rest(botId, `/guilds/${guildId}/channels`)
+          const curRoleNames = new Set(rr && rr.ok ? ((await rr.json()) as { name: string }[]).map((r) => r.name) : [])
+          const curChannels = cr && cr.ok ? ((await cr.json()) as { id: string; name: string; type: number }[]) : []
+          const curChannelNames = new Set(curChannels.map((c) => c.name))
+          let rolesN = 0
+          for (const r of backup.roles) {
+            if (curRoleNames.has(r.name)) continue
+            const res = await rest(botId, `/guilds/${guildId}/roles`, { method: 'POST', body: { name: r.name, color: r.color, hoist: r.hoist, permissions: r.permissions, mentionable: r.mentionable }, reason: `restore ${name}` })
+            if (res && res.ok) rolesN++
+          }
+          // Categories first, so channels can reference their parent by the fresh id.
+          const catIdByName = new Map<string, string>()
+          for (const c of curChannels) if (c.type === 4) catIdByName.set(c.name, c.id)
+          let chN = 0
+          for (const c of backup.channels.filter((x) => x.type === 4)) {
+            if (curChannelNames.has(c.name)) continue
+            const res = await rest(botId, `/guilds/${guildId}/channels`, { method: 'POST', body: { name: c.name, type: 4 }, reason: `restore ${name}` })
+            if (res && res.ok) {
+              const nc = (await res.json()) as { id: string }
+              catIdByName.set(c.name, nc.id)
+              chN++
+            }
+          }
+          for (const c of backup.channels.filter((x) => x.type !== 4)) {
+            if (curChannelNames.has(c.name)) continue
+            const body: Record<string, unknown> = { name: c.name, type: c.type, topic: c.topic ?? undefined, nsfw: c.nsfw }
+            if (c.parentName && catIdByName.has(c.parentName)) body.parent_id = catIdByName.get(c.parentName)
+            if (c.type === 2) {
+              if (c.bitrate) body.bitrate = c.bitrate
+              if (c.userLimit) body.user_limit = c.userLimit
+            }
+            const res = await rest(botId, `/guilds/${guildId}/channels`, { method: 'POST', body, reason: `restore ${name}` })
+            if (res && res.ok) chN++
+          }
+          await reply(botId, m.channelId, `✅ Restauration terminée : ${rolesN} rôle(s) et ${chN} salon(s) recréé(s). Les éléments déjà présents n’ont pas été touchés.`)
           break
         }
         case 'loademojibackup': {

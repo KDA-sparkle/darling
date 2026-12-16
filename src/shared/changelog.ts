@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.55.0',
+    date: '2026-12-16',
+    items: [
+      { kind: 'feat', fr: 'Gestion : backups de serveur. `server backup <nom>` enregistre les rôles et salons, `backup list server` les liste, et `load server backup <nom>` recrée ce qui manque (rôles/salons supprimés, p. ex. après un raid) sans jamais rien effacer. `delete server backup <nom>` pour nettoyer.', en: 'Server Manager: server backups. `server backup <name>` snapshots roles and channels, `backup list server` lists them, and `load server backup <name>` recreates what is missing (deleted roles/channels, e.g. after a raid) without ever deleting anything. `delete server backup <name>` to clean up.' }
+    ]
+  },
+  {
     version: '1.54.0',
     date: '2026-12-16',
     items: [
