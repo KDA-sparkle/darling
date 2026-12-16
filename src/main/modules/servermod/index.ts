@@ -1289,11 +1289,11 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
     '**Outils** `serverinfo` · `user/member [membre]` · `role <rôle>` · `channel [salon]` · `pic/banner [membre]` · `server pic/banner` · `snipe` · `emoji <émoji>` · `boosters` · `alladmins` · `allbots` · `botadmins` · `rolemembers <rôle>`',
     '**Mod+** `cmute/tempcmute/uncmute <membre>` · `mutelist` · `unmuteall` · `noderank add/del <rôle>` · `massiverole/unmassiverole <rôle> [rôle]` · `piconly add/del [salon]` · `public on/off | allow/deny/reset [salon]` · `autopublish on/off` · `autodelete moderation command <on/off/durée>` · `perms` · `set perm <cmd> <rôle>` · `del perm <rôle>` · `clear perms`',
     '**Bot** `set name/pic/profil` · `theme <hex>` · `stream/playto/watch/listen/compet [texte]` · `remove activity` · `online/idle/dnd/invisible` · `server list` · `invite/leave <id>` · `mp <membre> <msg>` · `mainprefix <p>` · `bl/unbl/blinfo/bl list/clear bl`',
-    '**Communauté** `rolemenu <rôles>` · `suggestion settings` · `suggestion <msg>` · `leaderboard suggestion` · `reminder <durée> <msg>` · `reminder list` · `tempvoc <id salon>/off` · `custom <mot> <réponse>` · `custom del <mot>` · `customlist` · `clear custom` · `emoji backup <nom>` · `backup list` · `load/delete emoji backup <nom>`',
+    '**Communauté** `rolemenu <rôles>` · `suggestion settings` · `suggestion <msg>` · `leaderboard suggestion` · `reminder <durée> <msg>` · `reminder list` · `tempvoc <id salon>/off` · `custom <mot> <réponse>` · `custom del <mot>` · `custom transfer <id>` · `customlist` · `clear custom` · `emoji backup <nom>` · `backup list` · `load/delete emoji backup <nom>`',
     '**Divers** `calc <calcul>` · `choose <a, b, c>` · `wiki <mot>` · `wiki search <mot>` · `loading <durée> <msg>` · `sync <salon/catégorie/all>` · `renew [salon]`',
     '**Giveaways** `giveaway <durée> [nb] <lot>` · `end giveaway <id>` · `reroll [id]`',
     '**Vocal** `voicemove <départ> <arrivée>` · `voicekick <membre...>` · `cleanup [salon]` · `bringall <salon>`',
-    '**Serveur** `restrict <émoji> <rôle>` · `unrestrict <émoji>` · `autoreact add/del <salon> <émoji>` · `autoreact list` · `create <émoji> [nom]`',
+    '**Serveur** `restrict <émoji> <rôle>` · `unrestrict <émoji>` · `autoreact add/del <salon> <émoji>` · `autoreact list` · `create <émoji> [nom]` · `newsticker [nom]` · `add/del button <lien>` (en réponse à un message du bot)',
     '**Arrivées/Départs** `join settings` · `join message/channel/dm <…/off>` · `join role add/del <rôle>` · `join test` · `leave settings` · `leave message/channel <…/off>` · `leave test`',
     '**Tickets** `ticket panel [salon]` · `ticket category <catégorie/off>` · `ticket role add/del <rôle>` · `ticket log <salon/off>` · (dans un ticket) `claim` · `rename <nom>` · `add/del <membre>` · `close [raison]`',
     '**Formulaires** `formulaire list` · `formulaire create <#salon-log> | Titre | Q1 | Q2 …` · `formulaire panel <id> [salon]` · `formulaire del <id>`'
@@ -1409,6 +1409,12 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
       rest0 = rest0.slice(1)
     } else if (cmd === 'del' && rest0[0]?.toLowerCase() === 'perm') {
       cmd = 'delperm'
+      rest0 = rest0.slice(1)
+    } else if (cmd === 'add' && rest0[0]?.toLowerCase() === 'button') {
+      cmd = 'addbutton'
+      rest0 = rest0.slice(1)
+    } else if (cmd === 'del' && rest0[0]?.toLowerCase() === 'button') {
+      cmd = 'delbutton'
       rest0 = rest0.slice(1)
     } else if (cmd === 'clear' && rest0[0]?.toLowerCase() === 'perms') {
       cmd = 'clearperms'
@@ -2907,6 +2913,19 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
             persist()
             return void (await reply(botId, m.channelId, '✅ Commande custom supprimée.'))
           }
+          if (sub === 'transfer') {
+            const srcGuild = /(\d{15,25})/.exec(rest0.slice(1).join(' '))?.[1]
+            const inGuild = srcGuild && guildsByBot.get(botId)?.some((g) => g.id === srcGuild)
+            if (!srcGuild || !inGuild) return void (await reply(botId, m.channelId, 'Donne l’ID d’un serveur où le bot est présent : `custom transfer <ID>`'))
+            const b = botOf(botId)
+            const srcCustom = b.custom?.[srcGuild] ?? {}
+            const n = Object.keys(srcCustom).length
+            if (!n) return void (await reply(botId, m.channelId, 'Ce serveur n’a aucune commande custom à transférer.'))
+            b.custom = b.custom ?? {}
+            b.custom[guildId] = { ...(b.custom[guildId] ?? {}), ...srcCustom }
+            persist()
+            return void (await reply(botId, m.channelId, `✅ ${n} commande(s) custom transférée(s) depuis ce serveur.`))
+          }
           const keyword = (rest0[0] || '').toLowerCase()
           const response = rest0.slice(1).join(' ').trim()
           if (!keyword || !response) return void (await reply(botId, m.channelId, 'Usage : `custom <mot-clé> <réponse>` ou `custom del <mot-clé>`'))
@@ -2995,6 +3014,58 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
             } else await reply(botId, m.channelId, '❌ Échec (limite d’émojis atteinte ou permission manquante ?).')
           } catch {
             await reply(botId, m.channelId, '❌ Impossible de récupérer l’image de l’émoji.')
+          }
+          break
+        }
+
+        case 'addbutton':
+        case 'delbutton': {
+          if (!m.referenceMessageId) return void (await reply(botId, m.channelId, 'Réponds au message du bot où ajouter/retirer le bouton.'))
+          const url = /(https?:\/\/\S+)/.exec(argStr)?.[1]
+          if (cmd === 'addbutton' && !url) return void (await reply(botId, m.channelId, 'Usage : `add button <lien> [texte]` (en réponse à un message du bot)'))
+          const mr = await rest(botId, `/channels/${m.channelId}/messages/${m.referenceMessageId}`)
+          if (!mr || !mr.ok) return void (await reply(botId, m.channelId, '❌ Message introuvable.'))
+          type BtnRow = { type: number; components: { type: number; style?: number; url?: string; label?: string }[] }
+          const target = (await mr.json()) as { components?: BtnRow[] }
+          let rows: BtnRow[] = target.components ?? []
+          if (cmd === 'addbutton') {
+            const label = argStr.replace(url ?? '', '').trim().slice(0, 80) || 'Lien'
+            if (rows.length >= 5) return void (await reply(botId, m.channelId, '❌ Ce message a déjà 5 rangées de boutons.'))
+            rows = [...rows, { type: 1, components: [{ type: 2, style: 5, label, url: url! }] }]
+          } else {
+            rows = rows
+              .map((row) => ({ ...row, components: row.components.filter((c) => !(c.type === 2 && c.style === 5 && (!url || c.url === url))) }))
+              .filter((row) => row.components.length)
+          }
+          const pr = await rest(botId, `/channels/${m.channelId}/messages/${m.referenceMessageId}`, { method: 'PATCH', body: { components: rows } })
+          await reply(botId, m.channelId, pr && pr.ok ? (cmd === 'addbutton' ? '✅ Bouton ajouté.' : '✅ Bouton(s) retiré(s).') : '❌ Échec (le message doit appartenir au bot).')
+          break
+        }
+        case 'newsticker': {
+          if (!m.referenceMessageId) return void (await reply(botId, m.channelId, 'Réponds à un message contenant un sticker ou une image : `newsticker [nom]`'))
+          const sr = await rest(botId, `/channels/${m.channelId}/messages/${m.referenceMessageId}`)
+          if (!sr || !sr.ok) return void (await reply(botId, m.channelId, '❌ Message source introuvable.'))
+          const src = (await sr.json()) as { sticker_items?: { id: string; name: string }[]; attachments?: { url: string; filename: string }[] }
+          const sticker = src.sticker_items?.[0]
+          const att = src.attachments?.[0]
+          const srcUrl = sticker ? `https://media.discordapp.net/stickers/${sticker.id}.png` : att?.url
+          if (!srcUrl) return void (await reply(botId, m.channelId, 'Le message source doit contenir un sticker ou une image.'))
+          const name = (argStr.trim() || sticker?.name || 'sticker').replace(/[^\w -]/g, '').slice(0, 30).padEnd(2, '_')
+          try {
+            const img = await fetch(srcUrl)
+            if (!img.ok) throw new Error('cdn')
+            const bytes = new Uint8Array(await img.arrayBuffer())
+            const token = revealBot(botId)
+            if (!token) throw new Error('token')
+            const form = new FormData()
+            form.append('name', name)
+            form.append('tags', '🙂')
+            form.append('description', '')
+            form.append('file', new Blob([bytes], { type: 'image/png' }), 'sticker.png')
+            const r = await fetch(`${DISCORD_API}/guilds/${guildId}/stickers`, { method: 'POST', headers: { Authorization: `Bot ${token}`, 'X-Audit-Log-Reason': `newsticker par ${modName}` }, body: form })
+            await reply(botId, m.channelId, r.ok ? `✅ Sticker « ${name} » créé.` : '❌ Échec (format PNG/APNG ≤ 512 Ko requis, ou limite atteinte).')
+          } catch {
+            await reply(botId, m.channelId, '❌ Impossible de créer le sticker.')
           }
           break
         }

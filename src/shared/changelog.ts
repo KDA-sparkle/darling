@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.53.0',
+    date: '2026-12-16',
+    items: [
+      { kind: 'feat', fr: 'Gestion : `custom transfer <id>` copie les commandes custom d’un autre serveur du bot, `add/del button <lien>` ajoute/retire un bouton-lien sur un message du bot (en réponse), et `newsticker [nom]` crée un sticker à partir d’un sticker/image en réponse.', en: 'Server Manager: `custom transfer <id>` copies custom commands from another of the bot’s servers, `add/del button <link>` adds/removes a link button on a bot message (as a reply), and `newsticker [name]` creates a sticker from a replied sticker/image.' }
+    ]
+  },
+  {
     version: '1.52.0',
     date: '2026-12-16',
     items: [
