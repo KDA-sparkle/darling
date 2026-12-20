@@ -2,6 +2,7 @@ node_modules/
 out/
 dist/
 *.log
+*.apk
 .DS_Store
 # Encrypted secrets vault lives in userData, never in the repo — but guard anyway.
 vault.json
