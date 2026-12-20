@@ -129,6 +129,8 @@ export const svmTextKey = (botId: string, guildId: string, key: string): string 
 export const twPresenceKey = (botId: string): string => `twp:${botId}`
 export const twNameKey = (botId: string): string => `twn:${botId}`
 export const twKeepKey = (): string => 'twkeep'
+export const sbFocusKey = (accountId: string | null): string => `sbfocus:${accountId ?? 'off'}`
+export const sbSetKey = (id: string, accountId: string, key: string): string => `sbset:${id}:${accountId}:${key}`
 
 export class LinkClient {
   private readonly topics: { toPhone: string; toHost: string }
@@ -269,6 +271,12 @@ export class LinkClient {
   }
   setTwKeepOnline(on: boolean): Promise<CmdResult> {
     return this.command(twKeepKey(), { kind: 'setTwKeepOnline', on }, on)
+  }
+  setSbFocus(id: string | null, accountId: string | null): Promise<CmdResult> {
+    return this.command(sbFocusKey(accountId), { kind: 'setSbFocus', id, accountId })
+  }
+  setSbSetting(id: string, accountId: string, key: string, value: string | number | boolean): Promise<CmdResult> {
+    return this.command(sbSetKey(id, accountId, key), { kind: 'setSbSetting', id, accountId, key, value })
   }
 
   private view(): LinkView {

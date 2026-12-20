@@ -29,12 +29,14 @@ import {
   type LinkSvmRole,
   type LinkSvmRoleList,
   type LinkSvmText,
+  type LinkSbSettings,
   type LinkSvmToggle,
   type LinkSvmVoice,
   type LinkTwActivity,
   type LinkTwBot,
   type LinkTwStatus
 } from '@shared/link'
+import type { SbSettingField } from '@shared/selfbot'
 import { App as CapApp } from '@capacitor/app'
 import {
   ArrowDownToLine,
@@ -64,6 +66,7 @@ import {
   svmModeKey,
   svmNumKey,
   svmPrefixKey,
+  sbSetKey,
   svmRoleKey,
   svmTextKey,
   twKeepKey,
@@ -73,7 +76,7 @@ import {
   type LinkView
 } from './link/client'
 import { parsePairing } from './link/pairing'
-import { ago, moduleName, svmFieldLabel, svmNumberLabel, svmToggleLabel, t, twActivityLabel, twStatusLabel } from './text'
+import { ago, lang, moduleName, svmFieldLabel, svmNumberLabel, svmToggleLabel, t, twActivityLabel, twStatusLabel } from './text'
 import { checkForUpdate, installUpdate, type UpdateInfo } from './update'
 import { useLink } from './useLink'
 
@@ -286,6 +289,9 @@ function Dashboard({ view, link }: { view: LinkView; link: ReturnType<typeof use
   ): Promise<void> => report(await link.setTwPresence(botId, p))
   const twUsername = async (botId: string, name: string): Promise<void> => report(await link.setTwUsername(botId, name))
   const twKeep = async (on: boolean): Promise<void> => report(await link.setTwKeepOnline(on))
+  const sbFocus = (id: string | null, accountId: string | null): void => void link.setSbFocus(id, accountId)
+  const sbSetting = async (id: string, accountId: string, key: string, value: string | number | boolean): Promise<void> =>
+    report(await link.setSbSetting(id, accountId, key, value))
   const refresh = async (): Promise<void> => {
     setSpinning(true)
     await link.refresh()
@@ -342,7 +348,16 @@ function Dashboard({ view, link }: { view: LinkView; link: ReturnType<typeof use
           {snap && snap.sbFeatures && snap.sbFeatures.length > 0 && (
             <Section title={t('selfbot')}>
               {snap.sbFeatures.map((f) => (
-                <SbFeatureRow key={f.id} f={f} busy={view.busy} disabled={!online} onToggle={toggleSb} />
+                <SbFeatureRow
+                  key={f.id}
+                  f={f}
+                  busy={view.busy}
+                  disabled={!online}
+                  settings={snap.sbSettings}
+                  onToggle={toggleSb}
+                  onSbFocus={sbFocus}
+                  onSbSetting={sbSetting}
+                />
               ))}
             </Section>
           )}
@@ -1150,9 +1165,12 @@ function SbFeatureRow(props: {
   f: LinkSbFeature
   busy: string[]
   disabled: boolean
+  settings?: LinkSbSettings
   onToggle: (id: string, accountId: string | null, on: boolean) => void
+  onSbFocus: (id: string | null, accountId: string | null) => void
+  onSbSetting: (id: string, accountId: string, key: string, value: string | number | boolean) => void
 }): ReactNode {
-  const { f, busy, disabled, onToggle } = props
+  const { f, busy, disabled, settings, onToggle, onSbFocus, onSbSetting } = props
   // One account: the module toggle is all that is needed. Several: a module-wide
   // toggle, then one indented toggle per account.
   const multi = f.accounts.length > 1
@@ -1197,6 +1215,151 @@ function SbFeatureRow(props: {
             />
           </div>
         ))}
+      {f.hasSettings &&
+        f.accounts.map((a: LinkSbAccount) => (
+          <SbAccountSettings
+            key={`set:${a.accountId}`}
+            id={f.id}
+            accountId={a.accountId}
+            label={multi ? (a.tag ?? t('accountFallback')) : moduleName(f.nameKey)}
+            settings={settings}
+            busy={busy}
+            disabled={disabled}
+            onFocus={onSbFocus}
+            onSet={onSbSetting}
+          />
+        ))}
     </>
+  )
+}
+
+// A per-account settings expander for a selfbot module. Opening it focuses the
+// (module, account) so the host attaches its settings to the snapshot; closing
+// focuses null. Fields render generically from the schema.
+function SbAccountSettings(props: {
+  id: string
+  accountId: string
+  label: string
+  settings?: LinkSbSettings
+  busy: string[]
+  disabled: boolean
+  onFocus: (id: string | null, accountId: string | null) => void
+  onSet: (id: string, accountId: string, key: string, value: string | number | boolean) => void
+}): ReactNode {
+  const { id, accountId, label, settings, busy, disabled, onFocus, onSet } = props
+  const [open, setOpen] = useState(false)
+  useEffect(() => {
+    if (!open) return
+    onFocus(id, accountId)
+    return () => onFocus(null, null)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, id, accountId])
+  const mine = settings && settings.id === id && settings.accountId === accountId
+  return (
+    <>
+      <button className={`guild sub-pick${open ? ' open' : ''}`} aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+        <span className="guild-name small">
+          {t('sbSettingsLabel')}
+          {label ? ` · ${label}` : ''}
+        </span>
+        <ChevronDown size={15} className="guild-chev" />
+      </button>
+      {open && !mine && <p className="muted empty">{t('pickLoading')}</p>}
+      {open &&
+        mine &&
+        settings!.fields.map((field) => (
+          <SbField
+            key={field.key}
+            field={field}
+            value={settings!.values[field.key]}
+            busy={busy.includes(sbSetKey(id, accountId, field.key))}
+            disabled={disabled}
+            onSet={(v) => onSet(id, accountId, field.key, v)}
+          />
+        ))}
+    </>
+  )
+}
+
+const sbLabel = (f: { label: string; labelEn?: string }): string => (lang === 'en' && f.labelEn ? f.labelEn : f.label)
+
+function SbField(props: {
+  field: SbSettingField
+  value: string | number | boolean | undefined
+  busy: boolean
+  disabled: boolean
+  onSet: (value: string | number | boolean) => void
+}): ReactNode {
+  const { field, value, busy, disabled, onSet } = props
+  const label = sbLabel(field)
+  if (field.kind === 'toggle') {
+    return (
+      <div className="item sub">
+        <div className="item-main">
+          <div className="item-title small">{label}</div>
+        </div>
+        <SwitchBtn on={value === true} busy={busy} disabled={disabled} label={label} onClick={() => onSet(!(value === true))} />
+      </div>
+    )
+  }
+  if (field.kind === 'number') {
+    return (
+      <NumberStepper
+        label={label}
+        value={typeof value === 'number' ? value : field.min}
+        range={{ min: field.min, max: field.max, step: field.step }}
+        busy={busy}
+        disabled={disabled}
+        onChange={(v) => onSet(v)}
+      />
+    )
+  }
+  if (field.kind === 'select') {
+    return (
+      <div className="item sub">
+        <div className="item-main">
+          <div className="item-title small">{label}</div>
+        </div>
+        <select className="pick" value={String(value ?? '')} disabled={disabled || busy} onChange={(e) => onSet(e.target.value)}>
+          {field.options.map((o) => (
+            <option key={o.value} value={o.value}>
+              {sbLabel(o)}
+            </option>
+          ))}
+        </select>
+      </div>
+    )
+  }
+  return <SbTextField label={label} value={typeof value === 'string' ? value : ''} max={field.max} busy={busy} disabled={disabled} onSet={onSet} />
+}
+
+function SbTextField(props: {
+  label: string
+  value: string
+  max?: number
+  busy: boolean
+  disabled: boolean
+  onSet: (value: string) => void
+}): ReactNode {
+  const { label, value, max, busy, disabled, onSet } = props
+  const [v, setV] = useState(value)
+  useEffect(() => setV(value), [value])
+  return (
+    <div className="pick-multi">
+      <div className="pick-label">{label}</div>
+      <input
+        className="input"
+        value={v}
+        maxLength={max ?? 200}
+        disabled={disabled || busy}
+        spellCheck={false}
+        autoCapitalize="off"
+        autoCorrect="off"
+        onChange={(e) => setV(e.target.value)}
+        onBlur={() => {
+          if (v !== value) onSet(v)
+        }}
+      />
+    </div>
   )
 }

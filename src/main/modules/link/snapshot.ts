@@ -12,6 +12,8 @@ import { botRegistry } from '../../bots/registry'
 import { registry as sbRegistry } from '../../selfbot/registry'
 import { servermodLink, type ServermodLinkFields } from '../servermod'
 import { twitchLink } from '../twitch'
+import { sbSettings } from '../../selfbot/settings'
+import type { SbSettingValue, SbSettingsSnapshot } from '@shared/selfbot'
 
 /** Map the Bot Hub feature registry onto the snapshot's feature list (no secrets). */
 export function buildFeatures(): LinkFeature[] {
@@ -47,8 +49,18 @@ export function buildSbFeatures(): LinkSbFeature[] {
         : f.accountId
           ? [{ accountId: f.accountId, enabled: f.enabled, link: f.link, tag: f.tag }]
           : []
-    return { id: f.id, nameKey: f.nameKey, enabled: f.enabled, link: f.link, accounts }
+    return { id: f.id, nameKey: f.nameKey, enabled: f.enabled, link: f.link, accounts, hasSettings: sbSettings.has(f.id) }
   })
+}
+
+/** The focused selfbot module's settings for one account (null if none). */
+export function buildSbSettings(id: string, accountId: string): SbSettingsSnapshot | null {
+  return sbSettings.snapshot(id, accountId)
+}
+
+/** Set one scalar setting of a selfbot module for one account (the setSbSetting command). */
+export function setSbSetting(id: string, accountId: string, key: string, value: SbSettingValue): Promise<boolean> {
+  return sbSettings.set(id, accountId, key, value)
 }
 
 /** Flip a selfbot module on/off, optionally for one account (the setSbFeature command). */

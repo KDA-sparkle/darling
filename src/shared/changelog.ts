@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.66.0',
+    date: '2026-12-20',
+    items: [
+      { kind: 'feat', fr: 'Mobile : régler les modules selfbot depuis le téléphone, par compte. Chaque module peut décrire ses réglages (interrupteurs, nombres, textes, listes de choix) ; le téléphone les affiche alors sous « Réglages » de chaque compte, sous le module. Premier module branché : AFK (sous-texte, MP seulement, délais, statut pendant/au retour, relai webhook). Les autres modules s’ajouteront au fil de l’eau.', en: 'Mobile: tune the selfbot modules from the phone, per account. Each module can describe its settings (toggles, numbers, texts, choice lists); the phone then shows them under each account’s "Settings", below the module. First module wired: AFK (subtext, DMs only, delays, status while/after away, webhook relay). More modules will follow.' }
+    ]
+  },
+  {
     version: '1.65.0',
     date: '2026-12-20',
     items: [

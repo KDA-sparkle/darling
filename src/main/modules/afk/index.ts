@@ -4,6 +4,7 @@ import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
 import { makeMultiConsumer } from '../../selfbot/multiConsumer'
 import { createPerAccountStore } from '../../selfbot/perAccountStore'
+import { sbSettings } from '../../selfbot/settings'
 import AfkDriver from './afk.js'
 
 const flog = moduleLog('afk')
@@ -159,6 +160,62 @@ export function setupAfk(getWindow: () => BrowserWindow | null): () => void {
     return state()
   })
 
+  // ---- Remote settings (phone): a flat, per-account view of the scalar config.
+  // The responses list stays on the AFK page (list editing is richer there).
+  sbSettings.register('afk', {
+    fields: () => [
+      { kind: 'text', key: 'subtext', label: 'Sous-texte', labelEn: 'Subtext', max: 80 },
+      { kind: 'toggle', key: 'dmOnly', label: 'Répondre en MP seulement', labelEn: 'Reply in DMs only' },
+      { kind: 'number', key: 'cooldownMinutes', label: 'Délai entre réponses (min)', labelEn: 'Reply cooldown (min)', min: 0, max: 1440, step: 1 },
+      { kind: 'number', key: 'deleteAfterMinutes', label: 'Supprimer la réponse après (min, 0 = garder)', labelEn: 'Delete reply after (min, 0 = keep)', min: 0, max: 1440, step: 1 },
+      {
+        kind: 'select',
+        key: 'afkStatus',
+        label: 'Statut pendant l’AFK',
+        labelEn: 'Status while AFK',
+        options: [
+          { value: 'online', label: 'En ligne', labelEn: 'Online' },
+          { value: 'idle', label: 'Absent', labelEn: 'Idle' },
+          { value: 'dnd', label: 'Ne pas déranger', labelEn: 'Do not disturb' },
+          { value: 'invisible', label: 'Invisible', labelEn: 'Invisible' }
+        ]
+      },
+      {
+        kind: 'select',
+        key: 'returnStatus',
+        label: 'Statut au retour',
+        labelEn: 'Status on return',
+        options: [
+          { value: 'online', label: 'En ligne', labelEn: 'Online' },
+          { value: 'idle', label: 'Absent', labelEn: 'Idle' },
+          { value: 'dnd', label: 'Ne pas déranger', labelEn: 'Do not disturb' },
+          { value: 'invisible', label: 'Invisible', labelEn: 'Invisible' }
+        ]
+      },
+      { kind: 'toggle', key: 'webhookEnabled', label: 'Relai webhook', labelEn: 'Webhook relay' },
+      { kind: 'text', key: 'webhookUrl', label: 'URL du webhook', labelEn: 'Webhook URL', max: 200 }
+    ],
+    getValues: (accountId) => {
+      const c = store.getConfig(accountId)
+      return {
+        subtext: c.subtext,
+        dmOnly: c.dmOnly,
+        cooldownMinutes: c.cooldownMinutes,
+        deleteAfterMinutes: c.deleteAfterMinutes,
+        afkStatus: c.afkStatus,
+        returnStatus: c.returnStatus,
+        webhookEnabled: c.webhookEnabled,
+        webhookUrl: c.webhookUrl
+      }
+    },
+    setValue: (accountId, key, value) => {
+      const next = store.patchConfig(accountId, { [key]: value } as Partial<AfkConfig>)
+      const d = multi.driverFor(accountId) as DriverLike | null
+      if (d) d.setConfig(next)
+      sendIfSelected(accountId)
+    }
+  })
+
   flog.info('module AFK prêt (multi-comptes)')
 
   return () => {
@@ -167,6 +224,7 @@ export function setupAfk(getWindow: () => BrowserWindow | null): () => void {
     } catch {
       /* noop */
     }
+    sbSettings.unregister('afk')
     ipcMain.removeHandler(AFK.getState)
     ipcMain.removeHandler(AFK.setAccount)
     ipcMain.removeHandler(AFK.connect)

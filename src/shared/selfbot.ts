@@ -104,6 +104,52 @@ export interface SbState {
   catalog: SbCatalogItem[]
 }
 
+// ---- Remote-editable module settings (mobile parity) -----------------------
+// A selfbot module may describe a flat set of scalar settings so the phone can
+// edit them generically, per account. Labels are French-first with an optional
+// English variant (the host does not localize; the phone picks by its language).
+// List-shaped config (e.g. a list of responses) stays on the module's own page.
+export type SbSettingValue = string | number | boolean
+
+export type SbSettingField =
+  | { kind: 'toggle'; key: string; label: string; labelEn?: string; hint?: string; hintEn?: string }
+  | {
+      kind: 'number'
+      key: string
+      label: string
+      labelEn?: string
+      hint?: string
+      hintEn?: string
+      min: number
+      max: number
+      step: number
+    }
+  | {
+      kind: 'text'
+      key: string
+      label: string
+      labelEn?: string
+      hint?: string
+      hintEn?: string
+      max?: number
+      placeholder?: string
+      multiline?: boolean
+    }
+  | {
+      kind: 'select'
+      key: string
+      label: string
+      labelEn?: string
+      hint?: string
+      hintEn?: string
+      options: { value: string; label: string; labelEn?: string }[]
+    }
+
+export interface SbSettingsSnapshot {
+  fields: SbSettingField[]
+  values: Record<string, SbSettingValue>
+}
+
 export const SB = {
   getState: 'sb:getState',
   setEnabled: 'sb:setEnabled',

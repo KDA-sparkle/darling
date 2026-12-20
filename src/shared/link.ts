@@ -1,3 +1,5 @@
+import type { SbSettingsSnapshot } from './selfbot'
+
 // Contract for the PC <-> phone link (v2: bot-free relay).
 //
 // The desktop app is the HOST: it runs the bots and owns the tokens, which NEVER
@@ -168,6 +170,11 @@ export interface LinkSnapshot {
    */
   twBots?: LinkTwBot[]
   twKeepOnline?: boolean
+  /**
+   * The settings of the one selfbot module+account the phone has focused
+   * (setSbFocus). Additive (v1.6): present only while focused.
+   */
+  sbSettings?: LinkSbSettings
 }
 
 /** The Server Manager switches a phone may flip per server (all plain booleans
@@ -331,6 +338,15 @@ export interface LinkSbFeature {
   link: string
   /** One entry per account the module runs on. `tag` is the account's label. */
   accounts: LinkSbAccount[]
+  /** Additive (v1.6): the module declares remote-editable settings (per account). */
+  hasSettings?: boolean
+}
+
+/** The focused selfbot module's settings for one account (rides in the snapshot
+ *  only while focused, like svmDetail, to keep steady-state snapshots small). */
+export interface LinkSbSettings extends SbSettingsSnapshot {
+  id: string
+  accountId: string
 }
 export interface LinkSbAccount {
   accountId: string
@@ -393,6 +409,10 @@ export type LinkCommand =
     }
   | { kind: 'setTwUsername'; botId: string; name: string }
   | { kind: 'setTwKeepOnline'; on: boolean }
+  // Additive (v1.6): focus one selfbot module+account to load its settings into
+  // the snapshot, and edit one scalar setting.
+  | { kind: 'setSbFocus'; id: string | null; accountId: string | null }
+  | { kind: 'setSbSetting'; id: string; accountId: string; key: string; value: string | number | boolean }
 
 // ---- pairing ---------------------------------------------------------------
 /** Default relay when the user does not bring their own (public ntfy instance). */

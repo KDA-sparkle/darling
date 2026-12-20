@@ -19,6 +19,7 @@ import {
   type LinkCommand,
   type LinkEnvelope,
   type LinkMessage,
+  type LinkSbSettings,
   type LinkSnapshot,
   type LinkSvmDetail,
   type LinkUiState
@@ -29,12 +30,14 @@ import { open, seal } from './crypto'
 import {
   buildFeatures,
   buildSbFeatures,
+  buildSbSettings,
   buildSvm,
   buildTw,
   onFeatureChange,
   onSbFeatureChange,
   setFeature,
   setSbFeature,
+  setSbSetting,
   setSvmBadwords,
   setSvmChannel,
   setSvmChannelList,
@@ -88,6 +91,9 @@ let unsubSbFeatures: (() => void) | null = null
 // selections). Only this rides in the snapshot, so steady state stays small.
 let svmFocus: { botId: string; guildId: string } | null = null
 let svmDetailCache: LinkSvmDetail | null = null
+// The one selfbot module+account whose settings the phone has focused.
+let sbFocus: { id: string; accountId: string } | null = null
+let sbSettingsCache: LinkSbSettings | null = null
 const acks: LinkAck[] = []
 // chunk reassembly for phone -> host: mid -> { parts, got, at }
 const chunks = new Map<string, { parts: number; got: Map<number, string>; at: number }>()
@@ -149,7 +155,8 @@ function buildSnapshot(): LinkSnapshot {
     svm: buildSvm(),
     svmDetail: svmDetailCache ?? undefined,
     twBots: tw.bots,
-    twKeepOnline: tw.keepOnline
+    twKeepOnline: tw.keepOnline,
+    sbSettings: sbSettingsCache ?? undefined
   }
 }
 
@@ -158,6 +165,13 @@ function refreshSvmCache(botId: string, guildId: string): void {
   if (!svmDetailCache || svmFocus?.botId !== botId || svmFocus?.guildId !== guildId) return
   const f = svmFields(botId, guildId)
   if (f) svmDetailCache = { ...svmDetailCache, ...f }
+}
+
+/** Reload the focused selfbot module's settings into the cache (after an edit). */
+function refreshSbCache(id: string, accountId: string): void {
+  if (!sbFocus || sbFocus.id !== id || sbFocus.accountId !== accountId) return
+  const snap = buildSbSettings(id, accountId)
+  sbSettingsCache = snap ? { id, accountId, ...snap } : null
 }
 
 /** Split a string into parts of at most `maxBytes` UTF-8 bytes, never breaking a code point. */
@@ -314,6 +328,22 @@ async function applyCmd(cmd: LinkCommand): Promise<{ ok: boolean; error?: string
       setTwKeepOnline(cmd.on)
       return { ok: true }
     }
+    if (cmd.kind === 'setSbFocus') {
+      if (!cmd.id || !cmd.accountId) {
+        sbFocus = null
+        sbSettingsCache = null
+        return { ok: true }
+      }
+      sbFocus = { id: cmd.id, accountId: cmd.accountId }
+      const snap = buildSbSettings(cmd.id, cmd.accountId)
+      sbSettingsCache = snap ? { id: cmd.id, accountId: cmd.accountId, ...snap } : null
+      return sbSettingsCache ? { ok: true } : { ok: false, error: 'no settings' }
+    }
+    if (cmd.kind === 'setSbSetting') {
+      const ok = await setSbSetting(cmd.id, cmd.accountId, cmd.key, cmd.value)
+      if (ok) refreshSbCache(cmd.id, cmd.accountId)
+      return ok ? { ok: true } : { ok: false, error: 'unknown setting' }
+    }
     if (cmd.kind === 'setBotEnabled') {
       if (!listBots().some((b) => b.id === cmd.botId)) return { ok: false, error: 'unknown bot' }
       if (cmd.on && !applyKeep(cmd.botId, true)) return { ok: false, error: 'no token' }
@@ -434,6 +464,8 @@ function stopRuntime(): void {
   }
   svmFocus = null
   svmDetailCache = null
+  sbFocus = null
+  sbSettingsCache = null
   chunks.clear()
 }
 

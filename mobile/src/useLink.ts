@@ -43,6 +43,8 @@ export function useLink(): {
   ) => Promise<CmdResult>
   setTwUsername: (botId: string, name: string) => Promise<CmdResult>
   setTwKeepOnline: (on: boolean) => Promise<CmdResult>
+  setSbFocus: (id: string | null, accountId: string | null) => Promise<CmdResult>
+  setSbSetting: (id: string, accountId: string, key: string, value: string | number | boolean) => Promise<CmdResult>
   refresh: () => Promise<void>
 } {
   const [phase, setPhase] = useState<Phase>({ kind: 'loading' })
@@ -116,6 +118,9 @@ export function useLink(): {
     setTwPresence: (botId, p) => client.current?.setTwPresence(botId, p) ?? Promise.resolve({ ok: false, error: 'network' }),
     setTwUsername: (botId, name) => client.current?.setTwUsername(botId, name) ?? Promise.resolve({ ok: false, error: 'network' }),
     setTwKeepOnline: (on) => client.current?.setTwKeepOnline(on) ?? Promise.resolve({ ok: false, error: 'network' }),
+    setSbFocus: (id, accountId) => client.current?.setSbFocus(id, accountId) ?? Promise.resolve({ ok: false, error: 'network' }),
+    setSbSetting: (id, accountId, key, value) =>
+      client.current?.setSbSetting(id, accountId, key, value) ?? Promise.resolve({ ok: false, error: 'network' }),
     refresh: () => client.current?.refresh() ?? Promise.resolve()
   }
 }
