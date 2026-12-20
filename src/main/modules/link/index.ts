@@ -20,6 +20,7 @@ import {
   type LinkEnvelope,
   type LinkMessage,
   type LinkSnapshot,
+  type LinkSvmDetail,
   type LinkUiState
 } from '@shared/link'
 import { botHub } from '../../bots/hub'
@@ -33,10 +34,18 @@ import {
   onSbFeatureChange,
   setFeature,
   setSbFeature,
+  setSvmBadwords,
+  setSvmChannel,
+  setSvmChannelList,
   setSvmMode,
   setSvmNumber,
   setSvmPrefix,
-  setSvmToggle
+  setSvmRole,
+  setSvmRoleList,
+  setSvmText,
+  setSvmToggle,
+  svmDetail,
+  svmFields
 } from './snapshot'
 import {
   acceptRemoteSeq,
@@ -71,6 +80,10 @@ let lastEditAt = 0
 let pendingState = false
 let unsubFeatures: (() => void) | null = null
 let unsubSbFeatures: (() => void) | null = null
+// The one server the phone has focused, and its cached detail (pick lists +
+// selections). Only this rides in the snapshot, so steady state stays small.
+let svmFocus: { botId: string; guildId: string } | null = null
+let svmDetailCache: LinkSvmDetail | null = null
 const acks: LinkAck[] = []
 // chunk reassembly for phone -> host: mid -> { parts, got, at }
 const chunks = new Map<string, { parts: number; got: Map<number, string>; at: number }>()
@@ -123,7 +136,21 @@ function buildSnapshot(): LinkSnapshot {
     // `link` carries the live state (live / connecting / offline) separately.
     return { id: b.id, label: b.label, link: st.link, guildCount: botHub.guildCount(b.id), enabled: kept.has(b.id) }
   })
-  return { hostOnline: true, bots, features: buildFeatures(), sbFeatures: buildSbFeatures(), svm: buildSvm() }
+  return {
+    hostOnline: true,
+    bots,
+    features: buildFeatures(),
+    sbFeatures: buildSbFeatures(),
+    svm: buildSvm(),
+    svmDetail: svmDetailCache ?? undefined
+  }
+}
+
+/** After an edit to the focused server, refresh the cached selections (lists stay). */
+function refreshSvmCache(botId: string, guildId: string): void {
+  if (!svmDetailCache || svmFocus?.botId !== botId || svmFocus?.guildId !== guildId) return
+  const f = svmFields(botId, guildId)
+  if (f) svmDetailCache = { ...svmDetailCache, ...f }
 }
 
 /** Split a string into parts of at most `maxBytes` UTF-8 bytes, never breaking a code point. */
@@ -222,6 +249,46 @@ async function applyCmd(cmd: LinkCommand): Promise<{ ok: boolean; error?: string
       return setSvmPrefix(cmd.botId, cmd.guildId, cmd.value)
         ? { ok: true }
         : { ok: false, error: 'bad prefix' }
+    }
+    if (cmd.kind === 'setSvmFocus') {
+      if (!cmd.botId || !cmd.guildId) {
+        svmFocus = null
+        svmDetailCache = null
+        return { ok: true }
+      }
+      svmFocus = { botId: cmd.botId, guildId: cmd.guildId }
+      svmDetailCache = await svmDetail(cmd.botId, cmd.guildId)
+      return svmDetailCache ? { ok: true } : { ok: false, error: 'unknown server' }
+    }
+    if (cmd.kind === 'setSvmChannel') {
+      const ok = setSvmChannel(cmd.botId, cmd.guildId, cmd.key, cmd.value)
+      if (ok) refreshSvmCache(cmd.botId, cmd.guildId)
+      return ok ? { ok: true } : { ok: false, error: 'unknown server' }
+    }
+    if (cmd.kind === 'setSvmChannelList') {
+      const ok = setSvmChannelList(cmd.botId, cmd.guildId, cmd.key, cmd.channelId, cmd.on)
+      if (ok) refreshSvmCache(cmd.botId, cmd.guildId)
+      return ok ? { ok: true } : { ok: false, error: 'unknown server' }
+    }
+    if (cmd.kind === 'setSvmRole') {
+      const ok = setSvmRole(cmd.botId, cmd.guildId, cmd.key, cmd.value)
+      if (ok) refreshSvmCache(cmd.botId, cmd.guildId)
+      return ok ? { ok: true } : { ok: false, error: 'unknown server' }
+    }
+    if (cmd.kind === 'setSvmRoleList') {
+      const ok = setSvmRoleList(cmd.botId, cmd.guildId, cmd.key, cmd.roleId, cmd.on)
+      if (ok) refreshSvmCache(cmd.botId, cmd.guildId)
+      return ok ? { ok: true } : { ok: false, error: 'unknown server' }
+    }
+    if (cmd.kind === 'setSvmBadwords') {
+      const ok = setSvmBadwords(cmd.botId, cmd.guildId, cmd.words)
+      if (ok) refreshSvmCache(cmd.botId, cmd.guildId)
+      return ok ? { ok: true } : { ok: false, error: 'unknown server' }
+    }
+    if (cmd.kind === 'setSvmText') {
+      const ok = setSvmText(cmd.botId, cmd.guildId, cmd.key, cmd.value)
+      if (ok) refreshSvmCache(cmd.botId, cmd.guildId)
+      return ok ? { ok: true } : { ok: false, error: 'unknown server' }
     }
     if (cmd.kind === 'setBotEnabled') {
       if (!listBots().some((b) => b.id === cmd.botId)) return { ok: false, error: 'unknown bot' }
@@ -341,6 +408,8 @@ function stopRuntime(): void {
     unsubSbFeatures()
     unsubSbFeatures = null
   }
+  svmFocus = null
+  svmDetailCache = null
   chunks.clear()
 }
 

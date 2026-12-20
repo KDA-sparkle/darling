@@ -156,6 +156,12 @@ export interface LinkSnapshot {
    * Only booleans, no token/role/channel ids beyond the server id and name.
    */
   svm?: LinkSvmBot[]
+  /**
+   * Full detail of the one server the phone has focused (setSvmFocus): channel
+   * and role pick lists, bad words, welcome texts. Additive (v1.4): present only
+   * while focused, so the steady-state snapshot stays small on a metered relay.
+   */
+  svmDetail?: LinkSvmDetail
 }
 
 /** The Server Manager switches a phone may flip per server (all plain booleans
@@ -196,6 +202,76 @@ export const LINK_SVM_NUMBER_RANGE: Record<LinkSvmNumber, { min: number; max: nu
 }
 /** Max length of a command prefix the phone may set. */
 export const LINK_SVM_PREFIX_MAX = 8
+
+// ---- Server Manager detail (v1.4): channel/role pickers, bad words, texts ----
+// The full pick lists of ONE server are large, so they are NOT in every
+// snapshot. The phone "focuses" a (bot, guild) with setSvmFocus; only then does
+// the host attach that guild's detail (LinkSvmDetail) to the snapshot, and it
+// drops it again when the phone focuses null. Steady-state snapshots stay small.
+
+/** Single-select TEXT channel fields (logs, suggestions, welcome/goodbye). null clears. */
+export const LINK_SVM_CHANNELS = [
+  'logChannelId',
+  'modLogChannelId',
+  'messageLogChannelId',
+  'voiceLogChannelId',
+  'roleLogChannelId',
+  'boostLogChannelId',
+  'raidLogChannelId',
+  'suggestionChannelId',
+  'joinChannelId',
+  'leaveChannelId'
+] as const
+export type LinkSvmChannel = (typeof LINK_SVM_CHANNELS)[number]
+
+/** Single-select VOICE channel fields (temp-voice hub). */
+export const LINK_SVM_VOICE = ['tempvocHubId'] as const
+export type LinkSvmVoice = (typeof LINK_SVM_VOICE)[number]
+
+/** Multi-select TEXT channel list fields (add/remove one at a time). */
+export const LINK_SVM_CHANNEL_LISTS = ['picOnlyChannelIds', 'noLogChannelIds'] as const
+export type LinkSvmChannelList = (typeof LINK_SVM_CHANNEL_LISTS)[number]
+
+/** Single-select role fields. */
+export const LINK_SVM_ROLES = ['muteRoleId'] as const
+export type LinkSvmRole = (typeof LINK_SVM_ROLES)[number]
+
+/** Multi-select role list fields (add/remove one at a time). */
+export const LINK_SVM_ROLE_LISTS = ['modRoleIds', 'noderankRoleIds', 'raidPingRoleIds'] as const
+export type LinkSvmRoleList = (typeof LINK_SVM_ROLE_LISTS)[number]
+
+/** Free-text fields (welcome / goodbye message). Empty clears. */
+export const LINK_SVM_TEXTS = ['joinMessage', 'leaveMessage'] as const
+export type LinkSvmText = (typeof LINK_SVM_TEXTS)[number]
+export const LINK_SVM_TEXT_MAX = 500
+export const LINK_SVM_BADWORD_MAX = 60
+export const LINK_SVM_BADWORDS_MAX = 200
+
+/** A channel or role the phone can pick. */
+export interface LinkSvmOption {
+  id: string
+  name: string
+}
+
+/**
+ * The full editable detail of the one focused server: pick lists + current
+ * picks. Present in the snapshot only while the phone has focused this
+ * (bot, guild); undefined otherwise.
+ */
+export interface LinkSvmDetail {
+  botId: string
+  guildId: string
+  channels: LinkSvmOption[]
+  voiceChannels: LinkSvmOption[]
+  roles: LinkSvmOption[]
+  channelSel: Record<LinkSvmChannel, string | null>
+  voiceSel: Record<LinkSvmVoice, string | null>
+  channelLists: Record<LinkSvmChannelList, string[]>
+  roleSel: Record<LinkSvmRole, string | null>
+  roleLists: Record<LinkSvmRoleList, string[]>
+  texts: Record<LinkSvmText, string>
+  badwords: string[]
+}
 
 /** One bot in the Server Manager, with the servers it currently manages. */
 export interface LinkSvmBot {
@@ -269,6 +345,15 @@ export type LinkCommand =
   | { kind: 'setSvmNumber'; botId: string; guildId: string; key: LinkSvmNumber; value: number }
   | { kind: 'setSvmMode'; botId: string; guildId: string; value: 'invite' | 'all' }
   | { kind: 'setSvmPrefix'; botId: string; guildId: string; value: string }
+  // Additive (v1.4): focus one server to load its pick lists, then edit its
+  // channels, roles, bad words and welcome texts. focus null clears the detail.
+  | { kind: 'setSvmFocus'; botId: string | null; guildId: string | null }
+  | { kind: 'setSvmChannel'; botId: string; guildId: string; key: LinkSvmChannel | LinkSvmVoice; value: string | null }
+  | { kind: 'setSvmChannelList'; botId: string; guildId: string; key: LinkSvmChannelList; channelId: string; on: boolean }
+  | { kind: 'setSvmRole'; botId: string; guildId: string; key: LinkSvmRole; value: string | null }
+  | { kind: 'setSvmRoleList'; botId: string; guildId: string; key: LinkSvmRoleList; roleId: string; on: boolean }
+  | { kind: 'setSvmBadwords'; botId: string; guildId: string; words: string[] }
+  | { kind: 'setSvmText'; botId: string; guildId: string; key: LinkSvmText; value: string }
 
 // ---- pairing ---------------------------------------------------------------
 /** Default relay when the user does not bring their own (public ntfy instance). */

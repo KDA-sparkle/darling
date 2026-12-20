@@ -4,17 +4,31 @@ import {
   CapacitorBarcodeScannerTypeHint
 } from '@capacitor/barcode-scanner'
 import {
+  LINK_SVM_CHANNEL_LISTS,
+  LINK_SVM_CHANNELS,
   LINK_SVM_NUMBER_RANGE,
   LINK_SVM_NUMBERS,
+  LINK_SVM_ROLE_LISTS,
+  LINK_SVM_ROLES,
+  LINK_SVM_TEXTS,
   LINK_SVM_TOGGLES,
+  LINK_SVM_VOICE,
   type LinkBot,
   type LinkFeature,
   type LinkPairing,
   type LinkSbAccount,
   type LinkSbFeature,
   type LinkSvmBot,
+  type LinkSvmChannel,
+  type LinkSvmChannelList,
+  type LinkSvmDetail,
   type LinkSvmNumber,
-  type LinkSvmToggle
+  type LinkSvmOption,
+  type LinkSvmRole,
+  type LinkSvmRoleList,
+  type LinkSvmText,
+  type LinkSvmToggle,
+  type LinkSvmVoice
 } from '@shared/link'
 import { App as CapApp } from '@capacitor/app'
 import {
@@ -32,21 +46,26 @@ import {
   Settings2,
   SlidersHorizontal,
   Unplug,
-  UserRound
+  UserRound,
+  X
 } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 import {
   botKey,
   sbKey,
+  svmBadwordsKey,
+  svmChKey,
   svmKey,
   svmModeKey,
   svmNumKey,
   svmPrefixKey,
+  svmRoleKey,
+  svmTextKey,
   type CmdResult,
   type LinkView
 } from './link/client'
 import { parsePairing } from './link/pairing'
-import { ago, moduleName, svmNumberLabel, svmToggleLabel, t } from './text'
+import { ago, moduleName, svmFieldLabel, svmNumberLabel, svmToggleLabel, t } from './text'
 import { checkForUpdate, installUpdate, type UpdateInfo } from './update'
 import { useLink } from './useLink'
 
@@ -240,6 +259,19 @@ function Dashboard({ view, link }: { view: LinkView; link: ReturnType<typeof use
     report(await link.setSvmMode(botId, guildId, value))
   const svmPrefix = async (botId: string, guildId: string, value: string): Promise<void> =>
     report(await link.setSvmPrefix(botId, guildId, value))
+  const svmFocus = (botId: string | null, guildId: string | null): void => void link.setSvmFocus(botId, guildId)
+  const svmChannel = async (botId: string, guildId: string, key: LinkSvmChannel | LinkSvmVoice, value: string | null): Promise<void> =>
+    report(await link.setSvmChannel(botId, guildId, key, value))
+  const svmChannelList = async (botId: string, guildId: string, key: LinkSvmChannelList, channelId: string, on: boolean): Promise<void> =>
+    report(await link.setSvmChannelList(botId, guildId, key, channelId, on))
+  const svmRole = async (botId: string, guildId: string, key: LinkSvmRole, value: string | null): Promise<void> =>
+    report(await link.setSvmRole(botId, guildId, key, value))
+  const svmRoleList = async (botId: string, guildId: string, key: LinkSvmRoleList, roleId: string, on: boolean): Promise<void> =>
+    report(await link.setSvmRoleList(botId, guildId, key, roleId, on))
+  const svmBadwords = async (botId: string, guildId: string, words: string[]): Promise<void> =>
+    report(await link.setSvmBadwords(botId, guildId, words))
+  const svmText = async (botId: string, guildId: string, key: LinkSvmText, value: string): Promise<void> =>
+    report(await link.setSvmText(botId, guildId, key, value))
   const refresh = async (): Promise<void> => {
     setSpinning(true)
     await link.refresh()
@@ -311,6 +343,7 @@ function Dashboard({ view, link }: { view: LinkView; link: ReturnType<typeof use
               key={b.id}
               b={b}
               svm={snap.svm?.find((s) => s.botId === b.id)}
+              detail={snap.svmDetail}
               busy={view.busy}
               disabled={!online}
               onToggle={() => void toggleBot(b)}
@@ -318,6 +351,13 @@ function Dashboard({ view, link }: { view: LinkView; link: ReturnType<typeof use
               onSvmNumber={svmNumber}
               onSvmMode={svmMode}
               onSvmPrefix={svmPrefix}
+              onSvmFocus={svmFocus}
+              onSvmChannel={svmChannel}
+              onSvmChannelList={svmChannelList}
+              onSvmRole={svmRole}
+              onSvmRoleList={svmRoleList}
+              onSvmBadwords={svmBadwords}
+              onSvmText={svmText}
             />
           ))}
         </Section>
@@ -484,16 +524,24 @@ interface SvmHandlers {
   onSvmNumber: (botId: string, guildId: string, key: LinkSvmNumber, value: number) => void
   onSvmMode: (botId: string, guildId: string, value: 'invite' | 'all') => void
   onSvmPrefix: (botId: string, guildId: string, value: string) => void
+  onSvmFocus: (botId: string | null, guildId: string | null) => void
+  onSvmChannel: (botId: string, guildId: string, key: LinkSvmChannel | LinkSvmVoice, value: string | null) => void
+  onSvmChannelList: (botId: string, guildId: string, key: LinkSvmChannelList, channelId: string, on: boolean) => void
+  onSvmRole: (botId: string, guildId: string, key: LinkSvmRole, value: string | null) => void
+  onSvmRoleList: (botId: string, guildId: string, key: LinkSvmRoleList, roleId: string, on: boolean) => void
+  onSvmBadwords: (botId: string, guildId: string, words: string[]) => void
+  onSvmText: (botId: string, guildId: string, key: LinkSvmText, value: string) => void
 }
 
 function BotBlock(props: {
   b: LinkBot
   svm?: LinkSvmBot
+  detail?: LinkSvmDetail
   busy: string[]
   disabled: boolean
   onToggle: () => void
 } & SvmHandlers): ReactNode {
-  const { b, svm, busy, disabled, onToggle, ...h } = props
+  const { b, svm, detail, busy, disabled, onToggle, ...h } = props
   const [open, setOpen] = useState(false)
   const guilds = svm?.guilds ?? []
   return (
@@ -524,7 +572,7 @@ function BotBlock(props: {
             <p className="muted empty">{t(b.enabled ? 'noServers' : 'noServersOnline')}</p>
           ) : (
             guilds.map((g) => (
-              <GuildRow key={g.guildId} botId={b.id} g={g} busy={busy} disabled={disabled} {...h} />
+              <GuildRow key={g.guildId} botId={b.id} g={g} detail={detail} busy={busy} disabled={disabled} {...h} />
             ))
           )}
         </div>
@@ -536,10 +584,13 @@ function BotBlock(props: {
 function GuildRow(props: {
   botId: string
   g: LinkSvmBot['guilds'][number]
+  detail?: LinkSvmDetail
   busy: string[]
   disabled: boolean
 } & SvmHandlers): ReactNode {
-  const { botId, g, busy, disabled, onSvm, onSvmNumber, onSvmMode, onSvmPrefix } = props
+  const { botId, g, detail, busy, disabled } = props
+  const { onSvm, onSvmNumber, onSvmMode, onSvmPrefix, onSvmFocus } = props
+  const { onSvmChannel, onSvmChannelList, onSvmRole, onSvmRoleList, onSvmBadwords, onSvmText } = props
   const [open, setOpen] = useState(false)
   const gid = g.guildId
   return (
@@ -606,9 +657,274 @@ function GuildRow(props: {
               />
             </>
           )}
+
+          <PickSection
+            botId={botId}
+            gid={gid}
+            detail={detail}
+            busy={busy}
+            disabled={disabled}
+            onFocus={onSvmFocus}
+            onChannel={onSvmChannel}
+            onChannelList={onSvmChannelList}
+            onRole={onSvmRole}
+            onRoleList={onSvmRoleList}
+            onBadwords={onSvmBadwords}
+            onText={onSvmText}
+          />
         </>
       )}
     </>
+  )
+}
+
+// The channel/role/bad-word/text pickers for one server. Opening it "focuses"
+// the server so the host attaches its pick lists to the snapshot; closing it
+// (or collapsing the row) focuses null again, keeping the snapshot small.
+function PickSection(props: {
+  botId: string
+  gid: string
+  detail?: LinkSvmDetail
+  busy: string[]
+  disabled: boolean
+  onFocus: (botId: string | null, guildId: string | null) => void
+  onChannel: (botId: string, guildId: string, key: LinkSvmChannel | LinkSvmVoice, value: string | null) => void
+  onChannelList: (botId: string, guildId: string, key: LinkSvmChannelList, channelId: string, on: boolean) => void
+  onRole: (botId: string, guildId: string, key: LinkSvmRole, value: string | null) => void
+  onRoleList: (botId: string, guildId: string, key: LinkSvmRoleList, roleId: string, on: boolean) => void
+  onBadwords: (botId: string, guildId: string, words: string[]) => void
+  onText: (botId: string, guildId: string, key: LinkSvmText, value: string) => void
+}): ReactNode {
+  const { botId, gid, detail, busy, disabled } = props
+  const [open, setOpen] = useState(false)
+  useEffect(() => {
+    if (!open) return
+    props.onFocus(botId, gid)
+    return () => props.onFocus(null, null)
+    // onFocus identity changes each render; we only react to open/bot/guild.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, botId, gid])
+
+  const mine = detail && detail.botId === botId && detail.guildId === gid
+  const anyBusy = (prefix: string): boolean => busy.some((k) => k.startsWith(prefix))
+
+  return (
+    <>
+      <button className={`guild sub-pick${open ? ' open' : ''}`} aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+        <span className="guild-name small">{t('svmPickers')}</span>
+        <ChevronDown size={15} className="guild-chev" />
+      </button>
+      {open && !mine && <p className="muted empty">{t('pickLoading')}</p>}
+      {open && mine && (
+        <>
+          <div className="svm-head">{t('svmChannelsHead')}</div>
+          {LINK_SVM_CHANNELS.map((key) => (
+            <PickSelect
+              key={key}
+              label={svmFieldLabel(key)}
+              value={detail!.channelSel[key]}
+              options={detail!.channels}
+              busy={busy.includes(svmChKey(botId, gid, key))}
+              disabled={disabled}
+              onChange={(v) => props.onChannel(botId, gid, key, v)}
+            />
+          ))}
+          {LINK_SVM_VOICE.map((key) => (
+            <PickSelect
+              key={key}
+              label={svmFieldLabel(key)}
+              value={detail!.voiceSel[key]}
+              options={detail!.voiceChannels}
+              busy={busy.includes(svmChKey(botId, gid, key))}
+              disabled={disabled}
+              onChange={(v) => props.onChannel(botId, gid, key, v)}
+            />
+          ))}
+          {LINK_SVM_CHANNEL_LISTS.map((key) => (
+            <PickMulti
+              key={key}
+              label={svmFieldLabel(key)}
+              selected={detail!.channelLists[key]}
+              options={detail!.channels}
+              busy={disabled || anyBusy(`svmcl:${botId}:${gid}:${key}:`)}
+              onToggle={(id, on) => props.onChannelList(botId, gid, key, id, on)}
+            />
+          ))}
+
+          <div className="svm-head">{t('svmRolesHead')}</div>
+          {LINK_SVM_ROLES.map((key) => (
+            <PickSelect
+              key={key}
+              label={svmFieldLabel(key)}
+              value={detail!.roleSel[key]}
+              options={detail!.roles}
+              busy={busy.includes(svmRoleKey(botId, gid, key))}
+              disabled={disabled}
+              onChange={(v) => props.onRole(botId, gid, key, v)}
+            />
+          ))}
+          {LINK_SVM_ROLE_LISTS.map((key) => (
+            <PickMulti
+              key={key}
+              label={svmFieldLabel(key)}
+              selected={detail!.roleLists[key]}
+              options={detail!.roles}
+              busy={disabled || anyBusy(`svmrl:${botId}:${gid}:${key}:`)}
+              onToggle={(id, on) => props.onRoleList(botId, gid, key, id, on)}
+            />
+          ))}
+
+          <div className="svm-head">{t('svmBadwordsHead')}</div>
+          <BadwordEditor
+            words={detail!.badwords}
+            busy={busy.includes(svmBadwordsKey(botId, gid))}
+            disabled={disabled}
+            onSet={(w) => props.onBadwords(botId, gid, w)}
+          />
+
+          <div className="svm-head">{t('svmTextsHead')}</div>
+          {LINK_SVM_TEXTS.map((key) => (
+            <TextField
+              key={key}
+              label={svmFieldLabel(key)}
+              value={detail!.texts[key]}
+              busy={busy.includes(svmTextKey(botId, gid, key))}
+              disabled={disabled}
+              onSet={(v) => props.onText(botId, gid, key, v)}
+            />
+          ))}
+        </>
+      )}
+    </>
+  )
+}
+
+function PickSelect(props: {
+  label: string
+  value: string | null
+  options: LinkSvmOption[]
+  busy: boolean
+  disabled: boolean
+  onChange: (value: string | null) => void
+}): ReactNode {
+  const { label, value, options, busy, disabled, onChange } = props
+  return (
+    <div className="item sub">
+      <div className="item-main">
+        <div className="item-title small">{label}</div>
+      </div>
+      <select className="pick" value={value ?? ''} disabled={disabled || busy} onChange={(e) => onChange(e.target.value || null)}>
+        <option value="">{t('pickNone')}</option>
+        {options.map((o) => (
+          <option key={o.id} value={o.id}>
+            {o.name}
+          </option>
+        ))}
+      </select>
+    </div>
+  )
+}
+
+function PickMulti(props: {
+  label: string
+  selected: string[]
+  options: LinkSvmOption[]
+  busy: boolean
+  onToggle: (id: string, on: boolean) => void
+}): ReactNode {
+  const { label, selected, options, busy, onToggle } = props
+  const byId = new Map(options.map((o) => [o.id, o.name]))
+  const avail = options.filter((o) => !selected.includes(o.id))
+  return (
+    <div className="pick-multi">
+      <div className="pick-label">{label}</div>
+      <div className="chips">
+        {selected.length === 0 && <span className="muted small">{t('pickEmpty')}</span>}
+        {selected.map((id) => (
+          <button key={id} className="chip" disabled={busy} onClick={() => onToggle(id, false)}>
+            {byId.get(id) ?? id} <X size={12} />
+          </button>
+        ))}
+      </div>
+      <select
+        className="pick"
+        value=""
+        disabled={busy || avail.length === 0}
+        onChange={(e) => {
+          if (e.target.value) onToggle(e.target.value, true)
+        }}
+      >
+        <option value="">{t('pickAdd')}</option>
+        {avail.map((o) => (
+          <option key={o.id} value={o.id}>
+            {o.name}
+          </option>
+        ))}
+      </select>
+    </div>
+  )
+}
+
+function BadwordEditor(props: { words: string[]; busy: boolean; disabled: boolean; onSet: (words: string[]) => void }): ReactNode {
+  const { words, busy, disabled, onSet } = props
+  const [val, setVal] = useState('')
+  const add = (): void => {
+    const w = val.trim()
+    setVal('')
+    if (w && !words.includes(w)) onSet([...words, w])
+  }
+  return (
+    <div className="pick-multi">
+      <div className="chips">
+        {words.length === 0 && <span className="muted small">{t('pickEmpty')}</span>}
+        {words.map((w) => (
+          <button key={w} className="chip" disabled={disabled || busy} onClick={() => onSet(words.filter((x) => x !== w))}>
+            {w} <X size={12} />
+          </button>
+        ))}
+      </div>
+      <div className="row tight">
+        <input
+          className="input grow"
+          value={val}
+          maxLength={60}
+          placeholder={t('svmBadwordAdd')}
+          disabled={disabled || busy}
+          spellCheck={false}
+          autoCapitalize="off"
+          autoCorrect="off"
+          onChange={(e) => setVal(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') add()
+          }}
+        />
+        <button className="btn ghost" disabled={disabled || busy || !val.trim()} onClick={add}>
+          {t('pickAddBtn')}
+        </button>
+      </div>
+    </div>
+  )
+}
+
+function TextField(props: { label: string; value: string; busy: boolean; disabled: boolean; onSet: (value: string) => void }): ReactNode {
+  const { label, value, busy, disabled, onSet } = props
+  const [v, setV] = useState(value)
+  useEffect(() => setV(value), [value])
+  return (
+    <div className="pick-multi">
+      <div className="pick-label">{label}</div>
+      <textarea
+        className="input"
+        rows={2}
+        value={v}
+        maxLength={500}
+        disabled={disabled || busy}
+        onChange={(e) => setV(e.target.value)}
+        onBlur={() => {
+          if (v !== value) onSet(v)
+        }}
+      />
+    </div>
   )
 }
 

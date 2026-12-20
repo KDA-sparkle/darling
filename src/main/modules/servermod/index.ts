@@ -41,13 +41,30 @@ import { botRegistry } from '../../bots/registry'
 import { addBotValidated, listBots, revealBot, removeBot as vaultRemoveBot } from '../../bots/vault'
 import { moduleLog } from '../../logging'
 import {
+  LINK_SVM_BADWORD_MAX,
+  LINK_SVM_BADWORDS_MAX,
+  LINK_SVM_CHANNEL_LISTS,
+  LINK_SVM_CHANNELS,
   LINK_SVM_NUMBER_RANGE,
   LINK_SVM_NUMBERS,
   LINK_SVM_PREFIX_MAX,
+  LINK_SVM_ROLE_LISTS,
+  LINK_SVM_ROLES,
+  LINK_SVM_TEXT_MAX,
+  LINK_SVM_TEXTS,
   LINK_SVM_TOGGLES,
+  LINK_SVM_VOICE,
   type LinkSvmBot,
+  type LinkSvmChannel,
+  type LinkSvmChannelList,
+  type LinkSvmDetail,
   type LinkSvmNumber,
-  type LinkSvmToggle
+  type LinkSvmOption,
+  type LinkSvmRole,
+  type LinkSvmRoleList,
+  type LinkSvmText,
+  type LinkSvmToggle,
+  type LinkSvmVoice
 } from '@shared/link'
 
 const DISCORD_API = 'https://discord.com/api/v10'
@@ -55,12 +72,28 @@ const DISCORD_API = 'https://discord.com/api/v10'
 // ---- Phone Link bridge -----------------------------------------------------
 // Lets the Phone Link host read the managed servers and flip the main per-server
 // switches, with no IPC round-trip. setupServerMod wires it; null until then.
+/** The editable fields of a focused server (everything in LinkSvmDetail bar the
+ *  lists and ids), rebuilt from config without re-fetching the pick lists. */
+export type ServermodLinkFields = Pick<
+  LinkSvmDetail,
+  'channelSel' | 'voiceSel' | 'channelLists' | 'roleSel' | 'roleLists' | 'texts' | 'badwords'
+>
 export interface ServermodLinkBridge {
   list(): LinkSvmBot[]
   setToggle(botId: string, guildId: string, key: string, on: boolean): boolean
   setNumber(botId: string, guildId: string, key: string, value: number): boolean
   setMode(botId: string, guildId: string, value: string): boolean
   setPrefix(botId: string, guildId: string, value: string): boolean
+  /** Fetch the full editable detail of one server (async: lists channels + roles). */
+  detail(botId: string, guildId: string): Promise<LinkSvmDetail | null>
+  /** Rebuild just the editable fields from config (sync, no network). */
+  fields(botId: string, guildId: string): ServermodLinkFields | null
+  setChannel(botId: string, guildId: string, key: string, value: string | null): boolean
+  setChannelList(botId: string, guildId: string, key: string, channelId: string, on: boolean): boolean
+  setRole(botId: string, guildId: string, key: string, value: string | null): boolean
+  setRoleList(botId: string, guildId: string, key: string, roleId: string, on: boolean): boolean
+  setBadwords(botId: string, guildId: string, words: string[]): boolean
+  setText(botId: string, guildId: string, key: string, value: string): boolean
 }
 let servermodBridge: ServermodLinkBridge | null = null
 export const servermodLink = {
@@ -72,7 +105,23 @@ export const servermodLink = {
   setMode: (botId: string, guildId: string, value: string): boolean =>
     servermodBridge?.setMode(botId, guildId, value) ?? false,
   setPrefix: (botId: string, guildId: string, value: string): boolean =>
-    servermodBridge?.setPrefix(botId, guildId, value) ?? false
+    servermodBridge?.setPrefix(botId, guildId, value) ?? false,
+  detail: (botId: string, guildId: string): Promise<LinkSvmDetail | null> =>
+    servermodBridge?.detail(botId, guildId) ?? Promise.resolve(null),
+  fields: (botId: string, guildId: string): ServermodLinkFields | null =>
+    servermodBridge?.fields(botId, guildId) ?? null,
+  setChannel: (botId: string, guildId: string, key: string, value: string | null): boolean =>
+    servermodBridge?.setChannel(botId, guildId, key, value) ?? false,
+  setChannelList: (botId: string, guildId: string, key: string, channelId: string, on: boolean): boolean =>
+    servermodBridge?.setChannelList(botId, guildId, key, channelId, on) ?? false,
+  setRole: (botId: string, guildId: string, key: string, value: string | null): boolean =>
+    servermodBridge?.setRole(botId, guildId, key, value) ?? false,
+  setRoleList: (botId: string, guildId: string, key: string, roleId: string, on: boolean): boolean =>
+    servermodBridge?.setRoleList(botId, guildId, key, roleId, on) ?? false,
+  setBadwords: (botId: string, guildId: string, words: string[]): boolean =>
+    servermodBridge?.setBadwords(botId, guildId, words) ?? false,
+  setText: (botId: string, guildId: string, key: string, value: string): boolean =>
+    servermodBridge?.setText(botId, guildId, key, value) ?? false
 }
 
 // GUILDS | GUILD_MEMBERS | GUILD_MODERATION | GUILD_VOICE_STATES | GUILD_MESSAGES
@@ -3871,6 +3920,23 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
   // ---- Phone Link bridge: managed servers + main per-server settings --------
   const hasGuild = (botId: string, guildId: string): boolean =>
     (guildsByBot.get(botId) ?? []).some((g) => g.id === guildId)
+  // Rebuild just the editable fields of a focused server from config (no network).
+  const svmFields = (botId: string, guildId: string): ServermodLinkFields => {
+    const rec = cfgOf(botId, guildId) as unknown as Record<string, unknown>
+    const str = (k: string): string | null => (typeof rec[k] === 'string' ? (rec[k] as string) : null)
+    const arr = (k: string): string[] => (Array.isArray(rec[k]) ? (rec[k] as string[]) : [])
+    return {
+      channelSel: Object.fromEntries(LINK_SVM_CHANNELS.map((k) => [k, str(k)])) as Record<LinkSvmChannel, string | null>,
+      voiceSel: Object.fromEntries(LINK_SVM_VOICE.map((k) => [k, str(k)])) as Record<LinkSvmVoice, string | null>,
+      channelLists: Object.fromEntries(LINK_SVM_CHANNEL_LISTS.map((k) => [k, arr(k)])) as Record<LinkSvmChannelList, string[]>,
+      roleSel: Object.fromEntries(LINK_SVM_ROLES.map((k) => [k, str(k)])) as Record<LinkSvmRole, string | null>,
+      roleLists: Object.fromEntries(LINK_SVM_ROLE_LISTS.map((k) => [k, arr(k)])) as Record<LinkSvmRoleList, string[]>,
+      texts: Object.fromEntries(LINK_SVM_TEXTS.map((k) => [k, str(k) ?? ''])) as Record<LinkSvmText, string>,
+      badwords: [...cfgOf(botId, guildId).badwords]
+    }
+  }
+  const isCh = (key: string): boolean =>
+    (LINK_SVM_CHANNELS as readonly string[]).includes(key) || (LINK_SVM_VOICE as readonly string[]).includes(key)
   servermodBridge = {
     list: (): LinkSvmBot[] =>
       listBots().map((b) => ({
@@ -3922,6 +3988,70 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
       const v = (value ?? '').trim()
       if (!v || v.length > LINK_SVM_PREFIX_MAX) return false
       patchCfg(botId, guildId, { prefix: v })
+      return true
+    },
+    detail: async (botId: string, guildId: string): Promise<LinkSvmDetail | null> => {
+      if (!hasGuild(botId, guildId)) return null
+      let channels: LinkSvmOption[] = []
+      let voiceChannels: LinkSvmOption[] = []
+      const r = await rest(botId, `/guilds/${guildId}/channels`)
+      if (r && r.ok) {
+        const chans = (await r.json()) as { id: string; name: string; type: number }[]
+        channels = chans.filter((c) => c.type === 0 || c.type === 5).map((c) => ({ id: c.id, name: c.name }))
+        voiceChannels = chans.filter((c) => c.type === 2 || c.type === 13).map((c) => ({ id: c.id, name: c.name }))
+      }
+      await ensureGuildMeta(botId, guildId)
+      const rolesMap = rolesByGuild.get(`${botId}:${guildId}`)
+      const roles: LinkSvmOption[] = rolesMap
+        ? Array.from(rolesMap.values())
+            .filter((x) => x.id !== guildId)
+            .sort((a, b) => b.position - a.position)
+            .map((x) => ({ id: x.id, name: x.name }))
+        : []
+      return { botId, guildId, channels, voiceChannels, roles, ...svmFields(botId, guildId) }
+    },
+    fields: (botId: string, guildId: string): ServermodLinkFields | null =>
+      hasGuild(botId, guildId) ? svmFields(botId, guildId) : null,
+    setChannel: (botId: string, guildId: string, key: string, value: string | null): boolean => {
+      if (!hasGuild(botId, guildId) || !isCh(key)) return false
+      if (value !== null && typeof value !== 'string') return false
+      patchCfg(botId, guildId, { [key]: value } as Partial<SvmGuildConfig>)
+      return true
+    },
+    setChannelList: (botId: string, guildId: string, key: string, channelId: string, on: boolean): boolean => {
+      if (!hasGuild(botId, guildId) || !(LINK_SVM_CHANNEL_LISTS as readonly string[]).includes(key)) return false
+      if (typeof channelId !== 'string' || !channelId) return false
+      const cur = ((cfgOf(botId, guildId) as unknown as Record<string, unknown>)[key] as string[] | undefined) ?? []
+      const next = on ? [...new Set([...cur, channelId])] : cur.filter((x) => x !== channelId)
+      patchCfg(botId, guildId, { [key]: next } as Partial<SvmGuildConfig>)
+      return true
+    },
+    setRole: (botId: string, guildId: string, key: string, value: string | null): boolean => {
+      if (!hasGuild(botId, guildId) || !(LINK_SVM_ROLES as readonly string[]).includes(key)) return false
+      if (value !== null && typeof value !== 'string') return false
+      patchCfg(botId, guildId, { [key]: value } as Partial<SvmGuildConfig>)
+      return true
+    },
+    setRoleList: (botId: string, guildId: string, key: string, roleId: string, on: boolean): boolean => {
+      if (!hasGuild(botId, guildId) || !(LINK_SVM_ROLE_LISTS as readonly string[]).includes(key)) return false
+      if (typeof roleId !== 'string' || !roleId) return false
+      const cur = ((cfgOf(botId, guildId) as unknown as Record<string, unknown>)[key] as string[] | undefined) ?? []
+      const next = on ? [...new Set([...cur, roleId])] : cur.filter((x) => x !== roleId)
+      patchCfg(botId, guildId, { [key]: next } as Partial<SvmGuildConfig>)
+      return true
+    },
+    setBadwords: (botId: string, guildId: string, words: string[]): boolean => {
+      if (!hasGuild(botId, guildId) || !Array.isArray(words)) return false
+      const clean = [
+        ...new Set(words.map((w) => String(w).trim()).filter((w) => w && w.length <= LINK_SVM_BADWORD_MAX))
+      ].slice(0, LINK_SVM_BADWORDS_MAX)
+      patchCfg(botId, guildId, { badwords: clean })
+      return true
+    },
+    setText: (botId: string, guildId: string, key: string, value: string): boolean => {
+      if (!hasGuild(botId, guildId) || !(LINK_SVM_TEXTS as readonly string[]).includes(key)) return false
+      const v = String(value ?? '').slice(0, LINK_SVM_TEXT_MAX)
+      patchCfg(botId, guildId, { [key]: v || null } as Partial<SvmGuildConfig>)
       return true
     }
   }

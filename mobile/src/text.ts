@@ -59,6 +59,17 @@ const fr = {
   antilinkInvite: 'Invitations Discord',
   antilinkAll: 'Tous les liens',
   badPrefix: 'Préfixe invalide (1 à 8 caractères).',
+  svmPickers: 'Salons, rôles & messages',
+  svmChannelsHead: 'Salons',
+  svmRolesHead: 'Rôles',
+  svmBadwordsHead: 'Mots interdits',
+  svmTextsHead: 'Arrivées / départs',
+  pickLoading: 'Chargement des salons et rôles…',
+  pickNone: 'Aucun',
+  pickEmpty: 'Aucun pour l’instant',
+  pickAdd: 'Ajouter…',
+  pickAddBtn: 'Ajouter',
+  svmBadwordAdd: 'nouveau mot',
   accountFallback: 'Compte',
   allAccounts: 'Tous les comptes',
   servers: '{n} serveur(s)',
@@ -139,6 +150,17 @@ const en: Record<Key, string> = {
   antilinkInvite: 'Discord invites',
   antilinkAll: 'All links',
   badPrefix: 'Invalid prefix (1 to 8 characters).',
+  svmPickers: 'Channels, roles & messages',
+  svmChannelsHead: 'Channels',
+  svmRolesHead: 'Roles',
+  svmBadwordsHead: 'Bad words',
+  svmTextsHead: 'Join / leave',
+  pickLoading: 'Loading channels and roles…',
+  pickNone: 'None',
+  pickEmpty: 'None yet',
+  pickAdd: 'Add…',
+  pickAddBtn: 'Add',
+  svmBadwordAdd: 'new word',
   accountFallback: 'Account',
   allAccounts: 'All accounts',
   servers: '{n} server(s)',
@@ -201,6 +223,33 @@ const svmNumberLabels: Record<string, { fr: string; en: string }> = {
 }
 export const svmNumberLabel = (key: string): string => {
   const e = svmNumberLabels[key]
+  return e ? e[lang] : key
+}
+
+/** Labels for the Server Manager channel/role/text fields the phone can set. */
+const svmFieldLabels: Record<string, { fr: string; en: string }> = {
+  logChannelId: { fr: 'Salon des sanctions', en: 'Sanctions channel' },
+  modLogChannelId: { fr: 'Logs de modération', en: 'Moderation logs' },
+  messageLogChannelId: { fr: 'Logs des messages', en: 'Message logs' },
+  voiceLogChannelId: { fr: 'Logs vocaux', en: 'Voice logs' },
+  roleLogChannelId: { fr: 'Logs des rôles', en: 'Role logs' },
+  boostLogChannelId: { fr: 'Logs de boost', en: 'Boost logs' },
+  raidLogChannelId: { fr: 'Logs anti-raid', en: 'Anti-raid logs' },
+  suggestionChannelId: { fr: 'Salon des suggestions', en: 'Suggestions channel' },
+  joinChannelId: { fr: 'Salon d’arrivée', en: 'Welcome channel' },
+  leaveChannelId: { fr: 'Salon de départ', en: 'Goodbye channel' },
+  tempvocHubId: { fr: 'Vocal « créer le mien »', en: 'Join-to-create voice' },
+  muteRoleId: { fr: 'Rôle muet', en: 'Mute role' },
+  modRoleIds: { fr: 'Rôles modérateurs', en: 'Moderator roles' },
+  noderankRoleIds: { fr: 'Rôles protégés (no-derank)', en: 'Protected roles (no-derank)' },
+  raidPingRoleIds: { fr: 'Rôles pingés en raid', en: 'Roles pinged on raid' },
+  picOnlyChannelIds: { fr: 'Salons photo uniquement', en: 'Picture-only channels' },
+  noLogChannelIds: { fr: 'Salons exclus des logs', en: 'Channels excluded from logs' },
+  joinMessage: { fr: 'Message d’arrivée', en: 'Welcome message' },
+  leaveMessage: { fr: 'Message de départ', en: 'Goodbye message' }
+}
+export const svmFieldLabel = (key: string): string => {
+  const e = svmFieldLabels[key]
   return e ? e[lang] : key
 }
 

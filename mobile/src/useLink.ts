@@ -1,5 +1,15 @@
 import { App as CapApp } from '@capacitor/app'
-import type { LinkPairing, LinkSvmNumber, LinkSvmToggle } from '@shared/link'
+import type {
+  LinkPairing,
+  LinkSvmChannel,
+  LinkSvmChannelList,
+  LinkSvmNumber,
+  LinkSvmRole,
+  LinkSvmRoleList,
+  LinkSvmText,
+  LinkSvmToggle,
+  LinkSvmVoice
+} from '@shared/link'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { LinkClient, type CmdResult, type Counters, type LinkView } from './link/client'
 import { makeTransport } from './link/relay'
@@ -18,6 +28,13 @@ export function useLink(): {
   setSvmNumber: (botId: string, guildId: string, key: LinkSvmNumber, value: number) => Promise<CmdResult>
   setSvmMode: (botId: string, guildId: string, value: 'invite' | 'all') => Promise<CmdResult>
   setSvmPrefix: (botId: string, guildId: string, value: string) => Promise<CmdResult>
+  setSvmFocus: (botId: string | null, guildId: string | null) => Promise<CmdResult>
+  setSvmChannel: (botId: string, guildId: string, key: LinkSvmChannel | LinkSvmVoice, value: string | null) => Promise<CmdResult>
+  setSvmChannelList: (botId: string, guildId: string, key: LinkSvmChannelList, channelId: string, on: boolean) => Promise<CmdResult>
+  setSvmRole: (botId: string, guildId: string, key: LinkSvmRole, value: string | null) => Promise<CmdResult>
+  setSvmRoleList: (botId: string, guildId: string, key: LinkSvmRoleList, roleId: string, on: boolean) => Promise<CmdResult>
+  setSvmBadwords: (botId: string, guildId: string, words: string[]) => Promise<CmdResult>
+  setSvmText: (botId: string, guildId: string, key: LinkSvmText, value: string) => Promise<CmdResult>
   refresh: () => Promise<void>
 } {
   const [phase, setPhase] = useState<Phase>({ kind: 'loading' })
@@ -74,6 +91,20 @@ export function useLink(): {
       client.current?.setSvmMode(botId, guildId, value) ?? Promise.resolve({ ok: false, error: 'network' }),
     setSvmPrefix: (botId, guildId, value) =>
       client.current?.setSvmPrefix(botId, guildId, value) ?? Promise.resolve({ ok: false, error: 'network' }),
+    setSvmFocus: (botId, guildId) =>
+      client.current?.setSvmFocus(botId, guildId) ?? Promise.resolve({ ok: false, error: 'network' }),
+    setSvmChannel: (botId, guildId, key, value) =>
+      client.current?.setSvmChannel(botId, guildId, key, value) ?? Promise.resolve({ ok: false, error: 'network' }),
+    setSvmChannelList: (botId, guildId, key, channelId, on) =>
+      client.current?.setSvmChannelList(botId, guildId, key, channelId, on) ?? Promise.resolve({ ok: false, error: 'network' }),
+    setSvmRole: (botId, guildId, key, value) =>
+      client.current?.setSvmRole(botId, guildId, key, value) ?? Promise.resolve({ ok: false, error: 'network' }),
+    setSvmRoleList: (botId, guildId, key, roleId, on) =>
+      client.current?.setSvmRoleList(botId, guildId, key, roleId, on) ?? Promise.resolve({ ok: false, error: 'network' }),
+    setSvmBadwords: (botId, guildId, words) =>
+      client.current?.setSvmBadwords(botId, guildId, words) ?? Promise.resolve({ ok: false, error: 'network' }),
+    setSvmText: (botId, guildId, key, value) =>
+      client.current?.setSvmText(botId, guildId, key, value) ?? Promise.resolve({ ok: false, error: 'network' }),
     refresh: () => client.current?.refresh() ?? Promise.resolve()
   }
 }

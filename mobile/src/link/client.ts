@@ -18,8 +18,14 @@ import {
   type LinkMessage,
   type LinkPairing,
   type LinkSnapshot,
+  type LinkSvmChannel,
+  type LinkSvmChannelList,
   type LinkSvmNumber,
-  type LinkSvmToggle
+  type LinkSvmRole,
+  type LinkSvmRoleList,
+  type LinkSvmText,
+  type LinkSvmToggle,
+  type LinkSvmVoice
 } from '@shared/link'
 import { importKey, open, seal } from './crypto'
 
@@ -109,6 +115,15 @@ export const svmKey = (botId: string, guildId: string, key: string): string => `
 export const svmNumKey = (botId: string, guildId: string, key: string): string => `svmn:${botId}:${guildId}:${key}`
 export const svmModeKey = (botId: string, guildId: string): string => `svmm:${botId}:${guildId}`
 export const svmPrefixKey = (botId: string, guildId: string): string => `svmp:${botId}:${guildId}`
+export const svmFocusKey = (guildId: string | null): string => `svmfocus:${guildId ?? 'off'}`
+export const svmChKey = (botId: string, guildId: string, key: string): string => `svmch:${botId}:${guildId}:${key}`
+export const svmChListKey = (botId: string, guildId: string, key: string, channelId: string): string =>
+  `svmcl:${botId}:${guildId}:${key}:${channelId}`
+export const svmRoleKey = (botId: string, guildId: string, key: string): string => `svmr:${botId}:${guildId}:${key}`
+export const svmRoleListKey = (botId: string, guildId: string, key: string, roleId: string): string =>
+  `svmrl:${botId}:${guildId}:${key}:${roleId}`
+export const svmBadwordsKey = (botId: string, guildId: string): string => `svmbw:${botId}:${guildId}`
+export const svmTextKey = (botId: string, guildId: string, key: string): string => `svmtx:${botId}:${guildId}:${key}`
 
 export class LinkClient {
   private readonly topics: { toPhone: string; toHost: string }
@@ -202,6 +217,41 @@ export class LinkClient {
   }
   setSvmPrefix(botId: string, guildId: string, value: string): Promise<CmdResult> {
     return this.command(svmPrefixKey(botId, guildId), { kind: 'setSvmPrefix', botId, guildId, value })
+  }
+  setSvmFocus(botId: string | null, guildId: string | null): Promise<CmdResult> {
+    return this.command(svmFocusKey(guildId), { kind: 'setSvmFocus', botId, guildId })
+  }
+  setSvmChannel(botId: string, guildId: string, key: LinkSvmChannel | LinkSvmVoice, value: string | null): Promise<CmdResult> {
+    return this.command(svmChKey(botId, guildId, key), { kind: 'setSvmChannel', botId, guildId, key, value })
+  }
+  setSvmChannelList(botId: string, guildId: string, key: LinkSvmChannelList, channelId: string, on: boolean): Promise<CmdResult> {
+    return this.command(svmChListKey(botId, guildId, key, channelId), {
+      kind: 'setSvmChannelList',
+      botId,
+      guildId,
+      key,
+      channelId,
+      on
+    })
+  }
+  setSvmRole(botId: string, guildId: string, key: LinkSvmRole, value: string | null): Promise<CmdResult> {
+    return this.command(svmRoleKey(botId, guildId, key), { kind: 'setSvmRole', botId, guildId, key, value })
+  }
+  setSvmRoleList(botId: string, guildId: string, key: LinkSvmRoleList, roleId: string, on: boolean): Promise<CmdResult> {
+    return this.command(svmRoleListKey(botId, guildId, key, roleId), {
+      kind: 'setSvmRoleList',
+      botId,
+      guildId,
+      key,
+      roleId,
+      on
+    })
+  }
+  setSvmBadwords(botId: string, guildId: string, words: string[]): Promise<CmdResult> {
+    return this.command(svmBadwordsKey(botId, guildId), { kind: 'setSvmBadwords', botId, guildId, words })
+  }
+  setSvmText(botId: string, guildId: string, key: LinkSvmText, value: string): Promise<CmdResult> {
+    return this.command(svmTextKey(botId, guildId, key), { kind: 'setSvmText', botId, guildId, key, value })
   }
 
   private view(): LinkView {

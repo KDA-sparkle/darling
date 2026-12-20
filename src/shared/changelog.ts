@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.64.0',
+    date: '2026-12-20',
+    items: [
+      { kind: 'feat', fr: 'Mobile : la Gestion par serveur est maintenant complète depuis le téléphone. Sous « Salons, rôles & messages » de chaque serveur : choisir les salons de logs (sanctions, modération, messages, vocal, rôles, boost, anti-raid), le salon des suggestions, les salons d’arrivée/départ et le vocal « créer le mien » ; le rôle muet, les rôles modérateurs, protégés (no-derank) et pingés en raid ; les salons photo-only et exclus des logs ; la liste des mots interdits ; et les messages d’arrivée/départ. Les listes de salons et de rôles ne sont envoyées que pour le serveur ouvert, pour rester léger.', en: 'Mobile: per-server Management is now complete from the phone. Under each server’s "Channels, roles & messages": pick the log channels (sanctions, moderation, messages, voice, roles, boost, anti-raid), the suggestions channel, the welcome/goodbye channels and the join-to-create voice; the mute role, moderator / protected (no-derank) / raid-ping roles; picture-only and log-excluded channels; the bad-word list; and the welcome/goodbye messages. Channel and role lists are sent only for the open server, to stay light.' }
+    ]
+  },
+  {
     version: '1.63.0',
     date: '2026-12-20',
     items: [

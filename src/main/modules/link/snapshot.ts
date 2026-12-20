@@ -7,10 +7,10 @@
 // in index.ts, which has the vault and servermod to hand; this file stays
 // self-contained on the registry.
 
-import type { LinkFeature, LinkSbFeature, LinkSvmBot } from '@shared/link'
+import type { LinkFeature, LinkSbFeature, LinkSvmBot, LinkSvmDetail } from '@shared/link'
 import { botRegistry } from '../../bots/registry'
 import { registry as sbRegistry } from '../../selfbot/registry'
-import { servermodLink } from '../servermod'
+import { servermodLink, type ServermodLinkFields } from '../servermod'
 
 /** Map the Bot Hub feature registry onto the snapshot's feature list (no secrets). */
 export function buildFeatures(): LinkFeature[] {
@@ -86,3 +86,26 @@ export function setSvmMode(botId: string, guildId: string, value: string): boole
 export function setSvmPrefix(botId: string, guildId: string, value: string): boolean {
   return servermodLink.setPrefix(botId, guildId, value)
 }
+
+/** Fetch the full editable detail of one server (channel + role pick lists). */
+export function svmDetail(botId: string, guildId: string): Promise<LinkSvmDetail | null> {
+  return servermodLink.detail(botId, guildId)
+}
+
+/** Rebuild just the editable fields of one server from config (no network). */
+export function svmFields(botId: string, guildId: string): ServermodLinkFields | null {
+  return servermodLink.fields(botId, guildId)
+}
+
+export const setSvmChannel = (botId: string, guildId: string, key: string, value: string | null): boolean =>
+  servermodLink.setChannel(botId, guildId, key, value)
+export const setSvmChannelList = (botId: string, guildId: string, key: string, channelId: string, on: boolean): boolean =>
+  servermodLink.setChannelList(botId, guildId, key, channelId, on)
+export const setSvmRole = (botId: string, guildId: string, key: string, value: string | null): boolean =>
+  servermodLink.setRole(botId, guildId, key, value)
+export const setSvmRoleList = (botId: string, guildId: string, key: string, roleId: string, on: boolean): boolean =>
+  servermodLink.setRoleList(botId, guildId, key, roleId, on)
+export const setSvmBadwords = (botId: string, guildId: string, words: string[]): boolean =>
+  servermodLink.setBadwords(botId, guildId, words)
+export const setSvmText = (botId: string, guildId: string, key: string, value: string): boolean =>
+  servermodLink.setText(botId, guildId, key, value)
