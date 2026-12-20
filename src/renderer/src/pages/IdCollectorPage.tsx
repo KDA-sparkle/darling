@@ -30,6 +30,28 @@ const LINK_STYLE: Record<IdcState['link'], string> = {
   error: 'bg-rose-500/15 text-rose-300 ring-rose-400/25'
 }
 
+function OptToggle({
+  label,
+  hint,
+  on,
+  onChange
+}: {
+  label: string
+  hint?: string
+  on: boolean
+  onChange: (v: boolean) => void
+}): ReactNode {
+  return (
+    <div className="flex items-center justify-between gap-3 rounded-xl border border-white/5 bg-white/[0.02] px-4 py-3">
+      <div className="min-w-0">
+        <div className="text-[13px] font-medium text-ink">{label}</div>
+        {hint && <div className="text-[12px] text-muted">{hint}</div>}
+      </div>
+      <Toggle on={on} onChange={onChange} label={label} />
+    </div>
+  )
+}
+
 function Stat({ label, value }: { label: string; value: number }): ReactNode {
   return (
     <div className="rounded-xl border border-white/5 bg-white/[0.02] px-3.5 py-2.5">
@@ -118,13 +140,11 @@ export function IdCollectorPage(): ReactNode {
           <Toggle on={state.enabled} onChange={(v) => void window.idcollector.setEnabled(v).then(setState)} label={t('idc.master')} />
         </div>
         <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
-          <Toggle on={c.fromMessages} onChange={(v) => patch({ fromMessages: v })} label={t('idc.fromMessages')} />
-          <Toggle on={c.fromMentions} onChange={(v) => patch({ fromMentions: v })} label={t('idc.fromMentions')} />
-          <Toggle on={c.fromJoins} onChange={(v) => patch({ fromJoins: v })} label={t('idc.fromJoins')} />
+          <OptToggle label={t('idc.fromMessages')} hint={t('idc.fromMessagesHint')} on={c.fromMessages} onChange={(v) => patch({ fromMessages: v })} />
+          <OptToggle label={t('idc.fromMentions')} hint={t('idc.fromMentionsHint')} on={c.fromMentions} onChange={(v) => patch({ fromMentions: v })} />
+          <OptToggle label={t('idc.fromJoins')} hint={t('idc.fromJoinsHint')} on={c.fromJoins} onChange={(v) => patch({ fromJoins: v })} />
         </div>
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <Toggle on={c.skipBots} onChange={(v) => patch({ skipBots: v })} label={t('idc.skipBots')} />
-        </div>
+        <OptToggle label={t('idc.skipBots')} hint={t('idc.skipBotsHint')} on={c.skipBots} onChange={(v) => patch({ skipBots: v })} />
         <Field label={t('idc.guild')} hint={t('idc.guildHint')}>
           <input className="input" value={c.guildId} placeholder={t('idc.guildPh')} onChange={(e) => patch({ guildId: e.target.value.replace(/\D/g, '') })} />
         </Field>

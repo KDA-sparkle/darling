@@ -58,6 +58,14 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.62.0',
+    date: '2026-12-20',
+    items: [
+      { kind: 'fix', fr: 'Collecteur d’ID : les options (auteurs de messages, mentions, arrivées, ignorer les bots) étaient des interrupteurs sans texte à côté. Elles ont maintenant leur libellé et une courte explication.', en: 'ID collector: the options (message authors, mentions, joins, skip bots) were switches with no text beside them. They now have their label and a short explanation.' },
+      { kind: 'feat', fr: 'Journal des messages (serveurs) : nouvelle option « Ignorer les bots », activée par défaut. Les bots qui éditent ou suppriment leurs propres messages étaient la principale source de spam dans les logs.', en: 'Server message logger: new "Skip bots" option, on by default. Bots editing or deleting their own messages were the main source of log spam.' }
+    ]
+  },
+  {
     version: '1.61.0',
     date: '2026-12-20',
     items: [

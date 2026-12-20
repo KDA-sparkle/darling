@@ -16,7 +16,8 @@ const DEFAULT_CONFIG: MlConfig = {
   logDeleted: true,
   logEdited: true,
   logBulk: true,
-  includeDms: false
+  includeDms: false,
+  skipBots: true
 }
 
 // Per account, this module keeps both the MlConfig and its own watched-servers
@@ -50,7 +51,8 @@ function sanitize(s: Stored): Stored {
       logDeleted: c.logDeleted !== false,
       logEdited: c.logEdited !== false,
       logBulk: c.logBulk !== false,
-      includeDms: c.includeDms === true
+      includeDms: c.includeDms === true,
+      skipBots: c.skipBots !== false
     },
     servers: cleanServers(s.servers)
   }

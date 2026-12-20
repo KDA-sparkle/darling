@@ -33,6 +33,9 @@ export interface MlConfig {
   logEdited: boolean
   logBulk: boolean
   includeDms: boolean
+  /** Ignore messages authored by bots (on by default): bots editing/deleting
+   *  their own messages are the main source of log spam. */
+  skipBots: boolean
 }
 
 export interface MlState {

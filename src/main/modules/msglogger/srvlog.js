@@ -19,7 +19,7 @@ class MsgLoggerDriver extends EventEmitter {
   constructor() {
     super()
     this.client = null
-    this.config = { webhookUrl: '', logDeleted: true, logEdited: true, logBulk: true, includeDms: false }
+    this.config = { webhookUrl: '', logDeleted: true, logEdited: true, logBulk: true, includeDms: false, skipBots: true }
     this.serverIds = []
     this._onDelete = null
     this._onUpdate = null
@@ -52,6 +52,11 @@ class MsgLoggerDriver extends EventEmitter {
   watched(message) {
     if (!message.guild) return this.config.includeDms
     return this.serverIds.includes(String(message.guild.id))
+  }
+
+  /** Bot-authored messages are the main log-spam source; skip them when asked. */
+  isBot(message) {
+    return !!(this.config.skipBots && message && message.author && message.author.bot)
   }
 
   async postWebhook(payload) {
@@ -126,6 +131,7 @@ class MsgLoggerDriver extends EventEmitter {
       try {
         if (!this.config.logDeleted || !this.watched(message)) return
         if (message.author && message.author.id === me) return
+        if (this.isBot(message)) return
         await this.send('Message supprimé', 0xef4444, message, message.content || '')
       } catch {
         /* noop */
@@ -135,6 +141,7 @@ class MsgLoggerDriver extends EventEmitter {
       try {
         if (!after || !this.config.logEdited || !this.watched(after)) return
         if (after.author && after.author.id === me) return
+        if (this.isBot(after)) return
         if (before && before.content === after.content) return
         const txt = `**Avant** : ${(before && before.content) || '*vide*'}\n**Après** : ${after.content || '*vide*'}`
         await this.send('Message édité', 0xf59e0b, after, txt)
@@ -145,8 +152,10 @@ class MsgLoggerDriver extends EventEmitter {
     this._onBulk = async (messages) => {
       try {
         if (!this.config.logBulk) return
-        const list = [...messages.values()]
-        if (!list.length || !this.watched(list[0])) return
+        const all = [...messages.values()]
+        if (!all.length || !this.watched(all[0])) return
+        const list = all.filter((m) => !this.isBot(m))
+        if (!list.length) return
         const lines = list
           .slice(0, 30)
           .map((m) => `**${m.author ? m.author.tag || m.author.username : '?'}** : ${m.content || '*vide*'}`)
