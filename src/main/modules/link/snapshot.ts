@@ -7,9 +7,10 @@
 // in index.ts, which has the vault and servermod to hand; this file stays
 // self-contained on the registry.
 
-import type { LinkFeature, LinkSbFeature } from '@shared/link'
+import type { LinkFeature, LinkSbFeature, LinkSvmBot } from '@shared/link'
 import { botRegistry } from '../../bots/registry'
 import { registry as sbRegistry } from '../../selfbot/registry'
+import { servermodLink } from '../servermod'
 
 /** Map the Bot Hub feature registry onto the snapshot's feature list (no secrets). */
 export function buildFeatures(): LinkFeature[] {
@@ -59,4 +60,14 @@ export async function setSbFeature(id: string, accountId: string | null | undefi
 export function onSbFeatureChange(fn: () => void): () => void {
   sbRegistry.on('change', fn)
   return () => sbRegistry.off('change', fn)
+}
+
+/** Server Manager: the managed servers and their main switches, per bot (no secret). */
+export function buildSvm(): LinkSvmBot[] {
+  return servermodLink.list()
+}
+
+/** Flip one Server Manager switch for one managed server (the setSvmToggle command). */
+export function setSvmToggle(botId: string, guildId: string, key: string, on: boolean): boolean {
+  return servermodLink.setToggle(botId, guildId, key, on)
 }

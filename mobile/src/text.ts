@@ -48,6 +48,10 @@ const fr = {
   kindModule: 'Module',
   kindSelfbot: 'Selfbot',
   manageHint: 'Gère tes hubs et tes modules depuis les onglets en bas.',
+  gestion: 'Gestion',
+  manageServers: 'Serveurs gérés',
+  noServersOnline: 'Allume le bot pour voir et régler ses serveurs.',
+  noServers: 'Ce bot ne gère aucun serveur.',
   accountFallback: 'Compte',
   allAccounts: 'Tous les comptes',
   servers: '{n} serveur(s)',
@@ -117,6 +121,10 @@ const en: Record<Key, string> = {
   kindModule: 'Module',
   kindSelfbot: 'Selfbot',
   manageHint: 'Manage your hubs and modules from the tabs below.',
+  gestion: 'Management',
+  manageServers: 'Managed servers',
+  noServersOnline: 'Turn the bot on to see and tune its servers.',
+  noServers: 'This bot manages no server.',
   accountFallback: 'Account',
   allAccounts: 'All accounts',
   servers: '{n} server(s)',
@@ -150,6 +158,23 @@ export function t(key: Key, vars?: Record<string, string | number>): string {
 
 /** A module name as the desktop shows it. */
 export const moduleName = (nameKey: string): string => names[lang][nameKey] ?? names.fr[nameKey] ?? nameKey
+
+/** Labels for the Server Manager switches the phone can flip, per key. */
+const svmLabels: Record<string, { fr: string; en: string }> = {
+  enabled: { fr: 'Gestion active', en: 'Management on' },
+  antispam: { fr: 'Anti-spam', en: 'Anti-spam' },
+  antilink: { fr: 'Anti-lien', en: 'Anti-link' },
+  antimassmention: { fr: 'Anti-mentions de masse', en: 'Anti-mass-mention' },
+  antibadword: { fr: 'Mots interdits', en: 'Bad words' },
+  antitoken: { fr: 'Anti-raid', en: 'Anti-raid' },
+  antitokenLock: { fr: 'Verrouillage anti-raid', en: 'Anti-raid lock' },
+  autopublish: { fr: 'Publication auto', en: 'Auto-publish' },
+  publicCommands: { fr: 'Commandes publiques', en: 'Public commands' }
+}
+export const svmToggleLabel = (key: string): string => {
+  const e = svmLabels[key]
+  return e ? e[lang] : key
+}
 
 export function ago(at: number, now = Date.now()): string {
   const s = Math.max(0, (now - at) / 1000)

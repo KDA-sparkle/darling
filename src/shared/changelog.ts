@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.61.0',
+    date: '2026-12-20',
+    items: [
+      { kind: 'feat', fr: 'Mobile : régler la Gestion (Server Manager) par serveur depuis le téléphone. Dans l’onglet Bots, chaque bot ouvre la liste de ses serveurs, et pour chaque serveur tu actives/coupes les protections principales (Gestion active, anti-spam, anti-lien, anti-mentions, mots interdits, anti-raid et son verrouillage, publication auto, commandes publiques). Le PC applique tout de suite.', en: 'Mobile: tune the Server Manager per server from the phone. In the Bots tab, each bot opens the list of its servers, and for each server you turn the main protections on or off (management on, anti-spam, anti-link, anti-mass-mention, bad words, anti-raid and its lock, auto-publish, public commands). The PC applies it right away.' }
+    ]
+  },
+  {
     version: '1.60.0',
     date: '2026-12-20',
     items: [

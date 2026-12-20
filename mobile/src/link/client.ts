@@ -17,7 +17,8 @@ import {
   type LinkEnvelope,
   type LinkMessage,
   type LinkPairing,
-  type LinkSnapshot
+  type LinkSnapshot,
+  type LinkSvmToggle
 } from '@shared/link'
 import { importKey, open, seal } from './crypto'
 
@@ -103,6 +104,7 @@ export function splitPlain(s: string, maxBytes = PART_BYTES): string[] {
 /** Busy/override keys. Shared with the UI so its spinner matches a command in flight. */
 export const sbKey = (id: string, accountId: string | null): string => (accountId ? `sb:${id}:${accountId}` : `sb:${id}`)
 export const botKey = (botId: string): string => `bot:${botId}`
+export const svmKey = (botId: string, guildId: string, key: string): string => `svm:${botId}:${guildId}:${key}`
 
 export class LinkClient {
   private readonly topics: { toPhone: string; toHost: string }
@@ -184,6 +186,9 @@ export class LinkClient {
   }
   setBotEnabled(botId: string, on: boolean): Promise<CmdResult> {
     return this.command(botKey(botId), { kind: 'setBotEnabled', botId, on })
+  }
+  setSvmToggle(botId: string, guildId: string, key: LinkSvmToggle, on: boolean): Promise<CmdResult> {
+    return this.command(svmKey(botId, guildId, key), { kind: 'setSvmToggle', botId, guildId, key, on })
   }
 
   private view(): LinkView {

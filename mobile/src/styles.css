@@ -185,6 +185,32 @@ h1 { font-size: 20px; font-weight: 600; letter-spacing: -0.01em; margin: 0 0 8px
 .tab.active { color: rgb(var(--accent)); }
 .tab:active { background: rgb(var(--line) / 0.06); }
 
+/* Bot Hub: per-bot "Gestion" (Server Manager) expansion. */
+.chev {
+  display: inline-flex; align-items: center; gap: 2px; flex: none;
+  padding: 6px 8px; border: 1px solid rgb(var(--line) / 0.1); border-radius: 999px;
+  background: transparent; color: rgb(var(--muted)); font-size: 12px;
+}
+.chev.open { color: rgb(var(--accent)); border-color: rgb(var(--accent) / 0.4); }
+.chev svg:last-child { transition: transform 160ms; }
+.chev.open svg:last-child { transform: rotate(180deg); }
+
+.sub-block { padding: 4px 0 8px; background: rgb(var(--raised) / 0.3); }
+.sub-head {
+  font-size: 11px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase;
+  color: rgb(var(--faint)); padding: 8px 16px 4px;
+}
+.guild {
+  width: 100%; display: flex; align-items: center; gap: 10px; padding: 12px 16px;
+  border: 0; background: transparent; text-align: left;
+}
+.guild + .guild, .item + .guild, .guild + .item { border-top: 1px solid rgb(var(--line) / 0.06); }
+.guild-name { flex: 1; min-width: 0; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.guild-chev { color: rgb(var(--faint)); transition: transform 160ms; }
+.guild.open .guild-chev { transform: rotate(180deg); color: rgb(var(--accent)); }
+.dot.on { background: rgb(var(--ok)); }
+.dot.off { background: rgb(var(--faint)); }
+
 .spin { animation: spin 0.8s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 @keyframes pulse { 50% { opacity: 0.4; } }

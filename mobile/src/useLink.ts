@@ -1,5 +1,5 @@
 import { App as CapApp } from '@capacitor/app'
-import type { LinkPairing } from '@shared/link'
+import type { LinkPairing, LinkSvmToggle } from '@shared/link'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { LinkClient, type CmdResult, type Counters, type LinkView } from './link/client'
 import { makeTransport } from './link/relay'
@@ -14,6 +14,7 @@ export function useLink(): {
   setFeature: (id: string, on: boolean) => Promise<CmdResult>
   setSbFeature: (id: string, accountId: string | null, on: boolean) => Promise<CmdResult>
   setBotEnabled: (botId: string, on: boolean) => Promise<CmdResult>
+  setSvmToggle: (botId: string, guildId: string, key: LinkSvmToggle, on: boolean) => Promise<CmdResult>
   refresh: () => Promise<void>
 } {
   const [phase, setPhase] = useState<Phase>({ kind: 'loading' })
@@ -62,6 +63,8 @@ export function useLink(): {
       client.current?.setSbFeature(id, accountId, on) ?? Promise.resolve({ ok: false, error: 'network' }),
     setBotEnabled: (botId, on) =>
       client.current?.setBotEnabled(botId, on) ?? Promise.resolve({ ok: false, error: 'network' }),
+    setSvmToggle: (botId, guildId, key, on) =>
+      client.current?.setSvmToggle(botId, guildId, key, on) ?? Promise.resolve({ ok: false, error: 'network' }),
     refresh: () => client.current?.refresh() ?? Promise.resolve()
   }
 }

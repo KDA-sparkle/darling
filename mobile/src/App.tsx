@@ -3,11 +3,21 @@ import {
   CapacitorBarcodeScannerAndroidScanningLibrary,
   CapacitorBarcodeScannerTypeHint
 } from '@capacitor/barcode-scanner'
-import type { LinkBot, LinkFeature, LinkPairing, LinkSbAccount, LinkSbFeature } from '@shared/link'
+import {
+  LINK_SVM_TOGGLES,
+  type LinkBot,
+  type LinkFeature,
+  type LinkPairing,
+  type LinkSbAccount,
+  type LinkSbFeature,
+  type LinkSvmBot,
+  type LinkSvmToggle
+} from '@shared/link'
 import { App as CapApp } from '@capacitor/app'
 import {
   ArrowDownToLine,
   Bot,
+  ChevronDown,
   ClipboardPaste,
   Home,
   Lock,
@@ -15,13 +25,14 @@ import {
   QrCode,
   RefreshCw,
   Settings2,
+  SlidersHorizontal,
   Unplug,
   UserRound
 } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
-import { botKey, sbKey, type CmdResult, type LinkView } from './link/client'
+import { botKey, sbKey, svmKey, type CmdResult, type LinkView } from './link/client'
 import { parsePairing } from './link/pairing'
-import { ago, moduleName, t } from './text'
+import { ago, moduleName, svmToggleLabel, t } from './text'
 import { checkForUpdate, installUpdate, type UpdateInfo } from './update'
 import { useLink } from './useLink'
 
@@ -207,6 +218,8 @@ function Dashboard({ view, link }: { view: LinkView; link: ReturnType<typeof use
   const toggleSb = async (id: string, accountId: string | null, on: boolean): Promise<void> =>
     report(await link.setSbFeature(id, accountId, on))
   const toggleBot = async (b: LinkBot): Promise<void> => report(await link.setBotEnabled(b.id, !b.enabled))
+  const toggleSvm = async (botId: string, guildId: string, key: LinkSvmToggle, on: boolean): Promise<void> =>
+    report(await link.setSvmToggle(botId, guildId, key, on))
   const refresh = async (): Promise<void> => {
     setSpinning(true)
     await link.refresh()
@@ -274,7 +287,15 @@ function Dashboard({ view, link }: { view: LinkView; link: ReturnType<typeof use
         <Section title={t('bots')}>
           {snap && snap.bots.length === 0 && <p className="muted empty">{t('noBots')}</p>}
           {snap?.bots.map((b) => (
-            <BotRow key={b.id} b={b} busy={view.busy.includes(botKey(b.id))} disabled={!online} onToggle={() => void toggleBot(b)} />
+            <BotBlock
+              key={b.id}
+              b={b}
+              svm={snap.svm?.find((s) => s.botId === b.id)}
+              busy={view.busy}
+              disabled={!online}
+              onToggle={() => void toggleBot(b)}
+              onSvm={toggleSvm}
+            />
           ))}
         </Section>
       )}
@@ -419,28 +440,102 @@ function FeatureRow(props: { f: LinkFeature; busy: boolean; disabled: boolean; o
   )
 }
 
-function BotRow(props: { b: LinkBot; busy: boolean; disabled: boolean; onToggle: () => void }): ReactNode {
-  const { b, busy, disabled, onToggle } = props
+function SwitchBtn(props: { on: boolean; busy: boolean; disabled: boolean; label: string; onClick: () => void }): ReactNode {
+  const { on, busy, disabled, label, onClick } = props
   return (
-    <div className="item">
-      <div className="avatar">{b.label.slice(0, 1).toUpperCase()}</div>
-      <div className="item-main">
-        <div className="item-title">{b.label}</div>
-        <div className="muted small">
-          {t('servers', { n: b.guildCount })} · <span className={`pill ${b.link}`}>{linkLabel(b.link)}</span>
+    <button
+      role="switch"
+      aria-checked={on}
+      aria-label={label}
+      className={`switch${on ? ' on' : ''}${busy ? ' busy' : ''}`}
+      disabled={disabled || busy}
+      onClick={onClick}
+    >
+      <span />
+    </button>
+  )
+}
+
+function BotBlock(props: {
+  b: LinkBot
+  svm?: LinkSvmBot
+  busy: string[]
+  disabled: boolean
+  onToggle: () => void
+  onSvm: (botId: string, guildId: string, key: LinkSvmToggle, on: boolean) => void
+}): ReactNode {
+  const { b, svm, busy, disabled, onToggle, onSvm } = props
+  const [open, setOpen] = useState(false)
+  const guilds = svm?.guilds ?? []
+  return (
+    <>
+      <div className="item">
+        <div className="avatar">{b.label.slice(0, 1).toUpperCase()}</div>
+        <div className="item-main">
+          <div className="item-title">{b.label}</div>
+          <div className="muted small">
+            {t('servers', { n: b.guildCount })} · <span className={`pill ${b.link}`}>{linkLabel(b.link)}</span>
+          </div>
         </div>
+        <button
+          className={`chev${open ? ' open' : ''}`}
+          aria-label={t('gestion')}
+          aria-expanded={open}
+          onClick={() => setOpen((o) => !o)}
+        >
+          <SlidersHorizontal size={16} />
+          <ChevronDown size={15} />
+        </button>
+        <SwitchBtn on={b.enabled} busy={busy.includes(botKey(b.id))} disabled={disabled} label={b.label} onClick={onToggle} />
       </div>
-      <button
-        role="switch"
-        aria-checked={b.enabled}
-        aria-label={b.label}
-        className={`switch${b.enabled ? ' on' : ''}${busy ? ' busy' : ''}`}
-        disabled={disabled || busy}
-        onClick={onToggle}
-      >
-        <span />
+      {open && (
+        <div className="sub-block">
+          <div className="sub-head">{t('manageServers')}</div>
+          {guilds.length === 0 ? (
+            <p className="muted empty">{t(b.enabled ? 'noServers' : 'noServersOnline')}</p>
+          ) : (
+            guilds.map((g) => (
+              <GuildRow key={g.guildId} botId={b.id} g={g} busy={busy} disabled={disabled} onSvm={onSvm} />
+            ))
+          )}
+        </div>
+      )}
+    </>
+  )
+}
+
+function GuildRow(props: {
+  botId: string
+  g: LinkSvmBot['guilds'][number]
+  busy: string[]
+  disabled: boolean
+  onSvm: (botId: string, guildId: string, key: LinkSvmToggle, on: boolean) => void
+}): ReactNode {
+  const { botId, g, busy, disabled, onSvm } = props
+  const [open, setOpen] = useState(false)
+  return (
+    <>
+      <button className={`guild${open ? ' open' : ''}`} aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+        <span className={`dot ${g.enabled ? 'on' : 'off'}`} />
+        <span className="guild-name">{g.name}</span>
+        <ChevronDown size={16} className="guild-chev" />
       </button>
-    </div>
+      {open &&
+        LINK_SVM_TOGGLES.map((key) => (
+          <div className="item sub" key={key}>
+            <div className="item-main">
+              <div className="item-title small">{svmToggleLabel(key)}</div>
+            </div>
+            <SwitchBtn
+              on={g.toggles[key]}
+              busy={busy.includes(svmKey(botId, g.guildId, key))}
+              disabled={disabled}
+              label={svmToggleLabel(key)}
+              onClick={() => onSvm(botId, g.guildId, key, !g.toggles[key])}
+            />
+          </div>
+        ))}
+    </>
   )
 }
 

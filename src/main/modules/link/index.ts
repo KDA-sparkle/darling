@@ -25,7 +25,16 @@ import {
 import { botHub } from '../../bots/hub'
 import { listBots, revealBot } from '../../bots/vault'
 import { open, seal } from './crypto'
-import { buildFeatures, buildSbFeatures, onFeatureChange, onSbFeatureChange, setFeature, setSbFeature } from './snapshot'
+import {
+  buildFeatures,
+  buildSbFeatures,
+  buildSvm,
+  onFeatureChange,
+  onSbFeatureChange,
+  setFeature,
+  setSbFeature,
+  setSvmToggle
+} from './snapshot'
 import {
   acceptRemoteSeq,
   clearPairing,
@@ -111,7 +120,7 @@ function buildSnapshot(): LinkSnapshot {
     // `link` carries the live state (live / connecting / offline) separately.
     return { id: b.id, label: b.label, link: st.link, guildCount: botHub.guildCount(b.id), enabled: kept.has(b.id) }
   })
-  return { hostOnline: true, bots, features: buildFeatures(), sbFeatures: buildSbFeatures() }
+  return { hostOnline: true, bots, features: buildFeatures(), sbFeatures: buildSbFeatures(), svm: buildSvm() }
 }
 
 /** Split a string into parts of at most `maxBytes` UTF-8 bytes, never breaking a code point. */
@@ -190,6 +199,11 @@ async function applyCmd(cmd: LinkCommand): Promise<{ ok: boolean; error?: string
     if (cmd.kind === 'setSbFeature') {
       await setSbFeature(cmd.id, cmd.accountId ?? null, cmd.on)
       return { ok: true }
+    }
+    if (cmd.kind === 'setSvmToggle') {
+      return setSvmToggle(cmd.botId, cmd.guildId, cmd.key, cmd.on)
+        ? { ok: true }
+        : { ok: false, error: 'unknown server' }
     }
     if (cmd.kind === 'setBotEnabled') {
       if (!listBots().some((b) => b.id === cmd.botId)) return { ok: false, error: 'unknown bot' }

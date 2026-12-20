@@ -40,8 +40,23 @@ import {
 import { botRegistry } from '../../bots/registry'
 import { addBotValidated, listBots, revealBot, removeBot as vaultRemoveBot } from '../../bots/vault'
 import { moduleLog } from '../../logging'
+import { LINK_SVM_TOGGLES, type LinkSvmBot, type LinkSvmToggle } from '@shared/link'
 
 const DISCORD_API = 'https://discord.com/api/v10'
+
+// ---- Phone Link bridge -----------------------------------------------------
+// Lets the Phone Link host read the managed servers and flip the main per-server
+// switches, with no IPC round-trip. setupServerMod wires it; null until then.
+export interface ServermodLinkBridge {
+  list(): LinkSvmBot[]
+  setToggle(botId: string, guildId: string, key: string, on: boolean): boolean
+}
+let servermodBridge: ServermodLinkBridge | null = null
+export const servermodLink = {
+  list: (): LinkSvmBot[] => servermodBridge?.list() ?? [],
+  setToggle: (botId: string, guildId: string, key: string, on: boolean): boolean =>
+    servermodBridge?.setToggle(botId, guildId, key, on) ?? false
+}
 
 // GUILDS | GUILD_MEMBERS | GUILD_MODERATION | GUILD_VOICE_STATES | GUILD_MESSAGES
 // | MESSAGE_CONTENT. GUILD_MODERATION (1<<2) carries GUILD_AUDIT_LOG_ENTRY_CREATE
@@ -3836,11 +3851,34 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
     return state()
   })
 
+  // ---- Phone Link bridge: managed servers + main per-server switches --------
+  servermodBridge = {
+    list: (): LinkSvmBot[] =>
+      listBots().map((b) => ({
+        botId: b.id,
+        label: b.label,
+        guilds: (guildsByBot.get(b.id) ?? []).map((g) => {
+          const c = cfgOf(b.id, g.id)
+          const toggles = Object.fromEntries(
+            LINK_SVM_TOGGLES.map((k) => [k, !!(c as unknown as Record<string, unknown>)[k]])
+          ) as Record<LinkSvmToggle, boolean>
+          return { guildId: g.id, name: g.name, enabled: c.enabled, toggles }
+        })
+      })),
+    setToggle: (botId: string, guildId: string, key: string, on: boolean): boolean => {
+      if (!(LINK_SVM_TOGGLES as readonly string[]).includes(key)) return false
+      if (!(guildsByBot.get(botId) ?? []).some((g) => g.id === guildId)) return false
+      patchCfg(botId, guildId, { [key]: on } as Partial<SvmGuildConfig>)
+      return true
+    }
+  }
+
   // Resume if it was running last session.
   if (store.running) startAll()
 
   return () => {
     stopAll()
+    servermodBridge = null
     botRegistry.unregister('servermod')
     ipcMain.removeHandler(SVM.getState)
     ipcMain.removeHandler(SVM.setBot)

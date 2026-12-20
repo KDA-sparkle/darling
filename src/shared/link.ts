@@ -150,6 +150,42 @@ export interface LinkSnapshot {
    * Additive (v1.1): an older remote simply ignores it. No token or secret.
    */
   sbFeatures?: LinkSbFeature[]
+  /**
+   * Server Manager (Gestion): per bot, the servers it manages and the main
+   * on/off switches for each. Additive (v1.2): an older remote ignores it.
+   * Only booleans, no token/role/channel ids beyond the server id and name.
+   */
+  svm?: LinkSvmBot[]
+}
+
+/** The Server Manager switches a phone may flip per server (all plain booleans
+ *  on the per-guild config). `enabled` is the master gate for that server. */
+export const LINK_SVM_TOGGLES = [
+  'enabled',
+  'antispam',
+  'antilink',
+  'antimassmention',
+  'antibadword',
+  'antitoken',
+  'antitokenLock',
+  'autopublish',
+  'publicCommands'
+] as const
+export type LinkSvmToggle = (typeof LINK_SVM_TOGGLES)[number]
+
+/** One bot in the Server Manager, with the servers it currently manages. */
+export interface LinkSvmBot {
+  botId: string
+  label: string
+  guilds: LinkSvmGuild[]
+}
+/** One managed server and its main switches, as the phone sees it. */
+export interface LinkSvmGuild {
+  guildId: string
+  name: string
+  /** Convenience mirror of toggles.enabled (the server's master gate). */
+  enabled: boolean
+  toggles: Record<LinkSvmToggle, boolean>
 }
 /** A selfbot module as the remote sees it: on/off per account, live status, no secret. */
 export interface LinkSbFeature {
@@ -196,6 +232,8 @@ export type LinkCommand =
   // Additive (v1.1): toggle a selfbot module, optionally for one account.
   // Omit accountId (or null) to toggle the module as a whole.
   | { kind: 'setSbFeature'; id: string; accountId?: string | null; on: boolean }
+  // Additive (v1.2): flip one Server Manager switch for one managed server.
+  | { kind: 'setSvmToggle'; botId: string; guildId: string; key: LinkSvmToggle; on: boolean }
 
 // ---- pairing ---------------------------------------------------------------
 /** Default relay when the user does not bring their own (public ntfy instance). */
