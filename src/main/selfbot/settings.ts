@@ -52,14 +52,49 @@ class SbSettingsRegistry extends EventEmitter {
     }
   }
 
-  /** Set one field of one module for one account. Returns false on unknown id/key. */
+  /**
+   * Set one field of one module for one account. Returns false on an unknown
+   * id/key or a value that does not fit the field (wrong type, or a select
+   * value outside its options). The phone is authenticated, but a bad value
+   * must never reach a module's config or driver, so we validate and coerce
+   * here, in the one place every edit flows through: numbers are clamped to
+   * [min, max] and snapped to step, text is capped at max, toggles must be
+   * boolean, selects must name a declared option.
+   */
   async set(id: string, accountId: string, key: string, value: SbSettingValue): Promise<boolean> {
     const p = this.providers.get(id)
     if (!p || !accountId) return false
-    if (!p.fields().some((f) => f.key === key)) return false
-    await p.setValue(accountId, key, value)
+    const field = p.fields().find((f) => f.key === key)
+    if (!field) return false
+    const coerced = coerceValue(field, value)
+    if (coerced === undefined) return false
+    await p.setValue(accountId, key, coerced)
     this.emit('change')
     return true
+  }
+}
+
+/** Validate + coerce a raw value against its field. undefined = refuse. */
+function coerceValue(field: SbSettingField, value: SbSettingValue): SbSettingValue | undefined {
+  switch (field.kind) {
+    case 'toggle':
+      return typeof value === 'boolean' ? value : undefined
+    case 'number': {
+      const n = typeof value === 'number' ? value : Number(value)
+      if (!Number.isFinite(n)) return undefined
+      const step = field.step > 0 ? field.step : 1
+      const clamped = Math.min(field.max, Math.max(field.min, n))
+      const snapped = field.min + Math.round((clamped - field.min) / step) * step
+      return Math.min(field.max, Math.max(field.min, snapped))
+    }
+    case 'text': {
+      if (typeof value !== 'string') return undefined
+      return typeof field.max === 'number' ? value.slice(0, field.max) : value
+    }
+    case 'select':
+      return field.options.some((o) => o.value === value) ? value : undefined
+    default:
+      return undefined
   }
 }
 

@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.66.1',
+    date: '2026-12-21',
+    items: [
+      { kind: 'fix', fr: 'Mobile : les réglages envoyés depuis le téléphone sont désormais vérifiés et ajustés avant d’être appliqués (nombres gardés dans leurs bornes, textes tronqués à la bonne longueur, valeurs invalides refusées), pour ne jamais abîmer la configuration d’un module.', en: 'Mobile: settings sent from the phone are now validated and adjusted before being applied (numbers kept within bounds, texts capped, invalid values refused), so a module’s configuration can never be corrupted.' }
+    ]
+  },
+  {
     version: '1.66.0',
     date: '2026-12-20',
     items: [
