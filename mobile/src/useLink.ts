@@ -2,7 +2,7 @@ import { App as CapApp } from '@capacitor/app'
 import type { LinkPairing } from '@shared/link'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { LinkClient, type CmdResult, type Counters, type LinkView } from './link/client'
-import { http } from './link/http'
+import { makeTransport } from './link/relay'
 import { forgetPairing, loadPairing, saveCounters, savePairing } from './link/store'
 
 export type Phase = { kind: 'loading' } | { kind: 'unpaired' } | { kind: 'paired'; view: LinkView }
@@ -22,7 +22,7 @@ export function useLink(): {
   const start = useCallback((pairing: LinkPairing, counters: Counters) => {
     client.current?.pause()
     const c = new LinkClient(pairing, {
-      http,
+      transport: makeTransport(pairing),
       counters,
       saveCounters: (x) => saveCounters(pairing, x),
       onView: (view) => {

@@ -1,97 +1,97 @@
-// Discord-webhook transport for the PC <-> phone link.
+// ntfy pub/sub transport for the PC <-> phone link (HOST side).
 //
-// Uses ONLY the relay webhook id + token (never the bot token): the host writes
-// state by editing two fixed messages, and reads nothing here (the phone polls).
-// A LinkEnvelope travels inline in the message content when small, or as a
-// single attachment when it exceeds LINK_MAX_CT_CHARS (so host->phone is never
-// chunked, since the phone only reads the one fixed message id).
+// No Discord, no bot, no webhook: the host PUBLISHES to a topic with an HTTP
+// POST, and SUBSCRIBES to another topic with ONE long-lived streaming GET
+// (`/json`), reading newline-delimited JSON as messages arrive. An open
+// subscription is free on a public relay; only POSTs (publishes) are metered,
+// so the host publishes only on real events, never on a timer.
 //
-// Webhook CREATION and DELETION need the bot token and live in pairing.ts; this
-// file only needs the webhook credentials already in the LinkPairing.
+// Everything on the wire is an already-encrypted LinkEnvelope (JSON string); no
+// token or cleartext state ever reaches the relay.
 
-import { LINK_MAX_CT_CHARS, type LinkEnvelope, type LinkPairing } from '@shared/link'
-
-const API = 'https://discord.com/api/v10'
-
-/** fetch with a small, bounded 429 (rate-limit) retry. */
-async function req(url: string, init: RequestInit, tries = 3): Promise<Response> {
-  for (let i = 0; ; i++) {
-    const res = await fetch(url, init)
-    if (res.status !== 429 || i >= tries) return res
-    let waitMs = 1000
-    try {
-      const body = (await res.clone().json()) as { retry_after?: number }
-      if (typeof body.retry_after === 'number') waitMs = Math.ceil(body.retry_after * 1000)
-    } catch {
-      /* keep default */
-    }
-    await new Promise((r) => setTimeout(r, Math.min(waitMs, 5000)))
-  }
+/** One decoded ntfy stream record we care about. */
+interface NtfyRecord {
+  event?: string
+  message?: string
 }
 
-const base = (p: LinkPairing): string => `${API}/webhooks/${p.webhookId}/${p.webhookToken}`
-
-/** Serialize an envelope and decide inline content vs attachment by size. */
-function body(env: LinkEnvelope): { content: string } | { form: FormData } {
-  const json = JSON.stringify(env)
-  if (json.length <= LINK_MAX_CT_CHARS) return { content: json }
-  const form = new FormData()
-  form.append('payload_json', JSON.stringify({ content: '', attachments: [{ id: 0, filename: 'e.json' }] }))
-  form.append('files[0]', new Blob([json], { type: 'application/json' }), 'e.json')
-  return { form }
-}
-
-/** Edit one of the fixed messages (state or ack) in place with a new envelope. */
-export async function writeFixed(p: LinkPairing, messageId: string, env: LinkEnvelope): Promise<void> {
-  const b = body(env)
-  const url = `${base(p)}/messages/${messageId}`
-  const res =
-    'content' in b
-      ? await req(url, {
-          method: 'PATCH',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ content: b.content, attachments: [] })
-        })
-      : await req(url, { method: 'PATCH', body: b.form })
-  if (!res.ok) throw new Error(`link: writeFixed ${res.status}`)
-}
-
-/** Post a brand-new message through the webhook, returning its id (used once at pairing to mint the fixed messages). */
-export async function postMessage(p: LinkPairing, content: string): Promise<string> {
-  const res = await req(`${base(p)}?wait=true`, {
+/** Publish one envelope (a JSON string) to a relay topic. Throws on a non-2xx. */
+export async function publish(relay: string, topic: string, body: string): Promise<void> {
+  const res = await fetch(`${relay}/${topic}`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ content })
+    headers: { 'content-type': 'text/plain', 'x-cache': 'yes' },
+    body
   })
-  if (!res.ok) throw new Error(`link: postMessage ${res.status}`)
-  const msg = (await res.json()) as { id: string }
-  return msg.id
+  if (!res.ok) throw new Error(`link: publish ${res.status}`)
 }
 
-/** Delete the relay webhook (on unpair). Idempotent: a 404 is treated as success. */
-export async function deleteWebhook(p: LinkPairing): Promise<void> {
-  const res = await req(base(p), { method: 'DELETE' })
-  if (!res.ok && res.status !== 404) throw new Error(`link: deleteWebhook ${res.status}`)
+export interface Subscription {
+  /** Stop the stream for good (on unpair / module off). */
+  stop(): void
 }
 
 /**
- * Read one fixed message back by id (the same call the phone makes). Returns the
- * envelope from the attachment when present, else from the content. Exposed for
- * the host's own self-check right after pairing.
+ * Keep a streaming subscription to `topic` open, reconnecting with backoff until
+ * stopped. `onMessage` gets each ntfy message body (an envelope JSON string);
+ * `onStatus('live')` fires on connect, `onStatus('connecting')` while retrying.
  */
-export async function readFixed(p: LinkPairing, messageId: string): Promise<LinkEnvelope | null> {
-  const res = await req(`${base(p)}/messages/${messageId}`, { method: 'GET' })
-  if (!res.ok) return null
-  const msg = (await res.json()) as { content: string; attachments: { url: string }[] }
-  try {
-    if (msg.attachments && msg.attachments.length > 0) {
-      const a = await fetch(msg.attachments[0].url)
-      if (!a.ok) return null
-      return JSON.parse(await a.text()) as LinkEnvelope
+export function subscribe(
+  relay: string,
+  topic: string,
+  onMessage: (body: string) => void,
+  onStatus: (s: 'live' | 'connecting') => void
+): Subscription {
+  let stopped = false
+  let ctrl: AbortController | null = null
+  let backoff = 1000
+
+  const run = async (): Promise<void> => {
+    while (!stopped) {
+      ctrl = new AbortController()
+      onStatus('connecting')
+      try {
+        // `since=15s` bridges a brief reconnect gap; the replay guard dedups.
+        const res = await fetch(`${relay}/${topic}/json?since=15s`, {
+          headers: { accept: 'application/x-ndjson' },
+          signal: ctrl.signal
+        })
+        if (!res.ok || !res.body) throw new Error(`subscribe ${res.status}`)
+        onStatus('live')
+        backoff = 1000
+        const reader = res.body.getReader()
+        const dec = new TextDecoder()
+        let buf = ''
+        for (;;) {
+          const { value, done } = await reader.read()
+          if (done) break
+          buf += dec.decode(value, { stream: true })
+          let nl: number
+          while ((nl = buf.indexOf('\n')) >= 0) {
+            const line = buf.slice(0, nl).trim()
+            buf = buf.slice(nl + 1)
+            if (!line) continue
+            try {
+              const rec = JSON.parse(line) as NtfyRecord
+              if (rec.event === 'message' && typeof rec.message === 'string') onMessage(rec.message)
+            } catch {
+              /* a partial or non-JSON keepalive line: ignore */
+            }
+          }
+        }
+      } catch {
+        /* network drop, abort, or relay hiccup: fall through to backoff */
+      }
+      if (stopped) break
+      await new Promise((r) => setTimeout(r, backoff))
+      backoff = Math.min(backoff * 2, 30000)
     }
-    if (msg.content) return JSON.parse(msg.content) as LinkEnvelope
-  } catch {
-    return null
   }
-  return null
+  void run()
+
+  return {
+    stop(): void {
+      stopped = true
+      ctrl?.abort()
+    }
+  }
 }

@@ -1,20 +1,17 @@
 import type { ReactNode } from 'react'
 import { useEffect, useState } from 'react'
 import QRCode from 'qrcode'
-import { Smartphone, Power, Link2, Link2Off, Copy, Check } from 'lucide-react'
+import { Smartphone, Power, Link2, Link2Off, Copy, Check, SlidersHorizontal } from 'lucide-react'
 import { useApp } from '../lib/store'
 import { cx } from '../lib/format'
-import { Card, SectionTitle, Toggle, Field, Row, EmptyState } from '../components/ui'
+import { Card, SectionTitle, Toggle, Field, Row } from '../components/ui'
 import type { LinkUiState } from '@shared/link'
-import type { BhBotRef } from '@shared/bots'
 
 const EMPTY: LinkUiState = {
   enabled: false,
   paired: false,
   encryptionAvailable: true,
-  botId: null,
-  channelId: null,
-  botCount: 0,
+  relay: null,
   link: 'offline'
 }
 
@@ -28,9 +25,8 @@ const LINK_STYLE: Record<string, string> = {
 export function LinkPage(): ReactNode {
   const { t } = useApp()
   const [ui, setUi] = useState<LinkUiState>(EMPTY)
-  const [bots, setBots] = useState<BhBotRef[]>([])
-  const [botId, setBotId] = useState('')
-  const [channel, setChannel] = useState('')
+  const [relay, setRelay] = useState('')
+  const [advanced, setAdvanced] = useState(false)
   const [payload, setPayload] = useState<string | null>(null)
   const [qr, setQr] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -40,10 +36,6 @@ export function LinkPage(): ReactNode {
   useEffect(() => {
     void window.link.getState().then(setUi)
     return window.link.onEvent(setUi)
-  }, [])
-  useEffect(() => {
-    void window.bothub.getState().then((s) => setBots(s.bots))
-    return window.bothub.onEvent((s) => setBots(s.bots))
   }, [])
   // Render the pairing code as a QR the phone can scan: raw base64, no prefix,
   // error-correction level M (the phone strips whitespace before decoding).
@@ -68,15 +60,11 @@ export function LinkPage(): ReactNode {
   const toggle = (on: boolean): void => void window.link.setEnabled(on).then(setUi)
 
   const pair = async (): Promise<void> => {
-    if (!botId || !channel.trim()) {
-      setMsg(t('link.needBotChannel'))
-      return
-    }
     setBusy(true)
     setMsg(null)
     setPayload(null)
     try {
-      const r = await window.link.beginPair(botId, channel.trim())
+      const r = await window.link.beginPair(relay.trim() || undefined)
       setPayload(r.payload)
     } catch (e) {
       setMsg(e instanceof Error ? e.message : t('link.pairFail'))
@@ -130,9 +118,10 @@ export function LinkPage(): ReactNode {
 
       <Card>
         <SectionTitle title={t('link.pairTitle')} hint={t('link.pairHint')} />
+
         {ui.paired ? (
           <div className="space-y-4">
-            <Row label={t('link.paired')} hint={ui.channelId ? `#${ui.channelId}` : undefined}>
+            <Row label={t('link.paired')} hint={ui.relay ?? undefined}>
               <button type="button" className="btn btn-quiet" onClick={unpair}>
                 <Link2Off className="size-4" />
                 {t('link.unpair')}
@@ -140,28 +129,25 @@ export function LinkPage(): ReactNode {
             </Row>
             <p className="text-[11.5px] text-faint">{t('link.repairHint')}</p>
           </div>
-        ) : null}
-
-        {!ui.paired && bots.length === 0 && <EmptyState icon={<Smartphone className="size-6" />} text={t('link.noBots')} />}
-
-        {!ui.paired && bots.length > 0 && (
+        ) : (
           <div className="space-y-4">
-            <Field label={t('link.bot')} hint={t('link.botHint')}>
-              <select className="input" value={botId} onChange={(e) => setBotId(e.target.value)}>
-                <option value="">{t('link.pickBot')}</option>
-                {bots.map((b) => (
-                  <option key={b.id} value={b.id}>
-                    {b.label}
-                  </option>
-                ))}
-              </select>
-            </Field>
-            <Field label={t('link.channel')} hint={t('link.channelHint')}>
-              <input className="input" value={channel} onChange={(e) => setChannel(e.target.value)} placeholder="123456789012345678" />
-            </Field>
+            <p className="text-[12.5px] text-muted">{t('link.pairBody')}</p>
+            <button
+              type="button"
+              className="inline-flex items-center gap-1.5 text-[12px] text-faint hover:text-muted"
+              onClick={() => setAdvanced((a) => !a)}
+            >
+              <SlidersHorizontal className="size-3.5" />
+              {t('link.advanced')}
+            </button>
+            {advanced && (
+              <Field label={t('link.relay')} hint={t('link.relayHint')}>
+                <input className="input" value={relay} onChange={(e) => setRelay(e.target.value)} placeholder="https://ntfy.sh" />
+              </Field>
+            )}
             <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void pair()}>
               <Link2 className="size-4" />
-              {busy ? t('link.pairing') : t('link.pair')}
+              {busy ? t('link.pairing') : t('link.generate')}
             </button>
           </div>
         )}

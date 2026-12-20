@@ -1,19 +1,20 @@
 // Runtime + IPC for the PC <-> phone link (the HOST side).
 //
-// When the module is on and a pairing exists, it listens on the relay channel
-// through the chosen bot (the phone POSTs commands via the webhook, the bot sees
-// them over the gateway), applies each command to the existing toggles, writes
-// an ack, and keeps editing the fixed state message (with a heartbeat) so the
-// phone always has fresh state. The bot token is read only to listen; it never
-// leaves the PC and is never put on the wire.
+// When the module is on and a pairing exists, it holds ONE streaming
+// subscription to the relay for commands from the phone, applies each to the
+// existing toggles, publishes an ack, and publishes a fresh state whenever the
+// state changes or the phone pings. No bot and no token are involved in the
+// transport: it is a bot-free pub/sub relay, end-to-end encrypted.
 
+import { randomUUID } from 'node:crypto'
 import { BrowserWindow, ipcMain } from 'electron'
 import {
   LINK,
   LINK_ACK_KEEP,
+  LINK_PART_BYTES,
   LINK_PROTOCOL_VERSION,
-  LINK_STATE_HEARTBEAT_MS,
   LINK_STATE_MIN_EDIT_MS,
+  linkTopics,
   type LinkAck,
   type LinkCommand,
   type LinkEnvelope,
@@ -29,22 +30,19 @@ import {
   acceptRemoteSeq,
   clearPairing,
   encryptionAvailable,
-  getBotId,
   getEnabled,
   getKeptBots,
   getPairing,
   isPaired,
   nextOutSeq,
-  setBotId,
   setBotKept,
   setEnabled as storeSetEnabled
 } from './store'
 import { beginPair, unpair } from './pairing'
-import { writeFixed } from './transport'
+import { publish, subscribe, type Subscription } from './transport'
 
-// GUILDS | GUILD_MESSAGES | MESSAGE_CONTENT (the last is privileged; needed to read command content).
+// GUILDS | GUILD_MESSAGES | MESSAGE_CONTENT: intents for a bot kept online by the phone (setBotEnabled), not for the transport.
 const INTENTS = (1 << 0) | (1 << 9) | (1 << 15)
-const CONSUMER = 'link'
 /**
  * A separate hub hold, one the remote controls per bot (setBotEnabled). It is
  * independent of the relay listener: a bot the phone turned on stays online
@@ -54,7 +52,8 @@ const CONSUMER = 'link'
 const KEEP = 'link-keep'
 
 let running = false
-let heartbeat: ReturnType<typeof setInterval> | null = null
+let sub: Subscription | null = null
+let transportStatus: 'offline' | 'connecting' | 'live' = 'offline'
 let editThrottle: ReturnType<typeof setTimeout> | null = null
 let lastEditAt = 0
 let pendingState = false
@@ -72,16 +71,13 @@ function sweepChunks(now: number): void {
 }
 
 function uiState(): LinkUiState {
-  const botId = getBotId()
   const p = getPairing()
   return {
     enabled: getEnabled(),
     paired: isPaired(),
     encryptionAvailable: encryptionAvailable(),
-    botId,
-    channelId: p?.channelId ?? null,
-    botCount: listBots().length,
-    link: botId ? botHub.statusOf(botId).link : 'offline'
+    relay: p?.relay ?? null,
+    link: running ? transportStatus : 'offline'
   }
 }
 
@@ -118,12 +114,45 @@ function buildSnapshot(): LinkSnapshot {
   return { hostOnline: true, bots, features: buildFeatures(), sbFeatures: buildSbFeatures() }
 }
 
-async function writeState(): Promise<void> {
+/** Split a string into parts of at most `maxBytes` UTF-8 bytes, never breaking a code point. */
+function splitPlain(s: string, maxBytes: number): string[] {
+  const enc = new TextEncoder()
+  const out: string[] = []
+  let cur = ''
+  let bytes = 0
+  for (const ch of s) {
+    const n = enc.encode(ch).length
+    if (bytes + n > maxBytes && cur) {
+      out.push(cur)
+      cur = ''
+      bytes = 0
+    }
+    cur += ch
+    bytes += n
+  }
+  out.push(cur)
+  return out
+}
+
+/** Encrypt a LinkMessage and PUBLISH it to the phone, chunking when it is too large for one relay message. */
+async function publishToPhone(msg: LinkMessage): Promise<void> {
   const p = getPairing()
   if (!p) return
-  const msg: LinkMessage = { t: 'state', snapshot: buildSnapshot(), at: Date.now() }
-  const env = seal(p.key, JSON.stringify(msg), { v: LINK_PROTOCOL_VERSION, from: 'host', seq: nextOutSeq() })
-  await writeFixed(p, p.stateMessageId, env).catch(() => {})
+  const topic = linkTopics(p).toPhone
+  const parts = splitPlain(JSON.stringify(msg), LINK_PART_BYTES)
+  const mid = parts.length > 1 ? randomUUID() : undefined
+  for (let i = 0; i < parts.length; i++) {
+    const head = mid
+      ? { v: LINK_PROTOCOL_VERSION, from: 'host' as const, seq: nextOutSeq(), mid, part: i, parts: parts.length }
+      : { v: LINK_PROTOCOL_VERSION, from: 'host' as const, seq: nextOutSeq() }
+    const env = seal(p.key, parts[i], head)
+    await publish(p.relay, topic, JSON.stringify(env)).catch(() => {})
+  }
+}
+
+async function writeState(): Promise<void> {
+  if (!getPairing()) return
+  await publishToPhone({ t: 'state', snapshot: buildSnapshot(), at: Date.now() })
   lastEditAt = Date.now()
 }
 
@@ -148,11 +177,8 @@ function publishState(): void {
 }
 
 async function writeAcks(): Promise<void> {
-  const p = getPairing()
-  if (!p) return
-  const msg: LinkMessage = { t: 'acks', items: acks.slice(-LINK_ACK_KEEP), at: Date.now() }
-  const env = seal(p.key, JSON.stringify(msg), { v: LINK_PROTOCOL_VERSION, from: 'host', seq: nextOutSeq() })
-  await writeFixed(p, p.ackMessageId, env).catch(() => {})
+  if (!getPairing()) return
+  await publishToPhone({ t: 'acks', items: acks.slice(-LINK_ACK_KEEP), at: Date.now() })
 }
 
 async function applyCmd(cmd: LinkCommand): Promise<{ ok: boolean; error?: string }> {
@@ -244,32 +270,32 @@ function onRelayContent(content: string): void {
 function startRuntime(): void {
   if (running) return
   if (!getEnabled() || !isPaired()) return
-  const botId = getBotId()
   const p = getPairing()
-  if (!botId || !p) return
-  const token = revealBot(botId)
-  if (!token) return
+  if (!p) return
   running = true
-  botHub.acquire(botId, CONSUMER, token, INTENTS, {
-    onMessage: (msg) => {
-      if (msg.channelId === p.channelId) onRelayContent(msg.content)
-    },
-    onStatus: () => emit()
-  })
+  transportStatus = 'connecting'
+  sub = subscribe(
+    p.relay,
+    linkTopics(p).toHost,
+    (body) => onRelayContent(body),
+    (s) => {
+      transportStatus = s
+      emit()
+    }
+  )
   unsubFeatures = onFeatureChange(() => publishState())
   unsubSbFeatures = onSbFeatureChange(() => publishState())
-  heartbeat = setInterval(() => void writeState(), LINK_STATE_HEARTBEAT_MS)
+  // Publish current state once so a phone that is already open gets it promptly.
   void writeState()
 }
 
 function stopRuntime(): void {
   if (!running) return
   running = false
-  const botId = getBotId()
-  if (botId) botHub.release(botId, CONSUMER)
-  if (heartbeat) {
-    clearInterval(heartbeat)
-    heartbeat = null
+  transportStatus = 'offline'
+  if (sub) {
+    sub.stop()
+    sub = null
   }
   if (editThrottle) {
     clearTimeout(editThrottle)
@@ -309,23 +335,21 @@ export function setupLink(getWindow: () => BrowserWindow | null): () => void {
     return uiState()
   })
 
-  ipcMain.handle(LINK.beginPair, async (_e, botId: string, channelId: string) => {
-    const res = await beginPair(String(botId), String(channelId))
-    setBotId(String(botId))
-    // a new pairing: restart the listener if the module is on
+  ipcMain.handle(LINK.beginPair, async (_e, relay?: string) => {
+    const res = await beginPair(typeof relay === 'string' ? relay : undefined)
+    // a new pairing: restart the subscription if the module is on
     stopRuntime()
     if (getEnabled()) startRuntime()
     emitImpl()
     return { payload: res.payload }
   })
 
-  ipcMain.handle(LINK.confirmPair, () => uiState()) // no handshake step in the webhook model
+  ipcMain.handle(LINK.confirmPair, () => uiState()) // no handshake step in this model
 
   ipcMain.handle(LINK.unpair, async () => {
     stopRuntime()
     await unpair().catch(() => {})
     clearPairing()
-    setBotId(null)
     emitImpl()
     return uiState()
   })

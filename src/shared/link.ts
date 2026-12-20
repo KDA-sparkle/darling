@@ -1,53 +1,47 @@
-// Contract for the PC <-> phone link (Stage 0 spec, FROZEN v1).
+// Contract for the PC <-> phone link (v2: bot-free relay).
 //
 // The desktop app is the HOST: it runs the bots and owns the tokens, which NEVER
 // travel over this link. The phone is a REMOTE: a dashboard + control surface.
 //
-// Transport = a private Discord channel (the "relay") reached through a WEBHOOK,
-// so there is no server to rent and the host's real bot token stays on the PC.
-// The host creates the webhook in the relay channel; the phone only ever holds
-// that webhook's id + token (a low-value secret, scoped to this one channel,
-// deleted on unpair). Everything carried is end to end encrypted with the
-// pairing key, so the relay only ever holds ciphertext.
+// Transport = a public pub/sub relay (ntfy by default), reached over plain HTTP.
+// NO Discord bot, NO webhook, NO account: pairing mints a random high-entropy
+// TOPIC plus a 256-bit key, and that is the whole secret. Two derived topics
+// carry the two directions (topic+'h' = host->phone, topic+'r' = phone->host).
+// Everything is end to end encrypted with the pairing key, so the relay only
+// ever holds ciphertext; the topic name is the only thing guarding who can see
+// the (encrypted) traffic, so it must be unguessable. The relay URL is part of
+// the pairing, so a user can point both sides at their own self-hosted relay.
 //
-// Message flow (polling, not real time):
-//   host -> phone : the host posts ONE state message THROUGH THE WEBHOOK, then
-//                   edits it in place; the phone re-reads it by id via
-//                   GET /webhooks/{id}/{token}/messages/{stateMessageId}.
-//                   (A webhook can read back only its own messages, by id.)
-//                   Because the phone reads only that ONE fixed id, host->phone
-//                   is NEVER chunked: a state envelope that exceeds
-//                   LINK_MAX_CT_CHARS is carried as a single ATTACHMENT on that
-//                   message instead of in its content. The GET returns a fresh
-//                   signed attachment URL each time, which the phone fetches.
-//                   The ack message works the same way.
-//   phone -> host : the phone POSTs a command through the webhook; the host's
-//                   bot receives it over the gateway (needs MESSAGE_CONTENT).
-//                   Each POST is a NEW message the bot sees, so phone->host MAY
-//                   chunk a large payload across posts (mid/part/parts).
-//   acks          : the host writes them into the edited state message, or into
-//                   a second fixed ackMessageId; the phone cannot discover new
-//                   messages, so nothing relies on listing the channel.
+// Message flow (each side holds ONE long-lived streaming subscription; delivery
+// is push, so there is NO polling and NO blind heartbeat — a public relay caps
+// how many messages you may PUBLISH per day, but an open subscription is free):
+//   host -> phone : the host PUBLISHES a state message to topic+'h' whenever the
+//                   state actually changes (debounced), and once in reply to a
+//                   phone 'ping'. The phone receives it on its open stream.
+//   phone -> host : the phone PUBLISHES a command to topic+'r'; the host receives
+//                   it on its open stream and PUBLISHES an ack (to topic+'h').
+//   liveness      : on-demand, not timed. The phone sends a 'ping' when it opens
+//                   or on pull-to-refresh; a fresh state back within
+//                   LINK_STALE_AFTER_MS means the PC is up, otherwise offline.
 //
-// Nothing imports this yet: it is the shared vocabulary the desktop `link`
-// module and the mobile app will both build against.
+// Either direction MAY chunk a payload larger than one relay message
+// (mid/part/parts); the receiver reassembles by `mid`.
 
-export const LINK_PROTOCOL_VERSION = 1
+export const LINK_PROTOCOL_VERSION = 2
 
 export type LinkRole = 'host' | 'remote'
 
-/** Keep state edits above this interval, and group patches, to respect Discord rate limits. */
-export const LINK_STATE_MIN_EDIT_MS = 2000
-/** Max ciphertext chars in a message's content before it must move to an attachment (host->phone) or be chunked (phone->host). */
-export const LINK_MAX_CT_CHARS = 1800
+/** Debounce window: group a burst of state changes into one publish (NOT a heartbeat). */
+export const LINK_STATE_MIN_EDIT_MS = 800
 /**
- * The host re-edits the state message at least this often even with no change,
- * and BUMPS `seq` each time, so the phone can detect a dead host WITHOUT
- * comparing clocks (it measures time since the last new seq it received).
+ * Max bytes of a single relay message (the whole envelope JSON). ntfy.sh caps a
+ * message at 4096 bytes; stay well under it, chunking larger payloads.
  */
-export const LINK_STATE_HEARTBEAT_MS = 15000
-/** The phone treats the host as OFFLINE after this long with no new seq (not an absolute-clock comparison on `at`). */
-export const LINK_STALE_AFTER_MS = 45000
+export const LINK_MSG_MAX_BYTES = 3600
+/** Plaintext bytes per chunk before encryption, sized so one chunk's envelope stays under LINK_MSG_MAX_BYTES. */
+export const LINK_PART_BYTES = 2200
+/** The phone treats the host as OFFLINE after this long with no new state since its last ping. */
+export const LINK_STALE_AFTER_MS = 15000
 // NOTE: replay defense is `seq` ONLY (strictly-increasing, persisted both
 // sides). `at` is advisory for display; never reject a command on `at` alone,
 // because the two devices' clocks may differ.
@@ -59,7 +53,7 @@ export const LINK_ACK_KEEP = 16
 // JSON string) into N parts BEFORE encryption; EACH part is then encrypted
 // SEPARATELY with its OWN fresh iv into its own envelope (same mid, part 0..N-1,
 // parts=N). The receiver decrypts each envelope, then concatenates the
-// plaintext parts in `part` order to rebuild the JSON. Only phone->host chunks.
+// plaintext parts in `part` order to rebuild the JSON. Either direction chunks.
 //
 // The AES-GCM additional authenticated data (AAD) is the UTF-8 bytes of exactly:
 //     `${v}|${from}|${seq}|${mid ?? ''}|${part ?? ''}|${parts ?? ''}`
@@ -89,7 +83,7 @@ export interface LinkEnvelope {
   ct: string
   /** monotonic per sender; authenticated as AAD, persisted both sides */
   seq: number
-  // ---- chunking, for payloads over the Discord 2000-char limit ----
+  // ---- chunking, for payloads over one relay message (LINK_MSG_MAX_BYTES) ----
   /** id tying the chunks of one LinkMessage together (omitted when single) */
   mid?: string
   /** 0-based chunk index */
@@ -204,44 +198,45 @@ export type LinkCommand =
   | { kind: 'setSbFeature'; id: string; accountId?: string | null; on: boolean }
 
 // ---- pairing ---------------------------------------------------------------
+/** Default relay when the user does not bring their own (public ntfy instance). */
+export const LINK_DEFAULT_RELAY = 'https://ntfy.sh'
+/** Topic charset the relay accepts, and the length of the random root we mint (base64url of 32 bytes). */
+export const LINK_TOPIC_RE = /^[A-Za-z0-9_-]{16,48}$/
+
 /**
- * What the QR carries. The host creates the relay webhook and the two fixed
- * messages, then encodes this object. The typed fallback is NOT a short code:
- * it is base64(JSON(LinkPairing)) copied and pasted whole, because a short code
- * cannot carry the 256-bit key without becoming guessable offline from the
- * relay. A pairing payload is single use and short lived on the host side.
+ * What the QR carries. The host mints a random topic + key and encodes this
+ * object. The typed fallback is NOT a short code: it is base64(JSON(LinkPairing))
+ * copied and pasted whole, because a short code cannot carry the 256-bit key
+ * without becoming guessable offline. No bot, no webhook, no account: the topic
+ * IS the address and the key is the only thing that decrypts the traffic.
  */
 export interface LinkPairing {
   v: number
-  /** relay channel id (host-owned) */
-  channelId: string
-  /** relay webhook id */
-  webhookId: string
-  /** relay webhook token: a secret, scoped to this one channel, DELETED on unpair */
-  webhookToken: string
-  /** message the host posts + edits (via the webhook) to publish state */
-  stateMessageId: string
-  /** message the host writes command acks into */
-  ackMessageId: string
+  /** relay base URL, no trailing slash, e.g. https://ntfy.sh */
+  relay: string
+  /** random topic root; host->phone uses `${topic}h`, phone->host uses `${topic}r` */
+  topic: string
   /** base64 256-bit AES-GCM key (end to end) */
   key: string
 }
+
+/** The two per-direction topics derived from the pairing root. */
+export const linkTopics = (p: Pick<LinkPairing, 'topic'>): { toPhone: string; toHost: string } => ({
+  toPhone: `${p.topic}h`,
+  toHost: `${p.topic}r`
+})
 
 /** What the desktop renderer shows for the link module (no secrets). */
 export interface LinkUiState {
   /** the module's own on/off */
   enabled: boolean
-  /** a pairing exists (webhook + key stored) */
+  /** a pairing exists (topic + key stored) */
   paired: boolean
   /** safeStorage usable (else pairing is refused) */
   encryptionAvailable: boolean
-  /** vault bot used as the relay listener */
-  botId: string | null
-  /** relay channel id */
-  channelId: string | null
-  /** number of bots the host would publish */
-  botCount: number
-  /** live listener status for the relay bot: 'offline' | 'connecting' | 'live' | 'error' */
+  /** relay base URL in use (not a secret) */
+  relay: string | null
+  /** live transport status: 'offline' | 'connecting' | 'live' | 'error' */
   link: string
 }
 
@@ -259,8 +254,8 @@ export const LINK = {
 export interface LinkApi {
   getState(): Promise<LinkUiState>
   setEnabled(on: boolean): Promise<LinkUiState>
-  /** Mint a pairing for the chosen bot + relay channel; returns the base64 payload for the QR / pasted code. */
-  beginPair(botId: string, channelId: string): Promise<{ payload: string }>
+  /** Mint a fresh pairing (optionally on a custom relay URL); returns the base64 payload for the QR / pasted code. */
+  beginPair(relay?: string): Promise<{ payload: string }>
   unpair(): Promise<LinkUiState>
   onEvent(cb: (s: LinkUiState) => void): () => void
 }

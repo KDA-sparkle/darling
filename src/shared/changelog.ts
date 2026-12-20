@@ -58,6 +58,14 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.58.0',
+    date: '2026-12-20',
+    items: [
+      { kind: 'feat', fr: 'Liaison téléphone sans bot : fini le bot et le salon relais à choisir. Tu génères un code, tu le scannes sur le téléphone, c’est lié. Le PC et le téléphone passent par un petit relais public chiffré de bout en bout (il ne voit que du charabia), ça marche de n’importe où, et tu peux mettre ton propre serveur relais dans les réglages avancés.', en: 'Bot-free phone link: no more picking a bot and a relay channel. Generate a code, scan it on the phone, and it is linked. The PC and phone go through a small end-to-end-encrypted public relay (it only ever sees ciphertext), it works from anywhere, and you can point at your own relay server in the advanced settings.' },
+      { kind: 'fix', fr: 'Après cette mise à jour, il faut ré-appairer une fois le téléphone (l’ancien lien et le nouveau ne sont pas compatibles).', en: 'After this update, pair the phone once more (the old link and the new one are not compatible).' }
+    ]
+  },
+  {
     version: '1.57.0',
     date: '2026-12-20',
     items: [

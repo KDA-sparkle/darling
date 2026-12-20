@@ -1,39 +1,17 @@
-// Pairing for the PC <-> phone link.
+// Pairing for the PC <-> phone link (v2: bot-free).
 //
-// This is the ONLY place that touches the bot token: it reveals it from the
-// vault just long enough to create the relay webhook, then never uses it again
-// (all later traffic goes through the webhook credentials). The token is NOT
-// put in the pairing payload and never leaves the PC.
+// No Discord token, no webhook, no account: pairing just mints a random topic
+// root and a 256-bit key. Both are the whole secret. The bot token is never
+// touched here and never leaves the PC.
 //
 // A pairing payload is base64(JSON(LinkPairing)): the QR encodes it, and the
 // typed fallback is that same string pasted whole (a short code cannot carry
 // the 256-bit key without becoming guessable offline).
 
-import { LINK_PROTOCOL_VERSION, type LinkPairing } from '@shared/link'
-import { revealBot } from '../../bots/vault'
+import { randomBytes } from 'node:crypto'
+import { LINK_DEFAULT_RELAY, LINK_PROTOCOL_VERSION, type LinkPairing } from '@shared/link'
 import { newKey } from './crypto'
-import { postMessage, deleteWebhook } from './transport'
-import { getPairing, setPairing, setBotId, clearPairing } from './store'
-
-const API = 'https://discord.com/api/v10'
-
-interface CreatedWebhook {
-  id: string
-  token: string
-}
-
-/** Create the relay webhook in a channel using the bot token (bot needs Manage Webhooks there). */
-async function createWebhook(botToken: string, channelId: string): Promise<CreatedWebhook> {
-  const res = await fetch(`${API}/channels/${channelId}/webhooks`, {
-    method: 'POST',
-    headers: { authorization: `Bot ${botToken}`, 'content-type': 'application/json' },
-    body: JSON.stringify({ name: 'Darling Link' })
-  })
-  if (!res.ok) throw new Error(`link: createWebhook ${res.status}`)
-  const w = (await res.json()) as { id: string; token?: string }
-  if (!w.token) throw new Error('link: webhook returned no token')
-  return { id: w.id, token: w.token }
-}
+import { getPairing, setPairing, clearPairing } from './store'
 
 export interface PairResult {
   /** base64(JSON(LinkPairing)) for the QR and the pasted fallback */
@@ -41,42 +19,36 @@ export interface PairResult {
   pairing: LinkPairing
 }
 
-/**
- * Create a fresh pairing: mint the relay webhook + its two fixed messages, make
- * the key, persist it (encrypted), and return the payload to show as a QR.
- * `channelId` is a private relay channel the chosen bot can post webhooks in.
- */
-export async function beginPair(botId: string, channelId: string): Promise<PairResult> {
-  const token = revealBot(botId)
-  if (!token) throw new Error('link: unknown bot or vault locked')
-
-  const hook = await createWebhook(token, channelId)
-  const partial: LinkPairing = {
-    v: LINK_PROTOCOL_VERSION,
-    channelId,
-    webhookId: hook.id,
-    webhookToken: hook.token,
-    stateMessageId: '',
-    ackMessageId: '',
-    key: newKey()
-  }
-  // Mint the two fixed messages the host will edit from now on.
-  partial.stateMessageId = await postMessage(partial, '{}')
-  partial.ackMessageId = await postMessage(partial, '{}')
-
-  if (!setPairing(partial)) {
-    // encryption unavailable: roll back the webhook we just made
-    await deleteWebhook(partial).catch(() => {})
-    throw new Error('link: secure storage unavailable, cannot pair')
-  }
-  setBotId(botId)
-  return { payload: Buffer.from(JSON.stringify(partial), 'utf8').toString('base64'), pairing: partial }
+/** base64url of 32 random bytes: 43 chars, within the relay's topic charset. */
+function mintTopic(): string {
+  return randomBytes(32).toString('base64url')
 }
 
-/** Drop the pairing and delete the relay webhook so the phone loses all access. */
+/** Normalize a user-supplied relay URL, or fall back to the default. */
+function normalizeRelay(relay?: string): string {
+  const r = (relay ?? '').trim().replace(/\/+$/, '')
+  if (!r) return LINK_DEFAULT_RELAY
+  if (!/^https?:\/\/[^\s/]+/i.test(r)) throw new Error('link: invalid relay URL')
+  return r
+}
+
+/**
+ * Create a fresh pairing: mint the topic + key, persist it (encrypted), and
+ * return the payload to show as a QR. Nothing is created on the relay (topics
+ * are implicit), so there is nothing to roll back and nothing to delete.
+ */
+export async function beginPair(relay?: string): Promise<PairResult> {
+  const pairing: LinkPairing = {
+    v: LINK_PROTOCOL_VERSION,
+    relay: normalizeRelay(relay),
+    topic: mintTopic(),
+    key: newKey()
+  }
+  if (!setPairing(pairing)) throw new Error('link: secure storage unavailable, cannot pair')
+  return { payload: Buffer.from(JSON.stringify(pairing), 'utf8').toString('base64'), pairing }
+}
+
+/** Drop the pairing so the phone loses all access. Nothing to delete on the relay. */
 export async function unpair(): Promise<void> {
-  const p = getPairing()
-  if (p) await deleteWebhook(p).catch(() => {})
-  clearPairing()
-  setBotId(null)
+  if (getPairing()) clearPairing()
 }

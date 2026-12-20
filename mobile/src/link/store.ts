@@ -10,9 +10,9 @@ const COUNTERS = 'counters'
 export async function loadPairing(): Promise<{ pairing: LinkPairing; counters: Counters } | null> {
   const pairing = (await SecureStorage.get(PAIRING)) as LinkPairing | null
   if (!pairing) return null
-  const c = (await SecureStorage.get(COUNTERS)) as (Counters & { webhookId?: string }) | null
-  // Counters belong to one pairing: never reuse them for another webhook.
-  return { pairing, counters: c && c.webhookId === pairing.webhookId ? c : newCounters() }
+  const c = (await SecureStorage.get(COUNTERS)) as (Counters & { topic?: string }) | null
+  // Counters belong to one pairing: never reuse them for another topic.
+  return { pairing, counters: c && c.topic === pairing.topic ? c : newCounters() }
 }
 
 /**
@@ -20,15 +20,15 @@ export async function loadPairing(): Promise<{ pairing: LinkPairing; counters: C
  * starts again from 1.
  */
 export async function savePairing(p: LinkPairing): Promise<Counters> {
-  const c = (await SecureStorage.get(COUNTERS)) as (Counters & { webhookId?: string }) | null
-  const counters = c && c.webhookId === p.webhookId ? c : newCounters()
-  await SecureStorage.set(COUNTERS, { ...counters, webhookId: p.webhookId })
+  const c = (await SecureStorage.get(COUNTERS)) as (Counters & { topic?: string }) | null
+  const counters = c && c.topic === p.topic ? c : newCounters()
+  await SecureStorage.set(COUNTERS, { ...counters, topic: p.topic })
   await SecureStorage.set(PAIRING, p as unknown as Record<string, unknown>)
   return counters
 }
 
 export async function saveCounters(p: LinkPairing, c: Counters): Promise<void> {
-  await SecureStorage.set(COUNTERS, { ...c, webhookId: p.webhookId })
+  await SecureStorage.set(COUNTERS, { ...c, topic: p.topic })
 }
 
 /** Forget the PC. The counters stay, in case the same code is scanned again. */

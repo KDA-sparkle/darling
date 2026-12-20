@@ -88,7 +88,7 @@ export function encryptionAvailable(): boolean {
 }
 
 export function isPaired(): boolean {
-  return load().pairingEnc !== null
+  return getPairing() !== null
 }
 
 export function getBotId(): string | null {
@@ -101,13 +101,16 @@ export function setBotId(id: string | null): void {
   persist(s)
 }
 
-/** Decrypt and return the current pairing, or null when unpaired / undecryptable. */
+/** Decrypt and return the current pairing, or null when unpaired / undecryptable / an older incompatible version. */
 export function getPairing(): LinkPairing | null {
   const s = load()
   if (!s.pairingEnc) return null
   try {
     const json = safeStorage.decryptString(Buffer.from(s.pairingEnc, 'base64'))
-    return JSON.parse(json) as LinkPairing
+    const p = JSON.parse(json) as Partial<LinkPairing>
+    // A pairing from the old (Discord-webhook) transport has no topic/relay: it is unusable now, so read as unpaired.
+    if (typeof p.topic !== 'string' || typeof p.relay !== 'string' || typeof p.key !== 'string') return null
+    return p as LinkPairing
   } catch {
     return null
   }
@@ -125,7 +128,7 @@ export function setPairing(p: LinkPairing): boolean {
   return true
 }
 
-/** Drop the pairing (on unpair). The caller still deletes the relay webhook over REST. */
+/** Drop the pairing (on unpair). Nothing to delete on the relay (topics are implicit). */
 export function clearPairing(): void {
   const s = load()
   s.pairingEnc = null

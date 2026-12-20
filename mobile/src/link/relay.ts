@@ -1,81 +1,90 @@
-// Discord-webhook transport, phone side. It only ever uses the relay webhook.
-import type { LinkEnvelope, LinkPairing } from '@shared/link'
+// ntfy pub/sub transport, phone side. No Discord, no webhook: PUBLISH with a
+// POST, and SUBSCRIBE with ONE long-lived streaming GET (`/json`). ntfy sets
+// permissive CORS, so the WebView's own fetch can reach it directly (no native
+// HTTP plugin, and streaming works in the Chromium WebView).
+import type { LinkPairing } from '@shared/link'
+import type { Subscription, Transport } from './client'
 
-export interface HttpRes {
-  status: number
-  text: string
+interface NtfyRecord {
+  event?: string
+  message?: string
 }
-export type Http = (method: 'GET' | 'POST' | 'DELETE', url: string, body?: unknown) => Promise<HttpRes>
 
-/** The webhook no longer exists: the PC was unpaired. */
-export class GoneError extends Error {}
-export class RateLimitError extends Error {
-  constructor(readonly waitMs: number) {
-    super('rate limited')
+/** Build the transport for a pairing: publishes/subscribes against its relay URL. */
+export function makeTransport(pairing: LinkPairing): Transport {
+  const base = pairing.relay.replace(/\/+$/, '')
+  return {
+    async publish(topic, body) {
+      const res = await fetch(`${base}/${topic}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain' },
+        body
+      })
+      if (!res.ok) throw new Error(`publish ${res.status}`)
+    },
+    subscribe(topic, onMessage, onStatus) {
+      return stream(base, topic, onMessage, onStatus)
+    }
   }
 }
 
-const API = 'https://discord.com/api/v10'
-const ATTACHMENT_HOSTS = new Set(['cdn.discordapp.com', 'media.discordapp.net'])
+function stream(
+  base: string,
+  topic: string,
+  onMessage: (body: string) => void,
+  onStatus: (s: 'live' | 'connecting') => void
+): Subscription {
+  let stopped = false
+  let ctrl: AbortController | null = null
+  let backoff = 1000
 
-export class Relay {
-  private readonly base: string
-  constructor(
-    private readonly p: LinkPairing,
-    private readonly http: Http
-  ) {
-    this.base = `${API}/webhooks/${p.webhookId}/${p.webhookToken}`
-  }
-
-  private async call(method: 'GET' | 'POST' | 'DELETE', path: string, body?: unknown): Promise<HttpRes> {
-    const r = await this.http(method, this.base + path, body)
-    if (r.status === 429) {
-      let s = 2
+  const run = async (): Promise<void> => {
+    while (!stopped) {
+      ctrl = new AbortController()
+      onStatus('connecting')
       try {
-        s = Number((JSON.parse(r.text) as { retry_after?: number }).retry_after) || 2
+        // `since=15s` bridges a brief reconnect gap; the replay guard dedups.
+        const res = await fetch(`${base}/${topic}/json?since=15s`, {
+          headers: { Accept: 'application/x-ndjson' },
+          signal: ctrl.signal
+        })
+        if (!res.ok || !res.body) throw new Error(`subscribe ${res.status}`)
+        onStatus('live')
+        backoff = 1000
+        const reader = res.body.getReader()
+        const dec = new TextDecoder()
+        let buf = ''
+        for (;;) {
+          const { value, done } = await reader.read()
+          if (done) break
+          buf += dec.decode(value, { stream: true })
+          let nl: number
+          while ((nl = buf.indexOf('\n')) >= 0) {
+            const line = buf.slice(0, nl).trim()
+            buf = buf.slice(nl + 1)
+            if (!line) continue
+            try {
+              const rec = JSON.parse(line) as NtfyRecord
+              if (rec.event === 'message' && typeof rec.message === 'string') onMessage(rec.message)
+            } catch {
+              /* partial or keepalive line */
+            }
+          }
+        }
       } catch {
-        /* default */
+        /* dropped / aborted / relay hiccup: back off and retry */
       }
-      throw new RateLimitError(Math.min(Math.max(s, 0.5), 120) * 1000)
+      if (stopped) break
+      await new Promise((r) => setTimeout(r, backoff))
+      backoff = Math.min(backoff * 2, 30000)
     }
-    if (r.status === 401 || r.status === 403 || r.status === 404) throw new GoneError(`relay ${r.status}`)
-    if (r.status < 200 || r.status >= 300) throw new Error(`relay ${r.status}`)
-    return r
   }
+  void run()
 
-  /** Read one fixed message; null when the host has not written an envelope in it yet. */
-  async read(messageId: string): Promise<LinkEnvelope | null> {
-    const r = await this.call('GET', `/messages/${messageId}`)
-    const msg = JSON.parse(r.text) as { content?: string; attachments?: { url: string }[] }
-    let json = msg.content ?? ''
-    const att = msg.attachments?.[0]
-    if (att) {
-      const u = new URL(att.url)
-      if (u.protocol !== 'https:' || !ATTACHMENT_HOSTS.has(u.hostname)) throw new Error('unexpected attachment host')
-      const a = await this.http('GET', att.url)
-      if (a.status !== 200) throw new Error(`attachment ${a.status}`)
-      json = a.text
+  return {
+    stop(): void {
+      stopped = true
+      ctrl?.abort()
     }
-    if (!json) return null
-    const env = JSON.parse(json) as Partial<LinkEnvelope>
-    if (typeof env.ct !== 'string' || typeof env.iv !== 'string' || !Number.isSafeInteger(env.seq)) return null
-    return env as LinkEnvelope
-  }
-
-  /** Post one envelope and return its message id, so it can be cleaned up later. */
-  async post(env: LinkEnvelope): Promise<string> {
-    const r = await this.call('POST', '?wait=true', { content: JSON.stringify(env), allowed_mentions: { parse: [] } })
-    return (JSON.parse(r.text) as { id: string }).id
-  }
-
-  remove(messageId: string): Promise<unknown> {
-    return this.call('DELETE', `/messages/${messageId}`)
-  }
-
-  get stateId(): string {
-    return this.p.stateMessageId
-  }
-  get ackId(): string {
-    return this.p.ackMessageId
   }
 }

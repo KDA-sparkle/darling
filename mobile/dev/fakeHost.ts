@@ -1,8 +1,14 @@
-// A fake Discord relay plus a fake PC, for tests and for the dev server. The PC
-// side uses the REAL desktop crypto, so a mismatch between the two ends shows up here.
+// A fake ntfy relay plus a fake PC, for tests and for the dev server. The PC
+// side uses the REAL desktop crypto, so a mismatch between the two ends shows up
+// here. It implements the client's Transport interface directly: the client
+// publishes to the phone->host topic (the PC reacts), and the PC pushes to the
+// host->phone topic (the client's subscription receives it).
 import {
   LINK_ACK_KEEP,
-  LINK_MAX_CT_CHARS,
+  LINK_PART_BYTES,
+  LINK_PROTOCOL_VERSION,
+  LINK_MSG_MAX_BYTES,
+  linkTopics,
   type LinkAck,
   type LinkEnvelope,
   type LinkMessage,
@@ -10,30 +16,21 @@ import {
   type LinkSnapshot
 } from '@shared/link'
 import { newKey, open, seal } from '../../src/main/modules/link/crypto'
-import type { Http } from '../src/link/relay'
-
-const PREFIX = '/api/v10/webhooks/'
+import { splitPlain, type Subscription, type Transport } from '../src/link/client'
 
 export class FakeHost {
   readonly pairing: LinkPairing = {
-    v: 1,
-    channelId: '100000000000000001',
-    webhookId: '100000000000000002',
-    webhookToken: 'fake-webhook-token_for-tests-0123456789',
-    stateMessageId: '100000000000000003',
-    ackMessageId: '100000000000000004',
+    v: LINK_PROTOCOL_VERSION,
+    relay: 'https://ntfy.test',
+    topic: 'FakeTopicForTests_0123456789abcdefABCDEF-xyz',
     key: newKey()
   }
-  readonly messages = new Map<string, { content: string; file?: string }>([
-    [this.pairing.stateMessageId, { content: '{}' }],
-    [this.pairing.ackMessageId, { content: '{}' }]
-  ])
+  private readonly topics = linkTopics(this.pairing)
   readonly seen: LinkMessage[] = []
   on = true
   refuse: string | null = null
-  revoked = false
-  rateLimited = false
-  attachments = 0
+  failPublish = false
+  chunksSent = 0
   snapshot: LinkSnapshot = {
     hostOnline: true,
     bots: [
@@ -48,46 +45,97 @@ export class FakeHost {
     ]
   }
   private seq = 1
-  /** seq of the last envelope written */
   get lastSeq(): number {
     return this.seq - 1
   }
   private lastRemote = 0
-  private nextId = 200000000000000000n
   private readonly acks: LinkAck[] = []
   private readonly chunks = new Map<string, string[]>()
+  private sub: ((body: string) => void) | null = null
 
   get payload(): string {
     return Buffer.from(JSON.stringify(this.pairing)).toString('base64')
   }
 
-  private write(id: string, m: LinkMessage): void {
-    const json = JSON.stringify(seal(this.pairing.key, JSON.stringify(m), { v: 1, from: 'host', seq: this.seq++ }))
-    if (json.length <= LINK_MAX_CT_CHARS) this.messages.set(id, { content: json })
-    else {
-      this.attachments++
-      this.messages.set(id, { content: '', file: json })
+  /** The transport the phone client runs on. */
+  readonly transport: Transport = {
+    publish: async (topic, body) => {
+      if (this.failPublish) throw new Error('network')
+      if (topic === this.topics.toHost && this.on) this.receive(body)
+    },
+    subscribe: (topic, onMessage, onStatus): Subscription => {
+      // The relay is always reachable; the PC being "off" only stops publishes.
+      if (topic === this.topics.toPhone) this.sub = onMessage
+      onStatus('live')
+      return {
+        stop: () => {
+          if (this.sub === onMessage) this.sub = null
+        }
+      }
     }
   }
+
+  /** Publish a message to the phone, chunking when larger than one relay message. */
+  private toPhone(m: LinkMessage): void {
+    const parts = splitPlain(JSON.stringify(m), LINK_PART_BYTES)
+    const mid = parts.length > 1 ? 'mid-' + this.seq : undefined
+    if (mid) this.chunksSent++
+    for (let i = 0; i < parts.length; i++) {
+      const head = mid
+        ? { v: LINK_PROTOCOL_VERSION, from: 'host' as const, seq: this.seq++, mid, part: i, parts: parts.length }
+        : { v: LINK_PROTOCOL_VERSION, from: 'host' as const, seq: this.seq++ }
+      const env = seal(this.pairing.key, parts[i], head)
+      const body = JSON.stringify(env)
+      if (body.length > LINK_MSG_MAX_BYTES) throw new Error(`fakeHost: message too large (${body.length})`)
+      this.sub?.(body)
+    }
+  }
+
+  /** The PC pushes current state (on hello/ping, on change, and right after a command). */
   publish(): void {
-    if (this.on) this.write(this.pairing.stateMessageId, { t: 'state', snapshot: this.snapshot, at: Date.now() })
+    if (this.on) this.toPhone({ t: 'state', snapshot: this.snapshot, at: Date.now() })
+  }
+
+  /** Test helper: seal a message at a chosen seq (to forge or replay). */
+  craft(seq: number, m: LinkMessage): string {
+    return JSON.stringify(seal(this.pairing.key, JSON.stringify(m), { v: LINK_PROTOCOL_VERSION, from: 'host', seq }))
+  }
+  /** Test helper: push a raw body straight to the phone subscription. */
+  deliver(body: string): void {
+    this.sub?.(body)
   }
 
   /** Same order of checks as the desktop listener. */
   private receive(content: string): void {
-    const env = JSON.parse(content) as LinkEnvelope
-    if (env.from !== 'remote') return
-    let part = open(this.pairing.key, env)
+    let env: LinkEnvelope
+    try {
+      env = JSON.parse(content) as LinkEnvelope
+    } catch {
+      return
+    }
+    if (env.from !== 'remote' || env.v !== LINK_PROTOCOL_VERSION) return
+    let part: string
+    try {
+      part = open(this.pairing.key, env)
+    } catch {
+      return
+    }
     if (!(env.seq > this.lastRemote)) return
     this.lastRemote = env.seq
     if (env.mid !== undefined) {
       const got = this.chunks.get(env.mid) ?? []
       got[env.part!] = part
       this.chunks.set(env.mid, got)
-      if (Object.keys(got).length < env.parts!) return
+      if (got.filter((x) => x !== undefined).length < env.parts!) return
       part = got.join('')
+      this.chunks.delete(env.mid)
     }
-    const m = JSON.parse(part) as LinkMessage
+    let m: LinkMessage
+    try {
+      m = JSON.parse(part) as LinkMessage
+    } catch {
+      return
+    }
     this.seen.push(m)
     if (m.t === 'cmd') {
       const cmd = m.cmd
@@ -99,33 +147,8 @@ export class FakeHost {
           )
         }
       this.acks.push({ id: m.id, ok: !this.refuse, error: this.refuse ?? undefined, at: Date.now() })
-      this.write(this.pairing.ackMessageId, { t: 'acks', items: this.acks.slice(-LINK_ACK_KEEP), at: Date.now() })
+      this.toPhone({ t: 'acks', items: this.acks.slice(-LINK_ACK_KEEP), at: Date.now() })
     }
     this.publish()
-  }
-
-  readonly http: Http = async (method, url, body) => {
-    const u = new URL(url, 'https://discord.com')
-    if (u.hostname === 'cdn.discordapp.com') return { status: 200, text: this.messages.get(u.pathname.split('/')[1])?.file ?? '' }
-    if (this.rateLimited) return { status: 429, text: '{"retry_after":7}' }
-    const base = `${PREFIX}${this.pairing.webhookId}/${this.pairing.webhookToken}`
-    if (this.revoked || !u.pathname.startsWith(base)) return { status: 404, text: '{"code":10015}' }
-    const id = u.pathname.slice(base.length).replace('/messages/', '')
-    if (method === 'POST') {
-      const content = (body as { content: string }).content
-      if (content.length > 2000) return { status: 400, text: '{}' }
-      const newId = String(this.nextId++)
-      this.messages.set(newId, { content })
-      if (this.on) this.receive(content)
-      return { status: 200, text: JSON.stringify({ id: newId }) }
-    }
-    const m = this.messages.get(id)
-    if (!m) return { status: 404, text: '{"code":10008}' }
-    if (method === 'DELETE') {
-      this.messages.delete(id)
-      return { status: 204, text: '' }
-    }
-    const attachments = m.file === undefined ? [] : [{ url: `https://cdn.discordapp.com/${id}/e.json` }]
-    return { status: 200, text: JSON.stringify({ id, content: m.content, attachments }) }
   }
 }

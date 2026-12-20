@@ -1,12 +1,18 @@
-// The phone side of the link: polls the host's state, sends commands, matches acks.
+// The phone side of the link (v2): a bot-free pub/sub relay.
 //
-// Liveness is "time since the last NEW seq", never a comparison of clocks. A
-// state whose seq was already seen in a previous session is shown but does not
-// count as proof that the PC is on.
+// The phone holds ONE streaming subscription to the host->phone topic (push, not
+// poll) and PUBLISHES commands + a hello/ping to the phone->host topic. An open
+// subscription is free on a public relay; publishing is metered, so the phone
+// publishes only on a real action (open, refresh, a command) and never on a timer.
+//
+// Liveness is point-in-time, not a heartbeat: opening or pulling to refresh
+// sends a 'ping'; a fresh state back within LINK_STALE_AFTER_MS means the PC is
+// up. The relay caps daily publishes, so there is deliberately no periodic ping.
 import {
-  LINK_MAX_CT_CHARS,
+  LINK_PART_BYTES,
   LINK_PROTOCOL_VERSION,
   LINK_STALE_AFTER_MS,
+  linkTopics,
   type LinkCommand,
   type LinkEnvelope,
   type LinkMessage,
@@ -14,20 +20,18 @@ import {
   type LinkSnapshot
 } from '@shared/link'
 import { importKey, open, seal } from './crypto'
-import { GoneError, RateLimitError, Relay, type Http } from './relay'
 
 export interface Counters {
   /** next seq this phone will use */
   outSeq: number
-  /** highest seq accepted from each of the host's two messages */
-  stateSeq: number
-  ackSeq: number
+  /** highest seq accepted from the host (single monotonic replay/freshness guard) */
+  hostSeq: number
 }
 /**
  * outSeq starts at the current time, not 1: after a reinstall the phone has lost
  * its counter, and the PC refuses anything it has already gone past.
  */
-export const newCounters = (): Counters => ({ outSeq: Date.now(), stateSeq: 0, ackSeq: 0 })
+export const newCounters = (): Counters => ({ outSeq: Date.now(), hostSeq: 0 })
 
 export type LinkStatus = 'connecting' | 'online' | 'offline' | 'revoked'
 export type CmdError = 'timeout' | 'network' | 'refused'
@@ -35,16 +39,26 @@ export type CmdError = 'timeout' | 'network' | 'refused'
 export interface LinkView {
   status: LinkStatus
   snapshot: LinkSnapshot | null
-  /** Last poll failed because of the phone's own connection. */
+  /** Last publish failed because of the phone's own connection. */
   networkError: boolean
-  /** Local time of the last new seq. */
+  /** Local time of the last state received. */
   lastSeenAt: number | null
-  /** Feature ids with a command in flight. */
+  /** Command keys with a publish in flight. */
   busy: string[]
 }
 
+/** A live subscription to one relay topic. */
+export interface Subscription {
+  stop(): void
+}
+/** The transport the client runs on: publish to a topic, subscribe to a topic. Injectable for tests. */
+export interface Transport {
+  publish(topic: string, body: string): Promise<void>
+  subscribe(topic: string, onMessage: (body: string) => void, onStatus: (s: 'live' | 'connecting') => void): Subscription
+}
+
 export interface ClientDeps {
-  http: Http
+  transport: Transport
   counters: Counters
   saveCounters: (c: Counters) => Promise<void>
   onView: (v: LinkView) => void
@@ -52,15 +66,15 @@ export interface ClientDeps {
   device?: string
 }
 
-export const POLL_MS = 4000
-export const POLL_BUSY_MS = 1500
 export const ACK_TIMEOUT_MS = 20000
-/** Envelope overhead (iv, seq, chunk fields) plus base64 and the tag, kept well under the Discord limit. */
-const PART_BYTES = 1000
+export const SWEEP_MS = 1000
+const CHUNK_MAX_PARTS = 8
+const CHUNK_TTL_MS = 30000
+/** Default plaintext bytes per outbound chunk (kept for tests; the shared value drives real sizing). */
+export const PART_BYTES = 1000
 
 interface Pending {
   key: string
-  messageIds: string[]
   deadline: number
   done: (r: { ok: true } | { ok: false; error: CmdError; detail?: string }) => void
 }
@@ -91,29 +105,32 @@ export const sbKey = (id: string, accountId: string | null): string => (accountI
 export const botKey = (botId: string): string => `bot:${botId}`
 
 export class LinkClient {
-  private readonly relay: Relay
+  private readonly topics: { toPhone: string; toHost: string }
   private readonly now: () => number
   private key: CryptoKey | null = null
   private c: Counters
   private running = false
   private gen = 0
-  private timer: ReturnType<typeof setTimeout> | null = null
-  private polling = false
+  private sub: Subscription | null = null
+  private sweep: ReturnType<typeof setInterval> | null = null
   private sendChain: Promise<unknown> = Promise.resolve()
   private readonly pending = new Map<string, Pending>()
-  /** Value to show for a feature until a state newer than its ack arrives. */
+  /** Value to show for a feature until a state newer than its seq arrives. */
   private readonly overrides = new Map<string, { on: boolean; afterSeq: number }>()
+  /** Inbound chunk reassembly: mid -> parts. */
+  private readonly chunks = new Map<string, { parts: number; got: Map<number, string>; at: number }>()
   private raw: LinkSnapshot | null = null
   private status: LinkStatus = 'connecting'
   private networkError = false
   private lastSeenAt: number | null = null
-  private aliveSince = 0
+  /** When the last ping/open happened, to decide offline if no state answers it. */
+  private pingAt = 0
 
   constructor(
     private readonly pairing: LinkPairing,
     private readonly deps: ClientDeps
   ) {
-    this.relay = new Relay(pairing, deps.http)
+    this.topics = linkTopics(pairing)
     this.now = deps.now ?? Date.now
     this.c = { ...deps.counters }
   }
@@ -124,36 +141,47 @@ export class LinkClient {
     this.running = true
     const gen = ++this.gen
     this.status = 'connecting'
-    this.aliveSince = this.now()
+    this.pingAt = this.now()
     this.emit()
     this.key ??= await importKey(this.pairing.key)
     if (gen !== this.gen) return
-    // Ask for a fresh state right away instead of waiting for the next heartbeat.
+    this.sub = this.deps.transport.subscribe(
+      this.topics.toPhone,
+      (body) => this.onMessage(body),
+      (s) => {
+        if (s === 'live') this.networkError = false
+        this.emit()
+      }
+    )
+    this.sweep = setInterval(() => this.onSweep(), SWEEP_MS)
+    // Ask for a fresh state right away (also our liveness probe).
     void this.sendHello()
-    await this.tick(gen)
   }
 
   pause(): void {
     this.running = false
     this.gen++
-    if (this.timer) clearTimeout(this.timer)
-    this.timer = null
+    this.sub?.stop()
+    this.sub = null
+    if (this.sweep) clearInterval(this.sweep)
+    this.sweep = null
   }
 
-  /** Pull to refresh. */
+  /** Pull to refresh: re-probe liveness. */
   async refresh(): Promise<void> {
     if (!this.running) return
-    await this.poll()
+    if (this.status === 'offline') this.status = 'connecting'
+    this.pingAt = this.now()
+    await this.sendPing()
+    this.emit()
   }
 
   setFeature(id: string, on: boolean): Promise<CmdResult> {
     return this.command(id, { kind: 'setFeature', id, on })
   }
-
   setSbFeature(id: string, accountId: string | null, on: boolean): Promise<CmdResult> {
     return this.command(sbKey(id, accountId), { kind: 'setSbFeature', id, accountId, on })
   }
-
   setBotEnabled(botId: string, on: boolean): Promise<CmdResult> {
     return this.command(botKey(botId), { kind: 'setBotEnabled', botId, on })
   }
@@ -178,126 +206,115 @@ export class LinkClient {
     this.deps.onView(this.view())
   }
 
-  private async tick(gen: number): Promise<void> {
-    let wait = this.pending.size > 0 ? POLL_BUSY_MS : POLL_MS
-    const limited = await this.poll()
-    if (limited) wait = Math.max(wait, limited)
-    if (gen !== this.gen || !this.running) return
-    this.timer = setTimeout(() => void this.tick(gen), wait)
-  }
-
-  /** Returns a wait in ms when Discord asked to slow down. */
-  private async poll(): Promise<number> {
-    if (this.polling || !this.key) return 0
-    this.polling = true
-    const gen = this.gen
-    let wait = 0
-    try {
-      if (this.pending.size > 0) await this.readAcks()
-      await this.readState()
-      this.networkError = false
-    } catch (e) {
-      if (e instanceof GoneError) this.revoke()
-      else if (e instanceof RateLimitError) wait = e.waitMs
-      else this.networkError = true
-    } finally {
-      this.polling = false
+  /** Once a second: expire timed-out commands, and fall to offline if a ping went unanswered. */
+  private onSweep(): void {
+    const now = this.now()
+    let changed = false
+    for (const [id, p] of this.pending) {
+      if (now < p.deadline) continue
+      this.overrides.delete(p.key)
+      this.settle(id, p, { ok: false, error: 'timeout' })
+      changed = true
     }
-    // paused (app in background) while this request was in flight
-    if (gen !== this.gen) return 0
-    this.expire()
-    if (this.status !== 'revoked' && this.now() - this.aliveSince > LINK_STALE_AFTER_MS) this.status = 'offline'
-    this.emit()
-    return wait
+    // Only a pending probe can turn us offline: once online we stay online (and
+    // keep receiving pushes) until the next refresh, because there is no heartbeat.
+    if (this.status === 'connecting' && now - this.pingAt > LINK_STALE_AFTER_MS) {
+      this.status = 'offline'
+      changed = true
+    }
+    this.sweepChunks(now)
+    if (changed) this.emit()
   }
 
-  private async decode(env: LinkEnvelope | null): Promise<LinkMessage | null> {
-    if (!env || env.v !== LINK_PROTOCOL_VERSION || env.from !== 'host' || !this.key) return null
+  private sweepChunks(now: number): void {
+    for (const [mid, agg] of this.chunks) if (now - agg.at > CHUNK_TTL_MS) this.chunks.delete(mid)
+  }
+
+  /** A raw message from the host->phone topic: decrypt, replay-check, reassemble, route. */
+  private async onMessage(body: string): Promise<void> {
+    if (!this.key) return
+    let env: LinkEnvelope
     try {
-      return JSON.parse(await open(this.key, env)) as LinkMessage
+      env = JSON.parse(body) as LinkEnvelope
     } catch {
-      return null // not from our PC, or altered
+      return
     }
+    if (!env || env.from !== 'host' || env.v !== LINK_PROTOCOL_VERSION) return
+    if (typeof env.seq !== 'number' || !Number.isSafeInteger(env.seq)) return
+    let part: string
+    try {
+      part = await open(this.key, env) // verifies key + AAD (binds seq/mid/part/parts)
+    } catch {
+      return // not from our PC, or altered
+    }
+    if (!(env.seq > this.c.hostSeq)) return // stale / replayed / rolled back
+    this.c.hostSeq = env.seq
+    void this.deps.saveCounters({ ...this.c })
+    const now = this.now()
+    if (env.mid && typeof env.part === 'number' && typeof env.parts === 'number') {
+      if (env.parts < 1 || env.parts > CHUNK_MAX_PARTS) return
+      if (env.part < 0 || env.part >= env.parts) return
+      this.sweepChunks(now)
+      let agg = this.chunks.get(env.mid)
+      if (!agg) {
+        agg = { parts: env.parts, got: new Map(), at: now }
+        this.chunks.set(env.mid, agg)
+      }
+      if (agg.parts !== env.parts) return
+      agg.at = now
+      agg.got.set(env.part, part)
+      if (agg.got.size < agg.parts) return
+      let full = ''
+      for (let i = 0; i < agg.parts; i++) full += agg.got.get(i) ?? ''
+      this.chunks.delete(env.mid)
+      part = full
+    }
+    let m: LinkMessage
+    try {
+      m = JSON.parse(part) as LinkMessage
+    } catch {
+      return
+    }
+    this.route(m, env.seq)
+    this.emit()
   }
 
-  private async readState(): Promise<void> {
-    const env = await this.relay.read(this.relay.stateId)
-    // Older than what we know: a rollback, never show it.
-    if (!env || env.seq < this.c.stateSeq) return
-    const fresh = env.seq > this.c.stateSeq
-    if (!fresh && this.raw) return
-    const m = await this.decode(env)
-    if (m?.t !== 'state') return
-    this.raw = m.snapshot
-    if (!fresh) return
-    this.c.stateSeq = env.seq
-    this.status = 'online'
-    this.aliveSince = this.lastSeenAt = this.now()
-    for (const [id, o] of this.overrides) if (env.seq > o.afterSeq) this.overrides.delete(id)
-    await this.deps.saveCounters({ ...this.c })
-  }
-
-  private async readAcks(): Promise<void> {
-    const env = await this.relay.read(this.relay.ackId)
-    if (!env || env.seq <= this.c.ackSeq) return
-    const m = await this.decode(env)
-    if (m?.t !== 'acks') return
-    this.c.ackSeq = env.seq
-    for (const a of m.items) {
-      const p = this.pending.get(a.id)
-      if (!p) continue
-      if (a.ok) {
-        const o = this.overrides.get(p.key)
-        if (o) o.afterSeq = env.seq
-      } else this.overrides.delete(p.key)
-      this.settle(a.id, p, a.ok ? { ok: true } : { ok: false, error: 'refused', detail: a.error })
+  private route(m: LinkMessage, seq: number): void {
+    if (m.t === 'state') {
+      this.raw = m.snapshot
+      this.status = 'online'
+      this.lastSeenAt = this.now()
+      for (const [id, o] of this.overrides) if (seq > o.afterSeq) this.overrides.delete(id)
+    } else if (m.t === 'acks') {
+      for (const a of m.items) {
+        const p = this.pending.get(a.id)
+        if (!p) continue
+        if (a.ok) {
+          const o = this.overrides.get(p.key)
+          if (o) o.afterSeq = seq
+        } else this.overrides.delete(p.key)
+        this.settle(a.id, p, a.ok ? { ok: true } : { ok: false, error: 'refused', detail: a.error })
+      }
     }
-    await this.deps.saveCounters({ ...this.c })
   }
 
   private settle(id: string, p: Pending, r: CmdResult): void {
     this.pending.delete(id)
-    for (const mid of p.messageIds) void this.relay.remove(mid).catch(() => {})
     p.done(r)
   }
 
-  private expire(): void {
-    for (const [id, p] of this.pending) {
-      if (this.now() < p.deadline) continue
-      this.overrides.delete(p.key)
-      this.settle(id, p, { ok: false, error: 'timeout' })
-    }
-  }
-
-  private revoke(): void {
-    this.status = 'revoked'
-    this.pause()
-    this.overrides.clear()
-    for (const [id, p] of this.pending) {
-      this.pending.delete(id)
-      p.done({ ok: false, error: 'network' })
-    }
-    this.emit()
-  }
-
   private async command(key: string, cmd: LinkCommand & { on: boolean }): Promise<CmdResult> {
-    if (this.status !== 'online' || [...this.pending.values()].some((p) => p.key === key))
-      return { ok: false, error: 'network' }
+    if (!this.running || [...this.pending.values()].some((p) => p.key === key)) return { ok: false, error: 'network' }
     const id = crypto.randomUUID()
-    const p: Pending = { key, messageIds: [], deadline: this.now() + ACK_TIMEOUT_MS, done: () => {} }
+    const p: Pending = { key, deadline: this.now() + ACK_TIMEOUT_MS, done: () => {} }
     const result = new Promise<CmdResult>((res) => (p.done = res))
     this.pending.set(id, p)
     this.overrides.set(key, { on: cmd.on, afterSeq: Infinity })
     this.emit()
     try {
-      const ids = await this.send({ t: 'cmd', id, cmd, at: this.now() })
-      // The ack may have come back first; the messages still have to go.
-      if (this.pending.has(id)) p.messageIds = ids
-      else for (const mid of ids) void this.relay.remove(mid).catch(() => {})
-      this.pollSoon()
-    } catch (e) {
-      if (e instanceof GoneError) this.revoke()
-      else if (this.pending.delete(id)) {
+      await this.publishMsg(this.topics.toHost, { t: 'cmd', id, cmd, at: this.now() })
+    } catch {
+      if (this.pending.delete(id)) {
         this.overrides.delete(key)
         p.done({ ok: false, error: 'network' })
       }
@@ -307,44 +324,40 @@ export class LinkClient {
     return r
   }
 
-  /** The PC answers within a second or two: look again soon instead of at the next regular poll. */
-  private pollSoon(): void {
-    if (!this.running || !this.timer) return
-    clearTimeout(this.timer)
-    const gen = this.gen
-    this.timer = setTimeout(() => void this.tick(gen), POLL_BUSY_MS)
+  private sendHello(): Promise<void> {
+    return this.publishMsg(this.topics.toHost, {
+      t: 'hello',
+      role: 'remote',
+      device: this.deps.device ?? 'android',
+      at: this.now()
+    }).catch(() => {})
+  }
+  private sendPing(): Promise<void> {
+    return this.publishMsg(this.topics.toHost, { t: 'ping', at: this.now() }).catch(() => {})
   }
 
-  private async sendHello(): Promise<void> {
-    try {
-      const ids = await this.send({ t: 'hello', role: 'remote', device: this.deps.device ?? 'android', at: this.now() })
-      this.pollSoon()
-      setTimeout(() => ids.forEach((m) => void this.relay.remove(m).catch(() => {})), 10000)
-    } catch {
-      /* the poll reports connection problems */
-    }
-  }
-
-  /** One message at a time: the host drops any seq that arrives out of order. */
-  private send(msg: LinkMessage): Promise<string[]> {
+  /** Encrypt a LinkMessage and PUBLISH it, chunking if larger than one relay message. One at a time (the host drops out-of-order seq). */
+  private publishMsg(topic: string, msg: LinkMessage): Promise<void> {
     const job = this.sendChain.then(async () => {
       if (!this.key) throw new Error('no key')
-      const json = JSON.stringify(msg)
-      const parts = splitPlain(json)
+      const parts = splitPlain(JSON.stringify(msg), LINK_PART_BYTES)
       const mid = parts.length > 1 ? crypto.randomUUID() : undefined
-      const ids: string[] = []
       for (let i = 0; i < parts.length; i++) {
         const seq = this.c.outSeq++
         // Saved before sending: a seq must never be reused, even after a crash.
         await this.deps.saveCounters({ ...this.c })
-        const head = { v: LINK_PROTOCOL_VERSION, from: 'remote' as const, seq }
-        const env = await seal(this.key, parts[i], mid ? { ...head, mid, part: i, parts: parts.length } : head)
-        if (env.ct.length > LINK_MAX_CT_CHARS) throw new Error('part too large')
-        ids.push(await this.relay.post(env))
+        const head = mid
+          ? { v: LINK_PROTOCOL_VERSION, from: 'remote' as const, seq, mid, part: i, parts: parts.length }
+          : { v: LINK_PROTOCOL_VERSION, from: 'remote' as const, seq }
+        const env = await seal(this.key, parts[i], head)
+        await this.deps.transport.publish(topic, JSON.stringify(env))
       }
-      return ids
+      this.networkError = false
     })
-    this.sendChain = job.catch(() => {})
+    this.sendChain = job.catch(() => {
+      this.networkError = true
+      this.emit()
+    })
     return job
   }
 }

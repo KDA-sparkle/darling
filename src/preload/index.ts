@@ -381,7 +381,7 @@ safeExpose('servermod', servermod)
 const link: LinkApi = {
   getState: () => ipcRenderer.invoke(LINK.getState),
   setEnabled: (on) => ipcRenderer.invoke(LINK.setEnabled, on),
-  beginPair: (botId, channelId) => ipcRenderer.invoke(LINK.beginPair, botId, channelId),
+  beginPair: (relay) => ipcRenderer.invoke(LINK.beginPair, relay),
   unpair: () => ipcRenderer.invoke(LINK.unpair),
   onEvent: (cb) => {
     const handler = (_e: IpcRendererEvent, s: LinkUiState): void => cb(s)

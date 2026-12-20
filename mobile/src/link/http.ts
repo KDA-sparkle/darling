@@ -1,11 +1,20 @@
 import { Capacitor, CapacitorHttp } from '@capacitor/core'
-import type { Http } from './relay'
 
-/** Native HTTP on the phone (no CORS); plain fetch in the browser against the dev host. */
-export const http: Http = async (method, url, body) => {
+export interface HttpRes {
+  status: number
+  text: string
+}
+
+/**
+ * A plain GET/POST that bypasses CORS on the phone (native CapacitorHttp), and
+ * falls back to the WebView fetch in a desktop browser (dev). Used by the
+ * self-updater to read the release manifest on GitHub, which does not send CORS
+ * headers. The link transport no longer uses this (ntfy sets CORS, so it uses
+ * the WebView fetch directly).
+ */
+export async function http(method: 'GET' | 'POST', url: string, body?: unknown): Promise<HttpRes> {
   if (!Capacitor.isNativePlatform()) {
-    const local = url.replace('https://discord.com', '').replace('https://cdn.discordapp.com', '/cdn')
-    const r = await fetch(import.meta.env.DEV ? local : url, {
+    const r = await fetch(url, {
       method,
       headers: body ? { 'content-type': 'application/json' } : undefined,
       body: body ? JSON.stringify(body) : undefined,
@@ -22,6 +31,5 @@ export const http: Http = async (method, url, body) => {
     connectTimeout: 10000,
     readTimeout: 10000
   })
-  // The native side parses JSON bodies on its own, whatever the response type.
   return { status: r.status, text: typeof r.data === 'string' ? r.data : JSON.stringify(r.data ?? '') }
 }
