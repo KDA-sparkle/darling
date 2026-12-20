@@ -18,6 +18,7 @@ import {
   type LinkMessage,
   type LinkPairing,
   type LinkSnapshot,
+  type LinkSvmNumber,
   type LinkSvmToggle
 } from '@shared/link'
 import { importKey, open, seal } from './crypto'
@@ -105,6 +106,9 @@ export function splitPlain(s: string, maxBytes = PART_BYTES): string[] {
 export const sbKey = (id: string, accountId: string | null): string => (accountId ? `sb:${id}:${accountId}` : `sb:${id}`)
 export const botKey = (botId: string): string => `bot:${botId}`
 export const svmKey = (botId: string, guildId: string, key: string): string => `svm:${botId}:${guildId}:${key}`
+export const svmNumKey = (botId: string, guildId: string, key: string): string => `svmn:${botId}:${guildId}:${key}`
+export const svmModeKey = (botId: string, guildId: string): string => `svmm:${botId}:${guildId}`
+export const svmPrefixKey = (botId: string, guildId: string): string => `svmp:${botId}:${guildId}`
 
 export class LinkClient {
   private readonly topics: { toPhone: string; toHost: string }
@@ -179,16 +183,25 @@ export class LinkClient {
   }
 
   setFeature(id: string, on: boolean): Promise<CmdResult> {
-    return this.command(id, { kind: 'setFeature', id, on })
+    return this.command(id, { kind: 'setFeature', id, on }, on)
   }
   setSbFeature(id: string, accountId: string | null, on: boolean): Promise<CmdResult> {
-    return this.command(sbKey(id, accountId), { kind: 'setSbFeature', id, accountId, on })
+    return this.command(sbKey(id, accountId), { kind: 'setSbFeature', id, accountId, on }, on)
   }
   setBotEnabled(botId: string, on: boolean): Promise<CmdResult> {
-    return this.command(botKey(botId), { kind: 'setBotEnabled', botId, on })
+    return this.command(botKey(botId), { kind: 'setBotEnabled', botId, on }, on)
   }
   setSvmToggle(botId: string, guildId: string, key: LinkSvmToggle, on: boolean): Promise<CmdResult> {
-    return this.command(svmKey(botId, guildId, key), { kind: 'setSvmToggle', botId, guildId, key, on })
+    return this.command(svmKey(botId, guildId, key), { kind: 'setSvmToggle', botId, guildId, key, on }, on)
+  }
+  setSvmNumber(botId: string, guildId: string, key: LinkSvmNumber, value: number): Promise<CmdResult> {
+    return this.command(svmNumKey(botId, guildId, key), { kind: 'setSvmNumber', botId, guildId, key, value })
+  }
+  setSvmMode(botId: string, guildId: string, value: 'invite' | 'all'): Promise<CmdResult> {
+    return this.command(svmModeKey(botId, guildId), { kind: 'setSvmMode', botId, guildId, value })
+  }
+  setSvmPrefix(botId: string, guildId: string, value: string): Promise<CmdResult> {
+    return this.command(svmPrefixKey(botId, guildId), { kind: 'setSvmPrefix', botId, guildId, value })
   }
 
   private view(): LinkView {
@@ -308,13 +321,18 @@ export class LinkClient {
     p.done(r)
   }
 
-  private async command(key: string, cmd: LinkCommand & { on: boolean }): Promise<CmdResult> {
+  /**
+   * Send a command and await its ack. `optimistic` (for a boolean switch) shows
+   * the new state right away until a newer snapshot lands; a numeric/text setting
+   * omits it and reconciles from the next snapshot instead.
+   */
+  private async command(key: string, cmd: LinkCommand, optimistic?: boolean): Promise<CmdResult> {
     if (!this.running || [...this.pending.values()].some((p) => p.key === key)) return { ok: false, error: 'network' }
     const id = crypto.randomUUID()
     const p: Pending = { key, deadline: this.now() + ACK_TIMEOUT_MS, done: () => {} }
     const result = new Promise<CmdResult>((res) => (p.done = res))
     this.pending.set(id, p)
-    this.overrides.set(key, { on: cmd.on, afterSeq: Infinity })
+    if (optimistic !== undefined) this.overrides.set(key, { on: optimistic, afterSeq: Infinity })
     this.emit()
     try {
       await this.publishMsg(this.topics.toHost, { t: 'cmd', id, cmd, at: this.now() })

@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.63.0',
+    date: '2026-12-20',
+    items: [
+      { kind: 'feat', fr: 'Mobile : régler les sensibilités de la Gestion par serveur, pas seulement les on/off. Sous « Réglages fins » de chaque serveur : messages et fenêtre de l’anti-spam, mentions max, arrivées et fenêtre de l’anti-raid, limite du /clear, portée de l’anti-lien (invitations ou tous les liens) et préfixe des commandes. Le PC encadre chaque valeur et l’applique aussitôt.', en: 'Mobile: tune the Server Manager sensitivities per server, not just the on/off switches. Under each server’s "Fine settings": anti-spam messages and window, max mentions, anti-raid joins and window, /clear limit, anti-link scope (invites or all links) and the command prefix. The PC clamps each value and applies it right away.' }
+    ]
+  },
+  {
     version: '1.62.0',
     date: '2026-12-20',
     items: [

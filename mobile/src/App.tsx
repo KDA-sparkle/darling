@@ -4,6 +4,8 @@ import {
   CapacitorBarcodeScannerTypeHint
 } from '@capacitor/barcode-scanner'
 import {
+  LINK_SVM_NUMBER_RANGE,
+  LINK_SVM_NUMBERS,
   LINK_SVM_TOGGLES,
   type LinkBot,
   type LinkFeature,
@@ -11,6 +13,7 @@ import {
   type LinkSbAccount,
   type LinkSbFeature,
   type LinkSvmBot,
+  type LinkSvmNumber,
   type LinkSvmToggle
 } from '@shared/link'
 import { App as CapApp } from '@capacitor/app'
@@ -22,6 +25,8 @@ import {
   Home,
   Lock,
   LogOut,
+  Minus,
+  Plus,
   QrCode,
   RefreshCw,
   Settings2,
@@ -30,9 +35,18 @@ import {
   UserRound
 } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
-import { botKey, sbKey, svmKey, type CmdResult, type LinkView } from './link/client'
+import {
+  botKey,
+  sbKey,
+  svmKey,
+  svmModeKey,
+  svmNumKey,
+  svmPrefixKey,
+  type CmdResult,
+  type LinkView
+} from './link/client'
 import { parsePairing } from './link/pairing'
-import { ago, moduleName, svmToggleLabel, t } from './text'
+import { ago, moduleName, svmNumberLabel, svmToggleLabel, t } from './text'
 import { checkForUpdate, installUpdate, type UpdateInfo } from './update'
 import { useLink } from './useLink'
 
@@ -220,6 +234,12 @@ function Dashboard({ view, link }: { view: LinkView; link: ReturnType<typeof use
   const toggleBot = async (b: LinkBot): Promise<void> => report(await link.setBotEnabled(b.id, !b.enabled))
   const toggleSvm = async (botId: string, guildId: string, key: LinkSvmToggle, on: boolean): Promise<void> =>
     report(await link.setSvmToggle(botId, guildId, key, on))
+  const svmNumber = async (botId: string, guildId: string, key: LinkSvmNumber, value: number): Promise<void> =>
+    report(await link.setSvmNumber(botId, guildId, key, value))
+  const svmMode = async (botId: string, guildId: string, value: 'invite' | 'all'): Promise<void> =>
+    report(await link.setSvmMode(botId, guildId, value))
+  const svmPrefix = async (botId: string, guildId: string, value: string): Promise<void> =>
+    report(await link.setSvmPrefix(botId, guildId, value))
   const refresh = async (): Promise<void> => {
     setSpinning(true)
     await link.refresh()
@@ -295,6 +315,9 @@ function Dashboard({ view, link }: { view: LinkView; link: ReturnType<typeof use
               disabled={!online}
               onToggle={() => void toggleBot(b)}
               onSvm={toggleSvm}
+              onSvmNumber={svmNumber}
+              onSvmMode={svmMode}
+              onSvmPrefix={svmPrefix}
             />
           ))}
         </Section>
@@ -456,15 +479,21 @@ function SwitchBtn(props: { on: boolean; busy: boolean; disabled: boolean; label
   )
 }
 
+interface SvmHandlers {
+  onSvm: (botId: string, guildId: string, key: LinkSvmToggle, on: boolean) => void
+  onSvmNumber: (botId: string, guildId: string, key: LinkSvmNumber, value: number) => void
+  onSvmMode: (botId: string, guildId: string, value: 'invite' | 'all') => void
+  onSvmPrefix: (botId: string, guildId: string, value: string) => void
+}
+
 function BotBlock(props: {
   b: LinkBot
   svm?: LinkSvmBot
   busy: string[]
   disabled: boolean
   onToggle: () => void
-  onSvm: (botId: string, guildId: string, key: LinkSvmToggle, on: boolean) => void
-}): ReactNode {
-  const { b, svm, busy, disabled, onToggle, onSvm } = props
+} & SvmHandlers): ReactNode {
+  const { b, svm, busy, disabled, onToggle, ...h } = props
   const [open, setOpen] = useState(false)
   const guilds = svm?.guilds ?? []
   return (
@@ -495,7 +524,7 @@ function BotBlock(props: {
             <p className="muted empty">{t(b.enabled ? 'noServers' : 'noServersOnline')}</p>
           ) : (
             guilds.map((g) => (
-              <GuildRow key={g.guildId} botId={b.id} g={g} busy={busy} disabled={disabled} onSvm={onSvm} />
+              <GuildRow key={g.guildId} botId={b.id} g={g} busy={busy} disabled={disabled} {...h} />
             ))
           )}
         </div>
@@ -509,10 +538,10 @@ function GuildRow(props: {
   g: LinkSvmBot['guilds'][number]
   busy: string[]
   disabled: boolean
-  onSvm: (botId: string, guildId: string, key: LinkSvmToggle, on: boolean) => void
-}): ReactNode {
-  const { botId, g, busy, disabled, onSvm } = props
+} & SvmHandlers): ReactNode {
+  const { botId, g, busy, disabled, onSvm, onSvmNumber, onSvmMode, onSvmPrefix } = props
   const [open, setOpen] = useState(false)
+  const gid = g.guildId
   return (
     <>
       <button className={`guild${open ? ' open' : ''}`} aria-expanded={open} onClick={() => setOpen((o) => !o)}>
@@ -520,22 +549,137 @@ function GuildRow(props: {
         <span className="guild-name">{g.name}</span>
         <ChevronDown size={16} className="guild-chev" />
       </button>
-      {open &&
-        LINK_SVM_TOGGLES.map((key) => (
-          <div className="item sub" key={key}>
-            <div className="item-main">
-              <div className="item-title small">{svmToggleLabel(key)}</div>
+      {open && (
+        <>
+          <div className="svm-head">{t('svmSwitches')}</div>
+          {LINK_SVM_TOGGLES.map((key) => (
+            <div className="item sub" key={key}>
+              <div className="item-main">
+                <div className="item-title small">{svmToggleLabel(key)}</div>
+              </div>
+              <SwitchBtn
+                on={g.toggles[key]}
+                busy={busy.includes(svmKey(botId, gid, key))}
+                disabled={disabled}
+                label={svmToggleLabel(key)}
+                onClick={() => onSvm(botId, gid, key, !g.toggles[key])}
+              />
             </div>
-            <SwitchBtn
-              on={g.toggles[key]}
-              busy={busy.includes(svmKey(botId, g.guildId, key))}
-              disabled={disabled}
-              label={svmToggleLabel(key)}
-              onClick={() => onSvm(botId, g.guildId, key, !g.toggles[key])}
-            />
-          </div>
-        ))}
+          ))}
+
+          {g.numbers && (
+            <>
+              <div className="svm-head">{t('svmSettings')}</div>
+              {LINK_SVM_NUMBERS.map((key) => (
+                <NumberStepper
+                  key={key}
+                  label={svmNumberLabel(key)}
+                  value={g.numbers![key]}
+                  range={LINK_SVM_NUMBER_RANGE[key]}
+                  busy={busy.includes(svmNumKey(botId, gid, key))}
+                  disabled={disabled}
+                  onChange={(v) => onSvmNumber(botId, gid, key, v)}
+                />
+              ))}
+              <div className="item sub">
+                <div className="item-main">
+                  <div className="item-title small">{t('antilinkScope')}</div>
+                </div>
+                <div className="seg">
+                  {(['invite', 'all'] as const).map((m) => (
+                    <button
+                      key={m}
+                      className={`seg-btn${(g.antilinkMode ?? 'invite') === m ? ' on' : ''}`}
+                      disabled={disabled || busy.includes(svmModeKey(botId, gid))}
+                      onClick={() => onSvmMode(botId, gid, m)}
+                    >
+                      {t(m === 'invite' ? 'antilinkInvite' : 'antilinkAll')}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <PrefixRow
+                value={g.prefix ?? '+'}
+                busy={busy.includes(svmPrefixKey(botId, gid))}
+                disabled={disabled}
+                onSet={(v) => onSvmPrefix(botId, gid, v)}
+              />
+            </>
+          )}
+        </>
+      )}
     </>
+  )
+}
+
+function NumberStepper(props: {
+  label: string
+  value: number
+  range: { min: number; max: number; step: number }
+  busy: boolean
+  disabled: boolean
+  onChange: (value: number) => void
+}): ReactNode {
+  const { label, value, range, busy, disabled, onChange } = props
+  const [v, setV] = useState(value)
+  useEffect(() => setV(value), [value])
+  const set = (next: number): void => {
+    const c = Math.min(range.max, Math.max(range.min, next))
+    if (c === v) return
+    setV(c)
+    onChange(c)
+  }
+  const off = disabled || busy
+  return (
+    <div className="item sub">
+      <div className="item-main">
+        <div className="item-title small">{label}</div>
+      </div>
+      <div className="stepper">
+        <button className="step-btn" aria-label="-" disabled={off || v <= range.min} onClick={() => set(v - range.step)}>
+          <Minus size={15} />
+        </button>
+        <span className="step-val">{v}</span>
+        <button className="step-btn" aria-label="+" disabled={off || v >= range.max} onClick={() => set(v + range.step)}>
+          <Plus size={15} />
+        </button>
+      </div>
+    </div>
+  )
+}
+
+function PrefixRow(props: { value: string; busy: boolean; disabled: boolean; onSet: (value: string) => void }): ReactNode {
+  const { value, busy, disabled, onSet } = props
+  const [v, setV] = useState(value)
+  useEffect(() => setV(value), [value])
+  const commit = (): void => {
+    const trimmed = v.trim()
+    if (!trimmed || trimmed === value) {
+      setV(value)
+      return
+    }
+    onSet(trimmed)
+  }
+  return (
+    <div className="item sub">
+      <div className="item-main">
+        <div className="item-title small">{t('prefixLabel')}</div>
+      </div>
+      <input
+        className="prefix-input"
+        value={v}
+        maxLength={8}
+        spellCheck={false}
+        autoCapitalize="off"
+        autoCorrect="off"
+        disabled={disabled || busy}
+        onChange={(e) => setV(e.target.value)}
+        onBlur={commit}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') (e.target as HTMLInputElement).blur()
+        }}
+      />
+    </div>
   )
 }
 

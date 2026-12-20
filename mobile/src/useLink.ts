@@ -1,5 +1,5 @@
 import { App as CapApp } from '@capacitor/app'
-import type { LinkPairing, LinkSvmToggle } from '@shared/link'
+import type { LinkPairing, LinkSvmNumber, LinkSvmToggle } from '@shared/link'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { LinkClient, type CmdResult, type Counters, type LinkView } from './link/client'
 import { makeTransport } from './link/relay'
@@ -15,6 +15,9 @@ export function useLink(): {
   setSbFeature: (id: string, accountId: string | null, on: boolean) => Promise<CmdResult>
   setBotEnabled: (botId: string, on: boolean) => Promise<CmdResult>
   setSvmToggle: (botId: string, guildId: string, key: LinkSvmToggle, on: boolean) => Promise<CmdResult>
+  setSvmNumber: (botId: string, guildId: string, key: LinkSvmNumber, value: number) => Promise<CmdResult>
+  setSvmMode: (botId: string, guildId: string, value: 'invite' | 'all') => Promise<CmdResult>
+  setSvmPrefix: (botId: string, guildId: string, value: string) => Promise<CmdResult>
   refresh: () => Promise<void>
 } {
   const [phase, setPhase] = useState<Phase>({ kind: 'loading' })
@@ -65,6 +68,12 @@ export function useLink(): {
       client.current?.setBotEnabled(botId, on) ?? Promise.resolve({ ok: false, error: 'network' }),
     setSvmToggle: (botId, guildId, key, on) =>
       client.current?.setSvmToggle(botId, guildId, key, on) ?? Promise.resolve({ ok: false, error: 'network' }),
+    setSvmNumber: (botId, guildId, key, value) =>
+      client.current?.setSvmNumber(botId, guildId, key, value) ?? Promise.resolve({ ok: false, error: 'network' }),
+    setSvmMode: (botId, guildId, value) =>
+      client.current?.setSvmMode(botId, guildId, value) ?? Promise.resolve({ ok: false, error: 'network' }),
+    setSvmPrefix: (botId, guildId, value) =>
+      client.current?.setSvmPrefix(botId, guildId, value) ?? Promise.resolve({ ok: false, error: 'network' }),
     refresh: () => client.current?.refresh() ?? Promise.resolve()
   }
 }

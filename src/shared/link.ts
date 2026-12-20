@@ -173,6 +173,30 @@ export const LINK_SVM_TOGGLES = [
 ] as const
 export type LinkSvmToggle = (typeof LINK_SVM_TOGGLES)[number]
 
+/** Numeric sensitivities a phone may tune per server. All plain numbers on the
+ *  per-guild config; the host clamps each to the range below. */
+export const LINK_SVM_NUMBERS = [
+  'antispamCount',
+  'antispamWindow',
+  'antimassmentionCount',
+  'antitokenCount',
+  'antitokenWindow',
+  'clearLimit'
+] as const
+export type LinkSvmNumber = (typeof LINK_SVM_NUMBERS)[number]
+
+/** Allowed range + step for each tunable number (both sides agree; host clamps). */
+export const LINK_SVM_NUMBER_RANGE: Record<LinkSvmNumber, { min: number; max: number; step: number }> = {
+  antispamCount: { min: 2, max: 30, step: 1 },
+  antispamWindow: { min: 1, max: 60, step: 1 },
+  antimassmentionCount: { min: 2, max: 50, step: 1 },
+  antitokenCount: { min: 2, max: 100, step: 1 },
+  antitokenWindow: { min: 1, max: 120, step: 1 },
+  clearLimit: { min: 1, max: 1000, step: 10 }
+}
+/** Max length of a command prefix the phone may set. */
+export const LINK_SVM_PREFIX_MAX = 8
+
 /** One bot in the Server Manager, with the servers it currently manages. */
 export interface LinkSvmBot {
   botId: string
@@ -186,6 +210,13 @@ export interface LinkSvmGuild {
   /** Convenience mirror of toggles.enabled (the server's master gate). */
   enabled: boolean
   toggles: Record<LinkSvmToggle, boolean>
+  /**
+   * Sensitivities, antilink scope and command prefix. Additive (v1.3): an older
+   * remote ignores them, an older host omits them, so they are optional.
+   */
+  numbers?: Record<LinkSvmNumber, number>
+  antilinkMode?: 'invite' | 'all'
+  prefix?: string
 }
 /** A selfbot module as the remote sees it: on/off per account, live status, no secret. */
 export interface LinkSbFeature {
@@ -234,6 +265,10 @@ export type LinkCommand =
   | { kind: 'setSbFeature'; id: string; accountId?: string | null; on: boolean }
   // Additive (v1.2): flip one Server Manager switch for one managed server.
   | { kind: 'setSvmToggle'; botId: string; guildId: string; key: LinkSvmToggle; on: boolean }
+  // Additive (v1.3): tune a sensitivity, the antilink scope, or the prefix.
+  | { kind: 'setSvmNumber'; botId: string; guildId: string; key: LinkSvmNumber; value: number }
+  | { kind: 'setSvmMode'; botId: string; guildId: string; value: 'invite' | 'all' }
+  | { kind: 'setSvmPrefix'; botId: string; guildId: string; value: string }
 
 // ---- pairing ---------------------------------------------------------------
 /** Default relay when the user does not bring their own (public ntfy instance). */

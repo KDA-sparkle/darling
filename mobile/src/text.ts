@@ -52,6 +52,13 @@ const fr = {
   manageServers: 'Serveurs gérés',
   noServersOnline: 'Allume le bot pour voir et régler ses serveurs.',
   noServers: 'Ce bot ne gère aucun serveur.',
+  svmSwitches: 'Protections',
+  svmSettings: 'Réglages fins',
+  prefixLabel: 'Préfixe des commandes',
+  antilinkScope: 'Portée de l’anti-lien',
+  antilinkInvite: 'Invitations Discord',
+  antilinkAll: 'Tous les liens',
+  badPrefix: 'Préfixe invalide (1 à 8 caractères).',
   accountFallback: 'Compte',
   allAccounts: 'Tous les comptes',
   servers: '{n} serveur(s)',
@@ -125,6 +132,13 @@ const en: Record<Key, string> = {
   manageServers: 'Managed servers',
   noServersOnline: 'Turn the bot on to see and tune its servers.',
   noServers: 'This bot manages no server.',
+  svmSwitches: 'Protections',
+  svmSettings: 'Fine settings',
+  prefixLabel: 'Command prefix',
+  antilinkScope: 'Anti-link scope',
+  antilinkInvite: 'Discord invites',
+  antilinkAll: 'All links',
+  badPrefix: 'Invalid prefix (1 to 8 characters).',
   accountFallback: 'Account',
   allAccounts: 'All accounts',
   servers: '{n} server(s)',
@@ -173,6 +187,20 @@ const svmLabels: Record<string, { fr: string; en: string }> = {
 }
 export const svmToggleLabel = (key: string): string => {
   const e = svmLabels[key]
+  return e ? e[lang] : key
+}
+
+/** Labels for the Server Manager sensitivities the phone can tune, per key. */
+const svmNumberLabels: Record<string, { fr: string; en: string }> = {
+  antispamCount: { fr: 'Messages avant anti-spam', en: 'Messages before anti-spam' },
+  antispamWindow: { fr: 'Fenêtre anti-spam (s)', en: 'Anti-spam window (s)' },
+  antimassmentionCount: { fr: 'Mentions max par message', en: 'Max mentions per message' },
+  antitokenCount: { fr: 'Arrivées avant anti-raid', en: 'Joins before anti-raid' },
+  antitokenWindow: { fr: 'Fenêtre anti-raid (s)', en: 'Anti-raid window (s)' },
+  clearLimit: { fr: 'Limite du /clear', en: 'Clear limit' }
+}
+export const svmNumberLabel = (key: string): string => {
+  const e = svmNumberLabels[key]
   return e ? e[lang] : key
 }
 

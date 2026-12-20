@@ -40,7 +40,15 @@ import {
 import { botRegistry } from '../../bots/registry'
 import { addBotValidated, listBots, revealBot, removeBot as vaultRemoveBot } from '../../bots/vault'
 import { moduleLog } from '../../logging'
-import { LINK_SVM_TOGGLES, type LinkSvmBot, type LinkSvmToggle } from '@shared/link'
+import {
+  LINK_SVM_NUMBER_RANGE,
+  LINK_SVM_NUMBERS,
+  LINK_SVM_PREFIX_MAX,
+  LINK_SVM_TOGGLES,
+  type LinkSvmBot,
+  type LinkSvmNumber,
+  type LinkSvmToggle
+} from '@shared/link'
 
 const DISCORD_API = 'https://discord.com/api/v10'
 
@@ -50,12 +58,21 @@ const DISCORD_API = 'https://discord.com/api/v10'
 export interface ServermodLinkBridge {
   list(): LinkSvmBot[]
   setToggle(botId: string, guildId: string, key: string, on: boolean): boolean
+  setNumber(botId: string, guildId: string, key: string, value: number): boolean
+  setMode(botId: string, guildId: string, value: string): boolean
+  setPrefix(botId: string, guildId: string, value: string): boolean
 }
 let servermodBridge: ServermodLinkBridge | null = null
 export const servermodLink = {
   list: (): LinkSvmBot[] => servermodBridge?.list() ?? [],
   setToggle: (botId: string, guildId: string, key: string, on: boolean): boolean =>
-    servermodBridge?.setToggle(botId, guildId, key, on) ?? false
+    servermodBridge?.setToggle(botId, guildId, key, on) ?? false,
+  setNumber: (botId: string, guildId: string, key: string, value: number): boolean =>
+    servermodBridge?.setNumber(botId, guildId, key, value) ?? false,
+  setMode: (botId: string, guildId: string, value: string): boolean =>
+    servermodBridge?.setMode(botId, guildId, value) ?? false,
+  setPrefix: (botId: string, guildId: string, value: string): boolean =>
+    servermodBridge?.setPrefix(botId, guildId, value) ?? false
 }
 
 // GUILDS | GUILD_MEMBERS | GUILD_MODERATION | GUILD_VOICE_STATES | GUILD_MESSAGES
@@ -3851,7 +3868,9 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
     return state()
   })
 
-  // ---- Phone Link bridge: managed servers + main per-server switches --------
+  // ---- Phone Link bridge: managed servers + main per-server settings --------
+  const hasGuild = (botId: string, guildId: string): boolean =>
+    (guildsByBot.get(botId) ?? []).some((g) => g.id === guildId)
   servermodBridge = {
     list: (): LinkSvmBot[] =>
       listBots().map((b) => ({
@@ -3859,16 +3878,50 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
         label: b.label,
         guilds: (guildsByBot.get(b.id) ?? []).map((g) => {
           const c = cfgOf(b.id, g.id)
+          const rec = c as unknown as Record<string, unknown>
           const toggles = Object.fromEntries(
-            LINK_SVM_TOGGLES.map((k) => [k, !!(c as unknown as Record<string, unknown>)[k]])
+            LINK_SVM_TOGGLES.map((k) => [k, !!rec[k]])
           ) as Record<LinkSvmToggle, boolean>
-          return { guildId: g.id, name: g.name, enabled: c.enabled, toggles }
+          const numbers = Object.fromEntries(
+            LINK_SVM_NUMBERS.map((k) => [k, Number(rec[k]) || 0])
+          ) as Record<LinkSvmNumber, number>
+          return {
+            guildId: g.id,
+            name: g.name,
+            enabled: c.enabled,
+            toggles,
+            numbers,
+            antilinkMode: c.antilinkMode,
+            prefix: c.prefix
+          }
         })
       })),
     setToggle: (botId: string, guildId: string, key: string, on: boolean): boolean => {
       if (!(LINK_SVM_TOGGLES as readonly string[]).includes(key)) return false
-      if (!(guildsByBot.get(botId) ?? []).some((g) => g.id === guildId)) return false
+      if (!hasGuild(botId, guildId)) return false
       patchCfg(botId, guildId, { [key]: on } as Partial<SvmGuildConfig>)
+      return true
+    },
+    setNumber: (botId: string, guildId: string, key: string, value: number): boolean => {
+      if (!(LINK_SVM_NUMBERS as readonly string[]).includes(key)) return false
+      if (!hasGuild(botId, guildId)) return false
+      if (typeof value !== 'number' || !Number.isFinite(value)) return false
+      const r = LINK_SVM_NUMBER_RANGE[key as LinkSvmNumber]
+      const v = Math.min(r.max, Math.max(r.min, Math.round(value)))
+      patchCfg(botId, guildId, { [key]: v } as Partial<SvmGuildConfig>)
+      return true
+    },
+    setMode: (botId: string, guildId: string, value: string): boolean => {
+      if (value !== 'invite' && value !== 'all') return false
+      if (!hasGuild(botId, guildId)) return false
+      patchCfg(botId, guildId, { antilinkMode: value })
+      return true
+    },
+    setPrefix: (botId: string, guildId: string, value: string): boolean => {
+      if (!hasGuild(botId, guildId)) return false
+      const v = (value ?? '').trim()
+      if (!v || v.length > LINK_SVM_PREFIX_MAX) return false
+      patchCfg(botId, guildId, { prefix: v })
       return true
     }
   }

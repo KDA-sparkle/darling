@@ -33,6 +33,9 @@ import {
   onSbFeatureChange,
   setFeature,
   setSbFeature,
+  setSvmMode,
+  setSvmNumber,
+  setSvmPrefix,
   setSvmToggle
 } from './snapshot'
 import {
@@ -204,6 +207,21 @@ async function applyCmd(cmd: LinkCommand): Promise<{ ok: boolean; error?: string
       return setSvmToggle(cmd.botId, cmd.guildId, cmd.key, cmd.on)
         ? { ok: true }
         : { ok: false, error: 'unknown server' }
+    }
+    if (cmd.kind === 'setSvmNumber') {
+      return setSvmNumber(cmd.botId, cmd.guildId, cmd.key, cmd.value)
+        ? { ok: true }
+        : { ok: false, error: 'unknown server' }
+    }
+    if (cmd.kind === 'setSvmMode') {
+      return setSvmMode(cmd.botId, cmd.guildId, cmd.value)
+        ? { ok: true }
+        : { ok: false, error: 'unknown server' }
+    }
+    if (cmd.kind === 'setSvmPrefix') {
+      return setSvmPrefix(cmd.botId, cmd.guildId, cmd.value)
+        ? { ok: true }
+        : { ok: false, error: 'bad prefix' }
     }
     if (cmd.kind === 'setBotEnabled') {
       if (!listBots().some((b) => b.id === cmd.botId)) return { ok: false, error: 'unknown bot' }

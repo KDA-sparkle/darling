@@ -71,3 +71,18 @@ export function buildSvm(): LinkSvmBot[] {
 export function setSvmToggle(botId: string, guildId: string, key: string, on: boolean): boolean {
   return servermodLink.setToggle(botId, guildId, key, on)
 }
+
+/** Tune one Server Manager sensitivity for one managed server (setSvmNumber). */
+export function setSvmNumber(botId: string, guildId: string, key: string, value: number): boolean {
+  return servermodLink.setNumber(botId, guildId, key, value)
+}
+
+/** Set the antilink scope for one managed server (setSvmMode). */
+export function setSvmMode(botId: string, guildId: string, value: string): boolean {
+  return servermodLink.setMode(botId, guildId, value)
+}
+
+/** Set the command prefix for one managed server (setSvmPrefix). */
+export function setSvmPrefix(botId: string, guildId: string, value: string): boolean {
+  return servermodLink.setPrefix(botId, guildId, value)
+}
