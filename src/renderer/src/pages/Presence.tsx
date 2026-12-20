@@ -20,6 +20,8 @@ import {
   PR_APP_ID_RE,
   PR_DEFAULT_CONFIG,
   PR_STREAM_URL_RE,
+  PR_TIMER_MODES,
+  prTimerMode,
   type PrActivityType,
   type PrConfig,
   type PrState,
@@ -282,42 +284,55 @@ export function Presence(): ReactNode {
 
               {/* Timer */}
               <Field label={t('pr.timer')} hint={t('pr.timerHint')}>
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <div>
-                    <div className="mb-1 flex items-center justify-between">
-                      <span className="text-[11.5px] text-muted">{t('pr.timerStart')}</span>
-                      <button
-                        className="btn-ghost !px-2 !py-0.5 text-[10.5px] text-accent"
-                        onClick={() => patch({ timerStart: Date.now() })}
-                      >
-                        {t('pr.now')}
-                      </button>
+                <select
+                  className="input"
+                  value={prTimerMode(cfg)}
+                  onChange={(e) => patch({ timerMode: e.target.value as PrConfig['timerMode'] })}
+                >
+                  {PR_TIMER_MODES.map((o) => (
+                    <option key={o.value} value={o.value}>
+                      {lang === 'en' ? o.en : o.fr}
+                    </option>
+                  ))}
+                </select>
+                {prTimerMode(cfg) === 'custom' && (
+                  <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                    <div>
+                      <div className="mb-1 flex items-center justify-between">
+                        <span className="text-[11.5px] text-muted">{t('pr.timerStart')}</span>
+                        <button
+                          className="btn-ghost !px-2 !py-0.5 text-[10.5px] text-accent"
+                          onClick={() => patch({ timerStart: Date.now() })}
+                        >
+                          {t('pr.now')}
+                        </button>
+                      </div>
+                      <input
+                        type="datetime-local"
+                        className="input"
+                        value={toLocalInput(cfg.timerStart)}
+                        onChange={(e) => patch({ timerStart: fromLocalInput(e.target.value) })}
+                      />
                     </div>
-                    <input
-                      type="datetime-local"
-                      className="input"
-                      value={toLocalInput(cfg.timerStart)}
-                      onChange={(e) => patch({ timerStart: fromLocalInput(e.target.value) })}
-                    />
-                  </div>
-                  <div>
-                    <div className="mb-1 flex items-center justify-between">
-                      <span className="text-[11.5px] text-muted">{t('pr.timerEnd')}</span>
-                      <button
-                        className="btn-ghost !px-2 !py-0.5 text-[10.5px]"
-                        onClick={() => patch({ timerStart: null, timerEnd: null })}
-                      >
-                        {t('pr.clear')}
-                      </button>
+                    <div>
+                      <div className="mb-1 flex items-center justify-between">
+                        <span className="text-[11.5px] text-muted">{t('pr.timerEnd')}</span>
+                        <button
+                          className="btn-ghost !px-2 !py-0.5 text-[10.5px]"
+                          onClick={() => patch({ timerStart: null, timerEnd: null })}
+                        >
+                          {t('pr.clear')}
+                        </button>
+                      </div>
+                      <input
+                        type="datetime-local"
+                        className="input"
+                        value={toLocalInput(cfg.timerEnd)}
+                        onChange={(e) => patch({ timerEnd: fromLocalInput(e.target.value) })}
+                      />
                     </div>
-                    <input
-                      type="datetime-local"
-                      className="input"
-                      value={toLocalInput(cfg.timerEnd)}
-                      onChange={(e) => patch({ timerEnd: fromLocalInput(e.target.value) })}
-                    />
                   </div>
-                </div>
+                )}
               </Field>
 
               {/* Party */}
@@ -411,7 +426,7 @@ export function Presence(): ReactNode {
                       <Users className="size-3" /> {cfg.partyCurrent} {t('pr.partyOf')} {cfg.partyMax}
                     </div>
                   )}
-                  {appIdOk && (cfg.timerStart || cfg.timerEnd) && (
+                  {prTimerMode(cfg) !== 'off' && (
                     <div className="mt-0.5 flex items-center gap-1 text-[11.5px] text-faint">
                       <Clock className="size-3" /> {t('pr.timerOn')}
                     </div>

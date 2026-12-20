@@ -14,6 +14,15 @@ export type PrActivityType = 'PLAYING' | 'STREAMING' | 'LISTENING' | 'WATCHING' 
 export type PrStatus = 'online' | 'idle' | 'dnd' | 'invisible'
 export type PrLink = 'offline' | 'connecting' | 'online' | 'error'
 
+/** How the activity's elapsed timer is computed (like CustomRP's timestamp menu).
+ *  - off: no timer.
+ *  - connection: counts up from the moment this account connected.
+ *  - presence: counts up from the last time the presence was applied.
+ *  - app: counts up from when the app was launched.
+ *  - localtime: the card reads as your local clock (start = today's midnight).
+ *  - custom: the manual start/end dates below (timerStart / timerEnd). */
+export type PrTimerMode = 'off' | 'connection' | 'presence' | 'app' | 'localtime' | 'custom'
+
 export interface PrConfig {
   /** Vault entry id of the account to run the presence on (null = none chosen). */
   accountId: string | null
@@ -47,9 +56,12 @@ export interface PrConfig {
   smallImage: string
   /** Hover text on the small image. */
   smallText: string
-  /** Timer start (epoch ms) or null. When set, the card shows an elapsed timer. */
+  /** How the elapsed timer is computed. Defaults to 'off'; legacy configs with a
+   *  timerStart/timerEnd and no mode are treated as 'custom'. */
+  timerMode: PrTimerMode
+  /** Timer start (epoch ms) or null. Only used by timerMode 'custom'. */
   timerStart: number | null
-  /** Timer end (epoch ms) or null. When set with a start, it shows a countdown. */
+  /** Timer end (epoch ms) or null. Only used by timerMode 'custom' (countdown). */
   timerEnd: number | null
   /** Party counter "current of max". Both > 0 to show it, 0 to hide. */
   partyCurrent: number
@@ -116,6 +128,7 @@ export const PR_DEFAULT_CONFIG: PrConfig = {
   largeText: '',
   smallImage: '',
   smallText: '',
+  timerMode: 'off',
   timerStart: null,
   timerEnd: null,
   partyCurrent: 0,
@@ -144,3 +157,20 @@ export const PR_ACTIVITY_TYPES: { value: PrActivityType; fr: string; en: string 
 
 /** Discord only renders the STREAMING card for others when the url is twitch/youtube. */
 export const PR_STREAM_URL_RE = /^https?:\/\/(www\.)?(twitch\.tv|youtube\.com|youtu\.be)\//i
+
+/** Timestamp modes for the activity timer, in menu order (like CustomRP). */
+export const PR_TIMER_MODES: { value: PrTimerMode; fr: string; en: string }[] = [
+  { value: 'off', fr: 'Aucun', en: 'None' },
+  { value: 'connection', fr: 'Depuis la connexion', en: 'Since connection' },
+  { value: 'presence', fr: 'Depuis la mise à jour', en: 'Since presence update' },
+  { value: 'app', fr: "Depuis le lancement de l'app", en: 'Since the app launched' },
+  { value: 'localtime', fr: 'Votre heure locale', en: 'Your local time' },
+  { value: 'custom', fr: 'Horodatage personnalisé', en: 'Custom timestamp' }
+]
+
+/** The mode in effect for a config, resolving legacy configs (a manual
+ *  start/end with no mode) to 'custom'. */
+export function prTimerMode(c: PrConfig): PrTimerMode {
+  if (c.timerMode) return c.timerMode
+  return c.timerStart || c.timerEnd ? 'custom' : 'off'
+}

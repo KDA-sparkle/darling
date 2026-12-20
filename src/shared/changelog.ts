@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.59.0',
+    date: '2026-12-20',
+    items: [
+      { kind: 'feat', fr: 'Rich Presence : nouveau menu « Chrono ». En plus de l’horodatage personnalisé, tu peux faire démarrer le compteur depuis la connexion, depuis la dernière mise à jour de la présence, depuis le lancement de l’app, ou afficher ton heure locale (la carte se lit alors comme une horloge). Le chrono marche maintenant même sans application id.', en: 'Rich Presence: new "Timer" menu. On top of a custom timestamp, you can start the counter from the connection, from the last presence update, from the app launch, or show your local time (the card then reads like a clock). The timer now works even without an application id.' }
+    ]
+  },
+  {
     version: '1.58.0',
     date: '2026-12-20',
     items: [

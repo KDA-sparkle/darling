@@ -5,6 +5,8 @@ import { Client, RichPresence } from 'discord.js-selfbot-v13'
 const CONNECT_TIMEOUT_MS = 75000
 // A Discord application id is a 17 to 19 digit snowflake.
 const APP_ID_RE = /^[0-9]{17,19}$/
+// When the app (this process) started, for the "since the app launched" timer.
+const APP_LAUNCH_MS = Date.now()
 
 function isValidUrl(s) {
   if (typeof s !== 'string' || !s) return false
@@ -36,6 +38,8 @@ class PresenceDriver extends EventEmitter {
     this.id = null
     this.config = null
     this._ready = null
+    // When this account's gateway came up, for the "since connection" timer.
+    this._connectedAt = null
   }
 
   attach() {
@@ -55,6 +59,7 @@ class PresenceDriver extends EventEmitter {
   useClient(client) {
     this.dropClient()
     this.client = client
+    this._connectedAt = Date.now()
     this.attach()
     if (this.config) void this.apply(this.config)
   }
@@ -82,6 +87,31 @@ class PresenceDriver extends EventEmitter {
     return !!(config && APP_ID_RE.test(config.applicationId || ''))
   }
 
+  /** Resolve the effective { start, end } timestamps (epoch ms) from the config's
+   *  timer mode, so the card can show "since connection", a clock, etc. */
+  computeTimer(config) {
+    const mode = config.timerMode || (config.timerStart || config.timerEnd ? 'custom' : 'off')
+    const now = Date.now()
+    switch (mode) {
+      case 'connection':
+        return { start: this._connectedAt || now, end: null }
+      case 'presence':
+        return { start: now, end: null }
+      case 'app':
+        return { start: APP_LAUNCH_MS, end: null }
+      case 'localtime': {
+        // Elapsed-since-midnight reads as the local wall-clock time on the card.
+        const d = new Date()
+        d.setHours(0, 0, 0, 0)
+        return { start: d.getTime(), end: null }
+      }
+      case 'custom':
+        return { start: Number(config.timerStart) || null, end: Number(config.timerEnd) || null }
+      default:
+        return { start: null, end: null }
+    }
+  }
+
   /** Build a simple activity object (no app id needed). */
   simpleActivity(config) {
     if (!config || !config.name) return null
@@ -89,6 +119,8 @@ class PresenceDriver extends EventEmitter {
     if (config.type === 'STREAMING' && config.url) activity.url = config.url
     if (config.details) activity.details = config.details
     if (config.state) activity.state = config.state
+    const { start, end } = this.computeTimer(config)
+    if (start) activity.timestamps = end ? { start, end } : { start }
     return activity
   }
 
@@ -136,8 +168,9 @@ class PresenceDriver extends EventEmitter {
     if (small) rp.setAssetsSmallImage(small)
     if (config.smallText) rp.setAssetsSmallText(config.smallText)
 
-    if (config.timerStart) rp.setStartTimestamp(Number(config.timerStart))
-    if (config.timerEnd) rp.setEndTimestamp(Number(config.timerEnd))
+    const timer = this.computeTimer(config)
+    if (timer.start) rp.setStartTimestamp(timer.start)
+    if (timer.end) rp.setEndTimestamp(timer.end)
 
     const cur = Number(config.partyCurrent) || 0
     const max = Number(config.partyMax) || 0
@@ -228,6 +261,7 @@ class PresenceDriver extends EventEmitter {
       })
 
       const tag = client.user ? client.user.tag : null
+      this._connectedAt = Date.now()
       this.emit('status', { link: 'online', tag, error: null })
       this.log('love', `en ligne : ${tag} ♥`)
 

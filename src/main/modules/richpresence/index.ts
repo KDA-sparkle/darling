@@ -93,6 +93,14 @@ export function setupRichPresence(getWindow: () => BrowserWindow | null): () => 
   const signature = (c: PrConfig): string => JSON.stringify(TEXT_FIELDS.map((f) => c[f]))
   // Last applied dynamic-text signature, per account.
   const lastSigByAcct = new Map<string, string>()
+  // "Local time" timer: the calendar day each account last applied, so we
+  // re-apply once after midnight (otherwise the clock would read 24:xx, 25:xx…).
+  const lastDayByAcct = new Map<string, number>()
+  const dayNow = (): number => {
+    const d = new Date()
+    d.setHours(0, 0, 0, 0)
+    return d.getTime()
+  }
 
   // Logs kept per account (hub rework, Phase 3): every enabled account runs its
   // own presence on its own login at the same time.
@@ -149,7 +157,10 @@ export function setupRichPresence(getWindow: () => BrowserWindow | null): () => 
       lastSigByAcct.set(id, signature(r))
       ;(driver as DriverLike).setConfig(r)
     },
-    onDispose: (id) => lastSigByAcct.delete(id),
+    onDispose: (id) => {
+      lastSigByAcct.delete(id)
+      lastDayByAcct.delete(id)
+    },
     onStatus: (id, l, tg, err) => {
       if (l === 'online') flog.info(`présence en ligne : ${tg ?? '?'}`)
       else if (l === 'error') flog.error(`présence en erreur : ${err ?? '?'}`)
@@ -160,13 +171,25 @@ export function setupRichPresence(getWindow: () => BrowserWindow | null): () => 
   })
 
   // Dynamic values: for each connected account, re-apply only when a {key} in
-  // its presence changed its text.
+  // its presence changed its text (and once a day for a local-time timer).
   const dynTimer = setInterval(() => {
     for (const id of store.accountIds()) {
       if (!multi.isActiveFor(id)) continue
       const d = multi.driverFor(id) as DriverLike | null
       if (!d || !d.isOnline()) continue
       const c = cfgFor(id)
+      // Roll the local-time clock over at midnight.
+      if (c.timerMode === 'localtime') {
+        const today = dayNow()
+        if (lastDayByAcct.get(id) !== today) {
+          lastDayByAcct.set(id, today)
+          const r = resolved(c)
+          lastSigByAcct.set(id, signature(r))
+          d.setConfig(r)
+          void d.apply(r, true)
+          continue
+        }
+      }
       if (!TEXT_FIELDS.some((f) => dynValues.hasTokens(c[f]))) continue
       const r = resolved(c)
       const sig = signature(r)

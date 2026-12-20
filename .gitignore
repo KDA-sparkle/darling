@@ -24,3 +24,6 @@ a ajouter/
 
 # Doc de coordination interne (plusieurs instances Claude). Local seulement, jamais publié.
 HUB_REWORK.md
+
+# Screen recordings dropped in the working tree (never part of the app)
+*.mp4
