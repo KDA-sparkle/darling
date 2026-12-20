@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.57.0',
+    date: '2026-12-20',
+    items: [
+      { kind: 'feat', fr: 'App mobile : contrôle complet comme sur le PC. Le téléphone pilote désormais aussi tes comptes selfbot (chaque module, module entier ou compte par compte) et peut allumer/éteindre chaque bot du coffre, pas seulement voir leur état. C’est toujours le PC qui héberge : un bot allumé depuis le téléphone reste connecté même quand le téléphone est absent.', en: 'Mobile app: full control like on the PC. The phone now also drives your selfbot accounts (each module, whole module or per account) and can switch each vault bot on or off, not just watch its state. The PC still hosts: a bot turned on from the phone stays connected even while the phone is away.' }
+    ]
+  },
+  {
     version: '1.56.0',
     date: '2026-12-17',
     items: [

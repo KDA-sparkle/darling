@@ -25,9 +25,11 @@ interface RawStore {
   outSeq: number
   /** highest remote seq accepted (strictly-increasing replay guard) */
   lastRemoteSeq: number
+  /** vault bot ids the remote asked the PC to keep online (per-bot enable). No secret. */
+  keptBots: string[]
 }
 
-const EMPTY: RawStore = { enabled: false, botId: null, pairingEnc: null, outSeq: 1, lastRemoteSeq: 0 }
+const EMPTY: RawStore = { enabled: false, botId: null, pairingEnc: null, outSeq: 1, lastRemoteSeq: 0, keptBots: [] }
 
 function load(): RawStore {
   try {
@@ -37,7 +39,8 @@ function load(): RawStore {
       botId: typeof raw.botId === 'string' ? raw.botId : null,
       pairingEnc: typeof raw.pairingEnc === 'string' ? raw.pairingEnc : null,
       outSeq: typeof raw.outSeq === 'number' && raw.outSeq >= 1 ? raw.outSeq : 1,
-      lastRemoteSeq: typeof raw.lastRemoteSeq === 'number' && raw.lastRemoteSeq >= 0 ? raw.lastRemoteSeq : 0
+      lastRemoteSeq: typeof raw.lastRemoteSeq === 'number' && raw.lastRemoteSeq >= 0 ? raw.lastRemoteSeq : 0,
+      keptBots: Array.isArray(raw.keptBots) ? raw.keptBots.filter((x): x is string => typeof x === 'string') : []
     }
   } catch {
     return { ...EMPTY }
@@ -51,6 +54,19 @@ export function getEnabled(): boolean {
 export function setEnabled(on: boolean): void {
   const s = load()
   s.enabled = on
+  persist(s)
+}
+
+export function getKeptBots(): string[] {
+  return load().keptBots
+}
+
+export function setBotKept(botId: string, on: boolean): void {
+  const s = load()
+  const set = new Set(s.keptBots)
+  if (on) set.add(botId)
+  else set.delete(botId)
+  s.keptBots = [...set]
   persist(s)
 }
 

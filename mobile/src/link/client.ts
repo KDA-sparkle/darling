@@ -86,6 +86,10 @@ export function splitPlain(s: string, maxBytes = PART_BYTES): string[] {
   return out
 }
 
+/** Busy/override keys. Shared with the UI so its spinner matches a command in flight. */
+export const sbKey = (id: string, accountId: string | null): string => (accountId ? `sb:${id}:${accountId}` : `sb:${id}`)
+export const botKey = (botId: string): string => `bot:${botId}`
+
 export class LinkClient {
   private readonly relay: Relay
   private readonly now: () => number
@@ -144,6 +148,14 @@ export class LinkClient {
 
   setFeature(id: string, on: boolean): Promise<CmdResult> {
     return this.command(id, { kind: 'setFeature', id, on })
+  }
+
+  setSbFeature(id: string, accountId: string | null, on: boolean): Promise<CmdResult> {
+    return this.command(sbKey(id, accountId), { kind: 'setSbFeature', id, accountId, on })
+  }
+
+  setBotEnabled(botId: string, on: boolean): Promise<CmdResult> {
+    return this.command(botKey(botId), { kind: 'setBotEnabled', botId, on })
   }
 
   private view(): LinkView {

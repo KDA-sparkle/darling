@@ -12,6 +12,8 @@ export function useLink(): {
   pair: (p: LinkPairing) => Promise<void>
   forget: () => Promise<void>
   setFeature: (id: string, on: boolean) => Promise<CmdResult>
+  setSbFeature: (id: string, accountId: string | null, on: boolean) => Promise<CmdResult>
+  setBotEnabled: (botId: string, on: boolean) => Promise<CmdResult>
   refresh: () => Promise<void>
 } {
   const [phase, setPhase] = useState<Phase>({ kind: 'loading' })
@@ -56,6 +58,10 @@ export function useLink(): {
       setPhase({ kind: 'unpaired' })
     },
     setFeature: (id, on) => client.current?.setFeature(id, on) ?? Promise.resolve({ ok: false, error: 'network' }),
+    setSbFeature: (id, accountId, on) =>
+      client.current?.setSbFeature(id, accountId, on) ?? Promise.resolve({ ok: false, error: 'network' }),
+    setBotEnabled: (botId, on) =>
+      client.current?.setBotEnabled(botId, on) ?? Promise.resolve({ ok: false, error: 'network' }),
     refresh: () => client.current?.refresh() ?? Promise.resolve()
   }
 }

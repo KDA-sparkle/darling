@@ -31,10 +31,12 @@ import {
   encryptionAvailable,
   getBotId,
   getEnabled,
+  getKeptBots,
   getPairing,
   isPaired,
   nextOutSeq,
   setBotId,
+  setBotKept,
   setEnabled as storeSetEnabled
 } from './store'
 import { beginPair, unpair } from './pairing'
@@ -43,6 +45,13 @@ import { writeFixed } from './transport'
 // GUILDS | GUILD_MESSAGES | MESSAGE_CONTENT (the last is privileged; needed to read command content).
 const INTENTS = (1 << 0) | (1 << 9) | (1 << 15)
 const CONSUMER = 'link'
+/**
+ * A separate hub hold, one the remote controls per bot (setBotEnabled). It is
+ * independent of the relay listener: a bot the phone turned on stays online
+ * even while the phone is away, because the PC is the host. Reference-counted
+ * by the hub, so it never fights another consumer that also wants the bot.
+ */
+const KEEP = 'link-keep'
 
 let running = false
 let heartbeat: ReturnType<typeof setInterval> | null = null
@@ -76,10 +85,35 @@ function uiState(): LinkUiState {
   }
 }
 
+/** Put (or lift) a keep-online hold on one bot, using its vault token. */
+function applyKeep(botId: string, on: boolean): boolean {
+  if (on) {
+    const token = revealBot(botId)
+    if (!token) return false
+    botHub.acquire(botId, KEEP, token, INTENTS, { onStatus: () => publishState() })
+  } else {
+    botHub.release(botId, KEEP)
+  }
+  return true
+}
+
+/** Re-place every persisted keep-online hold (at boot, independent of pairing). */
+function applyKeptBots(): void {
+  for (const id of getKeptBots()) applyKeep(id, true)
+}
+
+/** Lift every keep-online hold without forgetting the choice (module teardown). */
+function releaseKeptBots(): void {
+  for (const id of getKeptBots()) botHub.release(id, KEEP)
+}
+
 function buildSnapshot(): LinkSnapshot {
+  const kept = new Set(getKeptBots())
   const bots = listBots().map((b) => {
     const st = botHub.statusOf(b.id)
-    return { id: b.id, label: b.label, link: st.link, guildCount: botHub.guildCount(b.id), enabled: st.link === 'live' }
+    // `enabled` is the phone's keep-online choice (what a toggle binds to);
+    // `link` carries the live state (live / connecting / offline) separately.
+    return { id: b.id, label: b.label, link: st.link, guildCount: botHub.guildCount(b.id), enabled: kept.has(b.id) }
   })
   return { hostOnline: true, bots, features: buildFeatures(), sbFeatures: buildSbFeatures() }
 }
@@ -131,7 +165,13 @@ async function applyCmd(cmd: LinkCommand): Promise<{ ok: boolean; error?: string
       await setSbFeature(cmd.id, cmd.accountId ?? null, cmd.on)
       return { ok: true }
     }
-    // setBotEnabled (per-bot Gestion) has no direct main-process entry yet.
+    if (cmd.kind === 'setBotEnabled') {
+      if (!listBots().some((b) => b.id === cmd.botId)) return { ok: false, error: 'unknown bot' }
+      if (cmd.on && !applyKeep(cmd.botId, true)) return { ok: false, error: 'no token' }
+      if (!cmd.on) applyKeep(cmd.botId, false)
+      setBotKept(cmd.botId, cmd.on)
+      return { ok: true }
+    }
     return { ok: false, error: 'unsupported' }
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : 'error' }
@@ -255,6 +295,9 @@ export function setupLink(getWindow: () => BrowserWindow | null): () => void {
   emit = emitImpl
 
   if (getEnabled() && isPaired()) startRuntime()
+  // Keep-online holds are independent of the relay: the PC hosts, so a bot the
+  // phone turned on stays connected even while the phone is away or the relay is off.
+  applyKeptBots()
 
   ipcMain.handle(LINK.getState, () => uiState())
 
@@ -289,6 +332,7 @@ export function setupLink(getWindow: () => BrowserWindow | null): () => void {
 
   return () => {
     stopRuntime()
+    releaseKeptBots()
     ipcMain.removeHandler(LINK.getState)
     ipcMain.removeHandler(LINK.setEnabled)
     ipcMain.removeHandler(LINK.beginPair)

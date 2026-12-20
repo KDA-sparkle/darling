@@ -3,11 +3,11 @@ import {
   CapacitorBarcodeScannerAndroidScanningLibrary,
   CapacitorBarcodeScannerTypeHint
 } from '@capacitor/barcode-scanner'
-import type { LinkBot, LinkFeature, LinkPairing } from '@shared/link'
+import type { LinkBot, LinkFeature, LinkPairing, LinkSbAccount, LinkSbFeature } from '@shared/link'
 import { App as CapApp } from '@capacitor/app'
 import { ArrowDownToLine, ClipboardPaste, Lock, LogOut, QrCode, RefreshCw, Settings2, Unplug } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
-import type { CmdResult, LinkView } from './link/client'
+import { botKey, sbKey, type CmdResult, type LinkView } from './link/client'
 import { parsePairing } from './link/pairing'
 import { ago, moduleName, t } from './text'
 import { checkForUpdate, installUpdate, type UpdateInfo } from './update'
@@ -185,10 +185,13 @@ function Dashboard({ view, link }: { view: LinkView; link: ReturnType<typeof use
 
   const online = view.status === 'online'
   const snap = view.snapshot
-  const toggle = async (f: LinkFeature): Promise<void> => {
-    const r: CmdResult = await link.setFeature(f.id, !f.enabled)
+  const report = (r: CmdResult): void => {
     if (!r.ok) setToast(r.error === 'refused' ? t('refused', { detail: r.detail ?? '?' }) : t(r.error))
   }
+  const toggle = async (f: LinkFeature): Promise<void> => report(await link.setFeature(f.id, !f.enabled))
+  const toggleSb = async (id: string, accountId: string | null, on: boolean): Promise<void> =>
+    report(await link.setSbFeature(id, accountId, on))
+  const toggleBot = async (b: LinkBot): Promise<void> => report(await link.setBotEnabled(b.id, !b.enabled))
   const refresh = async (): Promise<void> => {
     setSpinning(true)
     await link.refresh()
@@ -239,9 +242,19 @@ function Dashboard({ view, link }: { view: LinkView; link: ReturnType<typeof use
         ))}
       </Section>
 
+      {snap && snap.sbFeatures && snap.sbFeatures.length > 0 && (
+        <Section title={t('selfbot')}>
+          {snap.sbFeatures.map((f) => (
+            <SbFeatureRow key={f.id} f={f} busy={view.busy} disabled={!online} onToggle={toggleSb} />
+          ))}
+        </Section>
+      )}
+
       <Section title={t('bots')}>
         {snap && snap.bots.length === 0 && <p className="muted empty">{t('noBots')}</p>}
-        {snap?.bots.map((b) => <BotRow key={b.id} b={b} />)}
+        {snap?.bots.map((b) => (
+          <BotRow key={b.id} b={b} busy={view.busy.includes(botKey(b.id))} disabled={!online} onToggle={() => void toggleBot(b)} />
+        ))}
       </Section>
 
       {toast && <div className="toast">{toast}</div>}
@@ -283,15 +296,82 @@ function FeatureRow(props: { f: LinkFeature; busy: boolean; disabled: boolean; o
   )
 }
 
-function BotRow({ b }: { b: LinkBot }): ReactNode {
+function BotRow(props: { b: LinkBot; busy: boolean; disabled: boolean; onToggle: () => void }): ReactNode {
+  const { b, busy, disabled, onToggle } = props
   return (
     <div className="item">
       <div className="avatar">{b.label.slice(0, 1).toUpperCase()}</div>
       <div className="item-main">
         <div className="item-title">{b.label}</div>
-        <div className="muted small">{t('servers', { n: b.guildCount })}</div>
+        <div className="muted small">
+          {t('servers', { n: b.guildCount })} · <span className={`pill ${b.link}`}>{linkLabel(b.link)}</span>
+        </div>
       </div>
-      <div className={`pill ${b.link}`}>{linkLabel(b.link)}</div>
+      <button
+        role="switch"
+        aria-checked={b.enabled}
+        aria-label={b.label}
+        className={`switch${b.enabled ? ' on' : ''}${busy ? ' busy' : ''}`}
+        disabled={disabled || busy}
+        onClick={onToggle}
+      >
+        <span />
+      </button>
     </div>
+  )
+}
+
+function SbFeatureRow(props: {
+  f: LinkSbFeature
+  busy: string[]
+  disabled: boolean
+  onToggle: (id: string, accountId: string | null, on: boolean) => void
+}): ReactNode {
+  const { f, busy, disabled, onToggle } = props
+  // One account: the module toggle is all that is needed. Several: a module-wide
+  // toggle, then one indented toggle per account.
+  const multi = f.accounts.length > 1
+  const Toggle = ({ on, busyKey, label, onClick }: { on: boolean; busyKey: string; label: string; onClick: () => void }): ReactNode => (
+    <button
+      role="switch"
+      aria-checked={on}
+      aria-label={label}
+      className={`switch${on ? ' on' : ''}${busy.includes(busyKey) ? ' busy' : ''}`}
+      disabled={disabled || busy.includes(busyKey)}
+      onClick={onClick}
+    >
+      <span />
+    </button>
+  )
+  return (
+    <>
+      <div className="item">
+        <div className="item-main">
+          <div className="item-title">{moduleName(f.nameKey)}</div>
+          <div className={`pill ${f.link}`}>{linkLabel(f.link)}</div>
+        </div>
+        <Toggle
+          on={f.enabled}
+          busyKey={sbKey(f.id, null)}
+          label={multi ? `${moduleName(f.nameKey)} - ${t('allAccounts')}` : moduleName(f.nameKey)}
+          onClick={() => onToggle(f.id, null, !f.enabled)}
+        />
+      </div>
+      {multi &&
+        f.accounts.map((a: LinkSbAccount) => (
+          <div className="item sub" key={a.accountId}>
+            <div className="item-main">
+              <div className="item-title small">{a.tag ?? t('accountFallback')}</div>
+              <div className={`pill ${a.link}`}>{linkLabel(a.link)}</div>
+            </div>
+            <Toggle
+              on={a.enabled}
+              busyKey={sbKey(f.id, a.accountId)}
+              label={a.tag ?? t('accountFallback')}
+              onClick={() => onToggle(f.id, a.accountId, !a.enabled)}
+            />
+          </div>
+        ))}
+    </>
   )
 }
