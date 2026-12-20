@@ -12,6 +12,7 @@ import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
 import { makeMultiConsumer } from '../../selfbot/multiConsumer'
 import { createPerAccountStore } from '../../selfbot/perAccountStore'
+import { registerRemoteSettings } from '../../selfbot/remoteSettings'
 import ScamDetectorDriver from './scam.js'
 
 const flog = moduleLog('scamdetector')
@@ -197,7 +198,28 @@ export function setupScamDetector(getWindow: () => BrowserWindow | null): () => 
 
   flog.info('module Scam Detector prêt (multi-comptes)')
 
+  // Phone Link: the scalar settings the phone can edit for one account.
+  // Lists stay on the PC page.
+  const stopRemoteSettings = registerRemoteSettings('scamdetector', {
+    fields: [
+      { kind: 'number', key: 'minChannels', label: 'Salons différents pour alerter', labelEn: 'Distinct channels to alert', min: 2, max: 50, step: 1 },
+      { kind: 'number', key: 'windowSeconds', label: 'Fenêtre (s)', labelEn: 'Window (s)', min: 3, max: 300, step: 1 },
+      { kind: 'number', key: 'minAttachments', label: 'Pièces jointes min', labelEn: 'Min attachments', min: 0, max: 50, step: 1 },
+      { kind: 'toggle', key: 'autoBlock', label: 'Bloquer l’auteur', labelEn: 'Block the author' },
+      { kind: 'toggle', key: 'autoDelete', label: 'Supprimer les messages', labelEn: 'Delete the messages' },
+      { kind: 'toggle', key: 'autoKick', label: 'Expulser', labelEn: 'Kick' },
+      { kind: 'toggle', key: 'autoBan', label: 'Bannir', labelEn: 'Ban' }
+    ],
+    read: (accountId) => store.getConfig(accountId),
+    apply: (accountId, key, value) => {
+      store.patchConfig(accountId, { [key]: value } as Partial<SdConfig>)
+      ;(multi.driverFor(accountId) as DriverLike | null)?.setConfig(store.getConfig(accountId))
+      sendIfSelected(accountId)
+    }
+  })
+
   return () => {
+    stopRemoteSettings()
     try {
       multi.dispose()
     } catch {

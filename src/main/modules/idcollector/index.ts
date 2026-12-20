@@ -6,6 +6,7 @@ import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
 import { makeMultiConsumer } from '../../selfbot/multiConsumer'
 import { createPerAccountStore } from '../../selfbot/perAccountStore'
+import { registerRemoteSettings } from '../../selfbot/remoteSettings'
 import IdCollectorDriver from './idcollector.js'
 
 const flog = moduleLog('idcollector')
@@ -304,7 +305,26 @@ export function setupIdCollector(getWindow: () => BrowserWindow | null): () => v
 
   flog.info('module ID Collector prêt (multi-comptes)')
 
+  // Phone Link: the scalar settings the phone can edit for one account.
+  // Lists stay on the PC page.
+  const stopRemoteSettings = registerRemoteSettings('idcollector', {
+    fields: [
+      { kind: 'toggle', key: 'fromMessages', label: 'Noter les auteurs de messages', labelEn: 'Record message authors' },
+      { kind: 'toggle', key: 'fromMentions', label: 'Noter les personnes mentionnées', labelEn: 'Record mentioned users' },
+      { kind: 'toggle', key: 'fromJoins', label: 'Noter les arrivées sur un serveur', labelEn: 'Record server joins' },
+      { kind: 'toggle', key: 'skipBots', label: 'Ignorer les bots', labelEn: 'Skip bots' },
+      { kind: 'text', key: 'guildId', label: 'Seulement dans ce serveur (ID, vide = partout)', labelEn: 'Only in this server (ID, empty = everywhere)', max: 25, placeholder: '123456789012345678' }
+    ],
+    read: (accountId) => store.getConfig(accountId),
+    apply: (accountId, key, value) => {
+      store.patchConfig(accountId, { [key]: value } as Partial<IdcConfig>)
+      ;(multi.driverFor(accountId) as DriverLike | null)?.setConfig(store.getConfig(accountId))
+      sendIfSelected(accountId)
+    }
+  })
+
   return () => {
+    stopRemoteSettings()
     try {
       multi.dispose()
     } catch {

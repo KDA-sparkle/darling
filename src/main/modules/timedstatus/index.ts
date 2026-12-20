@@ -7,6 +7,7 @@ import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
 import { makeMultiConsumer } from '../../selfbot/multiConsumer'
 import { createPerAccountStore } from '../../selfbot/perAccountStore'
+import { registerRemoteSettings } from '../../selfbot/remoteSettings'
 import TimedStatusDriver from './rotate.js'
 
 const flog = moduleLog('timedstatus')
@@ -207,7 +208,22 @@ export function setupTimedStatus(getWindow: () => BrowserWindow | null): () => v
 
   flog.info('module Timed Status prêt (multi-comptes)')
 
+  // Phone Link: the scalar settings the phone can edit for one account.
+  // Lists stay on the PC page.
+  const stopRemoteSettings = registerRemoteSettings('timedstatus', {
+    fields: [
+      { kind: 'select', key: 'fallback', label: 'Statut hors des créneaux', labelEn: 'Status outside the slots', options: [{ value: 'online', label: 'En ligne', labelEn: 'Online' }, { value: 'idle', label: 'Absent', labelEn: 'Idle' }, { value: 'dnd', label: 'Ne pas déranger', labelEn: 'Do not disturb' }, { value: 'invisible', label: 'Invisible', labelEn: 'Invisible' }] }
+    ],
+    read: (accountId) => store.getConfig(accountId),
+    apply: (accountId, key, value) => {
+      store.patchConfig(accountId, { [key]: value } as Partial<TstConfig>)
+      applyLive(accountId)
+      sendIfSelected(accountId)
+    }
+  })
+
   return () => {
+    stopRemoteSettings()
     try {
       multi.dispose()
     } catch {

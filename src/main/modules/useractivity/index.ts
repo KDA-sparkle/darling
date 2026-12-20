@@ -4,6 +4,7 @@ import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
 import { makeMultiConsumer } from '../../selfbot/multiConsumer'
 import { createPerAccountStore } from '../../selfbot/perAccountStore'
+import { registerRemoteSettings } from '../../selfbot/remoteSettings'
 import UserActivityDriver from './watch.js'
 
 const flog = moduleLog('useractivity')
@@ -190,7 +191,27 @@ export function setupUserActivity(getWindow: () => BrowserWindow | null): () => 
 
   flog.info('module User Activity Tracker prêt (multi-comptes)')
 
+  // Phone Link: the scalar settings the phone can edit for one account.
+  // Lists stay on the PC page.
+  const stopRemoteSettings = registerRemoteSettings('useractivity', {
+    fields: [
+      { kind: 'text', key: 'webhookUrl', label: 'URL du webhook', labelEn: 'Webhook URL', max: 300, placeholder: 'https://discord.com/api/webhooks/...' },
+      { kind: 'toggle', key: 'trackMessages', label: 'Messages', labelEn: 'Messages' },
+      { kind: 'toggle', key: 'trackEdits', label: 'Modifications', labelEn: 'Edits' },
+      { kind: 'toggle', key: 'trackDeletes', label: 'Suppressions', labelEn: 'Deletions' },
+      { kind: 'toggle', key: 'trackReactions', label: 'Réactions', labelEn: 'Reactions' },
+      { kind: 'toggle', key: 'trackVoice', label: 'Vocal', labelEn: 'Voice' }
+    ],
+    read: (accountId) => store.getConfig(accountId),
+    apply: (accountId, key, value) => {
+      store.patchConfig(accountId, { [key]: value } as Partial<UatConfig>)
+      applyLive(accountId)
+      sendIfSelected(accountId)
+    }
+  })
+
   return () => {
+    stopRemoteSettings()
     try {
       multi.dispose()
     } catch {

@@ -16,6 +16,7 @@ import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
 import { makeMultiConsumer } from '../../selfbot/multiConsumer'
 import { createPerAccountStore } from '../../selfbot/perAccountStore'
+import { registerRemoteSettings } from '../../selfbot/remoteSettings'
 import SessionGuardDriver from './sessionguard.js'
 
 const flog = moduleLog('sessionguard')
@@ -318,7 +319,24 @@ export function setupSessionGuard(getWindow: () => BrowserWindow | null): () => 
 
   flog.info('module Session Guard prêt (multi-comptes)')
 
+  // Phone Link: the scalar settings the phone can edit for one account.
+  // Lists stay on the PC page.
+  const stopRemoteSettings = registerRemoteSettings('sessionguard', {
+    fields: [
+      { kind: 'toggle', key: 'enforce', label: 'Déconnecter les sessions inconnues', labelEn: 'Log unknown sessions out', hint: 'Désactivé : alerte seulement.', hintEn: 'Off: alert only.' },
+      { kind: 'number', key: 'interval', label: 'Vérifier toutes les (s)', labelEn: 'Check every (s)', min: 10, max: 3600, step: 1 }
+    ],
+    read: (accountId) => store.getConfig(accountId).config,
+    apply: (accountId, key, value) => {
+      const s = store.getConfig(accountId)
+      store.patchConfig(accountId, { config: { ...s.config, [key]: value } as SgConfig })
+      syncGuardFor(accountId)
+      sendIfSelected(accountId)
+    }
+  })
+
   return () => {
+    stopRemoteSettings()
     try {
       multi.dispose()
     } catch {

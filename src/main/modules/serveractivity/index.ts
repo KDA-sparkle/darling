@@ -4,6 +4,7 @@ import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
 import { makeMultiConsumer } from '../../selfbot/multiConsumer'
 import { createPerAccountStore } from '../../selfbot/perAccountStore'
+import { registerRemoteSettings } from '../../selfbot/remoteSettings'
 import ServerActivityDriver from './watch.js'
 
 const flog = moduleLog('serveractivity')
@@ -179,7 +180,29 @@ export function setupServerActivity(getWindow: () => BrowserWindow | null): () =
 
   flog.info('module Server Activity Viewer prêt (multi-comptes)')
 
+  // Phone Link: the scalar settings the phone can edit for one account.
+  // Lists stay on the PC page.
+  const stopRemoteSettings = registerRemoteSettings('serveractivity', {
+    fields: [
+      { kind: 'text', key: 'serverId', label: 'ID du serveur', labelEn: 'Server ID', max: 25, placeholder: '123456789012345678' },
+      { kind: 'text', key: 'webhookUrl', label: 'URL du webhook', labelEn: 'Webhook URL', max: 300, placeholder: 'https://discord.com/api/webhooks/...' },
+      { kind: 'toggle', key: 'trackJoins', label: 'Arrivées', labelEn: 'Joins' },
+      { kind: 'toggle', key: 'trackLeaves', label: 'Départs', labelEn: 'Leaves' },
+      { kind: 'toggle', key: 'trackBans', label: 'Bannissements', labelEn: 'Bans' },
+      { kind: 'toggle', key: 'trackMessages', label: 'Messages', labelEn: 'Messages' },
+      { kind: 'toggle', key: 'trackChannels', label: 'Salons', labelEn: 'Channels' },
+      { kind: 'toggle', key: 'trackRoles', label: 'Rôles', labelEn: 'Roles' }
+    ],
+    read: (accountId) => store.getConfig(accountId),
+    apply: (accountId, key, value) => {
+      store.patchConfig(accountId, { [key]: value } as Partial<SavConfig>)
+      ;(multi.driverFor(accountId) as DriverLike | null)?.setConfig(store.getConfig(accountId))
+      sendIfSelected(accountId)
+    }
+  })
+
   return () => {
+    stopRemoteSettings()
     try {
       multi.dispose()
     } catch {

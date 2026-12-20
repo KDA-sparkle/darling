@@ -12,6 +12,7 @@ import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
 import { makeMultiConsumer } from '../../selfbot/multiConsumer'
 import { createPerAccountStore } from '../../selfbot/perAccountStore'
+import { registerRemoteSettings } from '../../selfbot/remoteSettings'
 import GuardDriver from './guard.js'
 
 const flog = moduleLog('welcome')
@@ -206,7 +207,32 @@ export function setupWelcome(getWindow: () => BrowserWindow | null): () => void 
 
   flog.info('module Accueil & anti-raid prêt (config par compte, multi-comptes)')
 
+  // Phone Link: the scalar settings the phone can edit for one account.
+  // Lists stay on the PC page.
+  const stopRemoteSettings = registerRemoteSettings('welcome', {
+    fields: [
+      { kind: 'text', key: 'guildId', label: 'ID du serveur surveillé', labelEn: 'Watched server ID', max: 25, placeholder: '123456789012345678' },
+      { kind: 'toggle', key: 'welcomeEnabled', label: 'Message de bienvenue', labelEn: 'Welcome message' },
+      { kind: 'toggle', key: 'welcomeDm', label: 'Envoyer en MP', labelEn: 'Send as a DM' },
+      { kind: 'text', key: 'welcomeChannelId', label: 'ID du salon de bienvenue', labelEn: 'Welcome channel ID', max: 25, placeholder: '123456789012345678' },
+      { kind: 'text', key: 'welcomeMessage', label: 'Texte de bienvenue ({user}, {username}, {server}, {count})', labelEn: 'Welcome text ({user}, {username}, {server}, {count})', max: 2000, multiline: true },
+      { kind: 'toggle', key: 'raidEnabled', label: 'Protection anti-raid', labelEn: 'Anti-raid protection' },
+      { kind: 'number', key: 'raidThreshold', label: 'Arrivées pour déclencher', labelEn: 'Joins to trigger', min: 2, max: 100, step: 1 },
+      { kind: 'number', key: 'raidWindowSec', label: 'En moins de (s)', labelEn: 'Within (s)', min: 1, max: 600, step: 1 },
+      { kind: 'select', key: 'raidAction', label: 'Action pendant un raid', labelEn: 'Action during a raid', options: [{ value: 'alert', label: 'Alerter', labelEn: 'Alert' }, { value: 'kick', label: 'Expulser', labelEn: 'Kick' }, { value: 'ban', label: 'Bannir', labelEn: 'Ban' }] },
+      { kind: 'number', key: 'minAccountAgeDays', label: 'Comptes plus jeunes que (jours, 0 = off)', labelEn: 'Accounts younger than (days, 0 = off)', min: 0, max: 3650, step: 1 },
+      { kind: 'text', key: 'alertChannelId', label: 'ID du salon d’alerte (vide = journal seulement)', labelEn: 'Alert channel ID (empty = log only)', max: 25, placeholder: '123456789012345678' }
+    ],
+    read: (accountId) => store.getConfig(accountId),
+    apply: (accountId, key, value) => {
+      store.patchConfig(accountId, { [key]: value } as Partial<WgConfig>)
+      ;(multi.driverFor(accountId) as DriverLike | null)?.setConfig(store.getConfig(accountId))
+      sendIfSelected(accountId)
+    }
+  })
+
   return () => {
+    stopRemoteSettings()
     try {
       multi.dispose()
     } catch {

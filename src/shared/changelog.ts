@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.67.0',
+    date: '2026-12-21',
+    items: [
+      { kind: 'feat', fr: 'Mobile : 18 modules de plus se règlent depuis le téléphone, compte par compte : collecteur d’IDs, journal des messages, effaceur de messages, lecture des mentions, nettoyage de confidentialité, pseudo aléatoire, journal des réactions, détecteur d’arnaques, activité serveur, garde des sessions, suivi des statuts, Steam Key Redeemer, réponse aux tickets, statut programmé, activité d’un membre, OwO farm, gestion vocale et bienvenue. Seuls les réglages simples (interrupteurs, nombres, textes, choix) sont sur le téléphone ; les listes restent sur la page PC.', en: 'Mobile: 18 more modules can be set up from the phone, per account: ID collector, message logger, message wiper, ping reader, privacy sweep, random nickname, reaction logger, scam detector, server activity, session guard, status tracker, Steam Key Redeemer, ticket reply, timed status, user activity, OwO farm, voice manager and welcome. Only simple settings (switches, numbers, texts, choices) are on the phone; lists stay on the PC page.' }
+    ]
+  },
+  {
     version: '1.66.1',
     date: '2026-12-21',
     items: [

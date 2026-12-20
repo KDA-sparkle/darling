@@ -15,6 +15,7 @@ import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
 import { makeMultiConsumer } from '../../selfbot/multiConsumer'
 import { createPerAccountStore } from '../../selfbot/perAccountStore'
+import { registerRemoteSettings } from '../../selfbot/remoteSettings'
 import PrivacySweepDriver from './privacysweep.js'
 
 const flog = moduleLog('privacysweep')
@@ -210,7 +211,24 @@ export function setupPrivacySweep(getWindow: () => BrowserWindow | null): () => 
 
   flog.info('module Privacy Sweep prêt (multi-comptes)')
 
+  // Phone Link: the scalar settings the phone can edit for one account.
+  // Lists stay on the PC page.
+  const stopRemoteSettings = registerRemoteSettings('privacysweep', {
+    fields: [
+      { kind: 'select', key: 'scope', label: 'Où chercher', labelEn: 'Where to scan', options: [{ value: 'dms', label: 'MP', labelEn: 'DMs' }, { value: 'servers', label: 'Serveurs', labelEn: 'Servers' }, { value: 'all', label: 'Partout', labelEn: 'Everywhere' }, { value: 'channel', label: 'Un salon', labelEn: 'One channel' }] },
+      { kind: 'text', key: 'channelId', label: 'ID du salon (portée « Un salon »)', labelEn: 'Channel ID (scope \'One channel\')', max: 25, placeholder: '123456789012345678' },
+      { kind: 'number', key: 'limit', label: 'Messages analysés par salon', labelEn: 'Messages scanned per channel', min: 1, max: 3000, step: 1 }
+    ],
+    read: (accountId) => store.getConfig(accountId),
+    apply: (accountId, key, value) => {
+      store.patchConfig(accountId, { [key]: value } as Partial<PsConfig>)
+      ;(multi.driverFor(accountId) as DriverLike | null)?.setConfig(store.getConfig(accountId))
+      sendIfSelected(accountId)
+    }
+  })
+
   return () => {
+    stopRemoteSettings()
     try {
       multi.dispose()
     } catch {

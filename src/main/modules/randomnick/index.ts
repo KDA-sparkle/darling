@@ -13,6 +13,7 @@ import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
 import { makeMultiConsumer } from '../../selfbot/multiConsumer'
 import { createPerAccountStore } from '../../selfbot/perAccountStore'
+import { registerRemoteSettings } from '../../selfbot/remoteSettings'
 import RandomNickDriver from './randomnick.js'
 
 const flog = moduleLog('randomnick')
@@ -189,7 +190,24 @@ export function setupRandomNick(getWindow: () => BrowserWindow | null): () => vo
 
   flog.info('module Random Nickname prêt (multi-comptes)')
 
+  // Phone Link: the scalar settings the phone can edit for one account.
+  // Lists stay on the PC page.
+  const stopRemoteSettings = registerRemoteSettings('randomnick', {
+    fields: [
+      { kind: 'select', key: 'theme', label: 'Thème', labelEn: 'Theme', options: [{ value: 'random', label: 'Aléatoire', labelEn: 'Random' }, { value: 'tech', label: 'Tech', labelEn: 'Tech' }, { value: 'food', label: 'Bouffe', labelEn: 'Food' }, { value: 'animal', label: 'Animaux', labelEn: 'Animals' }, { value: 'job', label: 'Métiers', labelEn: 'Jobs' }, { value: 'military', label: 'Militaire', labelEn: 'Military' }, { value: 'location', label: 'Enseignes', labelEn: 'Places' }, { value: 'status', label: 'Statut', labelEn: 'Status' }, { value: 'gaming', label: 'Gaming', labelEn: 'Gaming' }] },
+      { kind: 'text', key: 'target', label: 'Serveur (all = tous, sinon ID)', labelEn: 'Server (all = every server, else an ID)', max: 25, placeholder: 'all' },
+      { kind: 'number', key: 'rotateMinutes', label: 'Changer toutes les (min, 0 = à la main)', labelEn: 'Rotate every (min, 0 = manual)', min: 0, max: 1440, step: 1 }
+    ],
+    read: (accountId) => store.getConfig(accountId),
+    apply: (accountId, key, value) => {
+      store.patchConfig(accountId, { [key]: value } as Partial<RnConfig>)
+      ;(multi.driverFor(accountId) as DriverLike | null)?.setConfig(store.getConfig(accountId))
+      sendIfSelected(accountId)
+    }
+  })
+
   return () => {
+    stopRemoteSettings()
     try {
       multi.dispose()
     } catch {

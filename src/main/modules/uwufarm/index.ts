@@ -4,6 +4,7 @@ import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
 import { makeMultiConsumer } from '../../selfbot/multiConsumer'
 import { createPerAccountStore } from '../../selfbot/perAccountStore'
+import { registerRemoteSettings } from '../../selfbot/remoteSettings'
 import UwuFarmDriver from './uwufarm.js'
 
 const flog = moduleLog('uwufarm')
@@ -186,7 +187,39 @@ export function setupUwuFarm(getWindow: () => BrowserWindow | null): () => void 
 
   flog.info('module UwU Farm prêt (multi-comptes)')
 
+  // Phone Link: the scalar settings the phone can edit for one account.
+  // Lists stay on the PC page.
+  const stopRemoteSettings = registerRemoteSettings('uwufarm', {
+    fields: [
+      { kind: 'text', key: 'channelId', label: 'ID du salon des commandes', labelEn: 'Commands channel ID', max: 25, placeholder: '123456789012345678' },
+      { kind: 'toggle', key: 'hunt', label: 'Hunt', labelEn: 'Hunt' },
+      { kind: 'toggle', key: 'battle', label: 'Battle', labelEn: 'Battle' },
+      { kind: 'toggle', key: 'daily', label: 'Daily', labelEn: 'Daily' },
+      { kind: 'toggle', key: 'sell', label: 'Vendre tout', labelEn: 'Sell all' },
+      { kind: 'number', key: 'huntLo', label: 'Hunt : délai min (s)', labelEn: 'Hunt: min delay (s)', min: 16, max: 3600, step: 1 },
+      { kind: 'number', key: 'huntHi', label: 'Hunt : délai max (s)', labelEn: 'Hunt: max delay (s)', min: 16, max: 3600, step: 1 },
+      { kind: 'number', key: 'battleLo', label: 'Battle : délai min (s)', labelEn: 'Battle: min delay (s)', min: 16, max: 3600, step: 1 },
+      { kind: 'number', key: 'battleHi', label: 'Battle : délai max (s)', labelEn: 'Battle: max delay (s)', min: 16, max: 3600, step: 1 },
+      { kind: 'number', key: 'sellEveryMin', label: 'Vendre toutes les (min)', labelEn: 'Sell every (min)', min: 1, max: 1440, step: 1 },
+      { kind: 'toggle', key: 'prefixSpace', label: 'Écrire « owo hunt » (sinon « owoh »)', labelEn: 'Type \'owo hunt\' (else \'owoh\')' },
+      { kind: 'toggle', key: 'pingOnCaptcha', label: 'Me mentionner en cas de captcha', labelEn: 'Ping me on a captcha' }
+    ],
+    read: (accountId) => store.getConfig(accountId),
+    apply: (accountId, key, value) => {
+      const next = store.patchConfig(accountId, { [key]: value } as Partial<UwConfig>)
+      const d = multi.driverFor(accountId) as DriverLike | null
+      if (d) {
+        d.setConfig(next)
+        // Same as the page: restart the loops so new timings apply.
+        d.setEnabled(false)
+        d.setEnabled(true)
+      }
+      sendIfSelected(accountId)
+    }
+  })
+
   return () => {
+    stopRemoteSettings()
     try {
       multi.dispose()
     } catch {

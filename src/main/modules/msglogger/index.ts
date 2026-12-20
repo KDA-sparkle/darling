@@ -6,6 +6,7 @@ import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
 import { makeMultiConsumer } from '../../selfbot/multiConsumer'
 import { createPerAccountStore } from '../../selfbot/perAccountStore'
+import { registerRemoteSettings } from '../../selfbot/remoteSettings'
 import MsgLoggerDriver from './srvlog.js'
 
 const flog = moduleLog('msglogger')
@@ -248,7 +249,29 @@ export function setupMsgLogger(getWindow: () => BrowserWindow | null): () => voi
 
   flog.info('module Server Message Logger prêt (multi-comptes)')
 
+  // Phone Link: the scalar settings the phone can edit for one account.
+  // Lists stay on the PC page.
+  const stopRemoteSettings = registerRemoteSettings('msglogger', {
+    fields: [
+      { kind: 'text', key: 'webhookUrl', label: 'URL du webhook', labelEn: 'Webhook URL', max: 300, placeholder: 'https://discord.com/api/webhooks/...' },
+      { kind: 'toggle', key: 'logDeleted', label: 'Messages supprimés', labelEn: 'Deleted messages' },
+      { kind: 'toggle', key: 'logEdited', label: 'Messages modifiés', labelEn: 'Edited messages' },
+      { kind: 'toggle', key: 'logBulk', label: 'Suppressions en masse', labelEn: 'Bulk deletions' },
+      { kind: 'toggle', key: 'includeDms', label: 'Inclure les MP', labelEn: 'Include DMs' },
+      { kind: 'toggle', key: 'skipBots', label: 'Ignorer les bots', labelEn: 'Skip bots' }
+    ],
+    read: (accountId) => store.getConfig(accountId).config,
+    apply: (accountId, key, value) => {
+      const s = store.getConfig(accountId)
+      store.setConfig(accountId, { ...s, config: { ...s.config, [key]: value } as MlConfig })
+      const d = multi.driverFor(accountId) as DriverLike | null
+      if (d) applyTo(accountId, d)
+      sendIfSelected(accountId)
+    }
+  })
+
   return () => {
+    stopRemoteSettings()
     try {
       multi.dispose()
     } catch {

@@ -18,6 +18,7 @@ import { listEntries, revealEntry } from '../../vault'
 import { moduleLog } from '../../logging'
 import { makeMultiConsumer } from '../../selfbot/multiConsumer'
 import { createPerAccountStore } from '../../selfbot/perAccountStore'
+import { registerRemoteSettings } from '../../selfbot/remoteSettings'
 import VoiceDriver from './voice.js'
 
 const flog = moduleLog('voicemanager')
@@ -427,7 +428,28 @@ export function setupVoiceManager(getWindow: () => BrowserWindow | null): () => 
 
   flog.info('module Voice Manager prêt (multi-comptes)')
 
+  // Phone Link: the scalar settings the phone can edit for one account.
+  // Lists stay on the PC page.
+  const stopRemoteSettings = registerRemoteSettings('voicemanager', {
+    fields: [
+      { kind: 'toggle', key: 'autoReconnect', label: 'Reconnexion auto', labelEn: 'Auto reconnect' },
+      { kind: 'toggle', key: 'leaveWhenAlone', label: 'Partir quand je suis seul', labelEn: 'Leave when alone' },
+      { kind: 'toggle', key: 'autoFollow', label: 'Suivre quelqu’un', labelEn: 'Follow someone' },
+      { kind: 'text', key: 'followTargetId', label: 'ID de la personne à suivre', labelEn: 'ID of the person to follow', max: 25, placeholder: '123456789012345678' },
+      { kind: 'select', key: 'disconnectMinutes', label: 'Quitter le vocal après', labelEn: 'Leave voice after', options: [{ value: '0', label: 'Jamais', labelEn: 'Never' }, { value: '5', label: '5 min', labelEn: '5 min' }, { value: '15', label: '15 min', labelEn: '15 min' }, { value: '30', label: '30 min', labelEn: '30 min' }, { value: '60', label: '1 h', labelEn: '1 h' }, { value: '120', label: '2 h', labelEn: '2 h' }] }
+    ],
+    read: (accountId) => store.getConfig(accountId).automation,
+    apply: (accountId, key, value) => {
+      const cfg = store.getConfig(accountId)
+      const v = key === 'disconnectMinutes' ? Number(value) : value
+      store.patchConfig(accountId, { automation: { ...cfg.automation, [key]: v } as VmAutomation })
+      ;(multi.driverFor(accountId) as DriverLike | null)?.setAutomation(store.getConfig(accountId).automation)
+      sendIfSelected(accountId)
+    }
+  })
+
   return () => {
+    stopRemoteSettings()
     try {
       multi.dispose()
     } catch {

@@ -4,6 +4,7 @@ import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
 import { makeMultiConsumer } from '../../selfbot/multiConsumer'
 import { createPerAccountStore } from '../../selfbot/perAccountStore'
+import { registerRemoteSettings } from '../../selfbot/remoteSettings'
 import PingReadDriver from './pingread.js'
 
 const flog = moduleLog('pingread')
@@ -162,7 +163,23 @@ export function setupPingRead(getWindow: () => BrowserWindow | null): () => void
 
   flog.info('module Ping Auto Read prêt (multi-comptes)')
 
+  // Phone Link: the scalar settings the phone can edit for one account.
+  // Lists stay on the PC page.
+  const stopRemoteSettings = registerRemoteSettings('pingread', {
+    fields: [
+      { kind: 'toggle', key: 'includeEveryone', label: 'Inclure @everyone et @here', labelEn: 'Include @everyone and @here' },
+      { kind: 'toggle', key: 'all', label: 'Partout (ignore les listes de la page PC)', labelEn: 'Everywhere (ignores the lists on the PC page)' }
+    ],
+    read: (accountId) => store.getConfig(accountId),
+    apply: (accountId, key, value) => {
+      store.patchConfig(accountId, { [key]: value } as Partial<PaConfig>)
+      ;(multi.driverFor(accountId) as DriverLike | null)?.setConfig(store.getConfig(accountId))
+      sendIfSelected(accountId)
+    }
+  })
+
   return () => {
+    stopRemoteSettings()
     try {
       multi.dispose()
     } catch {
