@@ -14,6 +14,7 @@ import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
 import { makeMultiConsumer } from '../../selfbot/multiConsumer'
 import { createPerAccountStore } from '../../selfbot/perAccountStore'
+import { registerRemoteSettings } from '../../selfbot/remoteSettings'
 import { dynValues } from '../../dynvalues/engine'
 import PresenceDriver from './presence.js'
 
@@ -249,10 +250,88 @@ export function setupRichPresence(getWindow: () => BrowserWindow | null): () => 
     return state()
   })
 
+  // ---- Remote settings (phone): the scalar presence fields, per account. The
+  // custom timer dates (timerStart/timerEnd) stay on the PC page (date pickers),
+  // as do the on/off toggle and account choice (handled by the Selfbot panel).
+  const applyPrField = async (accountId: string, key: string, value: PrConfig[keyof PrConfig]): Promise<void> => {
+    store.patchConfig(accountId, { [key]: value } as Partial<PrConfig>)
+    const d = multi.driverFor(accountId) as DriverLike | null
+    if (d && d.isOnline()) {
+      const r = resolved(cfgFor(accountId))
+      lastSigByAcct.set(accountId ?? '', signature(r))
+      d.setConfig(r)
+      await d.apply(r)
+    }
+    sendIfSelected(accountId)
+  }
+  const unregisterRemote = registerRemoteSettings('richpresence', {
+    fields: [
+      {
+        kind: 'select',
+        key: 'type',
+        label: 'Type d’activité',
+        labelEn: 'Activity type',
+        options: [
+          { value: 'PLAYING', label: 'Joue à', labelEn: 'Playing' },
+          { value: 'STREAMING', label: 'Diffuse', labelEn: 'Streaming' },
+          { value: 'LISTENING', label: 'Écoute', labelEn: 'Listening' },
+          { value: 'WATCHING', label: 'Regarde', labelEn: 'Watching' },
+          { value: 'COMPETING', label: 'Participe à', labelEn: 'Competing' }
+        ]
+      },
+      { kind: 'text', key: 'name', label: 'Nom / titre', labelEn: 'Name / title', max: 128 },
+      { kind: 'text', key: 'url', label: 'URL (pour Diffuse)', labelEn: 'URL (for Streaming)', max: 200 },
+      { kind: 'text', key: 'details', label: 'Détails (2e ligne)', labelEn: 'Details (2nd line)', max: 128 },
+      { kind: 'text', key: 'state', label: 'État (3e ligne)', labelEn: 'State (3rd line)', max: 128 },
+      {
+        kind: 'select',
+        key: 'status',
+        label: 'Statut',
+        labelEn: 'Status',
+        options: [
+          { value: 'online', label: 'En ligne', labelEn: 'Online' },
+          { value: 'idle', label: 'Absent', labelEn: 'Idle' },
+          { value: 'dnd', label: 'Ne pas déranger', labelEn: 'Do not disturb' },
+          { value: 'invisible', label: 'Invisible', labelEn: 'Invisible' }
+        ]
+      },
+      {
+        kind: 'select',
+        key: 'timerMode',
+        label: 'Minuteur',
+        labelEn: 'Timer',
+        hint: 'Chrono affiché sur la carte',
+        hintEn: 'Elapsed timer shown on the card',
+        options: [
+          { value: 'off', label: 'Aucun', labelEn: 'None' },
+          { value: 'connection', label: 'Depuis la connexion', labelEn: 'Since connection' },
+          { value: 'presence', label: 'Depuis l’application de la présence', labelEn: 'Since presence applied' },
+          { value: 'app', label: 'Depuis le lancement de l’app', labelEn: 'Since app launch' },
+          { value: 'localtime', label: 'Heure locale', labelEn: 'Local time' },
+          { value: 'custom', label: 'Dates manuelles (réglées sur PC)', labelEn: 'Manual dates (set on PC)' }
+        ]
+      },
+      { kind: 'text', key: 'applicationId', label: 'ID d’application', labelEn: 'Application id', max: 40 },
+      { kind: 'text', key: 'largeImage', label: 'Grande image (URL ou clé)', labelEn: 'Large image (URL or key)', max: 256 },
+      { kind: 'text', key: 'largeText', label: 'Texte de la grande image', labelEn: 'Large image text', max: 128 },
+      { kind: 'text', key: 'smallImage', label: 'Petite image (URL ou clé)', labelEn: 'Small image (URL or key)', max: 256 },
+      { kind: 'text', key: 'smallText', label: 'Texte de la petite image', labelEn: 'Small image text', max: 128 },
+      { kind: 'number', key: 'partyCurrent', label: 'Groupe : actuel', labelEn: 'Party: current', min: 0, max: 1000, step: 1 },
+      { kind: 'number', key: 'partyMax', label: 'Groupe : max', labelEn: 'Party: max', min: 0, max: 1000, step: 1 },
+      { kind: 'text', key: 'button1Text', label: 'Bouton 1 : texte', labelEn: 'Button 1: text', max: 32 },
+      { kind: 'text', key: 'button1Url', label: 'Bouton 1 : URL', labelEn: 'Button 1: URL', max: 200 },
+      { kind: 'text', key: 'button2Text', label: 'Bouton 2 : texte', labelEn: 'Button 2: text', max: 32 },
+      { kind: 'text', key: 'button2Url', label: 'Bouton 2 : URL', labelEn: 'Button 2: URL', max: 200 }
+    ],
+    read: (accountId) => store.getConfig(accountId),
+    apply: (accountId, key, value) => applyPrField(accountId, key, value as PrConfig[keyof PrConfig])
+  })
+
   flog.info('module Présence prêt (multi-comptes)')
 
   return () => {
     clearInterval(dynTimer)
+    unregisterRemote()
     try {
       multi.dispose()
     } catch {

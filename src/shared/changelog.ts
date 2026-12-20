@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.68.0',
+    date: '2026-12-21',
+    items: [
+      { kind: 'feat', fr: 'Mobile : régler la Présence (Rich Presence) depuis le téléphone, par compte. Type d’activité, nom, URL, détails/état, statut, minuteur (chrono affiché sur la carte), ID d’application, images + textes, compteur de groupe et les deux boutons. Les dates manuelles du minuteur restent réglées sur le PC.', en: 'Mobile: tune Rich Presence from the phone, per account. Activity type, name, URL, details/state, status, timer (elapsed clock on the card), application id, images + texts, party counter and both buttons. The manual timer dates stay set on the PC.' }
+    ]
+  },
+  {
     version: '1.67.0',
     date: '2026-12-21',
     items: [
