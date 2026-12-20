@@ -4,6 +4,7 @@ import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
 import { makeMultiConsumer } from '../../selfbot/multiConsumer'
 import { createPerAccountStore } from '../../selfbot/perAccountStore'
+import { sbSettings } from '../../selfbot/settings'
 import GhostPingDriver from './ghost.js'
 
 const flog = moduleLog('ghostping')
@@ -136,7 +137,29 @@ export function setupGhostPing(getWindow: () => BrowserWindow | null): () => voi
 
   flog.info('module Ghost Ping Logger prêt (multi-comptes)')
 
+  // ---- Remote settings (phone): the scalar options only; lists stay on the PC page.
+  sbSettings.register('ghostping', {
+    fields: () => [
+      { kind: 'text', key: 'webhookUrl', label: 'URL du webhook', labelEn: 'Webhook URL', max: 200 },
+      { kind: 'toggle', key: 'directMentions', label: 'Mentions directes', labelEn: 'Direct mentions' },
+      { kind: 'toggle', key: 'roleMentions', label: 'Mentions de rôle', labelEn: 'Role mentions' },
+      { kind: 'toggle', key: 'everyoneMentions', label: 'Mentions @everyone / @here', labelEn: '@everyone / @here mentions' },
+      { kind: 'toggle', key: 'deletedDms', label: 'MP supprimés', labelEn: 'Deleted DMs' },
+      { kind: 'toggle', key: 'mentionMe', label: 'Me mentionner dans le webhook', labelEn: 'Mention me in the webhook' }
+    ],
+    getValues: (accountId) => {
+      const c = store.getConfig(accountId)
+      return { webhookUrl: c.webhookUrl, directMentions: c.directMentions, roleMentions: c.roleMentions, everyoneMentions: c.everyoneMentions, deletedDms: c.deletedDms, mentionMe: c.mentionMe }
+    },
+    setValue: (accountId, key, value) => {
+      store.patchConfig(accountId, { [key]: value } as Partial<GpConfig>)
+      ;(multi.driverFor(accountId) as DriverLike | null)?.setConfig(store.getConfig(accountId))
+      sendIfSelected(accountId)
+    }
+  })
+
   return () => {
+    sbSettings.unregister('ghostping')
     try {
       multi.dispose()
     } catch {

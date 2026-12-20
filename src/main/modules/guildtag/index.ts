@@ -4,6 +4,7 @@ import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
 import { makeMultiConsumer } from '../../selfbot/multiConsumer'
 import { createPerAccountStore } from '../../selfbot/perAccountStore'
+import { sbSettings } from '../../selfbot/settings'
 import GuildTagDriver from './tag.js'
 
 const flog = moduleLog('guildtag')
@@ -185,7 +186,24 @@ export function setupGuildTag(getWindow: () => BrowserWindow | null): () => void
 
   flog.info('module Guild Tag Changer prêt (multi-comptes)')
 
+  // ---- Remote settings (phone): the scalar options only; lists stay on the PC page.
+  sbSettings.register('guildtag', {
+    fields: () => [
+      { kind: 'number', key: 'intervalSeconds', label: 'Rotation toutes les (s)', labelEn: 'Rotate every (s)', min: 60, max: 86400, step: 1 }
+    ],
+    getValues: (accountId) => {
+      const c = store.getConfig(accountId)
+      return { intervalSeconds: c.intervalSeconds }
+    },
+    setValue: (accountId, key, value) => {
+      const next = store.patchConfig(accountId, { [key]: value } as Partial<GtConfig>)
+      ;(multi.driverFor(accountId) as DriverLike | null)?.setConfig(next)
+      sendIfSelected(accountId)
+    }
+  })
+
   return () => {
+    sbSettings.unregister('guildtag')
     try {
       multi.dispose()
     } catch {

@@ -4,6 +4,7 @@ import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
 import { makeMultiConsumer } from '../../selfbot/multiConsumer'
 import { createPerAccountStore } from '../../selfbot/perAccountStore'
+import { sbSettings } from '../../selfbot/settings'
 import GifForwardDriver from './gif.js'
 
 const flog = moduleLog('gifforward')
@@ -180,7 +181,26 @@ export function setupGifForward(getWindow: () => BrowserWindow | null): () => vo
 
   flog.info('module GIF Forwarder prêt (multi-comptes)')
 
+  // ---- Remote settings (phone): the scalar options only; lists stay on the PC page.
+  sbSettings.register('gifforward', {
+    fields: () => [
+      { kind: 'text', key: 'forwardChannelId', label: 'Salon où transférer (ID)', labelEn: 'Forward to channel (ID)', max: 25 },
+      { kind: 'toggle', key: 'includeAttachments', label: 'Inclure les pièces jointes', labelEn: 'Include attachments' },
+      { kind: 'toggle', key: 'includeSource', label: 'Indiquer la source', labelEn: 'Show the source' }
+    ],
+    getValues: (accountId) => {
+      const c = store.getConfig(accountId)
+      return { forwardChannelId: c.forwardChannelId, includeAttachments: c.includeAttachments, includeSource: c.includeSource }
+    },
+    setValue: (accountId, key, value) => {
+      store.patchConfig(accountId, { [key]: value } as Partial<GfConfig>)
+      applyLive(accountId)
+      sendIfSelected(accountId)
+    }
+  })
+
   return () => {
+    sbSettings.unregister('gifforward')
     try {
       multi.dispose()
     } catch {

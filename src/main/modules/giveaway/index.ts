@@ -4,6 +4,7 @@ import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
 import { makeMultiConsumer } from '../../selfbot/multiConsumer'
 import { createPerAccountStore } from '../../selfbot/perAccountStore'
+import { sbSettings } from '../../selfbot/settings'
 import GiveawayDriver from './giveaway.js'
 
 const flog = moduleLog('giveaway')
@@ -199,7 +200,28 @@ export function setupGiveaway(getWindow: () => BrowserWindow | null): () => void
 
   flog.info('module Giveaway Joiner prêt (multi-comptes)')
 
+  // ---- Remote settings (phone): the scalar options only; lists stay on the PC page.
+  sbSettings.register('giveaway', {
+    fields: () => [
+      { kind: 'toggle', key: 'botsOnly', label: 'Seulement les messages de bots', labelEn: 'Bot messages only' },
+      { kind: 'toggle', key: 'requireButton', label: 'Exiger un bouton', labelEn: 'Require a button' },
+      { kind: 'toggle', key: 'reactFallback', label: 'Réagir s’il n’y a pas de bouton', labelEn: 'React when there is no button' },
+      { kind: 'number', key: 'minDelay', label: 'Attente minimale (s)', labelEn: 'Minimum wait (s)', min: 2, max: 600, step: 1 },
+      { kind: 'number', key: 'maxDelay', label: 'Attente maximale (s)', labelEn: 'Maximum wait (s)', min: 2, max: 600, step: 1 }
+    ],
+    getValues: (accountId) => {
+      const c = store.getConfig(accountId)
+      return { botsOnly: c.botsOnly, requireButton: c.requireButton, reactFallback: c.reactFallback, minDelay: c.minDelay, maxDelay: c.maxDelay }
+    },
+    setValue: (accountId, key, value) => {
+      store.patchConfig(accountId, { [key]: value } as Partial<GwConfig>)
+      ;(multi.driverFor(accountId) as DriverLike | null)?.setConfig(store.getConfig(accountId))
+      if (accountId === currentId()) send(state())
+    }
+  })
+
   return () => {
+    sbSettings.unregister('giveaway')
     try {
       multi.dispose()
     } catch {

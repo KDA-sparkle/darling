@@ -6,6 +6,7 @@ import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
 import { makeMultiConsumer } from '../../selfbot/multiConsumer'
 import { createPerAccountStore } from '../../selfbot/perAccountStore'
+import { sbSettings } from '../../selfbot/settings'
 import DmCloserDriver from './closer.js'
 
 const flog = moduleLog('dmcloser')
@@ -237,7 +238,24 @@ export function setupDmCloser(getWindow: () => BrowserWindow | null): () => void
 
   flog.info('module Auto DM Closer prêt (multi-comptes)')
 
+  // ---- Remote settings (phone): the scalar options only; lists stay on the PC page.
+  sbSettings.register('dmcloser', {
+    fields: () => [
+      { kind: 'select', key: 'action', label: 'Action', labelEn: 'Action', options: [{ value: 'close', label: 'Fermer le MP', labelEn: 'Close the DM' }, { value: 'block', label: 'Bloquer l’utilisateur', labelEn: 'Block the user' }] }
+    ],
+    getValues: (accountId) => {
+      const c = store.getConfig(accountId)
+      return { action: c.action }
+    },
+    setValue: (accountId, key, value) => {
+      store.setConfig(accountId, { ...store.getConfig(accountId), action: value === 'block' ? 'block' : 'close' })
+      ;(multi.driverFor(accountId) as DriverLike | null)?.setAction(store.getConfig(accountId).action)
+      sendIfSelected(accountId)
+    }
+  })
+
   return () => {
+    sbSettings.unregister('dmcloser')
     try {
       multi.dispose()
     } catch {

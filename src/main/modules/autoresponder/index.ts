@@ -17,6 +17,7 @@ import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
 import { makeMultiConsumer } from '../../selfbot/multiConsumer'
 import { createPerAccountStore } from '../../selfbot/perAccountStore'
+import { sbSettings } from '../../selfbot/settings'
 import AutoResponderDriver from './autoresponder.js'
 
 const flog = moduleLog('autoresponder')
@@ -303,7 +304,30 @@ export function setupAutoResponder(getWindow: () => BrowserWindow | null): () =>
 
   flog.info('module Auto Responder prêt (multi-comptes)')
 
+  // ---- Remote settings (phone): the scalar options only; lists stay on the PC page.
+  sbSettings.register('autoresponder', {
+    fields: () => [
+      { kind: 'number', key: 'globalCooldown', label: 'Délai global entre réponses (s)', labelEn: 'Global cooldown between replies (s)', min: 0.5, max: 3600, step: 0.5 },
+      { kind: 'number', key: 'defaultUserCooldown', label: 'Délai par membre des nouvelles règles (s)', labelEn: 'Per-member cooldown for new rules (s)', min: 0, max: 86400, step: 1 },
+      { kind: 'toggle', key: 'typingSimulation', label: 'Simuler la frappe', labelEn: 'Simulate typing' },
+      { kind: 'toggle', key: 'ignoreBots', label: 'Ignorer les bots', labelEn: 'Ignore bots' },
+      { kind: 'toggle', key: 'ignoreDms', label: 'Ignorer les MP', labelEn: 'Ignore DMs' },
+      { kind: 'toggle', key: 'mentionOnlyDefault', label: 'Exiger une mention pour toutes les règles', labelEn: 'Require a mention for every rule' },
+      { kind: 'text', key: 'targetGuildId', label: 'Seulement ce serveur (ID, vide = tous)', labelEn: 'Only this server (ID, empty = all)', max: 25 }
+    ],
+    getValues: (accountId) => {
+      const c = liveFor(accountId)
+      return { globalCooldown: c.globalCooldown, defaultUserCooldown: c.defaultUserCooldown, typingSimulation: c.typingSimulation, ignoreBots: c.ignoreBots, ignoreDms: c.ignoreDms, mentionOnlyDefault: c.mentionOnlyDefault, targetGuildId: c.targetGuildId }
+    },
+    setValue: (accountId, key, value) => {
+      liveByAcct.set(accountId, { ...liveFor(accountId), [key]: value })
+      commitFor(accountId)
+      sendIfSelected(accountId)
+    }
+  })
+
   return () => {
+    sbSettings.unregister('autoresponder')
     try {
       multi.dispose()
     } catch {

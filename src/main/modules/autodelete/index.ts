@@ -12,6 +12,7 @@ import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
 import { makeMultiConsumer } from '../../selfbot/multiConsumer'
 import { createPerAccountStore } from '../../selfbot/perAccountStore'
+import { sbSettings } from '../../selfbot/settings'
 import AutoDeleteDriver from './autodelete.js'
 
 const flog = moduleLog('autodelete')
@@ -176,7 +177,25 @@ export function setupAutoDelete(getWindow: () => BrowserWindow | null): () => vo
 
   flog.info('module Auto Delete prêt (multi-comptes)')
 
+  // ---- Remote settings (phone): the scalar options only; lists stay on the PC page.
+  sbSettings.register('autodelete', {
+    fields: () => [
+      { kind: 'number', key: 'seconds', label: 'Délai avant suppression (s, 0 = désactivé)', labelEn: 'Delete after (s, 0 = off)', min: 0, max: 86400, step: 1 },
+      { kind: 'toggle', key: 'keepAttachments', label: 'Garder les messages avec pièce jointe', labelEn: 'Keep messages with attachments' }
+    ],
+    getValues: (accountId) => {
+      const c = store.getConfig(accountId)
+      return { seconds: c.seconds, keepAttachments: c.keepAttachments }
+    },
+    setValue: (accountId, key, value) => {
+      const next = store.patchConfig(accountId, { [key]: value } as Partial<AdConfig>)
+      ;(multi.driverFor(accountId) as DriverLike | null)?.setConfig(next)
+      sendIfSelected(accountId)
+    }
+  })
+
   return () => {
+    sbSettings.unregister('autodelete')
     try {
       multi.dispose()
     } catch {

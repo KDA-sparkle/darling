@@ -4,6 +4,7 @@ import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
 import { makeMultiConsumer } from '../../selfbot/multiConsumer'
 import { createPerAccountStore } from '../../selfbot/perAccountStore'
+import { sbSettings } from '../../selfbot/settings'
 import DmPurgeDriver from './dmpurge.js'
 
 const flog = moduleLog('dmpurge')
@@ -148,7 +149,25 @@ export function setupDmPurge(getWindow: () => BrowserWindow | null): () => void 
 
   flog.info('module DM Purge prêt (multi-comptes)')
 
+  // ---- Remote settings (phone): the scalar options only; lists stay on the PC page.
+  sbSettings.register('dmpurge', {
+    fields: () => [
+      { kind: 'text', key: 'channelId', label: 'ID du salon ou du MP', labelEn: 'Channel or DM ID', max: 25 },
+      { kind: 'number', key: 'amount', label: 'Nombre de messages à supprimer', labelEn: 'Messages to delete', min: 1, max: 500, step: 1 }
+    ],
+    getValues: (accountId) => {
+      const c = store.getConfig(accountId)
+      return { channelId: c.channelId, amount: c.amount }
+    },
+    setValue: (accountId, key, value) => {
+      const next = store.patchConfig(accountId, { [key]: value } as Partial<DpConfig>)
+      ;(multi.driverFor(accountId) as DriverLike | null)?.setConfig(next)
+      sendIfSelected(accountId)
+    }
+  })
+
   return () => {
+    sbSettings.unregister('dmpurge')
     try {
       multi.dispose()
     } catch {

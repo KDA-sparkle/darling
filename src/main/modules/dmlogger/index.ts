@@ -4,6 +4,7 @@ import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
 import { makeMultiConsumer } from '../../selfbot/multiConsumer'
 import { createPerAccountStore } from '../../selfbot/perAccountStore'
+import { sbSettings } from '../../selfbot/settings'
 import DmLoggerDriver from './log.js'
 
 const flog = moduleLog('dmlogger')
@@ -135,7 +136,28 @@ export function setupDmLogger(getWindow: () => BrowserWindow | null): () => void
 
   flog.info('module DM Logger prêt (multi-comptes)')
 
+  // ---- Remote settings (phone): the scalar options only; lists stay on the PC page.
+  sbSettings.register('dmlogger', {
+    fields: () => [
+      { kind: 'text', key: 'webhookUrl', label: 'URL du webhook', labelEn: 'Webhook URL', max: 200 },
+      { kind: 'toggle', key: 'logReceived', label: 'Messages reçus', labelEn: 'Received messages' },
+      { kind: 'toggle', key: 'logDeleted', label: 'Messages supprimés', labelEn: 'Deleted messages' },
+      { kind: 'toggle', key: 'logEdited', label: 'Messages modifiés', labelEn: 'Edited messages' },
+      { kind: 'toggle', key: 'logSelf', label: 'Mes propres messages', labelEn: 'My own messages' }
+    ],
+    getValues: (accountId) => {
+      const c = store.getConfig(accountId)
+      return { webhookUrl: c.webhookUrl, logReceived: c.logReceived, logDeleted: c.logDeleted, logEdited: c.logEdited, logSelf: c.logSelf }
+    },
+    setValue: (accountId, key, value) => {
+      store.patchConfig(accountId, { [key]: value } as Partial<DlConfig>)
+      ;(multi.driverFor(accountId) as DriverLike | null)?.setConfig(store.getConfig(accountId))
+      sendIfSelected(accountId)
+    }
+  })
+
   return () => {
+    sbSettings.unregister('dmlogger')
     try {
       multi.dispose()
     } catch {

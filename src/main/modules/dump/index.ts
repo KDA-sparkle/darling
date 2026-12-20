@@ -6,6 +6,7 @@ import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
 import { makeMultiConsumer } from '../../selfbot/multiConsumer'
 import { createPerAccountStore } from '../../selfbot/perAccountStore'
+import { sbSettings } from '../../selfbot/settings'
 import DumpDriver from './dump.js'
 
 const flog = moduleLog('dump')
@@ -168,7 +169,27 @@ export function setupDump(getWindow: () => BrowserWindow | null): () => void {
 
   flog.info('module Dump prêt (multi-comptes)')
 
+  // ---- Remote settings (phone): the scalar options only; lists stay on the PC page.
+  sbSettings.register('dump', {
+    fields: () => [
+      { kind: 'text', key: 'channelId', label: 'ID du salon, MP ou groupe', labelEn: 'Channel, DM or group ID', max: 25 },
+      { kind: 'number', key: 'limit', label: 'Messages max (0 = tout)', labelEn: 'Max messages (0 = all)', min: 0, max: 100000, step: 1 },
+      { kind: 'toggle', key: 'html', label: 'Créer aussi une version HTML', labelEn: 'Also write an HTML version' },
+      { kind: 'toggle', key: 'attachments', label: 'Inclure les pièces jointes', labelEn: 'Include attachments' }
+    ],
+    getValues: (accountId) => {
+      const c = store.getConfig(accountId)
+      return { channelId: c.channelId, limit: c.limit, html: c.html, attachments: c.attachments }
+    },
+    setValue: (accountId, key, value) => {
+      store.patchConfig(accountId, { [key]: value } as Partial<DuConfig>)
+      ;(multi.driverFor(accountId) as DriverLike | null)?.setConfig(store.getConfig(accountId))
+      sendIfSelected(accountId)
+    }
+  })
+
   return () => {
+    sbSettings.unregister('dump')
     try {
       multi.dispose()
     } catch {

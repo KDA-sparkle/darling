@@ -6,6 +6,7 @@ import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
 import { makeMultiConsumer } from '../../selfbot/multiConsumer'
 import { createPerAccountStore } from '../../selfbot/perAccountStore'
+import { sbSettings } from '../../selfbot/settings'
 import GetProfileDriver from './profile.js'
 
 const flog = moduleLog('getprofile')
@@ -299,7 +300,26 @@ export function setupGetProfile(getWindow: () => BrowserWindow | null): () => vo
 
   flog.info('module Get Profile prêt (multi-comptes)')
 
+  // ---- Remote settings (phone): the scalar options only; lists stay on the PC page.
+  sbSettings.register('getprofile', {
+    fields: () => [
+      { kind: 'toggle', key: 'showBanner', label: 'Afficher la bannière', labelEn: 'Show the banner' },
+      { kind: 'toggle', key: 'showBadges', label: 'Afficher les badges', labelEn: 'Show badges' },
+      { kind: 'toggle', key: 'showBio', label: 'Afficher la bio', labelEn: 'Show the bio' },
+      { kind: 'toggle', key: 'showDates', label: 'Afficher les dates', labelEn: 'Show dates' }
+    ],
+    getValues: (accountId) => {
+      const c = store.getConfig(accountId)
+      return { showBanner: c.showBanner, showBadges: c.showBadges, showBio: c.showBio, showDates: c.showDates }
+    },
+    setValue: (accountId, key, value) => {
+      store.patchConfig(accountId, { [key]: value } as Partial<PfConfig>)
+      sendIfSelected(accountId)
+    }
+  })
+
   return () => {
+    sbSettings.unregister('getprofile')
     try {
       multi.dispose()
     } catch {

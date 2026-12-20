@@ -6,6 +6,7 @@ import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
 import { makeMultiConsumer } from '../../selfbot/multiConsumer'
 import { createPerAccountStore } from '../../selfbot/perAccountStore'
+import { sbSettings } from '../../selfbot/settings'
 import CmdLibDriver from './cmdlib.js'
 
 const flog = moduleLog('cmdlib')
@@ -357,7 +358,25 @@ export function setupCmdLib(getWindow: () => BrowserWindow | null): () => void {
 
   flog.info('module Command Library prêt (multi-comptes)')
 
+  // ---- Remote settings (phone): the scalar options only; lists stay on the PC page.
+  sbSettings.register('cmdlib', {
+    fields: () => [
+      { kind: 'text', key: 'prefixes', label: 'Préfixes à collecter (séparés par des virgules)', labelEn: 'Prefixes to collect (comma separated)', max: 100 },
+      { kind: 'text', key: 'collectCategory', label: 'Catégorie des commandes collectées', labelEn: 'Category for collected commands', max: 60 }
+    ],
+    getValues: (accountId) => {
+      const c = store.getConfig(accountId)
+      return { prefixes: c.prefixes, collectCategory: c.collectCategory }
+    },
+    setValue: (accountId, key, value) => {
+      store.patchConfig(accountId, { [key]: value } as Partial<ClibConfig>)
+      ;(multi.driverFor(accountId) as DriverLike | null)?.setConfig(store.getConfig(accountId))
+      sendIfSelected(accountId)
+    }
+  })
+
   return () => {
+    sbSettings.unregister('cmdlib')
     try {
       multi.dispose()
     } catch {

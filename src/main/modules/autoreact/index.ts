@@ -4,6 +4,7 @@ import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
 import { makeMultiConsumer } from '../../selfbot/multiConsumer'
 import { createPerAccountStore } from '../../selfbot/perAccountStore'
+import { sbSettings } from '../../selfbot/settings'
 import AutoReactDriver from './react.js'
 
 const flog = moduleLog('autoreact')
@@ -163,7 +164,28 @@ export function setupAutoReact(getWindow: () => BrowserWindow | null): () => voi
 
   flog.info('module Auto React prêt (multi-comptes)')
 
+  // ---- Remote settings (phone): the scalar options only; lists stay on the PC page.
+  sbSettings.register('autoreact', {
+    fields: () => [
+      { kind: 'select', key: 'mode', label: 'Mode', labelEn: 'Mode', options: [{ value: 'mirror', label: 'Copier les réactions', labelEn: 'Mirror reactions' }, { value: 'target', label: 'Réagir à un membre', labelEn: 'React to one member' }] },
+      { kind: 'text', key: 'guildId', label: 'ID du serveur', labelEn: 'Server ID', max: 25 },
+      { kind: 'text', key: 'targetUserId', label: 'ID du membre ciblé (mode membre)', labelEn: 'Target member ID (member mode)', max: 25 },
+      { kind: 'number', key: 'delaySeconds', label: 'Délai avant de réagir (s)', labelEn: 'Delay before reacting (s)', min: 0, max: 3600, step: 1 },
+      { kind: 'toggle', key: 'ignoreBots', label: 'Ignorer les bots', labelEn: 'Ignore bots' }
+    ],
+    getValues: (accountId) => {
+      const c = store.getConfig(accountId)
+      return { mode: c.mode, guildId: c.guildId, targetUserId: c.targetUserId, delaySeconds: c.delaySeconds, ignoreBots: c.ignoreBots }
+    },
+    setValue: (accountId, key, value) => {
+      const next = store.patchConfig(accountId, { [key]: value } as Partial<ArConfig>)
+      ;(multi.driverFor(accountId) as DriverLike | null)?.setConfig(next)
+      sendIfSelected(accountId)
+    }
+  })
+
   return () => {
+    sbSettings.unregister('autoreact')
     try {
       multi.dispose()
     } catch {

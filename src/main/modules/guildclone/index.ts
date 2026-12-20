@@ -4,6 +4,7 @@ import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
 import { makeMultiConsumer } from '../../selfbot/multiConsumer'
 import { createPerAccountStore } from '../../selfbot/perAccountStore'
+import { sbSettings } from '../../selfbot/settings'
 import GuildCloneDriver from './guildclone.js'
 
 const flog = moduleLog('guildclone')
@@ -168,7 +169,27 @@ export function setupGuildClone(getWindow: () => BrowserWindow | null): () => vo
 
   flog.info('module Server Clone prêt (multi-comptes)')
 
+  // ---- Remote settings (phone): the scalar options only; lists stay on the PC page.
+  sbSettings.register('guildclone', {
+    fields: () => [
+      { kind: 'text', key: 'sourceId', label: 'Serveur source (ID)', labelEn: 'Source server (ID)', max: 25 },
+      { kind: 'text', key: 'targetId', label: 'Serveur cible (ID)', labelEn: 'Target server (ID)', max: 25 },
+      { kind: 'toggle', key: 'cloneServerInfo', label: 'Copier le nom et l’icône', labelEn: 'Copy the name and icon' },
+      { kind: 'toggle', key: 'clonePerms', label: 'Copier les permissions des salons', labelEn: 'Copy channel permissions' }
+    ],
+    getValues: (accountId) => {
+      const c = store.getConfig(accountId)
+      return { sourceId: c.sourceId, targetId: c.targetId, cloneServerInfo: c.cloneServerInfo, clonePerms: c.clonePerms }
+    },
+    setValue: (accountId, key, value) => {
+      store.patchConfig(accountId, { [key]: value } as Partial<GcConfig>)
+      ;(multi.driverFor(accountId) as DriverLike | null)?.setConfig(store.getConfig(accountId))
+      sendIfSelected(accountId)
+    }
+  })
+
   return () => {
+    sbSettings.unregister('guildclone')
     try {
       multi.dispose()
     } catch {

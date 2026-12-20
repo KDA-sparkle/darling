@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.69.0',
+    date: '2026-12-21',
+    items: [
+      { kind: 'feat', fr: 'Mobile : réglages depuis le téléphone, par compte, pour 16 modules de plus : suppression auto, ami auto, réaction auto, répondeur auto, bibliothèque de commandes, fermeture de MP, journal de MP, purge de MP, export de salon, profil, ghost ping, transfert de GIF, giveaways, clonage de serveur, tag de serveur et honeypot. Seuls les réglages simples passent sur le téléphone, les listes restent sur le PC.', en: 'Mobile: phone settings, per account, for 16 more modules: auto delete, auto friend, auto react, auto responder, command library, DM closer, DM logger, DM purge, channel dump, profile, ghost ping, GIF forward, giveaways, server clone, server tag and honeypot. Only simple settings are on the phone, lists stay on the PC.' }
+    ]
+  },
+  {
     version: '1.68.0',
     date: '2026-12-21',
     items: [

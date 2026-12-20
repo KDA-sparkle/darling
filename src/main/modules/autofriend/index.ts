@@ -6,6 +6,7 @@ import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
 import { makeMultiConsumer } from '../../selfbot/multiConsumer'
 import { createPerAccountStore } from '../../selfbot/perAccountStore'
+import { sbSettings } from '../../selfbot/settings'
 import AutoFriendDriver from './friend.js'
 
 const flog = moduleLog('autofriend')
@@ -180,7 +181,24 @@ export function setupAutoFriend(getWindow: () => BrowserWindow | null): () => vo
 
   flog.info('module Auto-accept amis prêt (multi-comptes)')
 
+  // ---- Remote settings (phone): the scalar options only; lists stay on the PC page.
+  sbSettings.register('autofriend', {
+    fields: () => [
+      { kind: 'text', key: 'message', label: 'Message envoyé aux nouveaux amis', labelEn: 'Message sent to new friends', max: 2000 }
+    ],
+    getValues: (accountId) => {
+      const c = store.getConfig(accountId)
+      return { message: c.message }
+    },
+    setValue: (accountId, key, value) => {
+      store.setConfig(accountId, { message: String(value) })
+      ;(multi.driverFor(accountId) as DriverLike | null)?.setMessage(store.getConfig(accountId).message)
+      sendIfSelected(accountId)
+    }
+  })
+
   return () => {
+    sbSettings.unregister('autofriend')
     try {
       multi.dispose()
     } catch {
