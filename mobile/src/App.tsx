@@ -5,7 +5,19 @@ import {
 } from '@capacitor/barcode-scanner'
 import type { LinkBot, LinkFeature, LinkPairing, LinkSbAccount, LinkSbFeature } from '@shared/link'
 import { App as CapApp } from '@capacitor/app'
-import { ArrowDownToLine, ClipboardPaste, Lock, LogOut, QrCode, RefreshCw, Settings2, Unplug } from 'lucide-react'
+import {
+  ArrowDownToLine,
+  Bot,
+  ClipboardPaste,
+  Home,
+  Lock,
+  LogOut,
+  QrCode,
+  RefreshCw,
+  Settings2,
+  Unplug,
+  UserRound
+} from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 import { botKey, sbKey, type CmdResult, type LinkView } from './link/client'
 import { parsePairing } from './link/pairing'
@@ -168,7 +180,10 @@ function PairScreen({ onPair }: { onPair: (p: LinkPairing) => Promise<void> }): 
 }
 
 // ---------------------------------------------------------------- dashboard
+type Tab = 'home' | 'selfbot' | 'bots'
+
 function Dashboard({ view, link }: { view: LinkView; link: ReturnType<typeof useLink> }): ReactNode {
+  const [tab, setTab] = useState<Tab>('home')
   const [menu, setMenu] = useState(false)
   const [toast, setToast] = useState<string | null>(null)
   const [spinning, setSpinning] = useState(false)
@@ -199,7 +214,7 @@ function Dashboard({ view, link }: { view: LinkView; link: ReturnType<typeof use
   }
 
   return (
-    <main className="screen">
+    <main className="screen app">
       <header className="top">
         <div>
           <div className={`status ${view.status}`}>
@@ -235,30 +250,138 @@ function Dashboard({ view, link }: { view: LinkView; link: ReturnType<typeof use
       {view.networkError && <div className="banner">{t('netError')}</div>}
       {!view.networkError && view.status === 'offline' && <div className="banner">{t('offlineHint')}</div>}
 
-      <Section title={t('modules')}>
-        {snap && snap.features.length === 0 && <p className="muted empty">{t('noModules')}</p>}
-        {snap?.features.map((f) => (
-          <FeatureRow key={f.id} f={f} busy={view.busy.includes(f.id)} disabled={!online} onToggle={() => void toggle(f)} />
-        ))}
-      </Section>
+      {tab === 'home' && <HomeTab snap={snap} onGo={setTab} />}
 
-      {snap && snap.sbFeatures && snap.sbFeatures.length > 0 && (
-        <Section title={t('selfbot')}>
-          {snap.sbFeatures.map((f) => (
-            <SbFeatureRow key={f.id} f={f} busy={view.busy} disabled={!online} onToggle={toggleSb} />
+      {tab === 'selfbot' && (
+        <>
+          <Section title={t('modules')}>
+            {snap && snap.features.length === 0 && <p className="muted empty">{t('noModules')}</p>}
+            {snap?.features.map((f) => (
+              <FeatureRow key={f.id} f={f} busy={view.busy.includes(f.id)} disabled={!online} onToggle={() => void toggle(f)} />
+            ))}
+          </Section>
+          {snap && snap.sbFeatures && snap.sbFeatures.length > 0 && (
+            <Section title={t('selfbot')}>
+              {snap.sbFeatures.map((f) => (
+                <SbFeatureRow key={f.id} f={f} busy={view.busy} disabled={!online} onToggle={toggleSb} />
+              ))}
+            </Section>
+          )}
+        </>
+      )}
+
+      {tab === 'bots' && (
+        <Section title={t('bots')}>
+          {snap && snap.bots.length === 0 && <p className="muted empty">{t('noBots')}</p>}
+          {snap?.bots.map((b) => (
+            <BotRow key={b.id} b={b} busy={view.busy.includes(botKey(b.id))} disabled={!online} onToggle={() => void toggleBot(b)} />
           ))}
         </Section>
       )}
 
-      <Section title={t('bots')}>
-        {snap && snap.bots.length === 0 && <p className="muted empty">{t('noBots')}</p>}
-        {snap?.bots.map((b) => (
-          <BotRow key={b.id} b={b} busy={view.busy.includes(botKey(b.id))} disabled={!online} onToggle={() => void toggleBot(b)} />
-        ))}
-      </Section>
-
       {toast && <div className="toast">{toast}</div>}
+
+      <TabBar tab={tab} onChange={setTab} />
     </main>
+  )
+}
+
+// --------------------------------------------------------------------- home
+function HomeTab({ snap, onGo }: { snap: LinkView['snapshot']; onGo: (t: Tab) => void }): ReactNode {
+  const features = snap?.features ?? []
+  const sb = snap?.sbFeatures ?? []
+  const bots = snap?.bots ?? []
+  const botsOn = bots.filter((b) => b.enabled).length
+  const modsOn = features.filter((f) => f.enabled).length
+  const sbOn = sb.filter((f) => f.enabled).length
+
+  // Everything currently live, newest kind first, for the "Running" glance.
+  const running: { key: string; name: string; kind: string; link: string }[] = [
+    ...bots.filter((b) => b.enabled).map((b) => ({ key: `b:${b.id}`, name: b.label, kind: t('kindBot'), link: b.link })),
+    ...sb.filter((f) => f.enabled).map((f) => ({ key: `s:${f.id}`, name: moduleName(f.nameKey), kind: t('kindSelfbot'), link: f.link })),
+    ...features.filter((f) => f.enabled).map((f) => ({ key: `m:${f.id}`, name: moduleName(f.nameKey), kind: t('kindModule'), link: f.link }))
+  ]
+
+  return (
+    <>
+      <section className="stats">
+        <StatTile icon={<UserRound size={18} />} label={t('statSelfbot')} on={sbOn} total={sb.length} onClick={() => onGo('selfbot')} />
+        <StatTile icon={<Settings2 size={18} />} label={t('statModules')} on={modsOn} total={features.length} onClick={() => onGo('selfbot')} />
+        <StatTile icon={<Bot size={18} />} label={t('statBots')} on={botsOn} total={bots.length} onClick={() => onGo('bots')} />
+      </section>
+
+      <section>
+        <h2 className="section-title">{t('runningNow')}</h2>
+        <div className="panel list">
+          {running.length === 0 ? (
+            <p className="muted empty">{t('nothingRunning')}</p>
+          ) : (
+            running.map((r) => (
+              <div className="item" key={r.key}>
+                <div className="item-main">
+                  <div className="item-title">{r.name}</div>
+                  <div className="muted small">{r.kind}</div>
+                </div>
+                <span className={`pill ${r.link}`}>{linkLabel(r.link)}</span>
+              </div>
+            ))
+          )}
+        </div>
+      </section>
+
+      <p className="privacy">
+        <Lock size={14} /> {t('manageHint')}
+      </p>
+    </>
+  )
+}
+
+function StatTile({
+  icon,
+  label,
+  on,
+  total,
+  onClick
+}: {
+  icon: ReactNode
+  label: string
+  on: number
+  total: number
+  onClick: () => void
+}): ReactNode {
+  return (
+    <button className="stat" onClick={onClick}>
+      <div className="stat-icon">{icon}</div>
+      <div className="stat-num">
+        {on}
+        <span className="stat-total">/{total}</span>
+      </div>
+      <div className="stat-label">{label}</div>
+      <div className="stat-sub">{t('active')}</div>
+    </button>
+  )
+}
+
+function TabBar({ tab, onChange }: { tab: Tab; onChange: (t: Tab) => void }): ReactNode {
+  const tabs: { id: Tab; label: string; icon: ReactNode }[] = [
+    { id: 'home', label: t('tabHome'), icon: <Home size={20} /> },
+    { id: 'selfbot', label: t('tabSelfbot'), icon: <UserRound size={20} /> },
+    { id: 'bots', label: t('tabBots'), icon: <Bot size={20} /> }
+  ]
+  return (
+    <nav className="tabbar">
+      {tabs.map((x) => (
+        <button
+          key={x.id}
+          className={`tab${tab === x.id ? ' active' : ''}`}
+          aria-current={tab === x.id}
+          onClick={() => onChange(x.id)}
+        >
+          {x.icon}
+          <span>{x.label}</span>
+        </button>
+      ))}
+    </nav>
   )
 }
 

@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.60.0',
+    date: '2026-12-20',
+    items: [
+      { kind: 'feat', fr: 'App mobile : vrai accueil. Fini la simple liste d’interrupteurs : l’app a maintenant un écran d’accueil avec l’état du PC, des tuiles « Selfbot / Modules / Bots » (combien d’actifs), et la liste de tout ce qui tourne. Une barre d’onglets en bas sépare l’accueil, le hub selfbot et le hub des bots.', en: 'Mobile app: a real home. No more flat list of switches: the app now has a home screen with the PC status, "Selfbot / Modules / Bots" tiles (how many are active), and a list of everything running. A bottom tab bar splits the home, the selfbot hub and the bot hub.' }
+    ]
+  },
+  {
     version: '1.59.0',
     date: '2026-12-20',
     items: [
