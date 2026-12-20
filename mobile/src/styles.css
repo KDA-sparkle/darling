@@ -261,6 +261,17 @@ h1 { font-size: 20px; font-weight: 600; letter-spacing: -0.01em; margin: 0 0 8px
 .pick-multi .input { width: 100%; }
 .pick-multi textarea.input { resize: vertical; min-height: 44px; font-family: inherit; }
 
+/* Bot presence card (Twitch Notif bots). */
+.tw-card { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; }
+.tw-card + .tw-card { border-top: 1px solid rgb(var(--line) / 0.06); }
+.tw-head { display: flex; align-items: center; gap: 10px; }
+.tw-card .input { width: 100%; }
+.seg-wrap { display: flex; flex-wrap: wrap; gap: 6px; }
+.seg-wrap .seg-btn {
+  border: 1px solid rgb(var(--line) / 0.14); border-radius: 8px; padding: 7px 11px;
+}
+.seg-wrap .seg-btn.on { border-color: rgb(var(--accent) / 0.45); }
+
 .spin { animation: spin 0.8s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 @keyframes pulse { 50% { opacity: 0.4; } }

@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.65.0',
+    date: '2026-12-20',
+    items: [
+      { kind: 'feat', fr: 'Mobile : régler la présence des bots depuis le téléphone. Dans l’onglet Bots, nouvelle section « Présence des bots » : statut (en ligne / absent / ne pas déranger / invisible), activité (joue / regarde / écoute / stream + texte, et l’URL pour le stream), et renommer le bot. Un interrupteur « Garder les bots en ligne » rappelle que la présence ne s’affiche que lorsqu’il est actif. L’avatar et la bannière restent sur le PC (il faut choisir un fichier).', en: 'Mobile: set the bots’ presence from the phone. In the Bots tab, a new "Bot presence" section: status (online / idle / do not disturb / invisible), activity (playing / watching / listening / streaming + text, and the URL for streaming), and renaming the bot. A "Keep bots online" switch is a reminder that presence only shows while it is on. Avatar and banner stay on the PC (they need a file picker).' }
+    ]
+  },
+  {
     version: '1.64.0',
     date: '2026-12-20',
     items: [

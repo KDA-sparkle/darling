@@ -162,6 +162,12 @@ export interface LinkSnapshot {
    * while focused, so the steady-state snapshot stays small on a metered relay.
    */
   svmDetail?: LinkSvmDetail
+  /**
+   * The shared bots' presence + name (Twitch Notif module). Additive (v1.5): an
+   * older remote ignores it. twKeepOnline mirrors the module's "keep online".
+   */
+  twBots?: LinkTwBot[]
+  twKeepOnline?: boolean
 }
 
 /** The Server Manager switches a phone may flip per server (all plain booleans
@@ -251,6 +257,28 @@ export const LINK_SVM_BADWORDS_MAX = 200
 export interface LinkSvmOption {
   id: string
   name: string
+}
+
+// ---- Bot presence (v1.5): status / activity / username of the shared bots ----
+// The bots' presence + name live in the Twitch Notif module (it keeps them
+// online and applies their presence). The phone reads and sets them here. The
+// presence shows on Discord only while "keep online" is on (twKeepOnline).
+export const LINK_TW_STATUS = ['online', 'idle', 'dnd', 'invisible'] as const
+export type LinkTwStatus = (typeof LINK_TW_STATUS)[number]
+export const LINK_TW_ACTIVITY = ['PLAYING', 'STREAMING', 'LISTENING', 'WATCHING', 'COMPETING'] as const
+export type LinkTwActivity = (typeof LINK_TW_ACTIVITY)[number]
+
+/** A shared bot's presence + name as the phone sees it (no token). */
+export interface LinkTwBot {
+  id: string
+  label: string
+  botName: string | null
+  /** Live: the bot currently holds a gateway connection. */
+  online: boolean
+  status: LinkTwStatus
+  activityType: LinkTwActivity
+  activityText: string
+  activityUrl: string
 }
 
 /**
@@ -354,6 +382,17 @@ export type LinkCommand =
   | { kind: 'setSvmRoleList'; botId: string; guildId: string; key: LinkSvmRoleList; roleId: string; on: boolean }
   | { kind: 'setSvmBadwords'; botId: string; guildId: string; words: string[] }
   | { kind: 'setSvmText'; botId: string; guildId: string; key: LinkSvmText; value: string }
+  // Additive (v1.5): set a shared bot's presence / username, or the keep-online switch.
+  | {
+      kind: 'setTwPresence'
+      botId: string
+      status: LinkTwStatus
+      activityType: LinkTwActivity
+      activityText: string
+      activityUrl: string
+    }
+  | { kind: 'setTwUsername'; botId: string; name: string }
+  | { kind: 'setTwKeepOnline'; on: boolean }
 
 // ---- pairing ---------------------------------------------------------------
 /** Default relay when the user does not bring their own (public ntfy instance). */

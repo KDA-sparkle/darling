@@ -27,6 +27,7 @@ import {
   updateBotProfile
 } from '../../bots/vault'
 import { moduleLog } from '../../logging'
+import type { LinkTwBot } from '@shared/link'
 
 const flog = moduleLog('twitch')
 
@@ -103,6 +104,27 @@ const decStr = (b64: string): string | null => {
   } catch {
     return null
   }
+}
+
+// ---- Phone Link bridge -----------------------------------------------------
+// Lets the Phone Link host read the shared bots' presence + name and set them,
+// with no IPC round-trip. setupTwitch wires it; null until then.
+export interface TwitchLinkBridge {
+  list(): { keepOnline: boolean; bots: LinkTwBot[] }
+  setPresence(botId: string, presence: { status: string; activityType: string; activityText: string; activityUrl: string }): boolean
+  setUsername(botId: string, name: string): Promise<{ ok: boolean; error?: string }>
+  setKeepOnline(on: boolean): void
+}
+let twitchBridge: TwitchLinkBridge | null = null
+export const twitchLink = {
+  list: (): { keepOnline: boolean; bots: LinkTwBot[] } => twitchBridge?.list() ?? { keepOnline: false, bots: [] },
+  setPresence: (
+    botId: string,
+    presence: { status: string; activityType: string; activityText: string; activityUrl: string }
+  ): boolean => twitchBridge?.setPresence(botId, presence) ?? false,
+  setUsername: (botId: string, name: string): Promise<{ ok: boolean; error?: string }> =>
+    twitchBridge?.setUsername(botId, name) ?? Promise.resolve({ ok: false, error: 'offline' }),
+  setKeepOnline: (on: boolean): void => twitchBridge?.setKeepOnline(on)
 }
 
 export function setupTwitch(getWindow: () => BrowserWindow | null): () => void {
@@ -913,8 +935,70 @@ export function setupTwitch(getWindow: () => BrowserWindow | null): () => void {
   // Reconnect bots to the gateway if the user left "keep online" enabled.
   if (store.keepOnline) syncGateway()
 
+  // ---- Phone Link bridge: shared bots' presence + name + keep-online --------
+  twitchBridge = {
+    list: (): { keepOnline: boolean; bots: LinkTwBot[] } => ({
+      keepOnline: store.keepOnline,
+      bots: listBots().map((b) => {
+        const p = prefsOf(b.id)
+        return {
+          id: b.id,
+          label: b.label,
+          botName: b.botName,
+          online: isOnline(b.id),
+          status: p.status || 'online',
+          activityType: p.activityType || 'WATCHING',
+          activityText: p.activityText || '',
+          activityUrl: p.activityUrl || ''
+        }
+      })
+    }),
+    setPresence: (botId, presence): boolean => {
+      const b = botRef(botId)
+      if (!b) return false
+      const okStatus = (['online', 'idle', 'dnd', 'invisible'] as string[]).includes(presence.status)
+      const okType = (['PLAYING', 'STREAMING', 'LISTENING', 'WATCHING', 'COMPETING'] as string[]).includes(presence.activityType)
+      if (!okStatus || !okType) return false
+      const prefs = { ...prefsOf(botId) }
+      prefs.status = presence.status as TwBotStatus
+      prefs.activityType = presence.activityType as TwBotActivityType
+      prefs.activityText = (presence.activityText ?? '').slice(0, 128)
+      prefs.activityUrl = (presence.activityUrl ?? '').slice(0, 512)
+      store.botPrefs[botId] = prefs
+      persist()
+      if (store.keepOnline) {
+        if (connected.has(botId)) botHub.setPresence(botId, 'twitch', presenceOf(botId))
+        else acquireBot(botId)
+      }
+      emit()
+      return true
+    },
+    setUsername: async (botId, name): Promise<{ ok: boolean; error?: string }> => {
+      const b = botRef(botId)
+      if (!b) return { ok: false, error: 'not-found' }
+      const token = revealBot(botId)
+      if (!token) return { ok: false, error: 'token-unreadable' }
+      const nm = (name ?? '').trim()
+      if (nm.length < 2 || nm.length > 32) return { ok: false, error: 'bad-length' }
+      try {
+        const r = await discord(token, '/users/@me', { method: 'PATCH', body: { username: nm } })
+        if (!r.ok) return { ok: false, error: r.status === 429 ? 'rate-limited' : `http-${r.status}` }
+        const u = (await r.json()) as { username: string }
+        updateBotProfile(botId, { botName: u.username })
+        persist()
+        log('ok', `pseudo changé : ${u.username}`)
+        emit()
+        return { ok: true }
+      } catch (e) {
+        return { ok: false, error: (e as Error).message }
+      }
+    },
+    setKeepOnline: (on): void => setKeepOnlineState(on)
+  }
+
   return () => {
     stopLoop()
+    twitchBridge = null
     for (const id of Array.from(connected)) releaseBot(id)
     botRegistry.unregister('twitch')
     ipcMain.removeHandler(TW.getState)

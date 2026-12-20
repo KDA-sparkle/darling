@@ -7,10 +7,11 @@
 // in index.ts, which has the vault and servermod to hand; this file stays
 // self-contained on the registry.
 
-import type { LinkFeature, LinkSbFeature, LinkSvmBot, LinkSvmDetail } from '@shared/link'
+import type { LinkFeature, LinkSbFeature, LinkSvmBot, LinkSvmDetail, LinkTwBot } from '@shared/link'
 import { botRegistry } from '../../bots/registry'
 import { registry as sbRegistry } from '../../selfbot/registry'
 import { servermodLink, type ServermodLinkFields } from '../servermod'
+import { twitchLink } from '../twitch'
 
 /** Map the Bot Hub feature registry onto the snapshot's feature list (no secrets). */
 export function buildFeatures(): LinkFeature[] {
@@ -109,3 +110,16 @@ export const setSvmBadwords = (botId: string, guildId: string, words: string[]):
   servermodLink.setBadwords(botId, guildId, words)
 export const setSvmText = (botId: string, guildId: string, key: string, value: string): boolean =>
   servermodLink.setText(botId, guildId, key, value)
+
+/** The shared bots' presence + name, and the keep-online switch (Twitch Notif). */
+export function buildTw(): { bots: LinkTwBot[]; keepOnline: boolean } {
+  const { keepOnline, bots } = twitchLink.list()
+  return { bots, keepOnline }
+}
+export const setTwPresence = (
+  botId: string,
+  presence: { status: string; activityType: string; activityText: string; activityUrl: string }
+): boolean => twitchLink.setPresence(botId, presence)
+export const setTwUsername = (botId: string, name: string): Promise<{ ok: boolean; error?: string }> =>
+  twitchLink.setUsername(botId, name)
+export const setTwKeepOnline = (on: boolean): void => twitchLink.setKeepOnline(on)

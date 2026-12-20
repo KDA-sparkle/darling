@@ -13,6 +13,8 @@ import {
   LINK_SVM_TEXTS,
   LINK_SVM_TOGGLES,
   LINK_SVM_VOICE,
+  LINK_TW_ACTIVITY,
+  LINK_TW_STATUS,
   type LinkBot,
   type LinkFeature,
   type LinkPairing,
@@ -28,7 +30,10 @@ import {
   type LinkSvmRoleList,
   type LinkSvmText,
   type LinkSvmToggle,
-  type LinkSvmVoice
+  type LinkSvmVoice,
+  type LinkTwActivity,
+  type LinkTwBot,
+  type LinkTwStatus
 } from '@shared/link'
 import { App as CapApp } from '@capacitor/app'
 import {
@@ -61,11 +66,14 @@ import {
   svmPrefixKey,
   svmRoleKey,
   svmTextKey,
+  twKeepKey,
+  twNameKey,
+  twPresenceKey,
   type CmdResult,
   type LinkView
 } from './link/client'
 import { parsePairing } from './link/pairing'
-import { ago, moduleName, svmFieldLabel, svmNumberLabel, svmToggleLabel, t } from './text'
+import { ago, moduleName, svmFieldLabel, svmNumberLabel, svmToggleLabel, t, twActivityLabel, twStatusLabel } from './text'
 import { checkForUpdate, installUpdate, type UpdateInfo } from './update'
 import { useLink } from './useLink'
 
@@ -272,6 +280,12 @@ function Dashboard({ view, link }: { view: LinkView; link: ReturnType<typeof use
     report(await link.setSvmBadwords(botId, guildId, words))
   const svmText = async (botId: string, guildId: string, key: LinkSvmText, value: string): Promise<void> =>
     report(await link.setSvmText(botId, guildId, key, value))
+  const twPresence = async (
+    botId: string,
+    p: { status: LinkTwStatus; activityType: LinkTwActivity; activityText: string; activityUrl: string }
+  ): Promise<void> => report(await link.setTwPresence(botId, p))
+  const twUsername = async (botId: string, name: string): Promise<void> => report(await link.setTwUsername(botId, name))
+  const twKeep = async (on: boolean): Promise<void> => report(await link.setTwKeepOnline(on))
   const refresh = async (): Promise<void> => {
     setSpinning(true)
     await link.refresh()
@@ -336,31 +350,64 @@ function Dashboard({ view, link }: { view: LinkView; link: ReturnType<typeof use
       )}
 
       {tab === 'bots' && (
-        <Section title={t('bots')}>
-          {snap && snap.bots.length === 0 && <p className="muted empty">{t('noBots')}</p>}
-          {snap?.bots.map((b) => (
-            <BotBlock
-              key={b.id}
-              b={b}
-              svm={snap.svm?.find((s) => s.botId === b.id)}
-              detail={snap.svmDetail}
-              busy={view.busy}
-              disabled={!online}
-              onToggle={() => void toggleBot(b)}
-              onSvm={toggleSvm}
-              onSvmNumber={svmNumber}
-              onSvmMode={svmMode}
-              onSvmPrefix={svmPrefix}
-              onSvmFocus={svmFocus}
-              onSvmChannel={svmChannel}
-              onSvmChannelList={svmChannelList}
-              onSvmRole={svmRole}
-              onSvmRoleList={svmRoleList}
-              onSvmBadwords={svmBadwords}
-              onSvmText={svmText}
-            />
-          ))}
-        </Section>
+        <>
+          <Section title={t('bots')}>
+            {snap && snap.bots.length === 0 && <p className="muted empty">{t('noBots')}</p>}
+            {snap?.bots.map((b) => (
+              <BotBlock
+                key={b.id}
+                b={b}
+                svm={snap.svm?.find((s) => s.botId === b.id)}
+                detail={snap.svmDetail}
+                busy={view.busy}
+                disabled={!online}
+                onToggle={() => void toggleBot(b)}
+                onSvm={toggleSvm}
+                onSvmNumber={svmNumber}
+                onSvmMode={svmMode}
+                onSvmPrefix={svmPrefix}
+                onSvmFocus={svmFocus}
+                onSvmChannel={svmChannel}
+                onSvmChannelList={svmChannelList}
+                onSvmRole={svmRole}
+                onSvmRoleList={svmRoleList}
+                onSvmBadwords={svmBadwords}
+                onSvmText={svmText}
+              />
+            ))}
+          </Section>
+
+          {snap && snap.twBots && snap.twBots.length > 0 && (
+            <section>
+              <h2 className="section-title">{t('twPresenceTitle')}</h2>
+              <div className="panel list">
+                <div className="item">
+                  <div className="item-main">
+                    <div className="item-title">{t('twKeepOnline')}</div>
+                    <div className="muted small">{t('twKeepHint')}</div>
+                  </div>
+                  <SwitchBtn
+                    on={!!snap.twKeepOnline}
+                    busy={view.busy.includes(twKeepKey())}
+                    disabled={!online}
+                    label={t('twKeepOnline')}
+                    onClick={() => void twKeep(!snap.twKeepOnline)}
+                  />
+                </div>
+                {snap.twBots.map((b) => (
+                  <TwBotCard
+                    key={b.id}
+                    b={b}
+                    busy={view.busy}
+                    disabled={!online}
+                    onPresence={twPresence}
+                    onUsername={twUsername}
+                  />
+                ))}
+              </div>
+            </section>
+          )}
+        </>
       )}
 
       {toast && <div className="toast">{toast}</div>}
@@ -995,6 +1042,106 @@ function PrefixRow(props: { value: string; busy: boolean; disabled: boolean; onS
           if (e.key === 'Enter') (e.target as HTMLInputElement).blur()
         }}
       />
+    </div>
+  )
+}
+
+function TwBotCard(props: {
+  b: LinkTwBot
+  busy: string[]
+  disabled: boolean
+  onPresence: (botId: string, p: { status: LinkTwStatus; activityType: LinkTwActivity; activityText: string; activityUrl: string }) => void
+  onUsername: (botId: string, name: string) => void
+}): ReactNode {
+  const { b, busy, disabled, onPresence, onUsername } = props
+  const [name, setName] = useState(b.botName ?? '')
+  const [text, setText] = useState(b.activityText)
+  const [url, setUrl] = useState(b.activityUrl)
+  useEffect(() => setName(b.botName ?? ''), [b.botName])
+  useEffect(() => setText(b.activityText), [b.activityText])
+  useEffect(() => setUrl(b.activityUrl), [b.activityUrl])
+  const pBusy = busy.includes(twPresenceKey(b.id))
+  const nBusy = busy.includes(twNameKey(b.id))
+  const apply = (patch: Partial<{ status: LinkTwStatus; activityType: LinkTwActivity; activityText: string; activityUrl: string }>): void =>
+    onPresence(b.id, {
+      status: patch.status ?? b.status,
+      activityType: patch.activityType ?? b.activityType,
+      activityText: patch.activityText ?? text,
+      activityUrl: patch.activityUrl ?? url
+    })
+  const streaming = b.activityType === 'STREAMING'
+  const nameChanged = name.trim().length >= 2 && name.trim() !== (b.botName ?? '')
+  return (
+    <div className="tw-card">
+      <div className="tw-head">
+        <div className="avatar">{(b.botName ?? b.label).slice(0, 1).toUpperCase()}</div>
+        <div className="item-main">
+          <div className="item-title">{b.botName ?? b.label}</div>
+          <div className={`pill ${b.online ? 'live' : 'offline'}`}>{t(b.online ? 'twOnline' : 'twOffline')}</div>
+        </div>
+      </div>
+      <div className="row tight">
+        <input
+          className="input grow"
+          value={name}
+          maxLength={32}
+          disabled={disabled || nBusy}
+          spellCheck={false}
+          autoCapitalize="off"
+          autoCorrect="off"
+          onChange={(e) => setName(e.target.value)}
+        />
+        <button className="btn ghost" disabled={disabled || nBusy || !nameChanged} onClick={() => onUsername(b.id, name.trim())}>
+          {t('twSaveName')}
+        </button>
+      </div>
+      <div className="pick-label">{t('twStatus')}</div>
+      <div className="seg-wrap">
+        {LINK_TW_STATUS.map((s) => (
+          <button key={s} className={`seg-btn${b.status === s ? ' on' : ''}`} disabled={disabled || pBusy} onClick={() => apply({ status: s })}>
+            {twStatusLabel(s)}
+          </button>
+        ))}
+      </div>
+      <div className="pick-label">{t('twActivity')}</div>
+      <div className="seg-wrap">
+        {LINK_TW_ACTIVITY.map((a) => (
+          <button
+            key={a}
+            className={`seg-btn${b.activityType === a ? ' on' : ''}`}
+            disabled={disabled || pBusy}
+            onClick={() => apply({ activityType: a })}
+          >
+            {twActivityLabel(a)}
+          </button>
+        ))}
+      </div>
+      <input
+        className="input"
+        value={text}
+        maxLength={128}
+        placeholder={t('twActivityText')}
+        disabled={disabled || pBusy}
+        onChange={(e) => setText(e.target.value)}
+        onBlur={() => {
+          if (text !== b.activityText) apply({})
+        }}
+      />
+      {streaming && (
+        <input
+          className="input"
+          value={url}
+          placeholder="https://twitch.tv/…"
+          disabled={disabled || pBusy}
+          spellCheck={false}
+          autoCapitalize="off"
+          autoCorrect="off"
+          onChange={(e) => setUrl(e.target.value)}
+          onBlur={() => {
+            if (url !== b.activityUrl) apply({})
+          }}
+        />
+      )}
     </div>
   )
 }

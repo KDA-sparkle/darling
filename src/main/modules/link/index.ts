@@ -30,6 +30,7 @@ import {
   buildFeatures,
   buildSbFeatures,
   buildSvm,
+  buildTw,
   onFeatureChange,
   onSbFeatureChange,
   setFeature,
@@ -44,6 +45,9 @@ import {
   setSvmRoleList,
   setSvmText,
   setSvmToggle,
+  setTwKeepOnline,
+  setTwPresence,
+  setTwUsername,
   svmDetail,
   svmFields
 } from './snapshot'
@@ -136,13 +140,16 @@ function buildSnapshot(): LinkSnapshot {
     // `link` carries the live state (live / connecting / offline) separately.
     return { id: b.id, label: b.label, link: st.link, guildCount: botHub.guildCount(b.id), enabled: kept.has(b.id) }
   })
+  const tw = buildTw()
   return {
     hostOnline: true,
     bots,
     features: buildFeatures(),
     sbFeatures: buildSbFeatures(),
     svm: buildSvm(),
-    svmDetail: svmDetailCache ?? undefined
+    svmDetail: svmDetailCache ?? undefined,
+    twBots: tw.bots,
+    twKeepOnline: tw.keepOnline
   }
 }
 
@@ -289,6 +296,23 @@ async function applyCmd(cmd: LinkCommand): Promise<{ ok: boolean; error?: string
       const ok = setSvmText(cmd.botId, cmd.guildId, cmd.key, cmd.value)
       if (ok) refreshSvmCache(cmd.botId, cmd.guildId)
       return ok ? { ok: true } : { ok: false, error: 'unknown server' }
+    }
+    if (cmd.kind === 'setTwPresence') {
+      return setTwPresence(cmd.botId, {
+        status: cmd.status,
+        activityType: cmd.activityType,
+        activityText: cmd.activityText,
+        activityUrl: cmd.activityUrl
+      })
+        ? { ok: true }
+        : { ok: false, error: 'unknown bot' }
+    }
+    if (cmd.kind === 'setTwUsername') {
+      return await setTwUsername(cmd.botId, cmd.name)
+    }
+    if (cmd.kind === 'setTwKeepOnline') {
+      setTwKeepOnline(cmd.on)
+      return { ok: true }
     }
     if (cmd.kind === 'setBotEnabled') {
       if (!listBots().some((b) => b.id === cmd.botId)) return { ok: false, error: 'unknown bot' }

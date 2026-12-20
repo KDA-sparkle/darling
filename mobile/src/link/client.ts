@@ -25,7 +25,9 @@ import {
   type LinkSvmRoleList,
   type LinkSvmText,
   type LinkSvmToggle,
-  type LinkSvmVoice
+  type LinkSvmVoice,
+  type LinkTwActivity,
+  type LinkTwStatus
 } from '@shared/link'
 import { importKey, open, seal } from './crypto'
 
@@ -124,6 +126,9 @@ export const svmRoleListKey = (botId: string, guildId: string, key: string, role
   `svmrl:${botId}:${guildId}:${key}:${roleId}`
 export const svmBadwordsKey = (botId: string, guildId: string): string => `svmbw:${botId}:${guildId}`
 export const svmTextKey = (botId: string, guildId: string, key: string): string => `svmtx:${botId}:${guildId}:${key}`
+export const twPresenceKey = (botId: string): string => `twp:${botId}`
+export const twNameKey = (botId: string): string => `twn:${botId}`
+export const twKeepKey = (): string => 'twkeep'
 
 export class LinkClient {
   private readonly topics: { toPhone: string; toHost: string }
@@ -252,6 +257,18 @@ export class LinkClient {
   }
   setSvmText(botId: string, guildId: string, key: LinkSvmText, value: string): Promise<CmdResult> {
     return this.command(svmTextKey(botId, guildId, key), { kind: 'setSvmText', botId, guildId, key, value })
+  }
+  setTwPresence(
+    botId: string,
+    p: { status: LinkTwStatus; activityType: LinkTwActivity; activityText: string; activityUrl: string }
+  ): Promise<CmdResult> {
+    return this.command(twPresenceKey(botId), { kind: 'setTwPresence', botId, ...p })
+  }
+  setTwUsername(botId: string, name: string): Promise<CmdResult> {
+    return this.command(twNameKey(botId), { kind: 'setTwUsername', botId, name })
+  }
+  setTwKeepOnline(on: boolean): Promise<CmdResult> {
+    return this.command(twKeepKey(), { kind: 'setTwKeepOnline', on }, on)
   }
 
   private view(): LinkView {

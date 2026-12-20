@@ -70,6 +70,15 @@ const fr = {
   pickAdd: 'Ajouter…',
   pickAddBtn: 'Ajouter',
   svmBadwordAdd: 'nouveau mot',
+  twPresenceTitle: 'Présence des bots',
+  twKeepOnline: 'Garder les bots en ligne',
+  twKeepHint: 'La présence (statut + activité) ne s’affiche sur Discord que si c’est activé.',
+  twStatus: 'Statut',
+  twActivity: 'Activité',
+  twActivityText: 'Texte de l’activité',
+  twSaveName: 'Renommer',
+  twOnline: 'en ligne',
+  twOffline: 'hors ligne',
   accountFallback: 'Compte',
   allAccounts: 'Tous les comptes',
   servers: '{n} serveur(s)',
@@ -161,6 +170,15 @@ const en: Record<Key, string> = {
   pickAdd: 'Add…',
   pickAddBtn: 'Add',
   svmBadwordAdd: 'new word',
+  twPresenceTitle: 'Bot presence',
+  twKeepOnline: 'Keep bots online',
+  twKeepHint: 'Presence (status + activity) only shows on Discord while this is on.',
+  twStatus: 'Status',
+  twActivity: 'Activity',
+  twActivityText: 'Activity text',
+  twSaveName: 'Rename',
+  twOnline: 'online',
+  twOffline: 'offline',
   accountFallback: 'Account',
   allAccounts: 'All accounts',
   servers: '{n} server(s)',
@@ -252,6 +270,23 @@ export const svmFieldLabel = (key: string): string => {
   const e = svmFieldLabels[key]
   return e ? e[lang] : key
 }
+
+/** Bot presence status + activity labels (Twitch Notif bots). */
+const twStatusLabels: Record<string, { fr: string; en: string }> = {
+  online: { fr: 'En ligne', en: 'Online' },
+  idle: { fr: 'Absent', en: 'Idle' },
+  dnd: { fr: 'Ne pas déranger', en: 'Do not disturb' },
+  invisible: { fr: 'Invisible', en: 'Invisible' }
+}
+const twActivityLabels: Record<string, { fr: string; en: string }> = {
+  PLAYING: { fr: 'Joue à', en: 'Playing' },
+  STREAMING: { fr: 'Diffuse', en: 'Streaming' },
+  LISTENING: { fr: 'Écoute', en: 'Listening' },
+  WATCHING: { fr: 'Regarde', en: 'Watching' },
+  COMPETING: { fr: 'Compétition', en: 'Competing' }
+}
+export const twStatusLabel = (key: string): string => twStatusLabels[key]?.[lang] ?? key
+export const twActivityLabel = (key: string): string => twActivityLabels[key]?.[lang] ?? key
 
 export function ago(at: number, now = Date.now()): string {
   const s = Math.max(0, (now - at) / 1000)

@@ -8,7 +8,9 @@ import type {
   LinkSvmRoleList,
   LinkSvmText,
   LinkSvmToggle,
-  LinkSvmVoice
+  LinkSvmVoice,
+  LinkTwActivity,
+  LinkTwStatus
 } from '@shared/link'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { LinkClient, type CmdResult, type Counters, type LinkView } from './link/client'
@@ -35,6 +37,12 @@ export function useLink(): {
   setSvmRoleList: (botId: string, guildId: string, key: LinkSvmRoleList, roleId: string, on: boolean) => Promise<CmdResult>
   setSvmBadwords: (botId: string, guildId: string, words: string[]) => Promise<CmdResult>
   setSvmText: (botId: string, guildId: string, key: LinkSvmText, value: string) => Promise<CmdResult>
+  setTwPresence: (
+    botId: string,
+    p: { status: LinkTwStatus; activityType: LinkTwActivity; activityText: string; activityUrl: string }
+  ) => Promise<CmdResult>
+  setTwUsername: (botId: string, name: string) => Promise<CmdResult>
+  setTwKeepOnline: (on: boolean) => Promise<CmdResult>
   refresh: () => Promise<void>
 } {
   const [phase, setPhase] = useState<Phase>({ kind: 'loading' })
@@ -105,6 +113,9 @@ export function useLink(): {
       client.current?.setSvmBadwords(botId, guildId, words) ?? Promise.resolve({ ok: false, error: 'network' }),
     setSvmText: (botId, guildId, key, value) =>
       client.current?.setSvmText(botId, guildId, key, value) ?? Promise.resolve({ ok: false, error: 'network' }),
+    setTwPresence: (botId, p) => client.current?.setTwPresence(botId, p) ?? Promise.resolve({ ok: false, error: 'network' }),
+    setTwUsername: (botId, name) => client.current?.setTwUsername(botId, name) ?? Promise.resolve({ ok: false, error: 'network' }),
+    setTwKeepOnline: (on) => client.current?.setTwKeepOnline(on) ?? Promise.resolve({ ok: false, error: 'network' }),
     refresh: () => client.current?.refresh() ?? Promise.resolve()
   }
 }
