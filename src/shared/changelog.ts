@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.73.0',
+    date: '2026-12-21',
+    items: [
+      { kind: 'feat', fr: 'Loggers : nouveau « Journal de diagnostic » (option, désactivé par défaut). Quand il est activé, le logger explique dans ses logs POURQUOI chaque évènement est gardé ou ignoré (hors cible/serveur non surveillé, auteur bot, ton propre message, contenu inchangé, présence throttlée…). Branché sur le suivi de statut, le journal des messages (selfbot) et le Server Manager (commande `messagelog verbose on/off`). Pratique pour comprendre un comportement bizarre sans deviner.', en: 'Loggers: new "Diagnostic log" option (off by default). When on, the logger explains in its logs WHY each event is kept or skipped (off-target / unwatched server, bot author, your own message, unchanged content, throttled presence…). Wired on the status tracker, the selfbot message log and the Server Manager (`messagelog verbose on/off` command). Handy to understand odd behaviour without guessing.' }
+    ]
+  },
+  {
     version: '1.72.0',
     date: '2026-12-21',
     items: [

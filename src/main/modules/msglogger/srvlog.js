@@ -19,7 +19,7 @@ class MsgLoggerDriver extends EventEmitter {
   constructor() {
     super()
     this.client = null
-    this.config = { webhookUrl: '', logDeleted: true, logEdited: true, logBulk: true, includeDms: false, skipBots: true }
+    this.config = { webhookUrl: '', logDeleted: true, logEdited: true, logBulk: true, includeDms: false, skipBots: true, verbose: false }
     this.serverIds = []
     this._onDelete = null
     this._onUpdate = null
@@ -129,9 +129,19 @@ class MsgLoggerDriver extends EventEmitter {
     const me = this.client.user ? this.client.user.id : null
     this._onDelete = async (message) => {
       try {
-        if (!this.config.logDeleted || !this.watched(message)) return
-        if (message.author && message.author.id === me) return
-        if (this.isBot(message)) return
+        if (!this.config.logDeleted) return
+        if (!this.watched(message)) {
+          if (this.config.verbose) this.log('info', `suppr. ignorée : ${this.where(message)} hors surveillance`)
+          return
+        }
+        if (message.author && message.author.id === me) {
+          if (this.config.verbose) this.log('info', 'suppr. ignorée : ton propre message')
+          return
+        }
+        if (this.isBot(message)) {
+          if (this.config.verbose) this.log('info', `suppr. ignorée : auteur bot (${(message.author && (message.author.tag || message.author.id)) || '?'})`)
+          return
+        }
         await this.send('Message supprimé', 0xef4444, message, message.content || '')
       } catch {
         /* noop */
@@ -139,10 +149,23 @@ class MsgLoggerDriver extends EventEmitter {
     }
     this._onUpdate = async (before, after) => {
       try {
-        if (!after || !this.config.logEdited || !this.watched(after)) return
-        if (after.author && after.author.id === me) return
-        if (this.isBot(after)) return
-        if (before && before.content === after.content) return
+        if (!after || !this.config.logEdited) return
+        if (!this.watched(after)) {
+          if (this.config.verbose) this.log('info', `édition ignorée : ${this.where(after)} hors surveillance`)
+          return
+        }
+        if (after.author && after.author.id === me) {
+          if (this.config.verbose) this.log('info', 'édition ignorée : ton propre message')
+          return
+        }
+        if (this.isBot(after)) {
+          if (this.config.verbose) this.log('info', `édition ignorée : auteur bot (${(after.author && (after.author.tag || after.author.id)) || '?'})`)
+          return
+        }
+        if (before && before.content === after.content) {
+          if (this.config.verbose) this.log('info', 'édition ignorée : contenu inchangé (embed/aperçu)')
+          return
+        }
         const txt = `**Avant** : ${(before && before.content) || '*vide*'}\n**Après** : ${after.content || '*vide*'}`
         await this.send('Message édité', 0xf59e0b, after, txt)
       } catch {

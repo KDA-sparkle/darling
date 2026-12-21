@@ -11,7 +11,7 @@ const flog = moduleLog('statustracker')
 const MAX_LOGS = 60
 const MAX_EVENTS = 50
 
-const DEFAULT_CONFIG: StConfig = { webhookUrl: '', targets: [], trackActivities: true }
+const DEFAULT_CONFIG: StConfig = { webhookUrl: '', targets: [], trackActivities: true, verbose: false }
 
 function cleanTargets(arr: unknown): string[] {
   const out: string[] = []
@@ -28,7 +28,8 @@ function sanitize(c: StConfig): StConfig {
   return {
     webhookUrl: typeof c.webhookUrl === 'string' ? c.webhookUrl.trim() : '',
     targets: cleanTargets(c.targets),
-    trackActivities: c.trackActivities !== false
+    trackActivities: c.trackActivities !== false,
+    verbose: c.verbose === true
   }
 }
 
@@ -177,6 +178,7 @@ export function setupStatusTracker(getWindow: () => BrowserWindow | null): () =>
     fields: [
       { kind: 'text', key: 'webhookUrl', label: 'URL du webhook', labelEn: 'Webhook URL', max: 300, placeholder: 'https://discord.com/api/webhooks/...' },
       { kind: 'toggle', key: 'trackActivities', label: 'Suivre aussi les activités', labelEn: 'Also track activities' },
+      { kind: 'toggle', key: 'verbose', label: 'Journal de diagnostic', labelEn: 'Diagnostic log', hint: 'Explique pourquoi chaque présence est gardée ou ignorée', hintEn: 'Explains why each presence is kept or skipped' },
       { kind: 'list', key: 'targets', label: 'Membres suivis (IDs)', labelEn: 'Tracked members (IDs)', hint: 'ID utilisateur à suivre', hintEn: 'User ID to track', itemMax: 25, maxItems: 100, placeholder: 'ID utilisateur' }
     ],
     read: (accountId) => store.getConfig(accountId),

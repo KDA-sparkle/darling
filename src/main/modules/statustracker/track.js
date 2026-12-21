@@ -13,7 +13,7 @@ class StatusTrackerDriver extends EventEmitter {
   constructor() {
     super()
     this.client = null
-    this.config = { webhookUrl: '', targets: [], trackActivities: true }
+    this.config = { webhookUrl: '', targets: [], trackActivities: true, verbose: false }
     this.last = new Map() // userId -> status
     this.cooldown = new Map()
     this._onPresence = null
@@ -104,12 +104,20 @@ class StatusTrackerDriver extends EventEmitter {
     this._onPresence = (oldP, newP) => {
       try {
         const uid = newP && newP.userId ? String(newP.userId) : null
-        if (!uid || !this.config.targets.includes(uid)) return
+        if (!uid) return
+        if (!this.config.targets.includes(uid)) {
+          if (this.config.verbose) this.log('info', `présence ignorée : ${uid} hors de la liste suivie`)
+          return
+        }
         const newStatus = String(newP.status || 'offline').toLowerCase()
         const prev = this.last.get(uid)
-        if (prev === newStatus) return
+        if (prev === newStatus) {
+          if (this.config.verbose) this.log('info', `présence ignorée : ${uid} inchangée (${newStatus})`)
+          return
+        }
         const now = Date.now()
         if (now - (this.cooldown.get(uid) || 0) < 4000) {
+          if (this.config.verbose) this.log('warn', `présence throttlée (<4s) : ${uid} ${prev || '?'} → ${newStatus}`)
           this.last.set(uid, newStatus)
           return
         }

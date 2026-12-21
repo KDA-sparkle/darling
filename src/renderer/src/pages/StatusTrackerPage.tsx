@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Plus, Power, Radar, Send, Trash2, X } from 'lucide-react'
 import { useApp } from '../lib/store'
 import { cx } from '../lib/format'
-import { Card, SectionTitle, Field, ConsoleBox, EmptyState } from '../components/ui'
+import { Card, SectionTitle, Field, ConsoleBox, EmptyState, Toggle } from '../components/ui'
 import type { StState } from '@shared/statustracker'
 
 const EMPTY: StState = {
@@ -12,7 +12,7 @@ const EMPTY: StState = {
   error: null,
   accountId: null,
   accounts: [],
-  config: { webhookUrl: '', targets: [], trackActivities: true },
+  config: { webhookUrl: '', targets: [], trackActivities: true, verbose: false },
   events: [],
   logs: []
 }
@@ -132,6 +132,10 @@ export function StatusTrackerPage(): ReactNode {
                 </button>
               </div>
             </Field>
+            <label className="flex items-center gap-2 text-[13px] text-soft">
+              <Toggle on={cfg.verbose} onChange={(v) => void window.statustracker.setConfig({ verbose: v }).then(setState)} />
+              {t('stk.verbose')}
+            </label>
           </Card>
 
           <Card className="space-y-3">

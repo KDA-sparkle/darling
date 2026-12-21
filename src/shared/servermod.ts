@@ -171,6 +171,9 @@ export interface SvmGuildConfig {
   modLogChannelId: string | null
   /** Deleted and edited messages. */
   messageLogChannelId: string | null
+  /** Diagnostic: log (to the bot's log panel in the app) why each message event
+   *  is kept or skipped. Off by default. */
+  messageLogVerbose: boolean
   /** Voice joins / leaves / moves. */
   voiceLogChannelId: string | null
   /** Role grants / removals on members. */
@@ -361,6 +364,7 @@ export const SVM_DEFAULT_CONFIG = (guildId: string): SvmGuildConfig => ({
   raidPingRoleIds: [],
   modLogChannelId: null,
   messageLogChannelId: null,
+  messageLogVerbose: false,
   voiceLogChannelId: null,
   roleLogChannelId: null,
   boostLogChannelId: null,

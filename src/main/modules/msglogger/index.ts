@@ -19,7 +19,8 @@ const DEFAULT_CONFIG: MlConfig = {
   logEdited: true,
   logBulk: true,
   includeDms: false,
-  skipBots: true
+  skipBots: true,
+  verbose: false
 }
 
 // Per account, this module keeps both the MlConfig and its own watched-servers
@@ -54,7 +55,8 @@ function sanitize(s: Stored): Stored {
       logEdited: c.logEdited !== false,
       logBulk: c.logBulk !== false,
       includeDms: c.includeDms === true,
-      skipBots: c.skipBots !== false
+      skipBots: c.skipBots !== false,
+      verbose: c.verbose === true
     },
     servers: cleanServers(s.servers)
   }
@@ -259,6 +261,7 @@ export function setupMsgLogger(getWindow: () => BrowserWindow | null): () => voi
       { kind: 'toggle', key: 'logBulk', label: 'Suppressions en masse', labelEn: 'Bulk deletions' },
       { kind: 'toggle', key: 'includeDms', label: 'Inclure les MP', labelEn: 'Include DMs' },
       { kind: 'toggle', key: 'skipBots', label: 'Ignorer les bots', labelEn: 'Skip bots' },
+      { kind: 'toggle', key: 'verbose', label: 'Journal de diagnostic', labelEn: 'Diagnostic log', hint: 'Explique pourquoi chaque message est gardé ou ignoré', hintEn: 'Explains why each message is kept or skipped' },
       { kind: 'list', key: 'servers', label: 'Serveurs surveillés (IDs)', labelEn: 'Watched servers (IDs)', itemMax: 30, maxItems: 100, placeholder: 'ID du serveur' }
     ],
     read: (accountId) => {

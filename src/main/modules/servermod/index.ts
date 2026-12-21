@@ -939,14 +939,20 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
     }
     const cfg = cfgOf(botId, del.guildId)
     if (!cfg.enabled || !cfg.messageLogChannelId) return
-    if (cfg.noLogChannelIds.includes(del.channelId)) return
+    if (cfg.noLogChannelIds.includes(del.channelId)) {
+      if (cfg.messageLogVerbose) log('info', `suppr. ignorée : salon <#${del.channelId}> exclu`, guildNameOf(botId, del.guildId))
+      return
+    }
     // MESSAGE_DELETE carries no author, so we can only identify the message from
     // our own cache, which holds human messages only (bots are skipped at create
     // time). A cache miss therefore means a bot message, or one posted before the
     // bot started / since evicted: log only what we actually saw, so deleting a
     // bot card never produces an "inconnu" entry. Mirrors discord.py, whose
     // on_message_delete fires for cached messages only.
-    if (!cached) return
+    if (!cached) {
+      if (cfg.messageLogVerbose) log('info', `suppr. ignorée : message non vu (bot, ou antérieur au démarrage)`, guildNameOf(botId, del.guildId))
+      return
+    }
     const who = `<@${cached.authorId}>`
     const body = cached.content ? `>>> ${cached.content.slice(0, 1800)}` : '*(contenu vide)*'
     await postEmbed(botId, cfg.messageLogChannelId, '🗑️ Message supprimé', `**Auteur :** ${who}\n**Salon :** <#${del.channelId}>\n${body}`, 0xf43f5e)
@@ -954,15 +960,24 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
 
   const handleMessageUpdate = async (botId: string, upd: BotMessageUpdate): Promise<void> => {
     if (!upd.guildId || !upd.content) return
+    const cfg = cfgOf(botId, upd.guildId)
+    if (!cfg.enabled || !cfg.messageLogChannelId) return
     // A bot's own messages fire MESSAGE_UPDATE when their embeds/components
     // resolve as a channel loads: that was the edit-log flood on channel open.
     // Skip bot authors, same default as message creation.
-    if (upd.authorBot) return
-    const cfg = cfgOf(botId, upd.guildId)
-    if (!cfg.enabled || !cfg.messageLogChannelId) return
-    if (cfg.noLogChannelIds.includes(upd.channelId)) return
+    if (upd.authorBot) {
+      if (cfg.messageLogVerbose) log('info', `édition ignorée : auteur bot (carte qui se charge)`, guildNameOf(botId, upd.guildId))
+      return
+    }
+    if (cfg.noLogChannelIds.includes(upd.channelId)) {
+      if (cfg.messageLogVerbose) log('info', `édition ignorée : salon <#${upd.channelId}> exclu`, guildNameOf(botId, upd.guildId))
+      return
+    }
     const cached = msgCache.get(upd.id)
-    if (cached && cached.content === upd.content) return
+    if (cached && cached.content === upd.content) {
+      if (cfg.messageLogVerbose) log('info', `édition ignorée : contenu inchangé`, guildNameOf(botId, upd.guildId))
+      return
+    }
     const before = cached?.content ? cached.content.slice(0, 900) : '*(non mis en cache)*'
     if (cached) cached.content = upd.content
     const who = upd.authorId ? `<@${upd.authorId}>` : cached ? `<@${cached.authorId}>` : 'inconnu'
@@ -1434,7 +1449,7 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
     '**Strikes** `strike [<spam/link/mention/badword> <n>]` · `punish` · `add punish <strikes> <mute/kick/ban> [durée]` · `del punish <n>` · `punish setup`',
     '**Antiraid** `secur [off/on/max]` · `antitoken on/off/lock | <n>/<durée>` · `creation limit <durée>` · `antiupdate/antichannel/antirole/antiwebhook/antiunban/antibot off/on/max` · `antiban/antieveryone/antideco off/on/max | <n>/<durée>` · `antirole danger/all`',
     '**Antiraid** `blrank on/off/max | danger/all | add/del <membre>` · `punition <protection/all> <derank/kick/ban>` · `wl <membre>` · `unwl <membre>` · `clear wl` · `clear webhooks` · `raidlog on/off [salon]` · `raidping <rôles>`',
-    '**Logs** `modlog/messagelog/voicelog/rolelog/boostlog on/off [salon]` · `nolog add/del [salon]` · `autoconfiglog` · `boost embed on/off/test` · `set boostembed <texte>`',
+    '**Logs** `modlog/messagelog/voicelog/rolelog/boostlog on/off [salon]` · `messagelog verbose on/off` · `nolog add/del [salon]` · `autoconfiglog` · `boost embed on/off/test` · `set boostembed <texte>`',
     '**Outils** `serverinfo` · `user/member [membre]` · `role <rôle>` · `channel [salon]` · `pic/banner [membre]` · `server pic/banner` · `snipe` · `emoji <émoji>` · `boosters` · `alladmins` · `allbots` · `botadmins` · `rolemembers <rôle>`',
     '**Mod+** `cmute/tempcmute/uncmute <membre>` · `mutelist` · `unmuteall` · `noderank add/del <rôle>` · `massiverole/unmassiverole <rôle> [rôle]` · `piconly add/del [salon]` · `public on/off | allow/deny/reset [salon]` · `autopublish on/off` · `autodelete moderation command <on/off/durée>` · `perms` · `set perm <cmd> <rôle>` · `del perm <rôle>` · `clear perms`',
     '**Bot** `set name/pic/profil` · `theme <hex>` · `stream/playto/watch/listen/compet [texte]` · `remove activity` · `online/idle/dnd/invisible` · `server list` · `invite <id>` · `serverleave <id>` · `mp <membre> <msg>` · `mainprefix <p>` · `bl/unbl/blinfo/bl list/clear bl`',
@@ -2277,6 +2292,16 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
           const sub = (rest0[0] || '').toLowerCase()
           if (sub === 'settings') {
             await reply(botId, m.channelId, `${cmd} : ${cfg[field] ? `<#${cfg[field]}>` : 'off'}`)
+            break
+          }
+          if (cmd === 'messagelog' && sub === 'verbose') {
+            const vv = onoff(rest0[1])
+            if (typeof vv !== 'boolean') {
+              await reply(botId, m.channelId, 'Usage : `messagelog verbose on/off` (journal de diagnostic, visible dans les logs du bot sur l’app)')
+              break
+            }
+            patchCfg(botId, guildId, { messageLogVerbose: vv })
+            await reply(botId, m.channelId, vv ? '✅ Diagnostic messagelog activé : chaque message ignoré sera expliqué dans les logs du bot (dans l’app).' : '✅ Diagnostic messagelog désactivé.')
             break
           }
           const v = onoff(rest0[0])

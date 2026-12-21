@@ -23,6 +23,9 @@ export interface StConfig {
   webhookUrl: string
   targets: string[]
   trackActivities: boolean
+  /** Diagnostic mode: log WHY each presence event is kept or skipped (off-target,
+   *  unchanged, throttled). Off by default so the log panel stays quiet. */
+  verbose: boolean
 }
 
 export interface StEvent {

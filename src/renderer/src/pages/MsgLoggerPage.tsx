@@ -13,7 +13,7 @@ const EMPTY: MlState = {
   error: null,
   accountId: null,
   accounts: [],
-  config: { webhookUrl: '', logDeleted: true, logEdited: true, logBulk: true, includeDms: false, skipBots: true },
+  config: { webhookUrl: '', logDeleted: true, logEdited: true, logBulk: true, includeDms: false, skipBots: true, verbose: false },
   servers: [],
   logged: 0,
   logs: []
@@ -144,6 +144,9 @@ export function MsgLoggerPage(): ReactNode {
               </Row>
               <Row label={t('ml.skipBots')} hint={t('ml.skipBotsHint')}>
                 <Toggle on={cfg.skipBots} onChange={(v) => setCfg({ skipBots: v })} />
+              </Row>
+              <Row label={t('ml.verbose')}>
+                <Toggle on={cfg.verbose} onChange={(v) => setCfg({ verbose: v })} />
               </Row>
             </div>
           </Card>

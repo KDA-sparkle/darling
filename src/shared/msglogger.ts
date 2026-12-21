@@ -36,6 +36,9 @@ export interface MlConfig {
   /** Ignore messages authored by bots (on by default): bots editing/deleting
    *  their own messages are the main source of log spam. */
   skipBots: boolean
+  /** Diagnostic mode: log WHY each event is kept or skipped (unwatched server,
+   *  bot author, self, unchanged). Off by default so the log panel stays quiet. */
+  verbose: boolean
 }
 
 export interface MlState {
