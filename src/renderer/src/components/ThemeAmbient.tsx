@@ -90,7 +90,7 @@ function createBlackHole(canvas: HTMLCanvasElement): Renderer | null {
 
       vec3 pos = ro;
       vec3 vel = rd;
-      float horizon = 0.62;
+      float horizon = 0.40;
       vec3 col = vec3(0.0);
       float transmit = 1.0;
       float dt = 0.10;
@@ -107,15 +107,15 @@ function createBlackHole(canvas: HTMLCanvasElement): Renderer | null {
           float k = pos.y/(pos.y - npos.y);
           vec3 hit = mix(pos, npos, k);
           float rad = length(hit.xz);
-          if(rad > 0.95 && rad < 3.2){
+          if(rad > 0.5 && rad < 3.6){
             float ang = atan(hit.z, hit.x);
             float spin = iTime*1.2;
             vec3 np = vec3(cos(ang), sin(ang), 0.0)*rad;
             float n = fbm(np*2.3 + vec3(0.0,0.0,spin) + vec3(ang*1.6));
-            float radial = smoothstep(0.95,1.3,rad)*smoothstep(3.2,1.7,rad);
+            float radial = smoothstep(0.5,0.82,rad)*smoothstep(3.6,1.5,rad);
             float dens = radial*(0.35 + 0.75*n);
-            vec3 hot = mix(vec3(1.0,0.96,0.86), vec3(1.0,0.5,0.14), smoothstep(1.0,2.4,rad));
-            hot = mix(hot, vec3(0.75,0.22,0.45), smoothstep(2.2,3.2,rad));
+            vec3 hot = mix(vec3(1.0,0.96,0.86), vec3(1.0,0.5,0.14), smoothstep(0.55,2.1,rad));
+            hot = mix(hot, vec3(0.75,0.22,0.45), smoothstep(2.1,3.6,rad));
             vec3 orb = normalize(vec3(-hit.z, 0.0, hit.x));
             float dop = dot(orb, normalize(ro - hit));
             float beam = pow(clamp(0.5+0.5*dop, 0.0, 1.0), 2.2)*2.3 + 0.35;

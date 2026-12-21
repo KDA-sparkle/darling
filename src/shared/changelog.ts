@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.76.2',
+    date: '2026-12-21',
+    items: [
+      { kind: 'fix', fr: 'Thème Obsidian : sphère noire (horizon) rétrécie et disque rapproché puis étendu, pour un anneau de lumière plus long et plus marqué autour d\'un petit trou noir.', en: 'Obsidian theme: smaller black sphere (horizon) with the disk pulled in and extended, for a longer, bolder ring of light around a small black hole.' }
+    ]
+  },
+  {
     version: '1.76.1',
     date: '2026-12-21',
     items: [
