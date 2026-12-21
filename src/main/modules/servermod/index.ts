@@ -940,13 +940,24 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
     const cfg = cfgOf(botId, del.guildId)
     if (!cfg.enabled || !cfg.messageLogChannelId) return
     if (cfg.noLogChannelIds.includes(del.channelId)) return
-    const who = cached ? `<@${cached.authorId}>` : 'inconnu'
-    const body = cached?.content ? `>>> ${cached.content.slice(0, 1800)}` : '*(contenu non mis en cache)*'
+    // MESSAGE_DELETE carries no author, so we can only identify the message from
+    // our own cache, which holds human messages only (bots are skipped at create
+    // time). A cache miss therefore means a bot message, or one posted before the
+    // bot started / since evicted: log only what we actually saw, so deleting a
+    // bot card never produces an "inconnu" entry. Mirrors discord.py, whose
+    // on_message_delete fires for cached messages only.
+    if (!cached) return
+    const who = `<@${cached.authorId}>`
+    const body = cached.content ? `>>> ${cached.content.slice(0, 1800)}` : '*(contenu vide)*'
     await postEmbed(botId, cfg.messageLogChannelId, '🗑️ Message supprimé', `**Auteur :** ${who}\n**Salon :** <#${del.channelId}>\n${body}`, 0xf43f5e)
   }
 
   const handleMessageUpdate = async (botId: string, upd: BotMessageUpdate): Promise<void> => {
     if (!upd.guildId || !upd.content) return
+    // A bot's own messages fire MESSAGE_UPDATE when their embeds/components
+    // resolve as a channel loads: that was the edit-log flood on channel open.
+    // Skip bot authors, same default as message creation.
+    if (upd.authorBot) return
     const cfg = cfgOf(botId, upd.guildId)
     if (!cfg.enabled || !cfg.messageLogChannelId) return
     if (cfg.noLogChannelIds.includes(upd.channelId)) return
@@ -1426,7 +1437,7 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
     '**Logs** `modlog/messagelog/voicelog/rolelog/boostlog on/off [salon]` · `nolog add/del [salon]` · `autoconfiglog` · `boost embed on/off/test` · `set boostembed <texte>`',
     '**Outils** `serverinfo` · `user/member [membre]` · `role <rôle>` · `channel [salon]` · `pic/banner [membre]` · `server pic/banner` · `snipe` · `emoji <émoji>` · `boosters` · `alladmins` · `allbots` · `botadmins` · `rolemembers <rôle>`',
     '**Mod+** `cmute/tempcmute/uncmute <membre>` · `mutelist` · `unmuteall` · `noderank add/del <rôle>` · `massiverole/unmassiverole <rôle> [rôle]` · `piconly add/del [salon]` · `public on/off | allow/deny/reset [salon]` · `autopublish on/off` · `autodelete moderation command <on/off/durée>` · `perms` · `set perm <cmd> <rôle>` · `del perm <rôle>` · `clear perms`',
-    '**Bot** `set name/pic/profil` · `theme <hex>` · `stream/playto/watch/listen/compet [texte]` · `remove activity` · `online/idle/dnd/invisible` · `server list` · `invite/leave <id>` · `mp <membre> <msg>` · `mainprefix <p>` · `bl/unbl/blinfo/bl list/clear bl`',
+    '**Bot** `set name/pic/profil` · `theme <hex>` · `stream/playto/watch/listen/compet [texte]` · `remove activity` · `online/idle/dnd/invisible` · `server list` · `invite <id>` · `serverleave <id>` · `mp <membre> <msg>` · `mainprefix <p>` · `bl/unbl/blinfo/bl list/clear bl`',
     '**Communauté** `rolemenu <rôles>` · `suggestion settings` · `suggestion <msg>` · `leaderboard suggestion` · `reminder <durée> <msg>` · `reminder list` · `tempvoc <id salon>/off` · `custom <mot> <réponse>` · `custom del <mot>` · `custom transfer <id>` · `customlist` · `clear custom` · `emoji backup <nom>` · `backup list` · `load/delete emoji backup <nom>`',
     '**Divers** `calc <calcul>` · `choose <a, b, c>` · `wiki <mot>` · `wiki search <mot>` · `loading <durée> <msg>` · `sync <salon/catégorie/all>` · `renew [salon]`',
     '**Giveaways** `giveaway <durée> [nb] <lot>` · `end giveaway <id>` · `reroll [id]`',
@@ -2956,10 +2967,10 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
           await reply(botId, m.channelId, `🔗 https://discord.gg/${inv.code}`)
           break
         }
-        case 'leave': {
+        case 'serverleave': {
           const gid = /(\d{15,25})/.exec(argStr)?.[1]
-          if (!gid) return void (await reply(botId, m.channelId, 'Usage : `leave <ID serveur>`'))
-          await rest(botId, `/users/@me/guilds/${gid}`, { method: 'DELETE', reason: `leave par ${modName}` })
+          if (!gid) return void (await reply(botId, m.channelId, 'Usage : `serverleave <ID serveur>`'))
+          await rest(botId, `/users/@me/guilds/${gid}`, { method: 'DELETE', reason: `serverleave par ${modName}` })
           await reply(botId, m.channelId, '✅ Le bot a quitté ce serveur.')
           break
         }

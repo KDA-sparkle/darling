@@ -58,6 +58,14 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.69.1',
+    date: '2026-12-21',
+    items: [
+      { kind: 'fix', fr: 'Server Manager (journal des messages) : plus de spam quand on ouvre un salon. Les messages des bots ne sont plus journalisés à l’édition (leurs cartes se mettent à jour au chargement du salon, ce qui créait un flot de « Message édité »), et les suppressions ne produisent plus d’entrées « inconnu » : seules les suppressions de messages réellement vus sont journalisées.', en: 'Server Manager (message log): no more spam when opening a channel. Bot messages are no longer logged on edit (their cards update as the channel loads, which flooded "Message edited"), and deletions no longer produce "unknown" entries: only deletions of messages actually seen are logged.' },
+      { kind: 'fix', fr: 'Server Manager : la commande pour faire quitter un serveur au bot s’appelle désormais `serverleave <id>` (elle entrait en conflit avec les réglages du message d’au revoir `leave`, et ne fonctionnait donc pas).', en: 'Server Manager: the command to make the bot leave a server is now `serverleave <id>` (it collided with the `leave` goodbye-message settings and therefore did nothing).' }
+    ]
+  },
+  {
     version: '1.69.0',
     date: '2026-12-21',
     items: [

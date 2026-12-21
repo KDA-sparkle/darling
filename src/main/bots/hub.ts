@@ -126,6 +126,10 @@ export interface BotMessageUpdate {
   channelId: string
   guildId: string | null
   authorId: string | null
+  /** author.bot from the payload. Bot messages fire MESSAGE_UPDATE when their
+   *  embeds/components resolve as a channel loads, so this lets the logger drop
+   *  them instead of spamming an edit entry for every bot card on channel open. */
+  authorBot: boolean
   content: string
 }
 
@@ -568,6 +572,7 @@ class BotHub extends EventEmitter {
         channelId: d['channel_id'] as string,
         guildId: typeof d['guild_id'] === 'string' ? (d['guild_id'] as string) : null,
         authorId: author && typeof author['id'] === 'string' ? (author['id'] as string) : null,
+        authorBot: !!(author && author['bot'] === true),
         content: typeof d['content'] === 'string' ? (d['content'] as string) : ''
       }
       for (const cons of c.consumers.values()) cons.handlers.onMessageUpdate?.(upd)
