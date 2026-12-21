@@ -413,6 +413,10 @@ export type LinkCommand =
   // the snapshot, and edit one scalar setting.
   | { kind: 'setSbFocus'; id: string | null; accountId: string | null }
   | { kind: 'setSbSetting'; id: string; accountId: string; key: string; value: SbSettingValue }
+  // Additive (v1.7): add/remove ONE item of a 'list' setting. The host applies it
+  // to the current server-side list (read-modify-write), so a concurrent PC edit
+  // of the same list is never clobbered the way sending the whole array would.
+  | { kind: 'setSbListItem'; id: string; accountId: string; key: string; op: 'add' | 'remove'; item: string }
 
 // ---- pairing ---------------------------------------------------------------
 /** Default relay when the user does not bring their own (public ntfy instance). */

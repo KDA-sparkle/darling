@@ -45,6 +45,7 @@ export function useLink(): {
   setTwKeepOnline: (on: boolean) => Promise<CmdResult>
   setSbFocus: (id: string | null, accountId: string | null) => Promise<CmdResult>
   setSbSetting: (id: string, accountId: string, key: string, value: string | number | boolean | string[]) => Promise<CmdResult>
+  setSbListItem: (id: string, accountId: string, key: string, op: 'add' | 'remove', item: string) => Promise<CmdResult>
   refresh: () => Promise<void>
 } {
   const [phase, setPhase] = useState<Phase>({ kind: 'loading' })
@@ -121,6 +122,8 @@ export function useLink(): {
     setSbFocus: (id, accountId) => client.current?.setSbFocus(id, accountId) ?? Promise.resolve({ ok: false, error: 'network' }),
     setSbSetting: (id, accountId, key, value) =>
       client.current?.setSbSetting(id, accountId, key, value) ?? Promise.resolve({ ok: false, error: 'network' }),
+    setSbListItem: (id, accountId, key, op, item) =>
+      client.current?.setSbListItem(id, accountId, key, op, item) ?? Promise.resolve({ ok: false, error: 'network' }),
     refresh: () => client.current?.refresh() ?? Promise.resolve()
   }
 }

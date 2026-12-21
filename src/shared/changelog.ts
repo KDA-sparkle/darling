@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.72.0',
+    date: '2026-12-21',
+    items: [
+      { kind: 'fix', fr: 'Mobile : les listes de réglages s’éditent désormais élément par élément. Ajouter ou retirer un élément depuis le téléphone ne réécrit plus toute la liste, donc si tu modifies la même liste sur le PC en même temps (par exemple une liste blanche de salons protégés), plus rien n’est écrasé par mégarde.', en: 'Mobile: list settings are now edited one item at a time. Adding or removing an item from the phone no longer rewrites the whole list, so if you change the same list on the PC at the same time (for example a protected-channel whitelist), nothing gets clobbered by accident.' }
+    ]
+  },
+  {
     version: '1.71.0',
     date: '2026-12-21',
     items: [

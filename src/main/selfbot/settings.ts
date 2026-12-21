@@ -72,6 +72,31 @@ class SbSettingsRegistry extends EventEmitter {
     this.emit('change')
     return true
   }
+
+  /**
+   * Add or remove ONE item of a 'list' field. Reads the module's CURRENT list
+   * (not a copy from the phone) and writes it back through set(), so a list the
+   * desktop page changed meanwhile is not clobbered. Returns false on an unknown
+   * id/key, a non-list field, or an empty item.
+   */
+  async setListItem(id: string, accountId: string, key: string, op: 'add' | 'remove', item: string): Promise<boolean> {
+    const p = this.providers.get(id)
+    if (!p || !accountId) return false
+    const field = p.fields().find((f) => f.key === key)
+    if (!field || field.kind !== 'list') return false
+    const trimmed = typeof item === 'string' ? item.trim() : ''
+    if (!trimmed) return false
+    let cur: SbSettingValue | undefined
+    try {
+      cur = p.getValues(accountId)[key]
+    } catch {
+      return false
+    }
+    const arr = Array.isArray(cur) ? cur.filter((x): x is string => typeof x === 'string') : []
+    const next = op === 'add' ? (arr.includes(trimmed) ? arr : [...arr, trimmed]) : arr.filter((x) => x !== trimmed)
+    // Reuse set(): it coerces (trim/dedupe/itemMax/maxItems) and applies.
+    return this.set(id, accountId, key, next)
+  }
 }
 
 /** Validate + coerce a raw value against its field. undefined = refuse. */

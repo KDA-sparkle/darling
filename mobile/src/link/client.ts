@@ -275,6 +275,11 @@ export class LinkClient {
   setSbFocus(id: string | null, accountId: string | null): Promise<CmdResult> {
     return this.command(sbFocusKey(accountId), { kind: 'setSbFocus', id, accountId })
   }
+  setSbListItem(id: string, accountId: string, key: string, op: 'add' | 'remove', item: string): Promise<CmdResult> {
+    // Per-item, so a concurrent PC edit of the same list is not clobbered.
+    return this.command(sbSetKey(id, accountId, key), { kind: 'setSbListItem', id, accountId, key, op, item })
+  }
+
   setSbSetting(id: string, accountId: string, key: string, value: string | number | boolean | string[]): Promise<CmdResult> {
     return this.command(sbSetKey(id, accountId, key), { kind: 'setSbSetting', id, accountId, key, value })
   }

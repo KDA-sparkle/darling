@@ -38,6 +38,7 @@ import {
   setFeature,
   setSbFeature,
   setSbSetting,
+  setSbListItem,
   setSvmBadwords,
   setSvmChannel,
   setSvmChannelList,
@@ -341,6 +342,11 @@ async function applyCmd(cmd: LinkCommand): Promise<{ ok: boolean; error?: string
     }
     if (cmd.kind === 'setSbSetting') {
       const ok = await setSbSetting(cmd.id, cmd.accountId, cmd.key, cmd.value)
+      if (ok) refreshSbCache(cmd.id, cmd.accountId)
+      return ok ? { ok: true } : { ok: false, error: 'unknown setting' }
+    }
+    if (cmd.kind === 'setSbListItem') {
+      const ok = await setSbListItem(cmd.id, cmd.accountId, cmd.key, cmd.op, cmd.item)
       if (ok) refreshSbCache(cmd.id, cmd.accountId)
       return ok ? { ok: true } : { ok: false, error: 'unknown setting' }
     }

@@ -292,6 +292,8 @@ function Dashboard({ view, link }: { view: LinkView; link: ReturnType<typeof use
   const sbFocus = (id: string | null, accountId: string | null): void => void link.setSbFocus(id, accountId)
   const sbSetting = async (id: string, accountId: string, key: string, value: string | number | boolean | string[]): Promise<void> =>
     report(await link.setSbSetting(id, accountId, key, value))
+  const sbListItem = async (id: string, accountId: string, key: string, op: 'add' | 'remove', item: string): Promise<void> =>
+    report(await link.setSbListItem(id, accountId, key, op, item))
   const refresh = async (): Promise<void> => {
     setSpinning(true)
     await link.refresh()
@@ -357,6 +359,7 @@ function Dashboard({ view, link }: { view: LinkView; link: ReturnType<typeof use
                   onToggle={toggleSb}
                   onSbFocus={sbFocus}
                   onSbSetting={sbSetting}
+                  onSbListItem={sbListItem}
                 />
               ))}
             </Section>
@@ -1169,8 +1172,9 @@ function SbFeatureRow(props: {
   onToggle: (id: string, accountId: string | null, on: boolean) => void
   onSbFocus: (id: string | null, accountId: string | null) => void
   onSbSetting: (id: string, accountId: string, key: string, value: string | number | boolean | string[]) => void
+  onSbListItem: (id: string, accountId: string, key: string, op: 'add' | 'remove', item: string) => void
 }): ReactNode {
-  const { f, busy, disabled, settings, onToggle, onSbFocus, onSbSetting } = props
+  const { f, busy, disabled, settings, onToggle, onSbFocus, onSbSetting, onSbListItem } = props
   // One account: the module toggle is all that is needed. Several: a module-wide
   // toggle, then one indented toggle per account.
   const multi = f.accounts.length > 1
@@ -1227,6 +1231,7 @@ function SbFeatureRow(props: {
             disabled={disabled}
             onFocus={onSbFocus}
             onSet={onSbSetting}
+            onListItem={onSbListItem}
           />
         ))}
     </>
@@ -1245,8 +1250,9 @@ function SbAccountSettings(props: {
   disabled: boolean
   onFocus: (id: string | null, accountId: string | null) => void
   onSet: (id: string, accountId: string, key: string, value: string | number | boolean | string[]) => void
+  onListItem: (id: string, accountId: string, key: string, op: 'add' | 'remove', item: string) => void
 }): ReactNode {
-  const { id, accountId, label, settings, busy, disabled, onFocus, onSet } = props
+  const { id, accountId, label, settings, busy, disabled, onFocus, onSet, onListItem } = props
   const [open, setOpen] = useState(false)
   useEffect(() => {
     if (!open) return
@@ -1275,6 +1281,7 @@ function SbAccountSettings(props: {
             busy={busy.includes(sbSetKey(id, accountId, field.key))}
             disabled={disabled}
             onSet={(v) => onSet(id, accountId, field.key, v)}
+            onListItem={(op, item) => onListItem(id, accountId, field.key, op, item)}
           />
         ))}
     </>
@@ -1289,8 +1296,9 @@ function SbField(props: {
   busy: boolean
   disabled: boolean
   onSet: (value: string | number | boolean | string[]) => void
+  onListItem: (op: 'add' | 'remove', item: string) => void
 }): ReactNode {
-  const { field, value, busy, disabled, onSet } = props
+  const { field, value, busy, disabled, onSet, onListItem } = props
   const label = sbLabel(field)
   if (field.kind === 'toggle') {
     return (
@@ -1341,7 +1349,8 @@ function SbField(props: {
         placeholder={field.placeholder}
         busy={busy}
         disabled={disabled}
-        onSet={onSet}
+        onAdd={(item) => onListItem('add', item)}
+        onRemove={(item) => onListItem('remove', item)}
       />
     )
   }
@@ -1356,14 +1365,15 @@ function SbListField(props: {
   placeholder?: string
   busy: boolean
   disabled: boolean
-  onSet: (items: string[]) => void
+  onAdd: (item: string) => void
+  onRemove: (item: string) => void
 }): ReactNode {
-  const { label, hint, items, itemMax, placeholder, busy, disabled, onSet } = props
+  const { label, hint, items, itemMax, placeholder, busy, disabled, onAdd, onRemove } = props
   const [val, setVal] = useState('')
   const add = (): void => {
     const w = val.trim()
     setVal('')
-    if (w && !items.includes(w)) onSet([...items, w])
+    if (w && !items.includes(w)) onAdd(w)
   }
   return (
     <div className="pick-multi">
@@ -1372,7 +1382,7 @@ function SbListField(props: {
       <div className="chips">
         {items.length === 0 && <span className="muted small">{t('pickEmpty')}</span>}
         {items.map((w) => (
-          <button key={w} className="chip" disabled={disabled || busy} onClick={() => onSet(items.filter((x) => x !== w))}>
+          <button key={w} className="chip" disabled={disabled || busy} onClick={() => onRemove(w)}>
             {w} <X size={12} />
           </button>
         ))}

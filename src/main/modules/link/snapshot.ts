@@ -63,6 +63,11 @@ export function setSbSetting(id: string, accountId: string, key: string, value: 
   return sbSettings.set(id, accountId, key, value)
 }
 
+/** Add/remove one item of a 'list' setting for one account (the setSbListItem command). */
+export function setSbListItem(id: string, accountId: string, key: string, op: 'add' | 'remove', item: string): Promise<boolean> {
+  return sbSettings.setListItem(id, accountId, key, op, item)
+}
+
 /** Flip a selfbot module on/off, optionally for one account (the setSbFeature command). */
 export async function setSbFeature(id: string, accountId: string | null | undefined, on: boolean): Promise<void> {
   if (accountId === undefined || accountId === null) await sbRegistry.setEnabled(id, on)
