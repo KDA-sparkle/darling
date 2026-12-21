@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.76.0',
+    date: '2026-12-21',
+    items: [
+      { kind: 'feat', fr: 'Ciels de thème passés en rendu temps réel, bien plus cinématographiques. Obsidian : un vrai trou noir géant calculé image par image (lentille gravitationnelle, anneau d\'Einstein d\'étoiles étirées, disque d\'accrétion turbulent avec dégradé de température et effet Doppler). Minuit : une lune sculptée (cratères, mers, assombrissement du limbe) sur un champ d\'étoiles en parallaxe avec Voie lactée et étoiles filantes. Crimson : une éclipse rouge sang avec couronne vivante, halo qui respire et braises montantes. Cyber : soleil néon tranché et grille en perspective qui file vers l\'horizon avec pluie digitale. Tout se fige en une image fixe si « réduire les animations » est actif, et se met en pause quand la fenêtre est masquée.', en: 'Theme skies rebuilt as real-time rendering, far more cinematic. Obsidian: a genuine giant black hole computed frame by frame (gravitational lensing, an Einstein ring of smeared stars, a turbulent accretion disk with a temperature gradient and Doppler beaming). Midnight: a sculpted moon (craters, maria, limb darkening) over a parallax starfield with a milky-way band and shooting stars. Crimson: a blood-red eclipse with a living corona, a breathing halo and rising embers. Cyber: a sliced neon sun and a perspective grid racing to the horizon with digital rain. Everything freezes to a still frame when "reduce motion" is on, and pauses while the window is hidden.' }
+    ]
+  },
+  {
     version: '1.75.0',
     date: '2026-12-21',
     items: [
