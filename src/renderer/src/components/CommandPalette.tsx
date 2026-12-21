@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Home, Search, Settings as SettingsIcon, Palette, Languages, FileText, DownloadCloud, BookOpen } from 'lucide-react'
 import { useApp } from '../lib/store'
-import { cx } from '../lib/format'
+import { cx, normalize, byLabel } from '../lib/format'
 import { visibleModules } from '@shared/modules'
 import { THEMES } from '@shared/settings'
 import { ModuleIcon } from './ModuleIcon'
@@ -53,7 +53,13 @@ export function CommandPalette(): ReactNode {
       { id: 'docs', label: t('nav.docs'), hint: '', icon: <BookOpen className="size-4" />, group: t('cmd.group.nav'), run: go('docs') },
       { id: 'settings', label: t('nav.settings'), hint: '', icon: <SettingsIcon className="size-4" />, group: t('cmd.group.nav'), run: go('settings') }
     ]
-    const mods: Command[] = visibleModules(settings.hiddenModules, settings.moduleOrder).map((m) => ({
+    const baseMods = visibleModules(settings.hiddenModules, settings.moduleOrder)
+    // Alphabetical by default; a manual order from the Module Manager wins.
+    const orderedMods =
+      settings.moduleOrder.length === 0
+        ? [...baseMods].sort((a, b) => byLabel(t(a.nameKey), t(b.nameKey)))
+        : baseMods
+    const mods: Command[] = orderedMods.map((m) => ({
       id: m.id,
       label: t(m.nameKey),
       hint: t(m.descKey),
@@ -100,9 +106,9 @@ export function CommandPalette(): ReactNode {
   }, [t, navigate, updateSettings, settings.hiddenModules, settings.moduleOrder, settings.lang])
 
   const results = useMemo(() => {
-    const q = query.trim().toLowerCase()
+    const q = normalize(query)
     if (!q) return commands
-    return commands.filter((c) => c.label.toLowerCase().includes(q) || c.hint.toLowerCase().includes(q))
+    return commands.filter((c) => normalize(c.label).includes(q) || normalize(c.hint).includes(q))
   }, [commands, query])
 
   useEffect(() => {

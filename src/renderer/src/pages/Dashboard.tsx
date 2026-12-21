@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 import { useMemo, useState } from 'react'
 import { ArrowRight, HeartCrack, Search, ShieldCheck, Sparkles, WifiOff, X, Zap } from 'lucide-react'
 import { useApp } from '../lib/store'
-import { cx } from '../lib/format'
+import { cx, normalize, byLabel } from '../lib/format'
 import { GROUP_LABEL, GROUP_ORDER, MODULE_BY_ID, MODULES, visibleModules, type ModuleId, type ModuleMeta } from '@shared/modules'
 import { ModuleIcon } from '../components/ModuleIcon'
 import { GlitchText } from '../components/YandereFX'
@@ -109,7 +109,11 @@ export function Dashboard(): ReactNode {
   const { t, settings } = useApp()
   const [query, setQuery] = useState('')
   const shown = visibleModules(settings.hiddenModules, settings.moduleOrder)
-  const groups = GROUP_ORDER.map((g) => ({ group: g, items: shown.filter((m) => m.group === g) })).filter(
+  // Alphabetical within each section by default; a manual order wins.
+  const alpha = settings.moduleOrder.length === 0
+  const sortAlpha = (items: ModuleMeta[]): ModuleMeta[] =>
+    alpha ? [...items].sort((a, b) => byLabel(t(a.nameKey), t(b.nameKey))) : items
+  const groups = GROUP_ORDER.map((g) => ({ group: g, items: sortAlpha(shown.filter((m) => m.group === g)) })).filter(
     (g) => g.items.length > 0
   )
   const shownIds = new Set(shown.map((m) => m.id))
@@ -118,12 +122,12 @@ export function Dashboard(): ReactNode {
     .map((id) => MODULE_BY_ID[id as ModuleId])
     .filter(Boolean) as ModuleMeta[]
 
-  const q = query.trim().toLowerCase()
+  const q = normalize(query)
   const results = useMemo(() => {
     if (!q) return []
-    return shown.filter(
-      (m) => t(m.nameKey).toLowerCase().includes(q) || t(m.descKey).toLowerCase().includes(q)
-    )
+    return shown
+      .filter((m) => normalize(t(m.nameKey)).includes(q) || normalize(t(m.descKey)).includes(q))
+      .sort((a, b) => byLabel(t(a.nameKey), t(b.nameKey)))
   }, [q, shown, t])
 
   const searchBar = (

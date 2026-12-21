@@ -58,6 +58,14 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.83.0',
+    date: '2026-12-22',
+    items: [
+      { kind: 'feat', fr: 'Recherche de modules insensible aux accents : la barre latérale, le tableau de bord et la palette de commandes (Ctrl+K) trouvent maintenant un module même sans les accents (« modele » trouve « Modèle », « echo » trouve « Écho »).', en: 'Accent-insensitive module search: the sidebar, the dashboard and the command palette (Ctrl+K) now find a module even without the accents ("modele" finds "Modèle", "echo" finds "Écho").' },
+      { kind: 'feat', fr: 'Modules triés par ordre alphabétique dans chaque section (barre latérale, tableau de bord et palette). Si tu as réordonné les modules à la main dans le Gestionnaire de modules, ton ordre reste prioritaire.', en: 'Modules sorted alphabetically within each section (sidebar, dashboard and palette). If you reordered modules by hand in the Module Manager, your order still takes priority.' }
+    ]
+  },
+  {
     version: '1.82.0',
     date: '2026-12-21',
     items: [

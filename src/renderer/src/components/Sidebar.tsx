@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import { ChevronDown, Home, Settings as SettingsIcon, Star, BookOpen, PlugZap, Bot, Search, X } from 'lucide-react'
-import { cx } from '../lib/format'
+import { cx, normalize, byLabel } from '../lib/format'
 import { useApp } from '../lib/store'
 import {
   GROUP_LABEL,
@@ -80,7 +80,7 @@ function Item({
 export function Sidebar({ collapsed }: { collapsed: boolean }): ReactNode {
   const { t, route, navigate, yandere, settings, updateSettings } = useApp()
   const [query, setQuery] = useState('')
-  const q = query.trim().toLowerCase()
+  const q = normalize(query)
 
   // The Selfbot hub and the Bot hub are top-level destinations (like Home), not
   // module cards inside a group, so they are excluded from the grouped list below.
@@ -103,10 +103,16 @@ export function Sidebar({ collapsed }: { collapsed: boolean }): ReactNode {
     void updateSettings({ collapsedGroups: next })
   }
 
+  // Alphabetical within each section by default; a manual order set in the
+  // Module Manager takes over and is honoured as-is.
+  const alpha = settings.moduleOrder.length === 0
+  const sortAlpha = (items: ModuleMeta[]): ModuleMeta[] =>
+    alpha ? [...items].sort((a, b) => byLabel(t(a.nameKey), t(b.nameKey))) : items
+
   const groups = GROUP_ORDER.map((g) => ({
     key: g as string,
     label: GROUP_LABEL[g],
-    items: shown.filter((m) => m.group === g)
+    items: sortAlpha(shown.filter((m) => m.group === g))
   })).filter((g) => g.items.length > 0)
 
   // Favourites pseudo-group, in pin order, shown first when non-empty.
@@ -187,7 +193,9 @@ export function Sidebar({ collapsed }: { collapsed: boolean }): ReactNode {
       <div className="flex-1 space-y-2 overflow-y-auto">
         {q ? (
           (() => {
-            const hits = shown.filter((m) => t(m.nameKey).toLowerCase().includes(q))
+            const hits = shown
+              .filter((m) => normalize(t(m.nameKey)).includes(q))
+              .sort((a, b) => byLabel(t(a.nameKey), t(b.nameKey)))
             return hits.length > 0 ? (
               <div className="space-y-0.5">{renderItems(hits)}</div>
             ) : (
