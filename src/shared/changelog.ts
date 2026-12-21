@@ -58,6 +58,14 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.77.0',
+    date: '2026-12-21',
+    items: [
+      { kind: 'feat', fr: 'App mobile : vrai écran d\'accueil. Chaque hub (Selfbot, Modules, Bots) affiche une pastille d\'état en direct, le Server Manager apparaît avec le nombre de serveurs gérés, et « En marche » est plafonné avec un « +N de plus » pour rester lisible.', en: 'Mobile app: a real home screen. Each hub (Selfbot, Modules, Bots) shows a live status dot, the Server Manager appears with its managed-server count, and "Running" is capped with a "+N more" so it stays readable.' },
+      { kind: 'feat', fr: 'App mobile : micro-animations. Transition d\'entrée douce au changement d\'onglet et retours au toucher plus francs (respecte « animations réduites »).', en: 'Mobile app: micro-animations. A gentle entrance when switching tabs and crisper press feedback (honours "reduce motion").' }
+    ]
+  },
+  {
     version: '1.76.3',
     date: '2026-12-21',
     items: [

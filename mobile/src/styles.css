@@ -163,8 +163,37 @@ h1 { font-size: 20px; font-weight: 600; letter-spacing: -0.01em; margin: 0 0 8px
   background: rgb(var(--surface) / 0.8); border: 1px solid rgb(var(--line) / 0.08);
   border-radius: var(--radius);
 }
-.stat:active { transform: scale(0.98); }
+.stat { position: relative; transition: transform 0.12s ease, border-color 0.2s ease; }
+.stat:active { transform: scale(0.97); }
+.stat-dot { position: absolute; top: 12px; right: 12px; }
 .stat-icon { color: rgb(var(--muted)); margin-bottom: 6px; }
+
+/* Generic link-state dot colours (header reuses .status.X .dot). */
+.dot.live { background: rgb(var(--ok)); box-shadow: 0 0 0 3px rgb(var(--ok) / 0.14); }
+.dot.connecting { background: rgb(var(--warn)); animation: pulse 1.4s ease-in-out infinite; }
+.dot.error { background: rgb(var(--danger)); }
+.dot.offline { background: rgb(var(--faint)); }
+
+/* Server Manager summary row on the home screen. */
+.hub-row {
+  display: flex; align-items: center; gap: 12px;
+  width: 100%; padding: 12px 16px; text-align: left;
+  transition: transform 0.12s ease;
+}
+.hub-row:active { transform: scale(0.99); }
+.hub-row .stat-icon { color: rgb(var(--muted)); margin: 0; }
+.hub-row .faint { color: rgb(var(--faint)); flex: none; }
+
+/* Gentle entrance when switching tabs (keyed remount replays it). */
+.tab-view { animation: tab-in 0.22s ease both; }
+@keyframes tab-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tab-view { animation: none; }
+  .dot.connecting { animation: none; }
+}
 .stat-num { font-size: 24px; font-weight: 700; letter-spacing: -0.02em; line-height: 1; }
 .stat-total { font-size: 14px; font-weight: 500; color: rgb(var(--faint)); }
 .stat-label { font-size: 13px; font-weight: 500; margin-top: 6px; }

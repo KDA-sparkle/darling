@@ -42,9 +42,11 @@ import {
   ArrowDownToLine,
   Bot,
   ChevronDown,
+  ChevronRight,
   ClipboardPaste,
   Home,
   Lock,
+  ShieldCheck,
   LogOut,
   Minus,
   Plus,
@@ -337,6 +339,7 @@ function Dashboard({ view, link }: { view: LinkView; link: ReturnType<typeof use
       {view.networkError && <div className="banner">{t('netError')}</div>}
       {!view.networkError && view.status === 'offline' && <div className="banner">{t('offlineHint')}</div>}
 
+      <div className="tab-view" key={tab}>
       {tab === 'home' && <HomeTab snap={snap} onGo={setTab} />}
 
       {tab === 'selfbot' && (
@@ -427,6 +430,7 @@ function Dashboard({ view, link }: { view: LinkView; link: ReturnType<typeof use
           )}
         </>
       )}
+      </div>
 
       {toast && <div className="toast">{toast}</div>}
 
@@ -436,13 +440,37 @@ function Dashboard({ view, link }: { view: LinkView; link: ReturnType<typeof use
 }
 
 // --------------------------------------------------------------------- home
+/** Aggregate link status of a hub from its enabled members: live wins, then
+ *  connecting, then error; nothing enabled reads as idle (offline). */
+function hubStatus(items: { enabled: boolean; link: string }[]): string {
+  const on = items.filter((i) => i.enabled)
+  if (on.some((i) => i.link === 'live')) return 'live'
+  if (on.some((i) => i.link === 'connecting')) return 'connecting'
+  if (on.some((i) => i.link === 'error')) return 'error'
+  return 'offline'
+}
+
+const RUNNING_MAX = 6
+
 function HomeTab({ snap, onGo }: { snap: LinkView['snapshot']; onGo: (t: Tab) => void }): ReactNode {
   const features = snap?.features ?? []
   const sb = snap?.sbFeatures ?? []
   const bots = snap?.bots ?? []
+  const svm = snap?.svm ?? []
   const botsOn = bots.filter((b) => b.enabled).length
   const modsOn = features.filter((f) => f.enabled).length
   const sbOn = sb.filter((f) => f.enabled).length
+
+  // Managed servers = guilds with the master gate on, across every managed bot.
+  const svmGuilds = svm.flatMap((b) => b.guilds)
+  const svmOn = svmGuilds.filter((g) => g.enabled).length
+  // A managed server's live state follows the bot that runs it, not the guild.
+  const svmStatus = hubStatus(
+    svm.map((b) => ({
+      enabled: b.guilds.some((g) => g.enabled),
+      link: bots.find((x) => x.id === b.botId)?.link ?? 'offline'
+    }))
+  )
 
   // Everything currently live, newest kind first, for the "Running" glance.
   const running: { key: string; name: string; kind: string; link: string }[] = [
@@ -450,14 +478,51 @@ function HomeTab({ snap, onGo }: { snap: LinkView['snapshot']; onGo: (t: Tab) =>
     ...sb.filter((f) => f.enabled).map((f) => ({ key: `s:${f.id}`, name: moduleName(f.nameKey), kind: t('kindSelfbot'), link: f.link })),
     ...features.filter((f) => f.enabled).map((f) => ({ key: `m:${f.id}`, name: moduleName(f.nameKey), kind: t('kindModule'), link: f.link }))
   ]
+  const shown = running.slice(0, RUNNING_MAX)
+  const extra = running.length - shown.length
 
   return (
     <>
       <section className="stats">
-        <StatTile icon={<UserRound size={18} />} label={t('statSelfbot')} on={sbOn} total={sb.length} onClick={() => onGo('selfbot')} />
-        <StatTile icon={<Settings2 size={18} />} label={t('statModules')} on={modsOn} total={features.length} onClick={() => onGo('selfbot')} />
-        <StatTile icon={<Bot size={18} />} label={t('statBots')} on={botsOn} total={bots.length} onClick={() => onGo('bots')} />
+        <StatTile
+          icon={<UserRound size={18} />}
+          label={t('statSelfbot')}
+          on={sbOn}
+          total={sb.length}
+          status={hubStatus(sb)}
+          onClick={() => onGo('selfbot')}
+        />
+        <StatTile
+          icon={<Settings2 size={18} />}
+          label={t('statModules')}
+          on={modsOn}
+          total={features.length}
+          status={hubStatus(features)}
+          onClick={() => onGo('selfbot')}
+        />
+        <StatTile
+          icon={<Bot size={18} />}
+          label={t('statBots')}
+          on={botsOn}
+          total={bots.length}
+          status={hubStatus(bots)}
+          onClick={() => onGo('bots')}
+        />
       </section>
+
+      {svmGuilds.length > 0 && (
+        <button className="panel hub-row" onClick={() => onGo('bots')}>
+          <div className="stat-icon">
+            <ShieldCheck size={18} />
+          </div>
+          <div className="item-main">
+            <div className="item-title">{t('manageServers')}</div>
+            <div className="muted small">{t('serversManaged', { n: svmOn })}</div>
+          </div>
+          <span className={`dot ${svmStatus}`} />
+          <ChevronRight size={18} className="faint" />
+        </button>
+      )}
 
       <section>
         <h2 className="section-title">{t('runningNow')}</h2>
@@ -465,15 +530,18 @@ function HomeTab({ snap, onGo }: { snap: LinkView['snapshot']; onGo: (t: Tab) =>
           {running.length === 0 ? (
             <p className="muted empty">{t('nothingRunning')}</p>
           ) : (
-            running.map((r) => (
-              <div className="item" key={r.key}>
-                <div className="item-main">
-                  <div className="item-title">{r.name}</div>
-                  <div className="muted small">{r.kind}</div>
+            <>
+              {shown.map((r) => (
+                <div className="item" key={r.key}>
+                  <div className="item-main">
+                    <div className="item-title">{r.name}</div>
+                    <div className="muted small">{r.kind}</div>
+                  </div>
+                  <span className={`pill ${r.link}`}>{linkLabel(r.link)}</span>
                 </div>
-                <span className={`pill ${r.link}`}>{linkLabel(r.link)}</span>
-              </div>
-            ))
+              ))}
+              {extra > 0 && <p className="muted empty">{t('moreRunning', { n: extra })}</p>}
+            </>
           )}
         </div>
       </section>
@@ -490,23 +558,26 @@ function StatTile({
   label,
   on,
   total,
+  status,
   onClick
 }: {
   icon: ReactNode
   label: string
   on: number
   total: number
+  status?: string
   onClick: () => void
 }): ReactNode {
   return (
     <button className="stat" onClick={onClick}>
+      {status && <span className={`dot stat-dot ${status}`} />}
       <div className="stat-icon">{icon}</div>
       <div className="stat-num">
         {on}
         <span className="stat-total">/{total}</span>
       </div>
       <div className="stat-label">{label}</div>
-      <div className="stat-sub">{t('active')}</div>
+      <div className="stat-sub">{status === 'offline' ? t('hubIdle') : t('active')}</div>
     </button>
   )
 }
