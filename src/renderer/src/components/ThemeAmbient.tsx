@@ -79,12 +79,14 @@ function createBlackHole(canvas: HTMLCanvasElement): Renderer | null {
 
     void main(){
       vec2 uv = (gl_FragCoord.xy - 0.5*iResolution) / iResolution.y;
-      vec3 ro = vec3(0.0, 0.42, -3.1);
+      // Camera pulled back + a wider field so the whole black hole (shadow +
+      // disk + lensed ring) reads small against a field of stars.
+      vec3 ro = vec3(0.0, 0.85, -6.5);
       vec3 ta = vec3(0.0, 0.0, 0.0);
       vec3 fwd = normalize(ta-ro);
       vec3 rgt = normalize(cross(vec3(0.0,1.0,0.0), fwd));
       vec3 upv = cross(fwd, rgt);
-      vec3 rd = normalize(fwd*1.25 + uv.x*rgt + uv.y*upv);
+      vec3 rd = normalize(fwd*1.2 + uv.x*rgt + uv.y*upv);
 
       vec3 pos = ro;
       vec3 vel = rd;

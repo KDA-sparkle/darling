@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.76.1',
+    date: '2026-12-21',
+    items: [
+      { kind: 'fix', fr: 'Thème Obsidian : trou noir rapetissé (caméra reculée, champ élargi) pour qu\'on voie bien la forme complète — l\'ombre, le disque et l\'anneau d\'étoiles déformées — au lieu du disque qui remplissait tout l\'écran.', en: 'Obsidian theme: the black hole is smaller now (camera pulled back, wider field) so you can actually read the whole shape — the shadow, the disk and the ring of bent stars — instead of the disk filling the screen.' }
+    ]
+  },
+  {
     version: '1.76.0',
     date: '2026-12-21',
     items: [
