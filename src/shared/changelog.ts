@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.75.0',
+    date: '2026-12-21',
+    items: [
+      { kind: 'feat', fr: 'Chaque thème a désormais son ciel animé en arrière-plan : Obsidian ouvre un trou noir (disque d\'accrétion en rotation, anneau de photons et étoiles aspirées en spirale), Minuit révèle une lune et un champ d\'étoiles scintillantes avec quelques étoiles filantes, Crimson fait lever un soleil rouge sang qui respire lentement, et Cyber déroule une grille néon en perspective avec pluie digitale. Tout se calme si « réduire les animations » est activé.', en: 'Every theme now has its own animated sky in the background: Obsidian opens a black hole (spinning accretion disk, photon ring and stars spiralling in), Midnight reveals a moon and a twinkling starfield with the odd shooting star, Crimson raises a slow-breathing blood-red sun, and Cyber rolls out a neon perspective grid with digital rain. All of it calms down when "reduce motion" is on.' }
+    ]
+  },
+  {
     version: '1.74.0',
     date: '2026-12-21',
     items: [

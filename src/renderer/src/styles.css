@@ -1012,3 +1012,330 @@ button.switch .switch-knob {
 button.switch.switch-on .switch-knob {
   transform: translateX(20px);
 }
+
+/* ============================================================
+   Per-theme ambient sky (ThemeAmbient.tsx). Decorative only:
+   pointer-events off, aria-hidden, sits behind the chrome (z-0;
+   app content is z-10). Animated pieces are only rendered when
+   reduceMotion is off, so no motion rule is needed here.
+   ============================================================ */
+.fx-sky {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+  transform: translateZ(0);
+}
+
+/* ---------- Obsidian: a black hole ---------- */
+.bh-wrap {
+  position: absolute;
+  top: -18vmin;
+  right: -10vmin;
+  width: 66vmin;
+  height: 66vmin;
+  perspective: 70vmin;
+}
+.bh-haze {
+  position: absolute;
+  inset: -14%;
+  background: radial-gradient(circle at 50% 50%, rgba(124, 92, 224, 0.2), transparent 62%);
+  filter: blur(16px);
+}
+.bh-disk {
+  position: absolute;
+  inset: 5%;
+  border-radius: 50%;
+  background: conic-gradient(
+    from 0deg,
+    rgba(255, 150, 60, 0),
+    rgba(255, 176, 74, 0.55),
+    rgba(255, 92, 160, 0.4),
+    rgba(150, 96, 255, 0.5),
+    rgba(84, 168, 255, 0.24),
+    rgba(255, 150, 60, 0)
+  );
+  -webkit-mask: radial-gradient(circle at 50% 50%, transparent 30%, #000 40%, #000 60%, transparent 73%);
+  mask: radial-gradient(circle at 50% 50%, transparent 30%, #000 40%, #000 60%, transparent 73%);
+  transform: rotateX(66deg);
+  filter: blur(2px) saturate(1.35);
+  opacity: 0.85;
+}
+.bh-disk-spin {
+  animation: bhSpin 20s linear infinite;
+}
+@keyframes bhSpin {
+  from {
+    transform: rotateX(66deg) rotate(0);
+  }
+  to {
+    transform: rotateX(66deg) rotate(360deg);
+  }
+}
+.bh-ring {
+  position: absolute;
+  inset: 25%;
+  border-radius: 50%;
+  border: 1px solid rgba(196, 168, 255, 0.6);
+  box-shadow: 0 0 3px 1px rgba(176, 144, 255, 0.8), inset 0 0 34px 6px rgba(126, 96, 224, 0.35);
+}
+.bh-core {
+  position: absolute;
+  inset: 28%;
+  border-radius: 50%;
+  background: radial-gradient(circle at 50% 50%, #000 56%, rgba(10, 6, 20, 0.9) 72%, transparent 100%);
+  box-shadow: 0 0 70px 24px rgba(0, 0, 0, 0.92);
+}
+.bh-infall {
+  position: absolute;
+  inset: 0;
+}
+.bh-star {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 0 6px 1px rgba(206, 184, 255, 0.9);
+  transform-origin: 0 0;
+  opacity: 0;
+  animation-name: bhFall;
+  animation-timing-function: cubic-bezier(0.5, 0, 0.9, 0.6);
+  animation-iteration-count: infinite;
+}
+@keyframes bhFall {
+  0% {
+    transform: rotate(var(--a)) translateX(34vmin) scale(1);
+    opacity: 0;
+  }
+  14% {
+    opacity: 1;
+  }
+  84% {
+    opacity: 1;
+  }
+  100% {
+    transform: rotate(calc(var(--a) + 260deg)) translateX(2vmin) scale(0.1);
+    opacity: 0;
+  }
+}
+
+/* ---------- Midnight: moon + starfield ---------- */
+.mn-wrap {
+  position: absolute;
+  inset: 0;
+}
+.mn-moon {
+  position: absolute;
+  top: 7vmin;
+  right: 9vmin;
+  width: 16vmin;
+  height: 16vmin;
+  border-radius: 50%;
+  background: radial-gradient(circle at 38% 36%, #fdfbf0 0%, #e9eefb 42%, #c7d2f0 70%, #a9b6dd 100%);
+  box-shadow: 0 0 10vmin 2vmin rgba(180, 200, 255, 0.25), inset -2vmin -2vmin 4vmin rgba(60, 80, 140, 0.4);
+}
+.mn-crater {
+  position: absolute;
+  border-radius: 50%;
+  background: radial-gradient(circle at 42% 40%, rgba(120, 140, 190, 0), rgba(90, 110, 170, 0.5));
+  box-shadow: inset 0.3vmin 0.3vmin 0.6vmin rgba(60, 80, 140, 0.5);
+}
+.mn-stars {
+  position: absolute;
+  inset: 0;
+}
+.mn-star {
+  position: absolute;
+  border-radius: 50%;
+  background: #eaf0ff;
+  box-shadow: 0 0 4px 1px rgba(200, 220, 255, 0.7);
+  opacity: 0.6;
+}
+.mn-twinkle {
+  animation: mnTwinkle linear infinite;
+}
+@keyframes mnTwinkle {
+  0%,
+  100% {
+    opacity: 0.18;
+    transform: scale(0.7);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.12);
+  }
+}
+.mn-shooting {
+  position: absolute;
+  inset: 0;
+}
+.mn-shoot {
+  position: absolute;
+  top: 14%;
+  left: -12%;
+  width: 120px;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.92));
+  border-radius: 2px;
+  filter: drop-shadow(0 0 4px rgba(200, 220, 255, 0.9));
+  opacity: 0;
+  animation: mnShoot 15s linear infinite;
+}
+@keyframes mnShoot {
+  0% {
+    opacity: 0;
+    transform: translate(0, 0) rotate(18deg);
+  }
+  3% {
+    opacity: 1;
+  }
+  11% {
+    opacity: 1;
+  }
+  15% {
+    opacity: 0;
+    transform: translate(62vw, 22vh) rotate(18deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(62vw, 22vh) rotate(18deg);
+  }
+}
+
+/* ---------- Crimson: blood-red sun (layers under the noir wash) ---------- */
+.cr-wrap {
+  position: absolute;
+  inset: 0;
+}
+.cr-sun {
+  position: absolute;
+  top: -7vmin;
+  right: -7vmin;
+  width: 38vmin;
+  height: 38vmin;
+  border-radius: 50%;
+  background: radial-gradient(circle at 50% 50%, #c01323 0%, #7e0a16 45%, #3a040c 72%, transparent 100%);
+  box-shadow: 0 0 18vmin 4vmin rgba(150, 10, 25, 0.28);
+  opacity: 0.88;
+}
+.cr-breathe {
+  animation: crBreathe 9s ease-in-out infinite;
+}
+@keyframes crBreathe {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 0.82;
+    box-shadow: 0 0 16vmin 3vmin rgba(150, 10, 25, 0.24);
+  }
+  50% {
+    transform: scale(1.04);
+    opacity: 0.96;
+    box-shadow: 0 0 22vmin 6vmin rgba(170, 15, 30, 0.34);
+  }
+}
+.cr-blot {
+  position: absolute;
+  border-radius: 50%;
+  background: radial-gradient(circle at 45% 45%, rgba(40, 2, 8, 0), rgba(30, 1, 6, 0.55));
+}
+.cr-haze {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 40vh;
+  background: linear-gradient(0deg, rgba(90, 8, 18, 0.22), transparent);
+}
+
+/* ---------- Cyber: neon perspective grid + digital rain ---------- */
+.cy-wrap {
+  position: absolute;
+  inset: 0;
+  perspective: 40vmin;
+}
+.cy-glow {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 55vh;
+  background: radial-gradient(120% 90% at 50% 120%, rgba(0, 220, 255, 0.18), transparent 60%);
+}
+.cy-grid {
+  position: absolute;
+  left: -50%;
+  right: -50%;
+  bottom: -10vh;
+  height: 70vh;
+  background-image: linear-gradient(rgba(0, 230, 255, 0.35) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 0, 200, 0.26) 1px, transparent 1px);
+  background-size: 6vmin 6vmin;
+  transform: rotateX(72deg);
+  transform-origin: 50% 100%;
+  -webkit-mask: linear-gradient(0deg, #000, transparent 85%);
+  mask: linear-gradient(0deg, #000, transparent 85%);
+  opacity: 0.7;
+}
+.cy-grid-scroll {
+  animation: cyGrid 2.4s linear infinite;
+}
+@keyframes cyGrid {
+  from {
+    background-position: 0 0, 0 0;
+  }
+  to {
+    background-position: 0 6vmin, 0 0;
+  }
+}
+.cy-sweep {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 42vh;
+  background: linear-gradient(0deg, transparent, rgba(0, 230, 255, 0.08));
+  animation: cySweep 6s ease-in-out infinite;
+}
+@keyframes cySweep {
+  0%,
+  100% {
+    opacity: 0.3;
+    transform: translateY(-10%);
+  }
+  50% {
+    opacity: 0.8;
+    transform: translateY(10%);
+  }
+}
+.cy-rain {
+  position: absolute;
+  inset: 0;
+}
+.cy-drop {
+  position: absolute;
+  top: -20%;
+  width: 2px;
+  background: linear-gradient(0deg, rgba(0, 255, 180, 0), rgba(0, 255, 180, 0.7), rgba(180, 255, 220, 0.95));
+  box-shadow: 0 0 6px rgba(0, 255, 180, 0.6);
+  opacity: 0.55;
+  animation: cyRain linear infinite;
+}
+@keyframes cyRain {
+  0% {
+    transform: translateY(-20vh);
+    opacity: 0;
+  }
+  10% {
+    opacity: 0.7;
+  }
+  90% {
+    opacity: 0.7;
+  }
+  100% {
+    transform: translateY(120vh);
+    opacity: 0;
+  }
+}
