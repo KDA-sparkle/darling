@@ -111,6 +111,12 @@ h1 { font-size: 20px; font-weight: 600; letter-spacing: -0.01em; margin: 0 0 8px
 .empty { padding: 12px 16px; margin: 0; font-size: 13.5px; }
 .item { display: flex; align-items: center; gap: 12px; padding: 12px 16px; min-height: 60px; }
 .item + .item { border-top: 1px solid rgb(var(--line) / 0.06); }
+/* A whole row that is itself tappable (jumps to the matching tab). */
+.item-tap {
+  width: 100%; text-align: left; background: transparent; border: 0; color: inherit; font: inherit;
+  cursor: pointer; transition: background 0.15s ease, transform 0.12s ease;
+}
+.item-tap:active { transform: scale(0.99); background: rgb(var(--raised) / 0.4); }
 .item-main { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
 .item.sub { padding-left: 32px; min-height: 48px; background: rgb(var(--raised) / 0.35); }
 .item-title { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }

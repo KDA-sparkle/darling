@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.79.1',
+    date: '2026-12-21',
+    items: [
+      { kind: 'feat', fr: 'App mobile : les lignes « En marche » et « Dernières activités » du home sont cliquables, elles ouvrent directement l\'onglet concerné (Bots ou Selfbot).', en: 'Mobile app: the "Running" and "Recent activity" rows on the home are tappable, jumping straight to the matching tab (Bots or Selfbot).' }
+    ]
+  },
+  {
     version: '1.79.0',
     date: '2026-12-21',
     items: [

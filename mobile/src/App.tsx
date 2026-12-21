@@ -548,13 +548,13 @@ function HomeTab({ snap, onGo }: { snap: LinkView['snapshot']; onGo: (t: Tab) =>
           ) : (
             <>
               {shown.map((r) => (
-                <div className="item" key={r.key}>
+                <button className="item item-tap" key={r.key} onClick={() => onGo(r.key[0] === 'b' ? 'bots' : 'selfbot')}>
                   <div className="item-main">
                     <div className="item-title">{r.name}</div>
                     <div className="muted small">{r.kind}</div>
                   </div>
                   <span className={`pill ${r.link}`}>{linkLabel(r.link)}</span>
-                </div>
+                </button>
               ))}
               {extra > 0 && <p className="muted empty">{t('moreRunning', { n: extra })}</p>}
             </>
@@ -567,14 +567,14 @@ function HomeTab({ snap, onGo }: { snap: LinkView['snapshot']; onGo: (t: Tab) =>
           <h2 className="section-title">{t('activityTitle')}</h2>
           <div className="panel list">
             {snap.recent.slice(0, ACTIVITY_MAX).map((a) => (
-              <div className="item" key={a.id}>
+              <button className="item item-tap" key={a.id} onClick={() => onGo(a.kind === 'bot' ? 'bots' : 'selfbot')}>
                 <span className={`dot ${activityDot(a.event)}`} />
                 <div className="item-main">
                   <div className="item-title">{a.nameKey ? moduleName(a.nameKey) : (a.label ?? '')}</div>
                   <div className="muted small">{t(ACT_KEY[a.event])}</div>
                 </div>
                 <span className="muted small">{ago(a.at)}</span>
-              </div>
+              </button>
             ))}
           </div>
         </section>
