@@ -84,8 +84,10 @@ class SbSettingsRegistry extends EventEmitter {
     if (!p || !accountId) return false
     const field = p.fields().find((f) => f.key === key)
     if (!field || field.kind !== 'list') return false
-    const trimmed = typeof item === 'string' ? item.trim() : ''
-    if (!trimmed) return false
+    const raw = typeof item === 'string' ? item.trim() : ''
+    if (!raw) return false
+    const itemMax = typeof field.itemMax === 'number' ? field.itemMax : 200
+    const maxItems = typeof field.maxItems === 'number' ? field.maxItems : 200
     let cur: SbSettingValue | undefined
     try {
       cur = p.getValues(accountId)[key]
@@ -93,9 +95,23 @@ class SbSettingsRegistry extends EventEmitter {
       return false
     }
     const arr = Array.isArray(cur) ? cur.filter((x): x is string => typeof x === 'string') : []
-    const next = op === 'add' ? (arr.includes(trimmed) ? arr : [...arr, trimmed]) : arr.filter((x) => x !== trimmed)
-    // Reuse set(): it coerces (trim/dedupe/itemMax/maxItems) and applies.
-    return this.set(id, accountId, key, next)
+    // Apply the single op WITHOUT going through the whole-list coercion: that
+    // caps to maxItems and would silently drop items if the live list is longer
+    // than this field's declared cap (store caps can be higher). A per-item edit
+    // must never shrink the existing list.
+    let next: string[]
+    if (op === 'add') {
+      const v = raw.slice(0, itemMax)
+      if (arr.includes(v)) return true // already present: no-op
+      if (arr.length >= maxItems) return false // list full: refuse, keep the list intact
+      next = [...arr, v]
+    } else {
+      next = arr.filter((x) => x !== raw)
+      if (next.length === arr.length) return true // nothing to remove: no-op
+    }
+    await p.setValue(accountId, key, next)
+    this.emit('change')
+    return true
   }
 }
 

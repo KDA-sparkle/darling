@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.73.1',
+    date: '2026-12-21',
+    items: [
+      { kind: 'fix', fr: 'Mobile (listes) : ajouter ou retirer un élément depuis le téléphone ne raccourcit plus jamais une liste plus longue que la limite du champ, et un ajout sur une liste pleine est refusé proprement au lieu de rogner la liste. Les très longues listes passent aussi mieux dans le lien (le transport accepte des instantanés plus gros).', en: 'Mobile (lists): adding or removing an item from the phone no longer shortens a list that is longer than the field cap, and adding to a full list is cleanly refused instead of trimming it. Very long lists also travel better over the link (the transport accepts larger snapshots).' }
+    ]
+  },
+  {
     version: '1.73.0',
     date: '2026-12-21',
     items: [

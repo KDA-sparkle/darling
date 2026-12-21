@@ -78,7 +78,9 @@ export interface ClientDeps {
 
 export const ACK_TIMEOUT_MS = 20000
 export const SWEEP_MS = 1000
-const CHUNK_MAX_PARTS = 8
+// 24 to match the host: a focused module's long list setting can span more than
+// 8 relay messages once serialized (each part still fits one small relay message).
+const CHUNK_MAX_PARTS = 24
 const CHUNK_TTL_MS = 30000
 /** Default plaintext bytes per outbound chunk (kept for tests; the shared value drives real sizing). */
 export const PART_BYTES = 1000

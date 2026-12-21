@@ -98,8 +98,10 @@ let sbSettingsCache: LinkSbSettings | null = null
 const acks: LinkAck[] = []
 // chunk reassembly for phone -> host: mid -> { parts, got, at }
 const chunks = new Map<string, { parts: number; got: Map<number, string>; at: number }>()
-// hard caps so a forged (but authenticated) frame cannot grow memory without bound
-const CHUNK_MAX_PARTS = 8
+// hard caps so a forged (but authenticated) frame cannot grow memory without bound.
+// 24 x 2200 = ~52 KB plaintext, enough for a focused module's long list setting
+// (each part still fits one small relay message once encrypted + base64).
+const CHUNK_MAX_PARTS = 24
 const CHUNK_TTL_MS = 30_000
 
 function sweepChunks(now: number): void {
