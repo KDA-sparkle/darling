@@ -1,12 +1,14 @@
 import type { ReactNode } from 'react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Activity, Send, Eye, Smile, Heart, AtSign, DoorOpen, Play, Square, RotateCcw, ShieldAlert, Download, Server } from 'lucide-react'
+import { Activity, Send, Eye, Smile, Heart, AtSign, DoorOpen, Play, Square, RotateCcw, ShieldAlert, Download, Server, Volume2 } from 'lucide-react'
 import { useApp } from '../lib/store'
 import { cx } from '../lib/format'
 import { Card, SectionTitle, Segmented, EmptyState } from '../components/ui'
 import {
-  STAT_KINDS,
+  COUNT_KINDS,
+  VOICE_KIND,
   emptyTotals,
+  formatVoiceMs,
   type StatAccount,
   type StatKind,
   type StatPeriod,
@@ -22,7 +24,8 @@ const KIND_ICON: Record<StatKind, typeof Send> = {
   reacted: Smile,
   reactionIn: Heart,
   ping: AtSign,
-  serverJoin: DoorOpen
+  serverJoin: DoorOpen,
+  voice: Volume2
 }
 
 const PERIODS: StatPeriod[] = ['24h', '7d', '30d']
@@ -181,7 +184,7 @@ export function StatsPage(): ReactNode {
           label={t('stats.kind.all')}
           value={sumTotals(summary.totals)}
         />
-        {STAT_KINDS.map((k) => {
+        {COUNT_KINDS.map((k) => {
           const Icon = KIND_ICON[k]
           return (
             <Tile
@@ -194,6 +197,8 @@ export function StatsPage(): ReactNode {
             />
           )
         })}
+        {/* Voice time is a duration, not a count: its own read-only tile. */}
+        <VoiceTile label={t('stats.voiceTime')} ms={summary.totals[VOICE_KIND]} />
       </div>
 
       {/* chart */}
@@ -254,10 +259,10 @@ function ServerBoard({ byServer, metric }: { byServer: StatsSummary['byServer'];
 
 function exportCsv(account: string, period: StatPeriod, byServer: StatsSummary['byServer']): void {
   const kinds: StatKind[] = ['sent', 'seen', 'reacted', 'reactionIn', 'ping', 'serverJoin']
-  const header = ['server', ...kinds, 'total'].join(',')
+  const header = ['server', ...kinds, 'total', 'voice'].join(',')
   const esc = (s: string): string => `"${s.replace(/"/g, '""')}"`
   const rows = byServer.map((s) =>
-    [esc(s.name), ...kinds.map((k) => s.totals[k]), sumTotals(s.totals)].join(',')
+    [esc(s.name), ...kinds.map((k) => s.totals[k]), sumTotals(s.totals), esc(formatVoiceMs(s.totals[VOICE_KIND]))].join(',')
   )
   const csv = [header, ...rows].join('\r\n')
   const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' })
@@ -324,6 +329,17 @@ function Tile({
       </span>
       <span className="text-[20px] font-bold text-ink">{fmt(value)}</span>
     </button>
+  )
+}
+
+function VoiceTile({ label, ms }: { label: string; ms: number }): ReactNode {
+  return (
+    <div className="flex flex-col gap-1 rounded-xl border border-line/12 bg-raised/30 px-3 py-2.5 text-left">
+      <span className="flex items-center gap-1.5 text-[11px] font-medium text-faint">
+        <Volume2 className="size-4" /> {label}
+      </span>
+      <span className="text-[20px] font-bold text-ink">{formatVoiceMs(ms)}</span>
+    </div>
   )
 }
 
@@ -419,7 +435,7 @@ function Chart({
 }
 
 function sumTotals(tot: StatsSummary['totals']): number {
-  return STAT_KINDS.reduce((s, k) => s + tot[k], 0)
+  return COUNT_KINDS.reduce((s, k) => s + tot[k], 0)
 }
 function fmt(n: number): string {
   if (n >= 1000) return `${(n / 1000).toFixed(n >= 10000 ? 0 : 1)}k`

@@ -2,6 +2,7 @@ import { app } from 'electron'
 import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
 import {
+  COUNT_KINDS,
   emptyTotals,
   type StatKind,
   type StatPeriod,
@@ -111,16 +112,19 @@ export class StatsStore {
     return (this.data.accounts[id] ??= { hours: {}, servers: {} })
   }
 
-  add(id: string, kind: StatKind, at: number, guildId = 'dm', guildName = 'Messages privés'): void {
+  // `amount` is 1 for a counted action; for the voice kind it is the elapsed
+  // milliseconds of a voice session, so durations accumulate like counts.
+  add(id: string, kind: StatKind, at: number, guildId = 'dm', guildName = 'Messages privés', amount = 1): void {
+    if (!(amount > 0)) return
     const key = String(hourOf(at))
     const acc = this.account(id)
     const g = (acc.hours[key] ??= {})
-    g[kind] = (g[kind] ?? 0) + 1
+    g[kind] = (g[kind] ?? 0) + amount
 
     const srv = (acc.servers[guildId] ??= { name: guildName, hours: {} })
     if (guildName) srv.name = guildName
     const sb = (srv.hours[key] ??= {})
-    sb[kind] = (sb[kind] ?? 0) + 1
+    sb[kind] = (sb[kind] ?? 0) + amount
 
     this.scheduleSave()
   }
@@ -188,8 +192,9 @@ export class StatsStore {
   }
 }
 
+// Rank servers by activity only; the voice duration (ms) would dwarf counts.
 function sum(t: StatTotals): number {
-  return (Object.keys(t) as StatKind[]).reduce((s, k) => s + t[k], 0)
+  return COUNT_KINDS.reduce((s, k) => s + t[k], 0)
 }
 
 /** Load any stored shape into the current v2 structure. */

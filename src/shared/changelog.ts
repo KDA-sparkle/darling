@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.81.0',
+    date: '2026-12-21',
+    items: [
+      { kind: 'feat', fr: 'Stats : temps passé en vocal, par compte et par serveur. Le suivi compte la durée de chaque session vocale (affichée en 38s / 47m / 2h14), avec sa propre tuile « Temps en vocal » et une colonne dans l\'export CSV. Laissé à part des compteurs pour ne pas fausser le total ni le classement.', en: 'Stats: voice time, per account and per server. Tracking now measures how long each voice session lasts (shown as 38s / 47m / 2h14), with its own "Voice time" tile and a column in the CSV export. Kept apart from the counts so it does not skew the total or the ranking.' }
+    ]
+  },
+  {
     version: '1.80.0',
     date: '2026-12-21',
     items: [

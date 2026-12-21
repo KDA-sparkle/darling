@@ -1,7 +1,9 @@
 import { BrowserWindow, ipcMain } from 'electron'
 import {
   STATS,
+  VOICE_KIND,
   emptyTotals,
+  formatVoiceMs,
   type StatAccount,
   type StatKind,
   type StatPeriod,
@@ -20,6 +22,8 @@ interface TrackerEvent {
   at: number
   guildId: string
   guildName: string
+  /** 1 for a counted action; elapsed ms for the 'voice' duration kind. */
+  amount?: number
 }
 interface TrackerStatus {
   id: string
@@ -78,9 +82,10 @@ export function setupStats(getWindow: () => BrowserWindow | null): () => void {
   })
 
   tracker.on('event', (e) => {
-    store.add(e.id, e.kind, e.at, e.guildId, e.guildName)
+    const amount = e.amount ?? 1
+    store.add(e.id, e.kind, e.at, e.guildId, e.guildName, amount)
     const m = minute.get(e.id) ?? emptyTotals()
-    m[e.kind] += 1
+    m[e.kind] += amount
     minute.set(e.id, m)
     tick(e.id)
   })
@@ -90,7 +95,9 @@ export function setupStats(getWindow: () => BrowserWindow | null): () => void {
   // ---- constant logging heartbeat (one summary line/min per active account) -
   const heartbeat = setInterval(() => {
     for (const [id, m] of minute) {
-      const parts = (Object.keys(m) as StatKind[]).filter((k) => m[k] > 0).map((k) => `+${m[k]} ${k}`)
+      const parts = (Object.keys(m) as StatKind[])
+        .filter((k) => m[k] > 0)
+        .map((k) => (k === VOICE_KIND ? `+${formatVoiceMs(m[k])} ${k}` : `+${m[k]} ${k}`))
       if (parts.length) flog.info(`[${label(id)}] ${parts.join(', ')} (dernière minute)`)
     }
     minute.clear()

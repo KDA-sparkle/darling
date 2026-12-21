@@ -24,8 +24,10 @@ class StatsTracker extends EventEmitter {
     this.emit('status', { id, link, error, at: Date.now() })
   }
 
-  count(id, kind, guildId = 'dm', guildName = 'Messages privés') {
-    this.emit('event', { id, kind, at: Date.now(), guildId: guildId || 'dm', guildName: guildName || 'Messages privés' })
+  // `amount` is 1 for a counted action; for 'voice' it is the elapsed ms of a
+  // voice session (a duration, bucketed like a count but formatted as time).
+  count(id, kind, guildId = 'dm', guildName = 'Messages privés', amount = 1) {
+    this.emit('event', { id, kind, at: Date.now(), guildId: guildId || 'dm', guildName: guildName || 'Messages privés', amount })
   }
 
   isTracking(id) {
@@ -41,7 +43,7 @@ class StatsTracker extends EventEmitter {
     this.status(id, 'connecting')
 
     const client = new Client({ checkUpdate: false })
-    const entry = { id, client, selfId: null, readyAt: 0 }
+    const entry = { id, client, selfId: null, readyAt: 0, voice: null }
     this.clients.set(id, entry)
 
     let lastDiag = null
@@ -159,11 +161,66 @@ class StatsTracker extends EventEmitter {
         this.count(id, 'serverJoin', guild ? guild.id : 'dm', guild ? guild.name : '')
       }
     })
+
+    // ---- voice time: accumulate how long THIS account stays in voice --------
+    // entry.voice = { guildId, guildName, since } while a session is open.
+    const voiceMeta = (guild) =>
+      guild ? { gid: guild.id, gname: guild.name || guild.id } : { gid: 'dm', gname: 'Appel privé' }
+    const startVoice = (guild, at) => {
+      const { gid, gname } = voiceMeta(guild)
+      entry.voice = { guildId: gid, guildName: gname, since: at }
+    }
+    const endVoice = (at) => {
+      if (!entry.voice) return
+      const ms = Math.max(0, at - entry.voice.since)
+      const { guildId, guildName } = entry.voice
+      entry.voice = null
+      if (ms >= 1000) this.count(id, 'voice', guildId, guildName, ms) // ignore sub-second blips
+    }
+
+    // Seed: if the account is already sitting in a voice channel at connect,
+    // start the clock from readyAt rather than missing the session entirely.
+    try {
+      for (const guild of client.guilds.cache.values()) {
+        const vs = guild.members && guild.members.me ? guild.members.me.voice : guild.me ? guild.me.voice : null
+        if (vs && vs.channelId) {
+          startVoice(guild, entry.readyAt)
+          break
+        }
+      }
+    } catch {
+      /* cache not ready: just start counting at the next join */
+    }
+
+    client.on('voiceStateUpdate', (oldState, newState) => {
+      try {
+        const uid = (newState && newState.id) || (oldState && oldState.id)
+        if (!self || uid !== self) return // only this account's own voice state
+        const oldCh = oldState ? oldState.channelId : null
+        const newCh = newState ? newState.channelId : null
+        if (oldCh === newCh) return // mute/deafen/stream toggle, not a join/leave/move
+        const now = Date.now()
+        if (entry.voice) endVoice(now) // leaving or moving: close the running session
+        if (newCh) startVoice(newState.guild, now) // joining (or move destination): open one
+      } catch {
+        /* ignore malformed event */
+      }
+    })
   }
 
   disconnect(id) {
     const entry = this.clients.get(id)
     if (!entry) return
+    // Flush an open voice session so the time spent before stopping is counted.
+    try {
+      if (entry.voice) {
+        const ms = Date.now() - entry.voice.since
+        if (ms >= 1000) this.count(id, 'voice', entry.voice.guildId, entry.voice.guildName, ms)
+        entry.voice = null
+      }
+    } catch {
+      /* noop */
+    }
     try {
       if (entry.client) entry.client.destroy()
     } catch {
