@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.79.0',
+    date: '2026-12-21',
+    items: [
+      { kind: 'feat', fr: 'App mobile : flux « Dernières activités » sur l\'accueil. Dès qu\'un bot ou un module s\'active, se désactive, se connecte, tombe en erreur ou se déconnecte, ça apparaît sur le téléphone avec l\'heure. Le PC tient un petit journal des derniers changements (rien de secret, juste le nom et le type de changement).', en: 'Mobile app: a "Recent activity" feed on the home screen. The moment a bot or module turns on, turns off, connects, errors or disconnects, it shows on the phone with the time. The PC keeps a short log of the latest changes (nothing secret, just the name and the kind of change).' }
+    ]
+  },
+  {
     version: '1.78.0',
     date: '2026-12-21',
     items: [

@@ -68,6 +68,7 @@ import {
   setEnabled as storeSetEnabled
 } from './store'
 import { beginPair, unpair } from './pairing'
+import { recordActivity, recentActivity, clearActivity } from './activity'
 import { publish, subscribe, type Subscription } from './transport'
 
 // GUILDS | GUILD_MESSAGES | MESSAGE_CONTENT: intents for a bot kept online by the phone (setBotEnabled), not for the transport.
@@ -150,16 +151,25 @@ function buildSnapshot(): LinkSnapshot {
     return { id: b.id, label: b.label, link: st.link, guildCount: botHub.guildCount(b.id), enabled: kept.has(b.id) }
   })
   const tw = buildTw()
+  const features = buildFeatures()
+  const sbFeatures = buildSbFeatures()
+  // Diff this state against the last one to grow the home activity feed.
+  recordActivity(
+    bots.map((b) => ({ id: b.id, enabled: b.enabled, link: b.link, label: b.label })),
+    features.map((f) => ({ id: f.id, enabled: f.enabled, link: f.link, nameKey: f.nameKey })),
+    sbFeatures.map((f) => ({ id: f.id, enabled: f.enabled, link: f.link, nameKey: f.nameKey }))
+  )
   return {
     hostOnline: true,
     bots,
-    features: buildFeatures(),
-    sbFeatures: buildSbFeatures(),
+    features,
+    sbFeatures,
     svm: buildSvm(),
     svmDetail: svmDetailCache ?? undefined,
     twBots: tw.bots,
     twKeepOnline: tw.keepOnline,
-    sbSettings: sbSettingsCache ?? undefined
+    sbSettings: sbSettingsCache ?? undefined,
+    recent: recentActivity()
   }
 }
 
@@ -475,6 +485,7 @@ function stopRuntime(): void {
   sbFocus = null
   sbSettingsCache = null
   chunks.clear()
+  clearActivity()
 }
 
 export function setupLink(getWindow: () => BrowserWindow | null): () => void {

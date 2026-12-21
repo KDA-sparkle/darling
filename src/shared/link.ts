@@ -175,6 +175,28 @@ export interface LinkSnapshot {
    * (setSbFocus). Additive (v1.6): present only while focused.
    */
   sbSettings?: LinkSbSettings
+  /**
+   * A short rolling log of recent state changes (newest first), so the phone's
+   * home can show "what just happened". Additive (v1.8): an older remote ignores
+   * it. No secret: only a name/label and the kind of change.
+   */
+  recent?: LinkActivity[]
+}
+
+/** One entry of the home activity feed: a state change the host observed. */
+export interface LinkActivity {
+  /** stable-ish id for the list key (source + monotonic counter) */
+  id: string
+  /** when it happened (host clock, ms) */
+  at: number
+  /** 'on' | 'off' (enable flips) | 'live' | 'error' | 'offline' (link changes) */
+  event: 'on' | 'off' | 'live' | 'error' | 'offline'
+  /** 'bot' | 'selfbot' | 'module', for the sub-label */
+  kind: 'bot' | 'selfbot' | 'module'
+  /** module name key, resolved to the phone's language with the module dictionary */
+  nameKey?: string
+  /** literal label (bots carry a label, not a name key) */
+  label?: string
 }
 
 /** The Server Manager switches a phone may flip per server (all plain booleans

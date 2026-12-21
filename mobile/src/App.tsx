@@ -29,6 +29,7 @@ import {
   type LinkSvmRole,
   type LinkSvmRoleList,
   type LinkSvmText,
+  type LinkActivity,
   type LinkSbSettings,
   type LinkSvmToggle,
   type LinkSvmVoice,
@@ -451,6 +452,21 @@ function hubStatus(items: { enabled: boolean; link: string }[]): string {
 }
 
 const RUNNING_MAX = 6
+const ACTIVITY_MAX = 6
+
+const ACT_KEY: Record<LinkActivity['event'], 'actOn' | 'actOff' | 'actLive' | 'actError' | 'actOffline'> = {
+  on: 'actOn',
+  off: 'actOff',
+  live: 'actLive',
+  error: 'actError',
+  offline: 'actOffline'
+}
+/** Colour dot for an activity event, reusing the generic .dot.X classes. */
+function activityDot(event: LinkActivity['event']): string {
+  if (event === 'error') return 'error'
+  if (event === 'off' || event === 'offline') return 'offline'
+  return 'live'
+}
 
 function HomeTab({ snap, onGo }: { snap: LinkView['snapshot']; onGo: (t: Tab) => void }): ReactNode {
   const features = snap?.features ?? []
@@ -545,6 +561,24 @@ function HomeTab({ snap, onGo }: { snap: LinkView['snapshot']; onGo: (t: Tab) =>
           )}
         </div>
       </section>
+
+      {snap?.recent && snap.recent.length > 0 && (
+        <section>
+          <h2 className="section-title">{t('activityTitle')}</h2>
+          <div className="panel list">
+            {snap.recent.slice(0, ACTIVITY_MAX).map((a) => (
+              <div className="item" key={a.id}>
+                <span className={`dot ${activityDot(a.event)}`} />
+                <div className="item-main">
+                  <div className="item-title">{a.nameKey ? moduleName(a.nameKey) : (a.label ?? '')}</div>
+                  <div className="muted small">{t(ACT_KEY[a.event])}</div>
+                </div>
+                <span className="muted small">{ago(a.at)}</span>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
 
       <p className="privacy">
         <Lock size={14} /> {t('manageHint')}
