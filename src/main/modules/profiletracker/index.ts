@@ -100,7 +100,10 @@ export function setupProfileTracker(getWindow: () => BrowserWindow | null): () =
     if (!url) return
     try {
       const res = await fetch(url)
-      if (!res.ok) return
+      if (!res.ok) {
+        addLog(id, 'error', `sauvegarde image : avatar indisponible (HTTP ${res.status})`)
+        return
+      }
       const buf = Buffer.from(await res.arrayBuffer())
       if (!existsSync(avatarsDir)) mkdirSync(avatarsDir, { recursive: true })
       const ext = url.includes('.gif') ? 'gif' : 'png'
@@ -114,6 +117,7 @@ export function setupProfileTracker(getWindow: () => BrowserWindow | null): () =
   const createDriver = (id: string): DriverLike => {
     const driver = new (ProfileTrackerDriver as unknown as { new (): DriverLike })()
     driver.on('log', (l) => {
+      if (l.level === 'error') flog.warn(l.text)
       logsByAcct.set(id, [{ level: l.level, text: l.text, at: l.at }, ...logsFor(id)].slice(0, MAX_LOGS))
       sendIfSelected(id)
     })

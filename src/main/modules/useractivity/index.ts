@@ -103,6 +103,7 @@ export function setupUserActivity(getWindow: () => BrowserWindow | null): () => 
   const createDriver = (id: string): DriverLike => {
     const driver = new (UserActivityDriver as unknown as { new (): DriverLike })()
     driver.on('log', (l) => {
+      if (l.level === 'error') flog.warn(l.text)
       logsByAcct.set(id, [{ level: l.level, text: l.text, at: l.at }, ...logsFor(id)].slice(0, MAX_LOGS))
       sendIfSelected(id)
     })

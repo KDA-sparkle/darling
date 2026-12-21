@@ -15,7 +15,8 @@ const DEFAULT_CONFIG: DlConfig = {
   logReceived: true,
   logDeleted: true,
   logEdited: true,
-  logSelf: false
+  logSelf: false,
+  skipBots: true
 }
 
 interface LogEvent {
@@ -74,6 +75,7 @@ export function setupDmLogger(getWindow: () => BrowserWindow | null): () => void
   const createDriver = (id: string): DriverLike => {
     const driver = new (DmLoggerDriver as unknown as { new (): DriverLike })()
     driver.on('log', (l) => {
+      if (l.level === 'error') flog.warn(l.text)
       logsByAcct.set(id, [{ ...l }, ...logsFor(id)].slice(0, MAX_LOGS))
       sendIfSelected(id)
     })
@@ -143,11 +145,12 @@ export function setupDmLogger(getWindow: () => BrowserWindow | null): () => void
       { kind: 'toggle', key: 'logReceived', label: 'Messages reçus', labelEn: 'Received messages' },
       { kind: 'toggle', key: 'logDeleted', label: 'Messages supprimés', labelEn: 'Deleted messages' },
       { kind: 'toggle', key: 'logEdited', label: 'Messages modifiés', labelEn: 'Edited messages' },
-      { kind: 'toggle', key: 'logSelf', label: 'Mes propres messages', labelEn: 'My own messages' }
+      { kind: 'toggle', key: 'logSelf', label: 'Mes propres messages', labelEn: 'My own messages' },
+      { kind: 'toggle', key: 'skipBots', label: 'Ignorer les bots', labelEn: 'Skip bots' }
     ],
     getValues: (accountId) => {
       const c = store.getConfig(accountId)
-      return { webhookUrl: c.webhookUrl, logReceived: c.logReceived, logDeleted: c.logDeleted, logEdited: c.logEdited, logSelf: c.logSelf }
+      return { webhookUrl: c.webhookUrl, logReceived: c.logReceived, logDeleted: c.logDeleted, logEdited: c.logEdited, logSelf: c.logSelf, skipBots: c.skipBots }
     },
     setValue: (accountId, key, value) => {
       store.patchConfig(accountId, { [key]: value } as Partial<DlConfig>)

@@ -1,5 +1,6 @@
 import { EventEmitter } from 'node:events'
 import { Client } from 'discord.js-selfbot-v13'
+import { makeFail } from '../../selfbot/loggerKit.js'
 
 const CONNECT_TIMEOUT_MS = 75000
 const CDN = 'https://cdn.discordapp.com'
@@ -13,6 +14,7 @@ class ProfileTrackerDriver extends EventEmitter {
   constructor() {
     super()
     this.client = null
+    this.fail = makeFail(this)
     this.config = { targets: [] }
     this._onUpdate = null
   }
@@ -42,6 +44,8 @@ class ProfileTrackerDriver extends EventEmitter {
       try {
         const uid = newUser ? String(newUser.id) : null
         if (!uid || !this.config.targets.includes(uid)) return
+        // Profile not known before: there is no old avatar to compare with.
+        if (!oldUser || oldUser.partial) return
         const oldHash = oldUser ? oldUser.avatar : null
         const newHash = newUser ? newUser.avatar : null
         if (oldHash === newHash) return
@@ -52,8 +56,8 @@ class ProfileTrackerDriver extends EventEmitter {
           newUrl: this.avatarUrl(newUser, newHash)
         })
         this.log('love', `avatar changé : ${newUser.tag || uid} ♥`)
-      } catch {
-        /* noop */
+      } catch (err) {
+        this.fail('changement d’avatar', err)
       }
     }
     this.client.on('userUpdate', this._onUpdate)

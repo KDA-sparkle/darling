@@ -1,5 +1,6 @@
 import { EventEmitter } from 'node:events'
 import { Client } from 'discord.js-selfbot-v13'
+import { makeFail, postWebhook } from '../../selfbot/loggerKit.js'
 
 const CONNECT_TIMEOUT_MS = 75000
 const STATUS_COLOR = { online: 0x43b581, idle: 0xfaa61a, dnd: 0xf04747, offline: 0x747f8d }
@@ -13,6 +14,7 @@ class StatusTrackerDriver extends EventEmitter {
   constructor() {
     super()
     this.client = null
+    this.fail = makeFail(this)
     this.config = { webhookUrl: '', targets: [], trackActivities: true, verbose: false }
     this.last = new Map() // userId -> status
     this.cooldown = new Map()
@@ -32,22 +34,8 @@ class StatusTrackerDriver extends EventEmitter {
     if (!Array.isArray(this.config.targets)) this.config.targets = []
   }
 
-  async postWebhook(payload) {
-    const url = (this.config.webhookUrl || '').trim()
-    if (!/^https:\/\/(discord\.com|discordapp\.com)\/api\/webhooks\//.test(url)) {
-      return { ok: false, error: 'Webhook invalide' }
-    }
-    try {
-      const res = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
-      })
-      if (res.status === 200 || res.status === 204) return { ok: true }
-      return { ok: false, error: `HTTP ${res.status}` }
-    } catch (err) {
-      return { ok: false, error: err && err.message ? err.message : String(err) }
-    }
+  postWebhook(payload) {
+    return postWebhook(this.config.webhookUrl, payload)
   }
 
   buildEmbed(user, oldStatus, newStatus) {
@@ -88,7 +76,7 @@ class StatusTrackerDriver extends EventEmitter {
     })
     this.log('ok', `${user.tag || user.id} : ${STATUS_FR[newStatus] || newStatus}`)
     const r = await this.postWebhook({ username: 'Status Tracker', embeds: [this.buildEmbed(user, oldStatus, newStatus)] })
-    if (!r.ok && (this.config.webhookUrl || '').trim()) this.log('error', `webhook : ${r.error}`)
+    if (!r.ok && (this.config.webhookUrl || '').trim()) this.fail('webhook', r.error)
   }
 
   async test() {
@@ -125,9 +113,9 @@ class StatusTrackerDriver extends EventEmitter {
         const oldStatus = prev || (oldP && oldP.status ? String(oldP.status).toLowerCase() : 'offline')
         this.last.set(uid, newStatus)
         const user = (newP.member && newP.member.user) || newP.user || (this.client.users && this.client.users.cache.get(uid)) || { id: uid }
-        void this.emitChange(user, oldStatus, newStatus)
-      } catch {
-        /* noop */
+        this.emitChange(user, oldStatus, newStatus).catch((err) => this.fail('présence', err))
+      } catch (err) {
+        this.fail('présence', err)
       }
     }
     this.client.on('presenceUpdate', this._onPresence)

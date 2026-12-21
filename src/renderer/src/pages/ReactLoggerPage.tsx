@@ -13,7 +13,7 @@ const EMPTY: RlState = {
   error: null,
   accountId: null,
   accounts: [],
-  config: { webhookUrl: '', mode: 'all', channels: [], logRemove: false },
+  config: { webhookUrl: '', mode: 'all', channels: [], logRemove: false, skipBots: true },
   events: [],
   logs: []
 }
@@ -121,6 +121,9 @@ export function ReactLoggerPage(): ReactNode {
             </Field>
             <Row label={t('rl.logRemove')} hint={t('rl.logRemoveHint')}>
               <Toggle on={cfg.logRemove} onChange={(v) => void window.reactlogger.setConfig({ logRemove: v }).then(setState)} />
+            </Row>
+            <Row label={t('rl.skipBots')}>
+              <Toggle on={cfg.skipBots} onChange={(v) => void window.reactlogger.setConfig({ skipBots: v }).then(setState)} />
             </Row>
             <Field label={t('rl.webhook')} hint={t('rl.webhookHint')}>
               <div className="flex gap-2">

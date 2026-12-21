@@ -1,5 +1,6 @@
 import { EventEmitter } from 'node:events'
 import { Client } from 'discord.js-selfbot-v13'
+import { isRealEdit, makeFail, postWebhook } from '../../selfbot/loggerKit.js'
 
 const CONNECT_TIMEOUT_MS = 75000
 
@@ -18,7 +19,8 @@ class DmLoggerDriver extends EventEmitter {
   constructor() {
     super()
     this.client = null
-    this.config = { webhookUrl: '', logReceived: true, logDeleted: true, logEdited: true, logSelf: false }
+    this.fail = makeFail(this)
+    this.config = { webhookUrl: '', logReceived: true, logDeleted: true, logEdited: true, logSelf: false, skipBots: true }
     this._onCreate = null
     this._onDelete = null
     this._onUpdate = null
@@ -37,26 +39,16 @@ class DmLoggerDriver extends EventEmitter {
     this.config = { ...this.config, ...(patch || {}) }
   }
 
+  isBot(message) {
+    return !!(this.config.skipBots && message.author && message.author.bot)
+  }
+
   isDm(message) {
     return !message.guild
   }
 
-  async postWebhook(payload) {
-    const url = (this.config.webhookUrl || '').trim()
-    if (!/^https:\/\/(discord\.com|discordapp\.com)\/api\/webhooks\//.test(url)) {
-      return { ok: false, error: 'Webhook invalide' }
-    }
-    try {
-      const res = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
-      })
-      if (res.status === 200 || res.status === 204) return { ok: true }
-      return { ok: false, error: `HTTP ${res.status}` }
-    } catch (err) {
-      return { ok: false, error: err && err.message ? err.message : String(err) }
-    }
+  postWebhook(payload) {
+    return postWebhook(this.config.webhookUrl, payload)
   }
 
   buildEmbed(title, color, author, content, when) {
@@ -88,7 +80,7 @@ class DmLoggerDriver extends EventEmitter {
       this.emit('count')
       this.log('ok', `${title} : ${author.tag || author.id}`, msgRef(message))
     } else {
-      this.log('error', `webhook : ${r.error}`)
+      this.fail('webhook', r.error)
     }
     return r
   }
@@ -107,9 +99,10 @@ class DmLoggerDriver extends EventEmitter {
         if (!this.isDm(message)) return
         if (!this.config.logReceived) return
         if (!this.config.logSelf && message.author && message.author.id === me) return
+        if (this.isBot(message)) return
         await this.send('DM reçu', 0x5865f2, message.author, message.content || '', Date.parse(message.createdAt) || Date.now(), undefined, message)
-      } catch {
-        /* noop */
+      } catch (err) {
+        this.fail('message reçu', err)
       }
     }
     this._onDelete = async (message) => {
@@ -118,9 +111,10 @@ class DmLoggerDriver extends EventEmitter {
         if (!this.config.logDeleted) return
         if (!message.author) return
         if (!this.config.logSelf && message.author.id === me) return
+        if (this.isBot(message)) return
         await this.send('DM supprimé', 0xef4444, message.author, message.content || '*Non mis en cache*', Date.now(), undefined, message)
-      } catch {
-        /* noop */
+      } catch (err) {
+        this.fail('suppression', err)
       }
     }
     this._onUpdate = async (before, after) => {
@@ -129,11 +123,12 @@ class DmLoggerDriver extends EventEmitter {
         if (!this.config.logEdited) return
         if (!after.author) return
         if (!this.config.logSelf && after.author.id === me) return
-        if (before && before.content === after.content) return
-        const txt = `**Avant** : ${(before && before.content) || '*vide*'}\n**Après** : ${after.content || '*vide*'}`
+        if (this.isBot(after)) return
+        if (!isRealEdit(before, after)) return
+        const txt = `**Avant** : ${(before && before.content) || '*inconnu*'}\n**Après** : ${after.content || '*vide*'}`
         await this.send('DM édité', 0xf59e0b, after.author, txt, Date.now(), undefined, after)
-      } catch {
-        /* noop */
+      } catch (err) {
+        this.fail('édition', err)
       }
     }
     this.client.on('messageCreate', this._onCreate)

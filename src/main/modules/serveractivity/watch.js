@@ -1,5 +1,6 @@
 import { EventEmitter } from 'node:events'
 import { Client } from 'discord.js-selfbot-v13'
+import { isRealEdit, makeFail, postWebhook } from '../../selfbot/loggerKit.js'
 
 const CONNECT_TIMEOUT_MS = 75000
 const KIND_COLOR = {
@@ -28,6 +29,7 @@ class ServerActivityDriver extends EventEmitter {
   constructor() {
     super()
     this.client = null
+    this.fail = makeFail(this)
     this.config = {
       serverId: '',
       webhookUrl: '',
@@ -66,22 +68,8 @@ class ServerActivityDriver extends EventEmitter {
     return out
   }
 
-  async postWebhook(payload) {
-    const url = (this.config.webhookUrl || '').trim()
-    if (!/^https:\/\/(discord\.com|discordapp\.com)\/api\/webhooks\//.test(url)) {
-      return { ok: false, error: 'Webhook invalide' }
-    }
-    try {
-      const res = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
-      })
-      if (res.status === 200 || res.status === 204) return { ok: true }
-      return { ok: false, error: `HTTP ${res.status}` }
-    } catch (err) {
-      return { ok: false, error: err && err.message ? err.message : String(err) }
-    }
+  postWebhook(payload) {
+    return postWebhook(this.config.webhookUrl, payload)
   }
 
   inScope(guildId) {
@@ -111,7 +99,7 @@ class ServerActivityDriver extends EventEmitter {
         }
       ]
     })
-    if (!r.ok && (this.config.webhookUrl || '').trim()) this.log('error', `webhook : ${r.error}`)
+    if (!r.ok && (this.config.webhookUrl || '').trim()) this.fail('webhook', r.error)
   }
 
   attach() {
@@ -119,85 +107,86 @@ class ServerActivityDriver extends EventEmitter {
     const h = this._h
     const name = (u) => (u && (u.tag || u.username || u.name)) || (u && u.id) || '?'
 
-    h.join = (member) => {
+    h.join = async (member) => {
       try {
         if (!this.config.trackJoins || !this.inScope(member && member.guild && member.guild.id)) return
-        this.report('join', name(member.user), 'a rejoint le serveur')
-      } catch {
-        /* noop */
+        await this.report('join', name(member.user), 'a rejoint le serveur')
+      } catch (err) {
+        this.fail('arrivée', err)
       }
     }
-    h.leave = (member) => {
+    h.leave = async (member) => {
       try {
         if (!this.config.trackLeaves || !this.inScope(member && member.guild && member.guild.id)) return
-        this.report('leave', name(member.user), 'a quitté le serveur')
-      } catch {
-        /* noop */
+        await this.report('leave', name(member.user), 'a quitté le serveur')
+      } catch (err) {
+        this.fail('départ', err)
       }
     }
-    h.ban = (ban) => {
+    h.ban = async (ban) => {
       try {
         if (!this.config.trackBans || !this.inScope(ban && ban.guild && ban.guild.id)) return
-        this.report('ban', name(ban.user), 'a été banni')
-      } catch {
-        /* noop */
+        await this.report('ban', name(ban.user), 'a été banni')
+      } catch (err) {
+        this.fail('ban', err)
       }
     }
-    h.msg = (m) => {
+    h.msg = async (m) => {
       try {
         if (!this.config.trackMessages || !m || !m.author || !this.inScope(m.guild && m.guild.id)) return
-        this.report('message', name(m.author), `#${(m.channel && m.channel.name) || '?'} : ${m.content || '(pièce jointe)'}`, m)
-      } catch {
-        /* noop */
+        await this.report('message', name(m.author), `#${(m.channel && m.channel.name) || '?'} : ${m.content || '(pièce jointe)'}`, m)
+      } catch (err) {
+        this.fail('message', err)
       }
     }
-    h.edit = (oldM, newM) => {
+    h.edit = async (oldM, newM) => {
       try {
-        const m = newM || oldM
+        if (!isRealEdit(oldM, newM)) return
+        const m = newM
         if (!this.config.trackMessages || !m || !m.author || !this.inScope(m.guild && m.guild.id)) return
-        this.report('edit', name(m.author), `a modifié dans #${(m.channel && m.channel.name) || '?'}`, m)
-      } catch {
-        /* noop */
+        await this.report('edit', name(m.author), `a modifié dans #${(m.channel && m.channel.name) || '?'}`, m)
+      } catch (err) {
+        this.fail('édition', err)
       }
     }
-    h.del = (m) => {
+    h.del = async (m) => {
       try {
         if (!this.config.trackMessages || !m || !this.inScope(m.guild && m.guild.id)) return
-        this.report('delete', name(m.author), `message supprimé dans #${(m.channel && m.channel.name) || '?'}`, m)
-      } catch {
-        /* noop */
+        await this.report('delete', name(m.author), `message supprimé dans #${(m.channel && m.channel.name) || '?'}`, m)
+      } catch (err) {
+        this.fail('suppression', err)
       }
     }
-    h.chCreate = (ch) => {
+    h.chCreate = async (ch) => {
       try {
         if (!this.config.trackChannels || !this.inScope(ch && ch.guild && ch.guild.id)) return
-        this.report('channel', ch.name || ch.id, 'salon créé')
-      } catch {
-        /* noop */
+        await this.report('channel', ch.name || ch.id, 'salon créé')
+      } catch (err) {
+        this.fail('création de salon', err)
       }
     }
-    h.chDelete = (ch) => {
+    h.chDelete = async (ch) => {
       try {
         if (!this.config.trackChannels || !this.inScope(ch && ch.guild && ch.guild.id)) return
-        this.report('channel', ch.name || ch.id, 'salon supprimé')
-      } catch {
-        /* noop */
+        await this.report('channel', ch.name || ch.id, 'salon supprimé')
+      } catch (err) {
+        this.fail('suppression de salon', err)
       }
     }
-    h.roleCreate = (role) => {
+    h.roleCreate = async (role) => {
       try {
         if (!this.config.trackRoles || !this.inScope(role && role.guild && role.guild.id)) return
-        this.report('role', role.name || role.id, 'rôle créé')
-      } catch {
-        /* noop */
+        await this.report('role', role.name || role.id, 'rôle créé')
+      } catch (err) {
+        this.fail('création de rôle', err)
       }
     }
-    h.roleDelete = (role) => {
+    h.roleDelete = async (role) => {
       try {
         if (!this.config.trackRoles || !this.inScope(role && role.guild && role.guild.id)) return
-        this.report('role', role.name || role.id, 'rôle supprimé')
-      } catch {
-        /* noop */
+        await this.report('role', role.name || role.id, 'rôle supprimé')
+      } catch (err) {
+        this.fail('suppression de rôle', err)
       }
     }
 

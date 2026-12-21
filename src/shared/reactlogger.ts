@@ -26,6 +26,8 @@ export interface RlConfig {
   mode: RlMode
   channels: string[]
   logRemove: boolean
+  /** Ignore reactions made by bots. */
+  skipBots: boolean
 }
 
 /** A reaction, on a real message: the link ids come from MsgRef. */

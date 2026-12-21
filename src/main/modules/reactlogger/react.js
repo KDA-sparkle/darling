@@ -1,5 +1,6 @@
 import { EventEmitter } from 'node:events'
 import { Client } from 'discord.js-selfbot-v13'
+import { makeFail, postWebhook } from '../../selfbot/loggerKit.js'
 
 const CONNECT_TIMEOUT_MS = 75000
 
@@ -18,7 +19,8 @@ class ReactionLoggerDriver extends EventEmitter {
   constructor() {
     super()
     this.client = null
-    this.config = { webhookUrl: '', mode: 'all', channels: [], logRemove: false }
+    this.fail = makeFail(this)
+    this.config = { webhookUrl: '', mode: 'all', channels: [], logRemove: false, skipBots: true }
     this._add = null
     this._remove = null
   }
@@ -36,22 +38,8 @@ class ReactionLoggerDriver extends EventEmitter {
     if (!Array.isArray(this.config.channels)) this.config.channels = []
   }
 
-  async postWebhook(payload) {
-    const url = (this.config.webhookUrl || '').trim()
-    if (!/^https:\/\/(discord\.com|discordapp\.com)\/api\/webhooks\//.test(url)) {
-      return { ok: false, error: 'Webhook invalide' }
-    }
-    try {
-      const res = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
-      })
-      if (res.status === 200 || res.status === 204) return { ok: true }
-      return { ok: false, error: `HTTP ${res.status}` }
-    } catch (err) {
-      return { ok: false, error: err && err.message ? err.message : String(err) }
-    }
+  postWebhook(payload) {
+    return postWebhook(this.config.webhookUrl, payload)
   }
 
   inScope(channelId) {
@@ -92,29 +80,31 @@ class ReactionLoggerDriver extends EventEmitter {
         }
       ]
     })
-    if (!r.ok && (this.config.webhookUrl || '').trim()) this.log('error', `webhook : ${r.error}`)
+    if (!r.ok && (this.config.webhookUrl || '').trim()) this.fail('webhook', r.error)
   }
 
   attach() {
     this.detach()
-    this._add = (reaction, user) => {
+    this._add = async (reaction, user) => {
       try {
         if (user && this.client.user && user.id === this.client.user.id) return
+        if (this.config.skipBots && user && user.bot) return
         const chId = reaction && reaction.message && reaction.message.channel && reaction.message.channel.id
         if (!this.inScope(chId)) return
-        this.report(reaction, user, false)
-      } catch {
-        /* noop */
+        await this.report(reaction, user, false)
+      } catch (err) {
+        this.fail('réaction ajoutée', err)
       }
     }
-    this._remove = (reaction, user) => {
+    this._remove = async (reaction, user) => {
       try {
         if (!this.config.logRemove) return
+        if (this.config.skipBots && user && user.bot) return
         const chId = reaction && reaction.message && reaction.message.channel && reaction.message.channel.id
         if (!this.inScope(chId)) return
-        this.report(reaction, user, true)
-      } catch {
-        /* noop */
+        await this.report(reaction, user, true)
+      } catch (err) {
+        this.fail('réaction retirée', err)
       }
     }
     this.client.on('messageReactionAdd', this._add)

@@ -13,7 +13,7 @@ const EMPTY: DlState = {
   error: null,
   accountId: null,
   accounts: [],
-  config: { webhookUrl: '', logReceived: true, logDeleted: true, logEdited: true, logSelf: false },
+  config: { webhookUrl: '', logReceived: true, logDeleted: true, logEdited: true, logSelf: false, skipBots: true },
   logged: 0,
   logs: []
 }
@@ -136,6 +136,9 @@ export function DmLoggerPage(): ReactNode {
               </Row>
               <Row label={t('dl.logSelf')}>
                 <Toggle on={cfg.logSelf} onChange={(v) => setCfg({ logSelf: v })} />
+              </Row>
+              <Row label={t('dl.skipBots')}>
+                <Toggle on={cfg.skipBots} onChange={(v) => setCfg({ skipBots: v })} />
               </Row>
             </div>
           </Card>

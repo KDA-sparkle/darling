@@ -1,5 +1,6 @@
 import { EventEmitter } from 'node:events'
 import { Client } from 'discord.js-selfbot-v13'
+import { isRealEdit, makeFail, postWebhook } from '../../selfbot/loggerKit.js'
 
 const CONNECT_TIMEOUT_MS = 75000
 
@@ -19,6 +20,7 @@ class MsgLoggerDriver extends EventEmitter {
   constructor() {
     super()
     this.client = null
+    this.fail = makeFail(this)
     this.config = { webhookUrl: '', logDeleted: true, logEdited: true, logBulk: true, includeDms: false, skipBots: true, verbose: false }
     this.serverIds = []
     this._onDelete = null
@@ -59,22 +61,8 @@ class MsgLoggerDriver extends EventEmitter {
     return !!(this.config.skipBots && message && message.author && message.author.bot)
   }
 
-  async postWebhook(payload) {
-    const url = (this.config.webhookUrl || '').trim()
-    if (!/^https:\/\/(discord\.com|discordapp\.com)\/api\/webhooks\//.test(url)) {
-      return { ok: false, error: 'Webhook invalide' }
-    }
-    try {
-      const res = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
-      })
-      if (res.status === 200 || res.status === 204) return { ok: true }
-      return { ok: false, error: `HTTP ${res.status}` }
-    } catch (err) {
-      return { ok: false, error: err && err.message ? err.message : String(err) }
-    }
+  postWebhook(payload) {
+    return postWebhook(this.config.webhookUrl, payload)
   }
 
   where(message) {
@@ -120,7 +108,7 @@ class MsgLoggerDriver extends EventEmitter {
       this.emit('count')
       this.log('ok', `${title} : ${(author && (author.tag || author.id)) || '?'}`, msgRef(message))
     } else {
-      this.log('error', `webhook : ${r.error}`)
+      this.fail('webhook', r.error)
     }
   }
 
@@ -138,13 +126,18 @@ class MsgLoggerDriver extends EventEmitter {
           if (this.config.verbose) this.log('info', 'suppr. ignorée : ton propre message')
           return
         }
+        // Not cached: neither author nor content is known, nothing useful to report.
+        if (!message.author) {
+          if (this.config.verbose) this.log('info', `suppr. ignorée : message hors cache dans ${this.where(message)}`)
+          return
+        }
         if (this.isBot(message)) {
           if (this.config.verbose) this.log('info', `suppr. ignorée : auteur bot (${(message.author && (message.author.tag || message.author.id)) || '?'})`)
           return
         }
         await this.send('Message supprimé', 0xef4444, message, message.content || '')
-      } catch {
-        /* noop */
+      } catch (err) {
+        this.fail('suppression', err)
       }
     }
     this._onUpdate = async (before, after) => {
@@ -162,14 +155,14 @@ class MsgLoggerDriver extends EventEmitter {
           if (this.config.verbose) this.log('info', `édition ignorée : auteur bot (${(after.author && (after.author.tag || after.author.id)) || '?'})`)
           return
         }
-        if (before && before.content === after.content) {
+        if (!isRealEdit(before, after)) {
           if (this.config.verbose) this.log('info', 'édition ignorée : contenu inchangé (embed/aperçu)')
           return
         }
-        const txt = `**Avant** : ${(before && before.content) || '*vide*'}\n**Après** : ${after.content || '*vide*'}`
+        const txt = `**Avant** : ${(before && before.content) || '*inconnu*'}\n**Après** : ${after.content || '*vide*'}`
         await this.send('Message édité', 0xf59e0b, after, txt)
-      } catch {
-        /* noop */
+      } catch (err) {
+        this.fail('édition', err)
       }
     }
     this._onBulk = async (messages) => {
@@ -184,14 +177,18 @@ class MsgLoggerDriver extends EventEmitter {
           .map((m) => `**${m.author ? m.author.tag || m.author.username : '?'}** : ${m.content || '*vide*'}`)
           .join('\n')
           .slice(0, 3800)
-        await this.postWebhook({
+        const r = await this.postWebhook({
           username: 'Server Message Logger',
-          content: `🗑️ **${list.length} messages supprimés** · ${this.where(list[0])}\n\n${lines}`
+          content: `🗑️ **${list.length} messages supprimés** · ${this.where(list[0])}\n\n${lines}`.slice(0, 2000)
         })
+        if (!r.ok) {
+          this.fail('webhook', r.error)
+          return
+        }
         this.emit('count')
         this.log('ok', `bulk : ${list.length} messages`)
-      } catch {
-        /* noop */
+      } catch (err) {
+        this.fail('suppression groupée', err)
       }
     }
     this.client.on('messageDelete', this._onDelete)

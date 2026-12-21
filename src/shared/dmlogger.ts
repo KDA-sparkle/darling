@@ -27,6 +27,8 @@ export interface DlConfig {
   logDeleted: boolean
   logEdited: boolean
   logSelf: boolean
+  /** Ignore messages written by bots. */
+  skipBots: boolean
 }
 
 export interface DlState {

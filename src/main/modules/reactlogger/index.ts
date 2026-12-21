@@ -11,7 +11,7 @@ const flog = moduleLog('reactlogger')
 const MAX_LOGS = 60
 const MAX_EVENTS = 80
 
-const DEFAULT_CONFIG: RlConfig = { webhookUrl: '', mode: 'all', channels: [], logRemove: false }
+const DEFAULT_CONFIG: RlConfig = { webhookUrl: '', mode: 'all', channels: [], logRemove: false, skipBots: true }
 
 function cleanId(raw: string): string {
   return String(raw || '').replace(/[<@!#&>]/g, '').trim()
@@ -29,7 +29,8 @@ function sanitize(c: RlConfig): RlConfig {
     webhookUrl: typeof c.webhookUrl === 'string' ? c.webhookUrl.trim() : '',
     mode: c.mode === 'monitored' ? 'monitored' : 'all',
     channels: channels.slice(0, 100),
-    logRemove: c.logRemove === true
+    logRemove: c.logRemove === true,
+    skipBots: c.skipBots !== false
   }
 }
 
@@ -91,6 +92,7 @@ export function setupReactLogger(getWindow: () => BrowserWindow | null): () => v
   const createDriver = (id: string): DriverLike => {
     const driver = new (ReactionLoggerDriver as unknown as { new (): DriverLike })()
     driver.on('log', (l) => {
+      if (l.level === 'error') flog.warn(l.text)
       logsByAcct.set(id, [{ level: l.level, text: l.text, at: l.at }, ...logsFor(id)].slice(0, MAX_LOGS))
       sendIfSelected(id)
     })
@@ -185,6 +187,7 @@ export function setupReactLogger(getWindow: () => BrowserWindow | null): () => v
       { kind: 'text', key: 'webhookUrl', label: 'URL du webhook', labelEn: 'Webhook URL', max: 300, placeholder: 'https://discord.com/api/webhooks/...' },
       { kind: 'select', key: 'mode', label: 'Salons suivis', labelEn: 'Channels', options: [{ value: 'all', label: 'Tous', labelEn: 'All' }, { value: 'monitored', label: 'Seulement la liste', labelEn: 'Only the list' }] },
       { kind: 'toggle', key: 'logRemove', label: 'Noter aussi les réactions retirées', labelEn: 'Also log removed reactions' },
+      { kind: 'toggle', key: 'skipBots', label: 'Ignorer les bots', labelEn: 'Skip bots' },
       { kind: 'list', key: 'channels', label: 'Salons surveillés (IDs)', labelEn: 'Watched channels (IDs)', itemMax: 30, maxItems: 100, placeholder: 'ID du salon' }
     ],
     read: (accountId) => store.getConfig(accountId),

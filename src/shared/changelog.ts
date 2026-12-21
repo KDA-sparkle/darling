@@ -58,6 +58,15 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.80.0',
+    date: '2026-12-21',
+    items: [
+      { kind: 'fix', fr: 'Loggers : ouvrir un salon ne remplit plus les logs de fausses modifications. Discord rafraîchit alors les aperçus de liens des anciens messages, et ces rafraîchissements étaient pris pour des éditions (messages, MP, activité de serveur et de membre). Le suivi de profil ne signale plus de faux changement d’avatar.', en: 'Loggers: opening a channel no longer fills the logs with false edits. Discord refreshes the link previews of old messages at that moment, and those refreshes were taken for edits (messages, DMs, server and user activity). The profile tracker no longer reports false avatar changes.' },
+      { kind: 'feat', fr: 'Loggers de MP et de réactions : option « Ignorer les bots », activée par défaut, aussi réglable depuis le téléphone.', en: 'DM and reaction loggers: "Skip bots" option, on by default, also available from the phone.' },
+      { kind: 'feat', fr: 'Loggers : les erreurs disent ce qui ne va pas (webhook supprimé, accès refusé, limite Discord, réseau, bug interne) au lieu d’être ignorées, et une erreur répétée ne s’affiche qu’une fois par minute.', en: 'Loggers: errors now say what is wrong (deleted webhook, access denied, Discord limit, network, internal bug) instead of being ignored, and a repeated error shows at most once a minute.' }
+    ]
+  },
+  {
     version: '1.79.2',
     date: '2026-12-21',
     items: [

@@ -1,5 +1,6 @@
 import { EventEmitter } from 'node:events'
 import { Client } from 'discord.js-selfbot-v13'
+import { isRealEdit, makeFail, postWebhook } from '../../selfbot/loggerKit.js'
 
 const CONNECT_TIMEOUT_MS = 75000
 const KIND_COLOR = { message: 0x5865f2, edit: 0xfaa61a, delete: 0xf04747, reaction: 0xeb459e, voice: 0x43b581 }
@@ -19,6 +20,7 @@ class UserActivityDriver extends EventEmitter {
   constructor() {
     super()
     this.client = null
+    this.fail = makeFail(this)
     this.config = {
       webhookUrl: '',
       targets: [],
@@ -46,22 +48,8 @@ class UserActivityDriver extends EventEmitter {
     if (!Array.isArray(this.config.excludeServers)) this.config.excludeServers = []
   }
 
-  async postWebhook(payload) {
-    const url = (this.config.webhookUrl || '').trim()
-    if (!/^https:\/\/(discord\.com|discordapp\.com)\/api\/webhooks\//.test(url)) {
-      return { ok: false, error: 'Webhook invalide' }
-    }
-    try {
-      const res = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
-      })
-      if (res.status === 200 || res.status === 204) return { ok: true }
-      return { ok: false, error: `HTTP ${res.status}` }
-    } catch (err) {
-      return { ok: false, error: err && err.message ? err.message : String(err) }
-    }
+  postWebhook(payload) {
+    return postWebhook(this.config.webhookUrl, payload)
   }
 
   isTarget(userId) {
@@ -100,57 +88,58 @@ class UserActivityDriver extends EventEmitter {
         }
       ]
     })
-    if (!r.ok && (this.config.webhookUrl || '').trim()) this.log('error', `webhook : ${r.error}`)
+    if (!r.ok && (this.config.webhookUrl || '').trim()) this.fail('webhook', r.error)
   }
 
   attach() {
     this.detach()
     const h = this._h
 
-    h.msg = (m) => {
+    h.msg = async (m) => {
       try {
         if (!m || !m.author || !this.isTarget(m.author.id)) return
         if (this.guildExcluded(m.guild && m.guild.id)) return
         if (!this.config.trackMessages) return
-        this.report('message', m.author, m.content || '(pièce jointe)', m.guild, m)
-      } catch {
-        /* noop */
+        await this.report('message', m.author, m.content || '(pièce jointe)', m.guild, m)
+      } catch (err) {
+        this.fail('message', err)
       }
     }
-    h.edit = (oldM, newM) => {
+    h.edit = async (oldM, newM) => {
       try {
-        const m = newM || oldM
+        if (!isRealEdit(oldM, newM)) return
+        const m = newM
         if (!m || !m.author || !this.isTarget(m.author.id)) return
         if (this.guildExcluded(m.guild && m.guild.id)) return
         if (!this.config.trackEdits) return
-        this.report('edit', m.author, `${(oldM && oldM.content) || ''} → ${(newM && newM.content) || ''}`, m.guild, m)
-      } catch {
-        /* noop */
+        await this.report('edit', m.author, `${(oldM && oldM.content) || '(inconnu)'} → ${(newM && newM.content) || ''}`, m.guild, m)
+      } catch (err) {
+        this.fail('édition', err)
       }
     }
-    h.del = (m) => {
+    h.del = async (m) => {
       try {
         if (!m || !m.author || !this.isTarget(m.author.id)) return
         if (this.guildExcluded(m.guild && m.guild.id)) return
         if (!this.config.trackDeletes) return
-        this.report('delete', m.author, m.content || '(vide)', m.guild, m)
-      } catch {
-        /* noop */
+        await this.report('delete', m.author, m.content || '(vide)', m.guild, m)
+      } catch (err) {
+        this.fail('suppression', err)
       }
     }
-    h.react = (reaction, user) => {
+    h.react = async (reaction, user) => {
       try {
         if (!this.isTarget(user && user.id)) return
         const g = reaction && reaction.message && reaction.message.guild
         if (this.guildExcluded(g && g.id)) return
         if (!this.config.trackReactions) return
         const emoji = reaction && reaction.emoji ? reaction.emoji.name || reaction.emoji.id : '?'
-        this.report('reaction', user, `réaction ${emoji}`, g, reaction && reaction.message)
-      } catch {
-        /* noop */
+        await this.report('reaction', user, `réaction ${emoji}`, g, reaction && reaction.message)
+      } catch (err) {
+        this.fail('réaction', err)
       }
     }
-    h.voice = (oldS, newS) => {
+    h.voice = async (oldS, newS) => {
       try {
         const member = (newS && newS.member) || (oldS && oldS.member)
         const user = member && member.user
@@ -165,9 +154,9 @@ class UserActivityDriver extends EventEmitter {
         else if (oldCh && !newCh) detail = `a quitté ${oldCh}`
         else if (oldCh && newCh && oldCh !== newCh) detail = `${oldCh} → ${newCh}`
         else return
-        this.report('voice', user, detail, g)
-      } catch {
-        /* noop */
+        await this.report('voice', user, detail, g)
+      } catch (err) {
+        this.fail('vocal', err)
       }
     }
 
