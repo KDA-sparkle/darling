@@ -108,8 +108,10 @@ export interface SbState {
 // A selfbot module may describe a flat set of scalar settings so the phone can
 // edit them generically, per account. Labels are French-first with an optional
 // English variant (the host does not localize; the phone picks by its language).
-// List-shaped config (e.g. a list of responses) stays on the module's own page.
-export type SbSettingValue = string | number | boolean
+// List-shaped config (e.g. a list of responses) uses the 'list' field kind: the
+// whole string array is sent on each add/remove (small lists), so SbSettingValue
+// includes string[].
+export type SbSettingValue = string | number | boolean | string[]
 
 export type SbSettingField =
   | { kind: 'toggle'; key: string; label: string; labelEn?: string; hint?: string; hintEn?: string }
@@ -143,6 +145,19 @@ export type SbSettingField =
       hint?: string
       hintEn?: string
       options: { value: string; label: string; labelEn?: string }[]
+    }
+  | {
+      kind: 'list'
+      key: string
+      label: string
+      labelEn?: string
+      hint?: string
+      hintEn?: string
+      /** Max characters per item (default 200). */
+      itemMax?: number
+      /** Max number of items (default 200). */
+      maxItems?: number
+      placeholder?: string
     }
 
 export interface SbSettingsSnapshot {

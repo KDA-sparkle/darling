@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.70.0',
+    date: '2026-12-21',
+    items: [
+      { kind: 'feat', fr: 'Mobile : les réglages en liste se modifient maintenant depuis le téléphone (ajout/suppression d’éléments), en plus des interrupteurs, nombres, textes et choix. Premier branché : le suivi de statut (Status Tracker) peut gérer la liste des membres suivis depuis le tel. Les autres modules à listes suivront.', en: 'Mobile: list settings can now be edited from the phone (add/remove items), on top of toggles, numbers, texts and choices. First wired: Status Tracker can manage its tracked-members list from the phone. More list modules will follow.' }
+    ]
+  },
+  {
     version: '1.69.1',
     date: '2026-12-21',
     items: [

@@ -290,7 +290,7 @@ function Dashboard({ view, link }: { view: LinkView; link: ReturnType<typeof use
   const twUsername = async (botId: string, name: string): Promise<void> => report(await link.setTwUsername(botId, name))
   const twKeep = async (on: boolean): Promise<void> => report(await link.setTwKeepOnline(on))
   const sbFocus = (id: string | null, accountId: string | null): void => void link.setSbFocus(id, accountId)
-  const sbSetting = async (id: string, accountId: string, key: string, value: string | number | boolean): Promise<void> =>
+  const sbSetting = async (id: string, accountId: string, key: string, value: string | number | boolean | string[]): Promise<void> =>
     report(await link.setSbSetting(id, accountId, key, value))
   const refresh = async (): Promise<void> => {
     setSpinning(true)
@@ -1168,7 +1168,7 @@ function SbFeatureRow(props: {
   settings?: LinkSbSettings
   onToggle: (id: string, accountId: string | null, on: boolean) => void
   onSbFocus: (id: string | null, accountId: string | null) => void
-  onSbSetting: (id: string, accountId: string, key: string, value: string | number | boolean) => void
+  onSbSetting: (id: string, accountId: string, key: string, value: string | number | boolean | string[]) => void
 }): ReactNode {
   const { f, busy, disabled, settings, onToggle, onSbFocus, onSbSetting } = props
   // One account: the module toggle is all that is needed. Several: a module-wide
@@ -1244,7 +1244,7 @@ function SbAccountSettings(props: {
   busy: string[]
   disabled: boolean
   onFocus: (id: string | null, accountId: string | null) => void
-  onSet: (id: string, accountId: string, key: string, value: string | number | boolean) => void
+  onSet: (id: string, accountId: string, key: string, value: string | number | boolean | string[]) => void
 }): ReactNode {
   const { id, accountId, label, settings, busy, disabled, onFocus, onSet } = props
   const [open, setOpen] = useState(false)
@@ -1285,10 +1285,10 @@ const sbLabel = (f: { label: string; labelEn?: string }): string => (lang === 'e
 
 function SbField(props: {
   field: SbSettingField
-  value: string | number | boolean | undefined
+  value: string | number | boolean | string[] | undefined
   busy: boolean
   disabled: boolean
-  onSet: (value: string | number | boolean) => void
+  onSet: (value: string | number | boolean | string[]) => void
 }): ReactNode {
   const { field, value, busy, disabled, onSet } = props
   const label = sbLabel(field)
@@ -1330,7 +1330,77 @@ function SbField(props: {
       </div>
     )
   }
+  if (field.kind === 'list') {
+    const hint = lang === 'en' && field.hintEn ? field.hintEn : field.hint
+    return (
+      <SbListField
+        label={label}
+        hint={hint}
+        items={Array.isArray(value) ? value.filter((x): x is string => typeof x === 'string') : []}
+        itemMax={field.itemMax}
+        placeholder={field.placeholder}
+        busy={busy}
+        disabled={disabled}
+        onSet={onSet}
+      />
+    )
+  }
   return <SbTextField label={label} value={typeof value === 'string' ? value : ''} max={field.max} busy={busy} disabled={disabled} onSet={onSet} />
+}
+
+function SbListField(props: {
+  label: string
+  hint?: string
+  items: string[]
+  itemMax?: number
+  placeholder?: string
+  busy: boolean
+  disabled: boolean
+  onSet: (items: string[]) => void
+}): ReactNode {
+  const { label, hint, items, itemMax, placeholder, busy, disabled, onSet } = props
+  const [val, setVal] = useState('')
+  const add = (): void => {
+    const w = val.trim()
+    setVal('')
+    if (w && !items.includes(w)) onSet([...items, w])
+  }
+  return (
+    <div className="pick-multi">
+      <div className="pick-label">{label}</div>
+      {hint && <div className="muted small">{hint}</div>}
+      <div className="chips">
+        {items.length === 0 && <span className="muted small">{t('pickEmpty')}</span>}
+        {items.map((w) => (
+          <button key={w} className="chip" disabled={disabled || busy} onClick={() => onSet(items.filter((x) => x !== w))}>
+            {w} <X size={12} />
+          </button>
+        ))}
+      </div>
+      <div className="row tight">
+        <input
+          className="input grow"
+          value={val}
+          maxLength={itemMax ?? 200}
+          placeholder={placeholder ?? t('sbListAdd')}
+          disabled={disabled || busy}
+          spellCheck={false}
+          autoCapitalize="off"
+          autoCorrect="off"
+          onChange={(e) => setVal(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault()
+              add()
+            }
+          }}
+        />
+        <button className="btn small" disabled={disabled || busy || !val.trim()} onClick={add}>
+          {t('sbListAddBtn')}
+        </button>
+      </div>
+    </div>
+  )
 }
 
 function SbTextField(props: {

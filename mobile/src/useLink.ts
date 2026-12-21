@@ -44,7 +44,7 @@ export function useLink(): {
   setTwUsername: (botId: string, name: string) => Promise<CmdResult>
   setTwKeepOnline: (on: boolean) => Promise<CmdResult>
   setSbFocus: (id: string | null, accountId: string | null) => Promise<CmdResult>
-  setSbSetting: (id: string, accountId: string, key: string, value: string | number | boolean) => Promise<CmdResult>
+  setSbSetting: (id: string, accountId: string, key: string, value: string | number | boolean | string[]) => Promise<CmdResult>
   refresh: () => Promise<void>
 } {
   const [phase, setPhase] = useState<Phase>({ kind: 'loading' })

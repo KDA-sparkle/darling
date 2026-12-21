@@ -93,6 +93,19 @@ function coerceValue(field: SbSettingField, value: SbSettingValue): SbSettingVal
     }
     case 'select':
       return field.options.some((o) => o.value === value) ? value : undefined
+    case 'list': {
+      if (!Array.isArray(value)) return undefined
+      const itemMax = typeof field.itemMax === 'number' ? field.itemMax : 200
+      const maxItems = typeof field.maxItems === 'number' ? field.maxItems : 200
+      const out: string[] = []
+      for (const raw of value) {
+        if (typeof raw !== 'string') continue
+        const s = raw.trim().slice(0, itemMax)
+        if (s && !out.includes(s)) out.push(s)
+        if (out.length >= maxItems) break
+      }
+      return out
+    }
     default:
       return undefined
   }

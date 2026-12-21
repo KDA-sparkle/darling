@@ -1,4 +1,4 @@
-import type { SbSettingsSnapshot } from './selfbot'
+import type { SbSettingsSnapshot, SbSettingValue } from './selfbot'
 
 // Contract for the PC <-> phone link (v2: bot-free relay).
 //
@@ -412,7 +412,7 @@ export type LinkCommand =
   // Additive (v1.6): focus one selfbot module+account to load its settings into
   // the snapshot, and edit one scalar setting.
   | { kind: 'setSbFocus'; id: string | null; accountId: string | null }
-  | { kind: 'setSbSetting'; id: string; accountId: string; key: string; value: string | number | boolean }
+  | { kind: 'setSbSetting'; id: string; accountId: string; key: string; value: SbSettingValue }
 
 // ---- pairing ---------------------------------------------------------------
 /** Default relay when the user does not bring their own (public ntfy instance). */

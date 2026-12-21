@@ -275,7 +275,7 @@ export class LinkClient {
   setSbFocus(id: string | null, accountId: string | null): Promise<CmdResult> {
     return this.command(sbFocusKey(accountId), { kind: 'setSbFocus', id, accountId })
   }
-  setSbSetting(id: string, accountId: string, key: string, value: string | number | boolean): Promise<CmdResult> {
+  setSbSetting(id: string, accountId: string, key: string, value: string | number | boolean | string[]): Promise<CmdResult> {
     return this.command(sbSetKey(id, accountId, key), { kind: 'setSbSetting', id, accountId, key, value })
   }
 

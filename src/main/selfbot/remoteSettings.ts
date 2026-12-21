@@ -23,7 +23,10 @@ export function registerRemoteSettings(id: string, spec: RemoteSettingsSpec): ()
       const out: Record<string, SbSettingValue> = {}
       for (const f of spec.fields) {
         const v = src[f.key]
-        if (typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean') {
+        if (f.kind === 'list') {
+          // Only the string items; anything else in the array is dropped.
+          if (Array.isArray(v)) out[f.key] = v.filter((x): x is string => typeof x === 'string')
+        } else if (typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean') {
           // Select options are strings; a numeric config value is sent as one.
           out[f.key] = f.kind === 'select' ? String(v) : v
         }

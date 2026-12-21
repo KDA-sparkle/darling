@@ -176,7 +176,8 @@ export function setupStatusTracker(getWindow: () => BrowserWindow | null): () =>
   const stopRemoteSettings = registerRemoteSettings('statustracker', {
     fields: [
       { kind: 'text', key: 'webhookUrl', label: 'URL du webhook', labelEn: 'Webhook URL', max: 300, placeholder: 'https://discord.com/api/webhooks/...' },
-      { kind: 'toggle', key: 'trackActivities', label: 'Suivre aussi les activités', labelEn: 'Also track activities' }
+      { kind: 'toggle', key: 'trackActivities', label: 'Suivre aussi les activités', labelEn: 'Also track activities' },
+      { kind: 'list', key: 'targets', label: 'Membres suivis (IDs)', labelEn: 'Tracked members (IDs)', hint: 'ID utilisateur à suivre', hintEn: 'User ID to track', itemMax: 25, maxItems: 100, placeholder: 'ID utilisateur' }
     ],
     read: (accountId) => store.getConfig(accountId),
     apply: (accountId, key, value) => {
