@@ -2,11 +2,18 @@
 // a selfbot account, by REST (POST /channels/{id}/messages). One-time, daily at
 // a time, or every N minutes. Fires only while Darling is running. Against
 // Discord's ToS (selfbot) → needsToken:true. The user's OWN accounts only.
+// A job can also be a reminder: a desktop notification on this PC, which needs
+// no account and sends nothing to Discord.
 
 export type SchedKind = 'once' | 'daily' | 'interval'
 
+export type SchedType = 'message' | 'reminder'
+export const SCHED_TYPES: SchedType[] = ['message', 'reminder']
+
 export interface SchedJob {
   id: string
+  /** Missing on jobs saved before reminders existed: those are messages. */
+  type?: SchedType
   accountId: string
   accountLabel: string // snapshot of the vault label, for display
   channelId: string

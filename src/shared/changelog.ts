@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.78.0',
+    date: '2026-12-21',
+    items: [
+      { kind: 'feat', fr: 'Planificateur : nouveau type « Rappel ». Une notification s\'affiche sur ton PC à l\'heure choisie, une fois, chaque jour ou toutes les N minutes. Aucun compte n\'est nécessaire et rien n\'est envoyé sur Discord. Darling doit être ouvert.', en: 'Scheduler: new "Reminder" type. A notification appears on your PC at the time you pick, once, daily or every N minutes. No account is needed and nothing is sent to Discord. Darling has to be open.' }
+    ]
+  },
+  {
     version: '1.77.0',
     date: '2026-12-21',
     items: [

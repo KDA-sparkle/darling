@@ -1,10 +1,10 @@
 import type { ReactNode } from 'react'
 import { useEffect, useMemo, useState } from 'react'
-import { Plus, Trash2, Play, Pencil, X, Check, Clock, CircleCheck, CircleX, Power } from 'lucide-react'
+import { Plus, Trash2, Play, Pencil, X, Check, Clock, Bell, CircleCheck, CircleX, Power } from 'lucide-react'
 import { useApp } from '../lib/store'
 import { cx } from '../lib/format'
 import { Card, SectionTitle, Segmented, Toggle, EmptyState } from '../components/ui'
-import { describeSchedule, type SchedJob, type SchedKind, type SchedState } from '@shared/scheduler'
+import { describeSchedule, SCHED_TYPES, type SchedJob, type SchedKind, type SchedState, type SchedType } from '@shared/scheduler'
 import type { VaultEntryMeta } from '@shared/ipc'
 
 const EMPTY: SchedState = { jobs: [] }
@@ -12,6 +12,7 @@ const KINDS: SchedKind[] = ['once', 'daily', 'interval']
 
 interface Draft {
   id?: string
+  type: SchedType
   accountId: string
   channelId: string
   content: string
@@ -23,7 +24,8 @@ interface Draft {
 }
 
 function emptyDraft(accountId: string): Draft {
-  return { accountId, channelId: '', content: '', kind: 'once', whenLocal: '', time: '09:00', intervalMin: 60, enabled: true }
+  // no account in the vault: only a reminder can be created
+  return { type: accountId ? 'message' : 'reminder', accountId, channelId: '', content: '', kind: 'once', whenLocal: '', time: '09:00', intervalMin: 60, enabled: true }
 }
 
 function toLocalInput(ts: number): string {
@@ -48,7 +50,8 @@ export function Scheduler(): ReactNode {
   const openEdit = (j: SchedJob): void =>
     setDraft({
       id: j.id,
-      accountId: j.accountId,
+      type: j.type ?? 'message',
+      accountId: j.accountId || (accounts[0]?.id ?? ''),
       channelId: j.channelId,
       content: j.content,
       kind: j.kind,
@@ -60,10 +63,12 @@ export function Scheduler(): ReactNode {
 
   const save = async (): Promise<void> => {
     if (!draft) return
+    const reminder = draft.type === 'reminder'
     const payload: Partial<SchedJob> = {
       id: draft.id,
-      accountId: draft.accountId,
-      channelId: draft.channelId.trim(),
+      type: draft.type,
+      accountId: reminder ? '' : draft.accountId,
+      channelId: reminder ? '' : draft.channelId.trim(),
       content: draft.content,
       kind: draft.kind,
       enabled: draft.enabled,
@@ -77,8 +82,7 @@ export function Scheduler(): ReactNode {
 
   const canSave =
     !!draft &&
-    !!draft.accountId &&
-    /^\d{5,}$/.test(draft.channelId.trim()) &&
+    (draft.type === 'reminder' || (!!draft.accountId && /^\d{5,}$/.test(draft.channelId.trim()))) &&
     draft.content.trim().length > 0 &&
     (draft.kind !== 'once' || !!draft.whenLocal) &&
     (draft.kind !== 'daily' || /^\d{2}:\d{2}$/.test(draft.time)) &&
@@ -92,17 +96,11 @@ export function Scheduler(): ReactNode {
           <p className="mt-1 text-[13px] text-muted">{t('sch.subtitle')}</p>
         </div>
         {!draft && (
-          <button className="btn-primary shrink-0" onClick={openAdd} disabled={accounts.length === 0}>
+          <button className="btn-primary shrink-0" onClick={openAdd}>
             <Plus className="size-4" /> {t('sch.new')}
           </button>
         )}
       </div>
-
-      {accounts.length === 0 && (
-        <Card>
-          <EmptyState text={t('sch.noAccounts')} />
-        </Card>
-      )}
 
       {draft && (
         <Card>
@@ -114,6 +112,19 @@ export function Scheduler(): ReactNode {
           </div>
 
           <div className="space-y-3">
+            <Field label={t('sch.type')} hint={draft.type === 'reminder' ? t('sch.reminderHint') : undefined}>
+              <Segmented
+                value={draft.type}
+                onChange={(v) => setDraft({ ...draft, type: v as SchedType })}
+                options={SCHED_TYPES.map((k) => ({ value: k, label: t(`sch.type.${k}`) }))}
+              />
+            </Field>
+
+            {draft.type === 'message' && accounts.length === 0 && (
+              <p className="text-[12px] text-warn">{t('sch.noAccounts')}</p>
+            )}
+
+            {draft.type === 'message' && (
             <div className="grid gap-3 sm:grid-cols-2">
               <Field label={t('sch.account')}>
                 <select value={draft.accountId} onChange={(e) => setDraft({ ...draft, accountId: e.target.value })} className="input">
@@ -134,13 +145,14 @@ export function Scheduler(): ReactNode {
                 />
               </Field>
             </div>
+            )}
 
-            <Field label={t('sch.content')}>
+            <Field label={t(draft.type === 'reminder' ? 'sch.reminderText' : 'sch.content')}>
               <textarea
                 value={draft.content}
                 onChange={(e) => setDraft({ ...draft, content: e.target.value })}
                 rows={3}
-                placeholder={t('sch.contentPlaceholder')}
+                placeholder={t(draft.type === 'reminder' ? 'sch.reminderPlaceholder' : 'sch.contentPlaceholder')}
                 className="input resize-y"
               />
             </Field>
@@ -212,6 +224,7 @@ export function Scheduler(): ReactNode {
 function JobRow({ job, onEdit }: { job: SchedJob; onEdit: () => void }): ReactNode {
   const { t } = useApp()
   const [busy, setBusy] = useState(false)
+  const reminder = job.type === 'reminder'
 
   const toggle = async (): Promise<void> => {
     await window.msgscheduler.toggle(job.id)
@@ -242,15 +255,23 @@ function JobRow({ job, onEdit }: { job: SchedJob; onEdit: () => void }): ReactNo
         <div className="min-w-0 flex-1">
           <div className="truncate text-[13px] text-ink">{job.content || '-'}</div>
           <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-faint">
-            <span className="chip border-line/15 bg-white/5">{job.accountLabel}</span>
-            <span>#{job.channelId}</span>
+            {reminder ? (
+              <span className="chip border-line/15 bg-white/5">
+                <Bell className="size-3" /> {t('sch.type.reminder')}
+              </span>
+            ) : (
+              <>
+                <span className="chip border-line/15 bg-white/5">{job.accountLabel}</span>
+                <span>#{job.channelId}</span>
+              </>
+            )}
             <span className="inline-flex items-center gap-1">
               <Clock className="size-3" /> {t(`sch.kind.${job.kind}`)} · {describeSchedule(job)}
             </span>
             {job.enabled && job.nextRun && <span>{t('sch.next', { d: new Date(job.nextRun).toLocaleString() })}</span>}
             {job.lastStatus === 'ok' && (
               <span className="inline-flex items-center gap-1 text-ok">
-                <CircleCheck className="size-3" /> {t('sch.sentN', { n: job.runs })}
+                <CircleCheck className="size-3" /> {t(reminder ? 'sch.shownN' : 'sch.sentN', { n: job.runs })}
               </span>
             )}
             {job.lastStatus === 'error' && (
@@ -262,7 +283,7 @@ function JobRow({ job, onEdit }: { job: SchedJob; onEdit: () => void }): ReactNo
         </div>
 
         <div className="flex shrink-0 items-center gap-1">
-          <button className="btn-ghost grid size-7 place-items-center !px-0" onClick={runNow} disabled={busy} title={t('sch.runNow')}>
+          <button className="btn-ghost grid size-7 place-items-center !px-0" onClick={runNow} disabled={busy} title={t(reminder ? 'sch.showNow' : 'sch.runNow')}>
             <Play className="size-3.5" />
           </button>
           <button className="btn-ghost grid size-7 place-items-center !px-0" onClick={onEdit} title={t('sch.edit')}>

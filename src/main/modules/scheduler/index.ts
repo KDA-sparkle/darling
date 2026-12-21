@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain } from 'electron'
+import { app, BrowserWindow, ipcMain, Notification } from 'electron'
 import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
@@ -68,13 +68,45 @@ export function setupScheduler(getWindow: () => BrowserWindow | null): () => voi
     }
   }
 
+  // Kept referenced until dismissed: a collected Notification loses its click.
+  const shown = new Set<Notification>()
+  const showReminder = (content: string): { ok: boolean; error?: string } => {
+    if (!Notification.isSupported()) return { ok: false, error: 'notifications-indisponibles' }
+    try {
+      const n = new Notification({ title: 'Darling', body: content })
+      const done = (): void => void shown.delete(n)
+      n.on('close', done)
+      n.on('failed', (_e, error) => {
+        done()
+        flog.warn(`notification de rappel refusée : ${error}`)
+      })
+      n.on('click', () => {
+        done()
+        const win = getWindow()
+        if (!win) return
+        if (win.isMinimized()) win.restore()
+        win.show()
+        win.focus()
+      })
+      shown.add(n)
+      n.show()
+      return { ok: true }
+    } catch (e) {
+      return { ok: false, error: (e as Error).message }
+    }
+  }
+
   const fire = async (job: SchedJob): Promise<void> => {
-    const res = await sendMessage(job.accountId, job.channelId, job.content)
+    const reminder = job.type === 'reminder'
+    const res = reminder ? showReminder(job.content) : await sendMessage(job.accountId, job.channelId, job.content)
     job.lastRun = Date.now()
     job.runs += 1
     job.lastStatus = res.ok ? 'ok' : 'error'
     job.lastError = res.ok ? null : res.error ?? 'échec'
-    if (res.ok) flog.info(`[${label(job.accountId)}] message envoyé → ${job.channelId}`)
+    if (reminder) {
+      if (res.ok) flog.info('rappel affiché')
+      else flog.warn(`rappel non affiché : ${job.lastError}`)
+    } else if (res.ok) flog.info(`[${label(job.accountId)}] message envoyé → ${job.channelId}`)
     else flog.warn(`[${label(job.accountId)}] envoi échoué → ${job.channelId} : ${job.lastError}`)
     if (job.kind === 'once') {
       job.enabled = false
@@ -115,6 +147,7 @@ export function setupScheduler(getWindow: () => BrowserWindow | null): () => voi
     } else {
       const job: SchedJob = {
         id: randomUUID(),
+        type: data.type === 'reminder' ? 'reminder' : 'message',
         accountId: data.accountId ?? '',
         accountLabel: label(data.accountId ?? ''),
         channelId: data.channelId ?? '',
