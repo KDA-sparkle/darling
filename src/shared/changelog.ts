@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.82.0',
+    date: '2026-12-21',
+    items: [
+      { kind: 'feat', fr: 'Nouveau thème « Clair » : une interface lumineuse (panneaux blancs, page gris très clair, encre sombre) pour qui préfère le jour. Optionnel, à choisir dans Réglages ou la palette de commandes ; le thème sombre reste par défaut. Première passe, dis-moi si un écran a besoin d\'un ajustement.', en: 'New "Light" theme: a bright interface (white panels, very light gray page, dark ink) for those who prefer daytime. Optional, pick it in Settings or the command palette; the dark theme stays the default. First pass, tell me if any screen needs a tweak.' }
+    ]
+  },
+  {
     version: '1.81.0',
     date: '2026-12-21',
     items: [

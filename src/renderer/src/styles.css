@@ -43,6 +43,44 @@
   --substrate-mask: radial-gradient(120% 100% at 50% 0%, #000 0%, transparent 78%);
 }
 
+/* Light: the one bright "paper" scheme. Opt-in; the default stays dark. White
+   panels on a soft gray page, dark ink, dark hairline borders (so --line used at
+   low alpha reads as subtle dark lines), and stronger-saturated status colours
+   for contrast on white. color-scheme:light fixes native controls + scrollbars. */
+[data-theme='light'] {
+  --bg: 247 248 251;
+  --surface: 255 255 255;
+  --raised: 236 239 245;
+  --line: 15 23 42;
+  --ink: 17 24 39;
+  --muted: 71 85 105;
+  --faint: 148 163 184;
+  --ok: 22 163 74;
+  --warn: 202 138 4;
+  --danger: 220 38 38;
+  --info: 37 99 235;
+  --accent-soft: rgb(129 140 248 / 0.16);
+  --backdrop: radial-gradient(1100px 560px at 88% -12%, rgb(var(--accent) / 0.08), transparent 60%),
+    radial-gradient(760px 460px at -8% 108%, rgb(var(--accent-2) / 0.06), transparent 60%);
+  color-scheme: light;
+
+  --radius: 16px;
+  --radius-sm: 10px;
+  --font-display: "Segoe UI", Inter, system-ui, sans-serif;
+  --display-spacing: -0.01em;
+  --display-transform: none;
+  --panel-bg: 0.88;
+  --panel-blur: 16px;
+  --panel-border: rgb(var(--line) / 0.10);
+  --panel-shadow: 0 1px 2px 0 rgb(15 23 42 / 0.05), 0 22px 48px -30px rgb(15 23 42 / 0.22);
+  --grid-opacity: 0.6;
+
+  --substrate: linear-gradient(rgb(var(--line) / 0.035) 1px, transparent 1px),
+    linear-gradient(90deg, rgb(var(--line) / 0.035) 1px, transparent 1px);
+  --substrate-size: 46px 46px;
+  --substrate-mask: radial-gradient(120% 100% at 50% 0%, #000 0%, transparent 78%);
+}
+
 /* accent-soft follows the chosen accent (a translucent tint used for fills). */
 [data-accent='indigo'] { --accent-soft: rgb(129 140 248 / 0.15); }
 [data-accent='violet'] { --accent-soft: rgb(168 112 255 / 0.15); }
