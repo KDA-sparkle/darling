@@ -5,6 +5,7 @@ import { IPC } from '@shared/ipc'
 import { setupLogging, logStep, guard, log } from './logging'
 import { registerIpc } from './ipc'
 import { readSettings, writeSettings } from './store'
+import { readWinState, boundsVisible, trackWindow } from './windowState'
 import { hideOnClose, setupDesktop, showMainWindow, startsHidden } from './desktop'
 import { setupTracker } from './modules/tracker'
 import { registerActivitySchemes, setupActivity } from './modules/activity'
@@ -196,9 +197,16 @@ function createWindow(): void {
   const settings = readSettings()
   writeSettings({ launchCount: settings.launchCount + 1 })
 
+  // Reopen where the user left the window (incl. which monitor), unless the
+  // saved spot no longer lands on a connected display.
+  const winState = readWinState()
+  const useBounds = winState.bounds && boundsVisible(winState.bounds) ? winState.bounds : null
+
   mainWindow = new BrowserWindow({
-    width: 1200,
-    height: 800,
+    width: useBounds?.width ?? 1200,
+    height: useBounds?.height ?? 800,
+    x: useBounds?.x,
+    y: useBounds?.y,
     minWidth: 940,
     minHeight: 620,
     show: false,
@@ -213,6 +221,9 @@ function createWindow(): void {
       nodeIntegration: false
     }
   })
+
+  if (winState.maximized) mainWindow.maximize()
+  trackWindow(mainWindow)
 
   mainWindow.on('ready-to-show', () => {
     logStep('window ready-to-show')

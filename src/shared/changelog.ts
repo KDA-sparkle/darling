@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.79.2',
+    date: '2026-12-21',
+    items: [
+      { kind: 'fix', fr: 'La fenêtre rouvre là où tu l\'avais laissée (taille, position et même écran), y compris après une mise à jour automatique. Fini la fenêtre qui revient se mettre sur l\'écran principal. Si l\'écran d\'avant n\'est plus branché, elle se recentre.', en: 'The window reopens where you left it (size, position, and even which monitor), including after an auto-update. No more window jumping back to the primary screen. If that monitor is gone, it re-centers.' }
+    ]
+  },
+  {
     version: '1.79.1',
     date: '2026-12-21',
     items: [
