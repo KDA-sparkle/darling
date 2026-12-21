@@ -77,63 +77,89 @@ function createBlackHole(canvas: HTMLCanvasElement): Renderer | null {
       return c;
     }
 
+    // Disk extent, in Schwarzschild radii (Rs = 1 here).
+    const float DISK_IN = 2.2;
+    const float DISK_OUT = 10.0;
+
     void main(){
       vec2 uv = (gl_FragCoord.xy - 0.5*iResolution) / iResolution.y;
-      // Camera pulled back + a wider field so the whole black hole (shadow +
-      // disk + lensed ring) reads small against a field of stars.
-      vec3 ro = vec3(0.0, 0.85, -6.5);
-      vec3 ta = vec3(0.0, 0.0, 0.0);
-      vec3 fwd = normalize(ta-ro);
-      vec3 rgt = normalize(cross(vec3(0.0,1.0,0.0), fwd));
-      vec3 upv = cross(fwd, rgt);
-      vec3 rd = normalize(fwd*1.2 + uv.x*rgt + uv.y*upv);
 
-      vec3 pos = ro;
-      vec3 vel = rd;
-      float horizon = 0.40;
+      // Camera: far enough that the ~2.6 Rs shadow is a small disc, slightly
+      // above the equatorial plane so the disk tilts and its far side lenses
+      // up over the top (the signature wrap).
+      float incl = 0.18;
+      float D = 26.0;
+      vec3 cam = vec3(0.0, sin(incl)*D, -cos(incl)*D);
+      vec3 cz = normalize(-cam);
+      vec3 cx = normalize(cross(vec3(0.0,1.0,0.0), cz));
+      vec3 cy = cross(cz, cx);
+      vec3 ray = normalize(uv.x*cx + uv.y*cy + 0.9*cz);
+
+      // Schwarzschild photon path integrated in u = 1/r along the ray's orbital
+      // plane (Binet equation d2u/dphi2 = -u + 1.5 u^2), leapfrog stepping.
+      // This is what yields a true photon ring and the over-the-top wrap; the
+      // velocity is never renormalised.
+      vec3 nrm = normalize(cam);
+      vec3 tng = normalize(cross(cross(nrm, ray), nrm));
+      float u = 1.0 / length(cam);
+      float du = -dot(ray, nrm) / dot(ray, tng) * u;
+      float phi = 0.0;
+      float dphi = 2.0 * 6.2831853 / 200.0;
+
+      vec3 pos = cam;
+      vec3 prev = cam;
       vec3 col = vec3(0.0);
       float transmit = 1.0;
-      float dt = 0.10;
       bool captured = false;
 
-      for(int i=0;i<140;i++){
-        float r2 = dot(pos,pos);
-        float rr = sqrt(r2);
-        if(rr < horizon){ captured = true; break; }
-        vec3 acc = -pos/(r2*rr) * 1.15;
-        vel = normalize(vel + acc*dt);
-        vec3 npos = pos + vel*dt;
-        if(pos.y*npos.y < 0.0){
-          float k = pos.y/(pos.y - npos.y);
-          vec3 hit = mix(pos, npos, k);
-          float rad = length(hit.xz);
-          if(rad > 0.5 && rad < 3.6){
+      for(int i=0;i<200;i++){
+        u += du * dphi;
+        float ddu = -u * (1.0 - 1.5*u*u);
+        du += ddu * dphi;
+        phi += dphi;
+        if(u < 0.0) break;                 // escaped to infinity
+        prev = pos;
+        pos = (cos(phi)*nrm + sin(phi)*tng) / u;
+        if(u > 1.0){ captured = true; break; }  // crossed the horizon
+
+        // accretion disk crossing of the equatorial plane y = 0
+        if(prev.y * pos.y < 0.0){
+          float k = prev.y / (prev.y - pos.y);
+          vec3 hit = mix(prev, pos, k);
+          float r = length(hit);
+          if(r > DISK_IN && r < DISK_OUT){
             float ang = atan(hit.z, hit.x);
-            float spin = iTime*1.2;
-            vec3 np = vec3(cos(ang), sin(ang), 0.0)*rad;
-            float n = fbm(np*2.3 + vec3(0.0,0.0,spin) + vec3(ang*1.6));
-            float radial = smoothstep(0.5,0.82,rad)*smoothstep(3.6,1.5,rad);
-            float dens = radial*(0.35 + 0.75*n);
-            vec3 hot = mix(vec3(1.0,0.96,0.86), vec3(1.0,0.5,0.14), smoothstep(0.55,2.1,rad));
-            hot = mix(hot, vec3(0.75,0.22,0.45), smoothstep(2.1,3.6,rad));
-            vec3 orb = normalize(vec3(-hit.z, 0.0, hit.x));
-            float dop = dot(orb, normalize(ro - hit));
-            float beam = pow(clamp(0.5+0.5*dop, 0.0, 1.0), 2.2)*2.3 + 0.35;
-            vec3 emit = hot*dens*beam*2.4;
-            col += transmit*emit;
-            transmit *= clamp(1.0 - dens*1.1, 0.0, 1.0);
+            float spin = iTime * 0.5;
+            float n = fbm(vec3(cos(ang), sin(ang), 0.0)*r*0.9 + vec3(0.0,0.0,spin) + vec3(ang*2.0));
+            float nn = fbm(vec3(cos(ang), sin(ang), 0.0)*r*3.0 - vec3(0.0,0.0,spin*1.7));
+            float edge = smoothstep(DISK_IN, DISK_IN+1.2, r) * smoothstep(DISK_OUT, DISK_OUT*0.4, r);
+            float dens = edge * (0.25 + 0.6*n + 0.3*nn);
+            // temperature: hot blue-white inside -> orange -> deep red outside
+            vec3 dcol = mix(vec3(0.75,0.86,1.0), vec3(1.0,0.95,0.82), smoothstep(DISK_IN, 4.5, r));
+            dcol = mix(dcol, vec3(1.0,0.42,0.12), smoothstep(4.5, DISK_OUT, r));
+            // relativistic orbital velocity + Doppler beaming (oseiskar form)
+            vec3 vdisk = vec3(-hit.z, 0.0, hit.x) / sqrt(2.0*(r-1.0)) / (r*r);
+            float g = 1.0 / sqrt(max(1.0e-4, 1.0 - dot(vdisk, vdisk)));
+            float dopp = g * (1.0 + dot(ray, vdisk));
+            float beam = clamp(1.0 / (dopp*dopp*dopp), 0.15, 7.0);
+            dcol = mix(dcol, vec3(0.6,0.78,1.0), clamp((1.0/dopp - 1.0)*0.6, 0.0, 0.55));
+            float em = dens * beam * 1.9;
+            col += transmit * dcol * em;
+            transmit *= clamp(1.0 - dens*0.9, 0.0, 1.0);
           }
         }
-        pos = npos;
         if(transmit < 0.02) break;
-        if(rr > 7.0 && dot(vel,pos) > 0.0) break;
       }
 
-      vec3 bg = captured ? vec3(0.0) : starField(normalize(vel))*transmit;
-      col += bg;
-      col = col/(col+vec3(1.0));
-      col = pow(col, vec3(0.82)) * 1.05;
-      col *= 1.0 - 0.25*dot(uv,uv);
+      if(!captured && transmit > 0.0){
+        vec3 dir = normalize(pos - prev);
+        col += transmit * starField(dir);
+      }
+
+      // tonemap + grade + gentle vignette
+      col = col / (col + vec3(1.0));
+      col = pow(col, vec3(0.80)) * 1.08;
+      col *= 1.0 - 0.22*dot(uv, uv);
       gl_FragColor = vec4(col, 1.0);
     }
   `
@@ -180,7 +206,7 @@ function createBlackHole(canvas: HTMLCanvasElement): Renderer | null {
     resize(w, h, dpr) {
       // A raymarch is costly, so the backing store is capped in height and the
       // canvas is CSS-stretched to fill; aspect is preserved so nothing warps.
-      const targetH = Math.min(Math.round(h * dpr), 860)
+      const targetH = Math.min(Math.round(h * dpr), 760)
       const scale = targetH / Math.max(1, h)
       bw = Math.max(2, Math.round(w * scale))
       bh = Math.max(2, targetH)

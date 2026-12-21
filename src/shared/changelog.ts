@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.76.3',
+    date: '2026-12-21',
+    items: [
+      { kind: 'fix', fr: 'Thème Obsidian : vrai trou noir refait selon la physique de Schwarzschild (trajectoire des photons intégrée en u=1/r, équation de Binet). On obtient enfin un véritable anneau de photons, le disque qui s\'enroule par-dessus comme dans Interstellar, et l\'assombrissement Doppler (un côté plus lumineux). Petite sphère noire, long anneau lumineux, étoiles déformées autour.', en: 'Obsidian theme: the black hole is rebuilt on real Schwarzschild physics (photon path integrated in u=1/r, Binet equation). You finally get a genuine photon ring, the disk wrapping over the top like Interstellar, and Doppler beaming (one side brighter). Small black sphere, long glowing ring, bent stars around it.' }
+    ]
+  },
+  {
     version: '1.76.2',
     date: '2026-12-21',
     items: [
