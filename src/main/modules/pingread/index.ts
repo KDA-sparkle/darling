@@ -5,6 +5,7 @@ import { moduleLog } from '../../logging'
 import { makeMultiConsumer } from '../../selfbot/multiConsumer'
 import { createPerAccountStore } from '../../selfbot/perAccountStore'
 import { registerRemoteSettings } from '../../selfbot/remoteSettings'
+import { cleanIdList } from '../../selfbot/idList'
 import PingReadDriver from './pingread.js'
 
 const flog = moduleLog('pingread')
@@ -163,16 +164,17 @@ export function setupPingRead(getWindow: () => BrowserWindow | null): () => void
 
   flog.info('module Ping Auto Read prêt (multi-comptes)')
 
-  // Phone Link: the scalar settings the phone can edit for one account.
-  // Lists stay on the PC page.
+  // Phone Link: the settings the phone can edit for one account.
   const stopRemoteSettings = registerRemoteSettings('pingread', {
     fields: [
       { kind: 'toggle', key: 'includeEveryone', label: 'Inclure @everyone et @here', labelEn: 'Include @everyone and @here' },
-      { kind: 'toggle', key: 'all', label: 'Partout (ignore les listes de la page PC)', labelEn: 'Everywhere (ignores the lists on the PC page)' }
+      { kind: 'toggle', key: 'all', label: 'Partout (ignore les listes)', labelEn: 'Everywhere (ignores the lists)' },
+      { kind: 'list', key: 'servers', label: 'Serveurs suivis (IDs)', labelEn: 'Watched servers (IDs)', itemMax: 30, maxItems: 200, placeholder: 'ID du serveur' },
+      { kind: 'list', key: 'channels', label: 'Salons suivis (IDs)', labelEn: 'Watched channels (IDs)', itemMax: 30, maxItems: 200, placeholder: 'ID du salon' }
     ],
     read: (accountId) => store.getConfig(accountId),
     apply: (accountId, key, value) => {
-      store.patchConfig(accountId, { [key]: value } as Partial<PaConfig>)
+      store.patchConfig(accountId, { [key]: Array.isArray(value) ? cleanIdList(value) : value } as Partial<PaConfig>)
       ;(multi.driverFor(accountId) as DriverLike | null)?.setConfig(store.getConfig(accountId))
       sendIfSelected(accountId)
     }

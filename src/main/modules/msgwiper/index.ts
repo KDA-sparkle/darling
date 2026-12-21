@@ -172,15 +172,15 @@ export function setupMsgWiper(getWindow: () => BrowserWindow | null): () => void
 
   flog.info('module Message Wiper prêt (multi-comptes)')
 
-  // Phone Link: the scalar settings the phone can edit for one account.
-  // Lists stay on the PC page.
+  // Phone Link: the settings the phone can edit for one account.
   const stopRemoteSettings = registerRemoteSettings('msgwiper', {
     fields: [
       { kind: 'select', key: 'scope', label: 'Portée', labelEn: 'Scope', options: [{ value: 'channel', label: 'Un salon', labelEn: 'One channel' }, { value: 'server', label: 'Un serveur', labelEn: 'One server' }, { value: 'dms', label: 'Tous les MP', labelEn: 'All DMs' }] },
       { kind: 'text', key: 'targetId', label: 'ID du salon ou du serveur', labelEn: 'Channel or server ID', max: 25, placeholder: '123456789012345678' },
       { kind: 'text', key: 'beforeDate', label: 'Avant le (AAAA-MM-JJ, vide = sans limite)', labelEn: 'Before (YYYY-MM-DD, empty = no limit)', max: 10, placeholder: '2026-01-31' },
       { kind: 'text', key: 'afterDate', label: 'Après le (AAAA-MM-JJ, vide = sans limite)', labelEn: 'After (YYYY-MM-DD, empty = no limit)', max: 10, placeholder: '2025-01-01' },
-      { kind: 'number', key: 'maxDeletes', label: 'Suppressions max', labelEn: 'Max deletions', min: 1, max: 100000, step: 1 }
+      { kind: 'number', key: 'maxDeletes', label: 'Suppressions max', labelEn: 'Max deletions', min: 1, max: 100000, step: 1 },
+      { kind: 'list', key: 'whitelist', label: 'Salons à ne jamais toucher (IDs)', labelEn: 'Channels never touched (IDs)', itemMax: 30, maxItems: 200, placeholder: 'ID du salon' }
     ],
     read: (accountId) => store.getConfig(accountId),
     apply: (accountId, key, value) => {

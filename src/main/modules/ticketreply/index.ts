@@ -5,6 +5,7 @@ import { moduleLog } from '../../logging'
 import { makeMultiConsumer } from '../../selfbot/multiConsumer'
 import { createPerAccountStore } from '../../selfbot/perAccountStore'
 import { registerRemoteSettings } from '../../selfbot/remoteSettings'
+import { cleanIdList } from '../../selfbot/idList'
 import TicketReplyDriver from './ticketreply.js'
 
 const flog = moduleLog('ticketreply')
@@ -166,18 +167,18 @@ export function setupTicketReply(getWindow: () => BrowserWindow | null): () => v
 
   flog.info('module Ticket Replier prêt (multi-comptes)')
 
-  // Phone Link: the scalar settings the phone can edit for one account.
-  // Lists stay on the PC page.
+  // Phone Link: the settings the phone can edit for one account.
   const stopRemoteSettings = registerRemoteSettings('ticketreply', {
     fields: [
       { kind: 'text', key: 'message', label: 'Message posté dans le ticket', labelEn: 'Message posted in the ticket', max: 2000, multiline: true },
       { kind: 'text', key: 'nameContains', label: 'Le nom du salon contient (vide = tous)', labelEn: 'Channel name contains (empty = any)', max: 100 },
       { kind: 'text', key: 'parentId', label: 'ID de la catégorie (vide = toutes)', labelEn: 'Category ID (empty = any)', max: 25, placeholder: '123456789012345678' },
-      { kind: 'number', key: 'typingSeconds', label: 'Temps d’écriture (s)', labelEn: 'Typing time (s)', min: 0, max: 30, step: 1 }
+      { kind: 'number', key: 'typingSeconds', label: 'Temps d’écriture (s)', labelEn: 'Typing time (s)', min: 0, max: 30, step: 1 },
+      { kind: 'list', key: 'servers', label: 'Serveurs surveillés (IDs)', labelEn: 'Watched servers (IDs)', itemMax: 30, maxItems: 200, placeholder: 'ID du serveur' }
     ],
     read: (accountId) => store.getConfig(accountId),
     apply: (accountId, key, value) => {
-      store.patchConfig(accountId, { [key]: value } as Partial<TrConfig>)
+      store.patchConfig(accountId, { [key]: Array.isArray(value) ? cleanIdList(value) : value } as Partial<TrConfig>)
       ;(multi.driverFor(accountId) as DriverLike | null)?.setConfig(store.getConfig(accountId))
       sendIfSelected(accountId)
     }

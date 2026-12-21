@@ -6,6 +6,7 @@ import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
 import { makeMultiConsumer } from '../../selfbot/multiConsumer'
 import { createPerAccountStore } from '../../selfbot/perAccountStore'
+import { registerRemoteSettings } from '../../selfbot/remoteSettings'
 import ProfileTrackerDriver from './watch.js'
 
 const flog = moduleLog('profiletracker')
@@ -205,7 +206,21 @@ export function setupProfileTracker(getWindow: () => BrowserWindow | null): () =
 
   flog.info('module Profile Tracker prêt (multi-comptes)')
 
+  // Phone Link: the settings the phone can edit for one account.
+  const stopRemoteSettings = registerRemoteSettings('profiletracker', {
+    fields: [
+      { kind: 'list', key: 'targets', label: 'Membres suivis (IDs)', labelEn: 'Tracked members (IDs)', itemMax: 30, maxItems: 200, placeholder: 'ID utilisateur' }
+    ],
+    read: (accountId) => store.getConfig(accountId),
+    apply: (accountId, key, value) => {
+      store.patchConfig(accountId, { [key]: value } as Partial<PtConfig>)
+      applyLive(accountId)
+      sendIfSelected(accountId)
+    }
+  })
+
   return () => {
+    stopRemoteSettings()
     try {
       multi.dispose()
     } catch {

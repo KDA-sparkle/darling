@@ -7,6 +7,7 @@ import { moduleLog } from '../../logging'
 import { makeMultiConsumer } from '../../selfbot/multiConsumer'
 import { createPerAccountStore } from '../../selfbot/perAccountStore'
 import { registerRemoteSettings } from '../../selfbot/remoteSettings'
+import { cleanIdList } from '../../selfbot/idList'
 import SteamKeyDriver from './steamkey.js'
 
 const flog = moduleLog('steamkey')
@@ -269,8 +270,7 @@ export function setupSteamKey(getWindow: () => BrowserWindow | null): () => void
 
   flog.info('module Steam Key Redeemer prêt (multi-comptes)')
 
-  // Phone Link: the scalar settings the phone can edit for one account.
-  // Lists stay on the PC page.
+  // Phone Link: the settings the phone can edit for one account.
   const stopRemoteSettings = registerRemoteSettings('steamkey', {
     fields: [
       { kind: 'select', key: 'mode', label: 'Où chercher les clés', labelEn: 'Where to look for keys', options: [{ value: 'allowlist', label: 'Seulement la liste', labelEn: 'Only the list' }, { value: 'all', label: 'Partout', labelEn: 'Everywhere' }] },
@@ -278,12 +278,15 @@ export function setupSteamKey(getWindow: () => BrowserWindow | null): () => void
       { kind: 'number', key: 'delaySeconds', label: 'Délai entre essais (s)', labelEn: 'Delay between tries (s)', min: 1, max: 600, step: 1 },
       { kind: 'number', key: 'maxFailuresPerHour', label: 'Échecs max par heure', labelEn: 'Max failures per hour', min: 1, max: 50, step: 1 },
       { kind: 'number', key: 'cooldownMinutes', label: 'Pause après la limite (min)', labelEn: 'Pause after the limit (min)', min: 1, max: 1440, step: 1 },
-      { kind: 'number', key: 'maxFailsPerMessage', label: 'Clés invalides max par message (0 = sans limite)', labelEn: 'Max invalid keys per message (0 = no limit)', min: 0, max: 50, step: 1 }
+      { kind: 'number', key: 'maxFailsPerMessage', label: 'Clés invalides max par message (0 = sans limite)', labelEn: 'Max invalid keys per message (0 = no limit)', min: 0, max: 50, step: 1 },
+      { kind: 'list', key: 'guildIds', label: 'Serveurs surveillés (IDs)', labelEn: 'Watched servers (IDs)', itemMax: 30, maxItems: 200, placeholder: 'ID du serveur' },
+      { kind: 'list', key: 'channelIds', label: 'Salons surveillés (IDs)', labelEn: 'Watched channels (IDs)', itemMax: 30, maxItems: 200, placeholder: 'ID du salon' }
     ],
     read: (accountId) => store.getConfig(accountId).config,
     apply: (accountId, key, value) => {
       const s = store.getConfig(accountId)
-      const next = store.patchConfig(accountId, { config: { ...s.config, [key]: value } as SkrConfig })
+      const v = Array.isArray(value) ? cleanIdList(value) : value
+      const next = store.patchConfig(accountId, { config: { ...s.config, [key]: v } as SkrConfig })
       ;(multi.driverFor(accountId) as DriverLike | null)?.setConfig(next.config)
       sendIfSelected(accountId)
     }

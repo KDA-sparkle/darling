@@ -7,6 +7,7 @@ import { moduleLog } from '../../logging'
 import { makeMultiConsumer } from '../../selfbot/multiConsumer'
 import { createPerAccountStore } from '../../selfbot/perAccountStore'
 import { registerRemoteSettings } from '../../selfbot/remoteSettings'
+import { cleanIdList } from '../../selfbot/idList'
 import MsgLoggerDriver from './srvlog.js'
 
 const flog = moduleLog('msglogger')
@@ -249,8 +250,7 @@ export function setupMsgLogger(getWindow: () => BrowserWindow | null): () => voi
 
   flog.info('module Server Message Logger prêt (multi-comptes)')
 
-  // Phone Link: the scalar settings the phone can edit for one account.
-  // Lists stay on the PC page.
+  // Phone Link: the settings the phone can edit for one account.
   const stopRemoteSettings = registerRemoteSettings('msglogger', {
     fields: [
       { kind: 'text', key: 'webhookUrl', label: 'URL du webhook', labelEn: 'Webhook URL', max: 300, placeholder: 'https://discord.com/api/webhooks/...' },
@@ -258,13 +258,25 @@ export function setupMsgLogger(getWindow: () => BrowserWindow | null): () => voi
       { kind: 'toggle', key: 'logEdited', label: 'Messages modifiés', labelEn: 'Edited messages' },
       { kind: 'toggle', key: 'logBulk', label: 'Suppressions en masse', labelEn: 'Bulk deletions' },
       { kind: 'toggle', key: 'includeDms', label: 'Inclure les MP', labelEn: 'Include DMs' },
-      { kind: 'toggle', key: 'skipBots', label: 'Ignorer les bots', labelEn: 'Skip bots' }
+      { kind: 'toggle', key: 'skipBots', label: 'Ignorer les bots', labelEn: 'Skip bots' },
+      { kind: 'list', key: 'servers', label: 'Serveurs surveillés (IDs)', labelEn: 'Watched servers (IDs)', itemMax: 30, maxItems: 100, placeholder: 'ID du serveur' }
     ],
-    read: (accountId) => store.getConfig(accountId).config,
+    read: (accountId) => {
+      const s = store.getConfig(accountId)
+      return { ...s.config, servers: s.servers.map((x) => x.id) }
+    },
     apply: (accountId, key, value) => {
       const s = store.getConfig(accountId)
-      store.setConfig(accountId, { ...s, config: { ...s.config, [key]: value } as MlConfig })
       const d = multi.driverFor(accountId) as DriverLike | null
+      if (key === 'servers') {
+        // Stored with their names: keep the known ones, resolve the new ones.
+        const servers = cleanIdList(value).map(
+          (id) => s.servers.find((x) => x.id === id) ?? { id, name: d?.resolveGuild(id)?.name ?? id }
+        )
+        store.setConfig(accountId, { ...s, servers })
+      } else {
+        store.setConfig(accountId, { ...s, config: { ...s.config, [key]: value } as MlConfig })
+      }
       if (d) applyTo(accountId, d)
       sendIfSelected(accountId)
     }

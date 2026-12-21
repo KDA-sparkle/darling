@@ -191,8 +191,7 @@ export function setupUserActivity(getWindow: () => BrowserWindow | null): () => 
 
   flog.info('module User Activity Tracker prêt (multi-comptes)')
 
-  // Phone Link: the scalar settings the phone can edit for one account.
-  // Lists stay on the PC page.
+  // Phone Link: the settings the phone can edit for one account.
   const stopRemoteSettings = registerRemoteSettings('useractivity', {
     fields: [
       { kind: 'text', key: 'webhookUrl', label: 'URL du webhook', labelEn: 'Webhook URL', max: 300, placeholder: 'https://discord.com/api/webhooks/...' },
@@ -200,7 +199,9 @@ export function setupUserActivity(getWindow: () => BrowserWindow | null): () => 
       { kind: 'toggle', key: 'trackEdits', label: 'Modifications', labelEn: 'Edits' },
       { kind: 'toggle', key: 'trackDeletes', label: 'Suppressions', labelEn: 'Deletions' },
       { kind: 'toggle', key: 'trackReactions', label: 'Réactions', labelEn: 'Reactions' },
-      { kind: 'toggle', key: 'trackVoice', label: 'Vocal', labelEn: 'Voice' }
+      { kind: 'toggle', key: 'trackVoice', label: 'Vocal', labelEn: 'Voice' },
+      { kind: 'list', key: 'targets', label: 'Membres suivis (IDs)', labelEn: 'Tracked members (IDs)', itemMax: 30, maxItems: 200, placeholder: 'ID utilisateur' },
+      { kind: 'list', key: 'excludeServers', label: 'Serveurs ignorés (IDs)', labelEn: 'Ignored servers (IDs)', itemMax: 30, maxItems: 200, placeholder: 'ID du serveur' }
     ],
     read: (accountId) => store.getConfig(accountId),
     apply: (accountId, key, value) => {

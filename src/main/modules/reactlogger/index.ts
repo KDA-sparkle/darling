@@ -179,13 +179,13 @@ export function setupReactLogger(getWindow: () => BrowserWindow | null): () => v
 
   flog.info('module Reaction Logger prêt (multi-comptes)')
 
-  // Phone Link: the scalar settings the phone can edit for one account.
-  // Lists stay on the PC page.
+  // Phone Link: the settings the phone can edit for one account.
   const stopRemoteSettings = registerRemoteSettings('reactlogger', {
     fields: [
       { kind: 'text', key: 'webhookUrl', label: 'URL du webhook', labelEn: 'Webhook URL', max: 300, placeholder: 'https://discord.com/api/webhooks/...' },
       { kind: 'select', key: 'mode', label: 'Salons suivis', labelEn: 'Channels', options: [{ value: 'all', label: 'Tous', labelEn: 'All' }, { value: 'monitored', label: 'Seulement la liste', labelEn: 'Only the list' }] },
-      { kind: 'toggle', key: 'logRemove', label: 'Noter aussi les réactions retirées', labelEn: 'Also log removed reactions' }
+      { kind: 'toggle', key: 'logRemove', label: 'Noter aussi les réactions retirées', labelEn: 'Also log removed reactions' },
+      { kind: 'list', key: 'channels', label: 'Salons surveillés (IDs)', labelEn: 'Watched channels (IDs)', itemMax: 30, maxItems: 100, placeholder: 'ID du salon' }
     ],
     read: (accountId) => store.getConfig(accountId),
     apply: (accountId, key, value) => {

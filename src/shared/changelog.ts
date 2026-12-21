@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.71.0',
+    date: '2026-12-21',
+    items: [
+      { kind: 'feat', fr: 'Mobile : ajoute et retire des éléments dans les listes de 8 modules de plus, compte par compte. Membres suivis (suivi de profil, activité d’un membre), serveurs et salons surveillés (lecture des mentions, Steam Key Redeemer, réponse aux tickets, journal des messages, journal des réactions), serveurs ignorés (activité d’un membre) et salons à ne jamais toucher (effaceur de messages).', en: 'Mobile: add and remove items in the lists of 8 more modules, per account. Tracked members (profile tracker, user activity), watched servers and channels (ping reader, Steam Key Redeemer, ticket reply, message logger, reaction logger), ignored servers (user activity) and channels never touched (message wiper).' }
+    ]
+  },
+  {
     version: '1.70.0',
     date: '2026-12-21',
     items: [
