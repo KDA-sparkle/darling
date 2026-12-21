@@ -200,18 +200,22 @@ export function setupGiveaway(getWindow: () => BrowserWindow | null): () => void
 
   flog.info('module Giveaway Joiner prêt (multi-comptes)')
 
-  // ---- Remote settings (phone): the scalar options only; lists stay on the PC page.
+  // ---- Remote settings (phone): scalar options and plain string lists.
   sbSettings.register('giveaway', {
     fields: () => [
       { kind: 'toggle', key: 'botsOnly', label: 'Seulement les messages de bots', labelEn: 'Bot messages only' },
       { kind: 'toggle', key: 'requireButton', label: 'Exiger un bouton', labelEn: 'Require a button' },
       { kind: 'toggle', key: 'reactFallback', label: 'Réagir s’il n’y a pas de bouton', labelEn: 'React when there is no button' },
       { kind: 'number', key: 'minDelay', label: 'Attente minimale (s)', labelEn: 'Minimum wait (s)', min: 2, max: 600, step: 1 },
-      { kind: 'number', key: 'maxDelay', label: 'Attente maximale (s)', labelEn: 'Maximum wait (s)', min: 2, max: 600, step: 1 }
+      { kind: 'number', key: 'maxDelay', label: 'Attente maximale (s)', labelEn: 'Maximum wait (s)', min: 2, max: 600, step: 1 },
+      { kind: 'list', key: 'keywords', label: 'Mots-clés de giveaway', labelEn: 'Giveaway keywords', itemMax: 100, maxItems: 200, placeholder: 'giveaway' },
+      { kind: 'list', key: 'blacklist', label: 'Mots à éviter', labelEn: 'Words to avoid', itemMax: 100, maxItems: 200, placeholder: 'mot' },
+      { kind: 'list', key: 'guildIds', label: 'Serveurs autorisés (ID)', labelEn: 'Allowed servers (ID)', hint: 'Vide = tous.', hintEn: 'Empty = all.', itemMax: 25, maxItems: 200, placeholder: 'ID du serveur' },
+      { kind: 'list', key: 'channelIds', label: 'Salons autorisés (ID)', labelEn: 'Allowed channels (ID)', hint: 'Vide = tous.', hintEn: 'Empty = all.', itemMax: 25, maxItems: 200, placeholder: 'ID du salon' }
     ],
     getValues: (accountId) => {
       const c = store.getConfig(accountId)
-      return { botsOnly: c.botsOnly, requireButton: c.requireButton, reactFallback: c.reactFallback, minDelay: c.minDelay, maxDelay: c.maxDelay }
+      return { botsOnly: c.botsOnly, requireButton: c.requireButton, reactFallback: c.reactFallback, minDelay: c.minDelay, maxDelay: c.maxDelay, keywords: c.keywords, blacklist: c.blacklist, guildIds: c.guildIds, channelIds: c.channelIds }
     },
     setValue: (accountId, key, value) => {
       store.patchConfig(accountId, { [key]: value } as Partial<GwConfig>)

@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.74.0',
+    date: '2026-12-21',
+    items: [
+      { kind: 'feat', fr: 'Mobile : listes modifiables depuis le téléphone, par compte, pour 5 modules de plus. Giveaways (mots-clés, mots à éviter, serveurs et salons autorisés), honeypot (salons pièges, membres et rôles épargnés), réaction auto (emojis et salons autorisés), transfert de GIF (salons ignorés) et fermeture de MP (personnes visées).', en: 'Mobile: lists you can edit from the phone, per account, for 5 more modules. Giveaways (keywords, words to avoid, allowed servers and channels), honeypot (trap channels, spared members and roles), auto react (emojis and allowed channels), GIF forward (ignored channels) and DM closer (targeted people).' }
+    ]
+  },
+  {
     version: '1.73.1',
     date: '2026-12-21',
     items: [

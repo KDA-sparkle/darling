@@ -181,16 +181,17 @@ export function setupGifForward(getWindow: () => BrowserWindow | null): () => vo
 
   flog.info('module GIF Forwarder prêt (multi-comptes)')
 
-  // ---- Remote settings (phone): the scalar options only; lists stay on the PC page.
+  // ---- Remote settings (phone): scalar options and plain string lists.
   sbSettings.register('gifforward', {
     fields: () => [
       { kind: 'text', key: 'forwardChannelId', label: 'Salon où transférer (ID)', labelEn: 'Forward to channel (ID)', max: 25 },
       { kind: 'toggle', key: 'includeAttachments', label: 'Inclure les pièces jointes', labelEn: 'Include attachments' },
-      { kind: 'toggle', key: 'includeSource', label: 'Indiquer la source', labelEn: 'Show the source' }
+      { kind: 'toggle', key: 'includeSource', label: 'Indiquer la source', labelEn: 'Show the source' },
+      { kind: 'list', key: 'ignoredChannelIds', label: 'Salons ignorés (ID)', labelEn: 'Ignored channels (ID)', itemMax: 25, maxItems: 200, placeholder: 'ID du salon' }
     ],
     getValues: (accountId) => {
       const c = store.getConfig(accountId)
-      return { forwardChannelId: c.forwardChannelId, includeAttachments: c.includeAttachments, includeSource: c.includeSource }
+      return { forwardChannelId: c.forwardChannelId, includeAttachments: c.includeAttachments, includeSource: c.includeSource, ignoredChannelIds: c.ignoredChannelIds }
     },
     setValue: (accountId, key, value) => {
       store.patchConfig(accountId, { [key]: value } as Partial<GfConfig>)

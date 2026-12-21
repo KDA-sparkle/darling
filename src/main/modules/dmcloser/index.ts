@@ -238,16 +238,27 @@ export function setupDmCloser(getWindow: () => BrowserWindow | null): () => void
 
   flog.info('module Auto DM Closer prêt (multi-comptes)')
 
-  // ---- Remote settings (phone): the scalar options only; lists stay on the PC page.
+  // ---- Remote settings (phone): scalar options and plain string lists.
   sbSettings.register('dmcloser', {
     fields: () => [
-      { kind: 'select', key: 'action', label: 'Action', labelEn: 'Action', options: [{ value: 'close', label: 'Fermer le MP', labelEn: 'Close the DM' }, { value: 'block', label: 'Bloquer l’utilisateur', labelEn: 'Block the user' }] }
+      { kind: 'select', key: 'action', label: 'Action', labelEn: 'Action', options: [{ value: 'close', label: 'Fermer le MP', labelEn: 'Close the DM' }, { value: 'block', label: 'Bloquer l’utilisateur', labelEn: 'Block the user' }] },
+      { kind: 'list', key: 'userIds', label: 'Personnes visées (ID)', labelEn: 'Targeted people (ID)', itemMax: 20, maxItems: 500, placeholder: 'ID de l’utilisateur' }
     ],
     getValues: (accountId) => {
       const c = store.getConfig(accountId)
-      return { action: c.action }
+      return { action: c.action, userIds: c.entries.map((e) => e.id) }
     },
     setValue: (accountId, key, value) => {
+      if (key === 'userIds') {
+        if (!Array.isArray(value)) return
+        const s = store.getConfig(accountId)
+        // Keep the known usernames; the store's sanitize drops invalid ids.
+        const entries = value.map((id) => s.entries.find((e) => e.id === id) ?? { id, username: null })
+        store.setConfig(accountId, { ...s, entries })
+        ;(multi.driverFor(accountId) as DriverLike | null)?.setIds(store.getConfig(accountId).entries.map((e) => e.id))
+        sendIfSelected(accountId)
+        return
+      }
       store.setConfig(accountId, { ...store.getConfig(accountId), action: value === 'block' ? 'block' : 'close' })
       ;(multi.driverFor(accountId) as DriverLike | null)?.setAction(store.getConfig(accountId).action)
       sendIfSelected(accountId)

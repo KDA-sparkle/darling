@@ -216,17 +216,20 @@ export function setupHoneypot(getWindow: () => BrowserWindow | null): () => void
 
   flog.info('module Honeypot prêt (multi-comptes)')
 
-  // ---- Remote settings (phone): the scalar options only; lists stay on the PC page.
+  // ---- Remote settings (phone): scalar options and plain string lists.
   sbSettings.register('honeypot', {
     fields: () => [
       { kind: 'text', key: 'webhookUrl', label: 'URL du webhook', labelEn: 'Webhook URL', max: 200 },
       { kind: 'select', key: 'action', label: 'Sanction', labelEn: 'Action', options: [{ value: 'log', label: 'Journaliser seulement', labelEn: 'Log only' }, { value: 'delete', label: 'Supprimer le message', labelEn: 'Delete the message' }, { value: 'timeout', label: 'Exclure temporairement', labelEn: 'Timeout' }, { value: 'kick', label: 'Expulser', labelEn: 'Kick' }, { value: 'ban', label: 'Bannir', labelEn: 'Ban' }] },
       { kind: 'number', key: 'timeoutMinutes', label: 'Durée de l’exclusion (min)', labelEn: 'Timeout length (min)', min: 1, max: 10080, step: 1 },
-      { kind: 'toggle', key: 'ignoreAdmins', label: 'Ignorer les admins', labelEn: 'Ignore admins' }
+      { kind: 'toggle', key: 'ignoreAdmins', label: 'Ignorer les admins', labelEn: 'Ignore admins' },
+      { kind: 'list', key: 'channels', label: 'Salons pièges (ID)', labelEn: 'Trap channels (ID)', itemMax: 25, maxItems: 200, placeholder: 'ID du salon' },
+      { kind: 'list', key: 'whitelistUsers', label: 'Membres épargnés (ID)', labelEn: 'Spared members (ID)', itemMax: 25, maxItems: 200, placeholder: 'ID du membre' },
+      { kind: 'list', key: 'whitelistRoles', label: 'Rôles épargnés (ID)', labelEn: 'Spared roles (ID)', itemMax: 25, maxItems: 200, placeholder: 'ID du rôle' }
     ],
     getValues: (accountId) => {
       const c = store.getConfig(accountId)
-      return { webhookUrl: c.webhookUrl, action: c.action, timeoutMinutes: c.timeoutMinutes, ignoreAdmins: c.ignoreAdmins }
+      return { webhookUrl: c.webhookUrl, action: c.action, timeoutMinutes: c.timeoutMinutes, ignoreAdmins: c.ignoreAdmins, channels: c.channels, whitelistUsers: c.whitelistUsers, whitelistRoles: c.whitelistRoles }
     },
     setValue: (accountId, key, value) => {
       store.patchConfig(accountId, { [key]: value } as Partial<HpConfig>)
