@@ -81,6 +81,7 @@ import type { CrApi } from '@shared/cmdrunner'
 import type { ClibApi } from '@shared/cmdlib'
 import type { MwApi } from '@shared/msgwiper'
 import type { UpApi } from '@shared/updater'
+import type { SysApi } from '@shared/system'
 
 declare global {
   interface Window {
@@ -167,6 +168,7 @@ declare global {
     cmdlib: ClibApi
     msgwiper: MwApi
     updater: UpApi
+    system: SysApi
   }
 }
 

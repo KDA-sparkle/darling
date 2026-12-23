@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react'
-import { ChevronDown, Home, Settings as SettingsIcon, Star, BookOpen, PlugZap, Bot, Search, X } from 'lucide-react'
+import { ChevronDown, Home, Settings as SettingsIcon, Star, BookOpen, PlugZap, Bot, Search, X, Info } from 'lucide-react'
 import { cx, normalize, byLabel } from '../lib/format'
 import { useApp } from '../lib/store'
 import {
@@ -233,6 +233,14 @@ export function Sidebar({ collapsed }: { collapsed: boolean }): ReactNode {
         icon={<BookOpen className="size-[18px]" />}
         label={t('nav.docs')}
         onClick={() => navigate('docs')}
+      />
+
+      <Item
+        active={route === 'about'}
+        collapsed={collapsed}
+        icon={<Info className="size-[18px]" />}
+        label={t('nav.about')}
+        onClick={() => navigate('about')}
       />
 
       <Item

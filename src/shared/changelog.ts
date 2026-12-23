@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.84.0',
+    date: '2026-12-23',
+    items: [
+      { kind: 'feat', fr: 'Nouvelle page « À propos » (dans la barre latérale, sous Réglages) : un moniteur système en direct (mémoire vive, stockage, processeur, versions, temps de marche), les liens du projet (yandere.eu, GitHub, valyrix.eu, serveur Discord) et une section pour soutenir le projet (Ko-fi, PayPal, crypto).', en: 'New "About" page (in the sidebar, under Settings): a live system monitor (memory, storage, processor, versions, uptime), the project links (yandere.eu, GitHub, valyrix.eu, Discord server) and a section to support the project (Ko-fi, PayPal, crypto).' }
+    ]
+  },
+  {
     version: '1.83.0',
     date: '2026-12-22',
     items: [

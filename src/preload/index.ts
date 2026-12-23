@@ -85,6 +85,7 @@ import { CR, type CrApi, type CrState } from '@shared/cmdrunner'
 import { CLIB, type ClibApi, type ClibState } from '@shared/cmdlib'
 import { MW, type MwApi, type MwState } from '@shared/msgwiper'
 import { UP, type UpApi, type UpState } from '@shared/updater'
+import { SYS, type SysApi } from '@shared/system'
 import type { Api as TrackerApi, InvokeChannel, PushChannel } from '@tracker-shared/ipc'
 
 /**
@@ -442,6 +443,12 @@ const updater: UpApi = {
   }
 }
 safeExpose('updater', updater)
+
+// ------------------------------------------- System info (About page)
+const system: SysApi = {
+  info: () => ipcRenderer.invoke(SYS.info)
+}
+safeExpose('system', system)
 
 // ------------------------------------------------ Stats module bridge (token)
 const stats: StatsApi = {
