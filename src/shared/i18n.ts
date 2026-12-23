@@ -2893,6 +2893,9 @@ const fr: Dict = {
   'dash.hello': 'Bienvenue',
   'dash.hello.yandere': "te revoilà ♡",
   'dash.intro': "Choisis un outil dans la barre de gauche. Tout reste sur ce PC.",
+  'dash.hello.secret': 'Un sur un milliard',
+  'dash.intro.secret': "Tu as déclenché le secret. L'icône ne reviendra jamais en arrière. Garde ça pour toi.",
+  'dash.tagline.secret': 'Mode secret',
   'dash.visit': 'visite n° {n}',
   // --- theme-life (yandere) ---
   'yan.bond': 'Lien',
@@ -6071,6 +6074,9 @@ const en: Dict = {
   'dash.hello': 'Welcome',
   'dash.hello.yandere': "you're back ♡",
   'dash.intro': 'Pick a tool in the left bar. Everything stays on this PC.',
+  'dash.hello.secret': 'One in a billion',
+  'dash.intro.secret': 'You triggered the secret. The icon never changes back. Keep it to yourself.',
+  'dash.tagline.secret': 'Secret mode',
   'dash.visit': 'visit no. {n}',
   // --- theme-life (yandere) ---
   'yan.bond': 'Bond',
