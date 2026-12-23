@@ -6,6 +6,7 @@ import { setupLogging, logStep, guard, log } from './logging'
 import { registerIpc } from './ipc'
 import { readSettings, writeSettings } from './store'
 import { readWinState, boundsVisible, trackWindow } from './windowState'
+import { secretIconPath, applySecretShortcuts } from './secretIcon'
 import { hideOnClose, setupDesktop, showMainWindow, startsHidden } from './desktop'
 import { setupTracker } from './modules/tracker'
 import { registerActivitySchemes, setupActivity } from './modules/activity'
@@ -204,6 +205,8 @@ function createWindow(): void {
   }
   if (!settings.secretIcon && Math.random() < 1e-9) launchPatch.secretIcon = true
   writeSettings(launchPatch)
+  const secretOn = settings.secretIcon || launchPatch.secretIcon === true
+  const windowIcon = (secretOn && secretIconPath()) || appIcon
 
   // Reopen where the user left the window (incl. which monitor), unless the
   // saved spot no longer lands on a connected display.
@@ -219,7 +222,7 @@ function createWindow(): void {
     minHeight: 620,
     show: false,
     frame: false,
-    icon: appIcon,
+    icon: windowIcon,
     backgroundColor: '#0b0a0f',
     autoHideMenuBar: true,
     webPreferences: {
@@ -232,6 +235,10 @@ function createWindow(): void {
 
   if (winState.maximized) mainWindow.maximize()
   trackWindow(mainWindow)
+
+  // Easter egg landed: point the Windows shortcuts (desktop, start menu, pinned
+  // taskbar) at the secret icon too. Best-effort, runs once per launch.
+  if (secretOn) applySecretShortcuts()
 
   mainWindow.on('ready-to-show', () => {
     logStep('window ready-to-show')

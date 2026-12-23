@@ -15,6 +15,10 @@ extraResources:
   # so it can be copied under each game's executable name and launched.
   - from: resources/fakegames/stub.exe
     to: fakegames/stub.exe
+  # Secret easter-egg icon, on disk (outside the asar) so it can be set as the
+  # window icon and used as the shortcut IconLocation.
+  - from: resources/secret.ico
+    to: secret.ico
 win:
   target:
     - target: nsis
