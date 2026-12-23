@@ -58,6 +58,14 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.85.0',
+    date: '2026-12-23',
+    items: [
+      { kind: 'feat', fr: 'Page « À propos » enrichie : des courbes en direct pour la mémoire vive et la charge du processeur (avec le pourcentage), et la liste de TOUS les disques (chaque lecteur avec sa jauge, son utilisé/total et son espace libre), au lieu du seul disque de données.', en: 'Richer "About" page: live curves for memory and CPU load (with the percentage), and a list of ALL drives (each with its own meter, used/total and free space), instead of just the data volume.' },
+      { kind: 'feat', fr: 'Serveur Discord branché dans la page « À propos ».', en: 'Discord server wired into the "About" page.' }
+    ]
+  },
+  {
     version: '1.84.0',
     date: '2026-12-23',
     items: [

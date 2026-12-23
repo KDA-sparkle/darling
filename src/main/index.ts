@@ -197,7 +197,13 @@ let mainWindow: BrowserWindow | null = null
 
 function createWindow(): void {
   const settings = readSettings()
-  writeSettings({ launchCount: settings.launchCount + 1 })
+  // Ultra-rare easter egg: one roll per launch, 1 in a billion. Once it lands it
+  // is kept forever (the icon swap is permanent).
+  const launchPatch: { launchCount: number; secretIcon?: boolean } = {
+    launchCount: settings.launchCount + 1
+  }
+  if (!settings.secretIcon && Math.random() < 1e-9) launchPatch.secretIcon = true
+  writeSettings(launchPatch)
 
   // Reopen where the user left the window (incl. which monitor), unless the
   // saved spot no longer lands on a connected display.

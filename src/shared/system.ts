@@ -1,4 +1,15 @@
-// Contract for the "About" page's live system panel (RAM, storage, versions).
+// Contract for the "About" page's live system panel (RAM, CPU, drives, versions).
+
+export interface DiskInfo {
+  /** Mount id, e.g. "C:" on Windows or the data path elsewhere. */
+  name: string
+  /** Volume label, when known. */
+  label?: string
+  /** Total size, in bytes. */
+  total: number
+  /** Free space, in bytes. */
+  free: number
+}
 
 export interface SysInfo {
   /** Darling app version. */
@@ -13,10 +24,12 @@ export interface SysInfo {
   cpu: string
   /** Logical core count. */
   cpuCount: number
+  /** Overall CPU usage since the previous sample, 0..1. */
+  cpuLoad: number
   /** System RAM, in bytes. */
   mem: { total: number; free: number }
-  /** Free/total space of the volume holding the app's data, in bytes. null if unavailable. */
-  disk: { total: number; free: number } | null
+  /** Every fixed/removable drive with a known size. Empty if none could be read. */
+  disks: DiskInfo[]
   /** Process uptime, in seconds. */
   uptime: number
 }

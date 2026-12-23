@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode, type ComponentType } from 'react'
+import { useEffect, useRef, useState, type ReactNode, type ComponentType } from 'react'
 import {
   Info,
   Cpu,
@@ -26,13 +26,14 @@ const LINKS = {
   yandere: 'https://yandere.eu',
   github: 'https://github.com/KDA-sparkle',
   valyrix: 'https://valyrix.eu',
-  discord: '' // Discord invite, e.g. https://discord.gg/xxxxxxx
+  discord: 'https://discord.gg/3B8b6ZVnR'
 }
 const DONATE = {
   kofi: '', // e.g. https://ko-fi.com/xxxxx
   paypal: '', // e.g. https://paypal.me/xxxxx
   crypto: '' // address or a page link
 }
+const HISTORY = 48 // samples kept for the live curves (~96s at 2s polling)
 // -------------------------------------------------------------------------
 
 type IconType = ComponentType<{ className?: string }>
@@ -45,30 +46,58 @@ function fmtBytes(n: number, fr: boolean): string {
   return `${v >= 10 || i === 0 ? Math.round(v) : v.toFixed(1)} ${units[i]}`
 }
 
-function fmtUptime(sec: number, fr: boolean): string {
+function fmtUptime(sec: number): string {
   const s = Math.max(0, Math.floor(sec))
   const h = Math.floor(s / 3600)
   const m = Math.floor((s % 3600) / 60)
-  const ss = s % 60
   if (h > 0) return `${h}h ${m}m`
-  if (m > 0) return `${m}m ${ss}s`
-  return fr ? `${ss}s` : `${ss}s`
+  if (m > 0) return `${m}m ${s % 60}s`
+  return `${s % 60}s`
 }
 
-function Meter({ used, total }: { used: number; total: number }): ReactNode {
-  const pct = total > 0 ? Math.min(100, Math.max(0, (used / total) * 100)) : 0
-  const hot = pct >= 85
-  const warm = pct >= 65
+function meterClass(pct: number): string {
+  return pct >= 85 ? 'bg-danger' : pct >= 65 ? 'bg-warn' : 'bg-accent'
+}
+
+function Meter({ pct }: { pct: number }): ReactNode {
+  const p = Math.min(100, Math.max(0, pct))
   return (
     <div className="h-1.5 w-full overflow-hidden rounded-full bg-raised/70">
-      <div
-        className={cx(
-          'h-full rounded-full transition-[width] duration-500',
-          hot ? 'bg-danger' : warm ? 'bg-warn' : 'bg-accent'
-        )}
-        style={{ width: `${pct}%` }}
-      />
+      <div className={cx('h-full rounded-full transition-[width] duration-500', meterClass(p))} style={{ width: `${p}%` }} />
     </div>
+  )
+}
+
+/** Live sparkline from a list of 0..1 values, newest last. */
+function Sparkline({ data, tone }: { data: number[]; tone: 'accent' | 'warn' | 'danger' }): ReactNode {
+  const W = 100
+  const H = 34
+  const n = data.length
+  const stroke = tone === 'danger' ? 'rgb(var(--danger))' : tone === 'warn' ? 'rgb(var(--warn))' : 'rgb(var(--accent))'
+  const id = useRef(`sg-${Math.random().toString(36).slice(2)}`).current
+  if (n < 2) {
+    return <div className="h-[34px] w-full rounded-md bg-raised/40" />
+  }
+  const step = W / (HISTORY - 1)
+  // right-align the series so it grows in from the left as samples arrive
+  const pts = data.map((v, i) => {
+    const x = W - (n - 1 - i) * step
+    const y = H - Math.min(1, Math.max(0, v)) * (H - 2) - 1
+    return [x, y] as const
+  })
+  const line = pts.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' ')
+  const area = `${pts[0][0].toFixed(1)},${H} ${line} ${pts[pts.length - 1][0].toFixed(1)},${H}`
+  return (
+    <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" className="h-[34px] w-full" aria-hidden>
+      <defs>
+        <linearGradient id={id} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor={stroke} stopOpacity="0.28" />
+          <stop offset="100%" stopColor={stroke} stopOpacity="0" />
+        </linearGradient>
+      </defs>
+      <polygon points={area} fill={`url(#${id})`} />
+      <polyline points={line} fill="none" stroke={stroke} strokeWidth="1.5" strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
+    </svg>
   )
 }
 
@@ -76,20 +105,25 @@ function Stat({
   icon: Icon,
   label,
   value,
+  accent,
   children
 }: {
   icon: IconType
   label: string
   value: string
+  accent?: string
   children?: ReactNode
 }): ReactNode {
   return (
     <div className="rounded-xl border border-line/[0.07] bg-raised/40 p-3.5">
-      <div className="flex items-center gap-2 text-faint">
-        <Icon className="size-4" />
-        <span className="text-[11px] font-semibold uppercase tracking-wide">{label}</span>
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2 text-faint">
+          <Icon className="size-4" />
+          <span className="text-[11px] font-semibold uppercase tracking-wide">{label}</span>
+        </div>
+        {accent && <span className="text-[12px] font-semibold tabular-nums text-ink">{accent}</span>}
       </div>
-      <div className="mt-2 truncate text-[15px] font-semibold text-ink" title={value}>
+      <div className="mt-1.5 truncate text-[14px] font-semibold text-ink" title={value}>
         {value}
       </div>
       {children && <div className="mt-2">{children}</div>}
@@ -141,15 +175,26 @@ export function AboutPage(): ReactNode {
   const { t, settings } = useApp()
   const fr = settings.lang === 'fr'
   const [info, setInfo] = useState<SysInfo | null>(null)
+  const [ramHist, setRamHist] = useState<number[]>([])
+  const [cpuHist, setCpuHist] = useState<number[]>([])
 
   useEffect(() => {
     let alive = true
+    const push = (arr: number[], v: number): number[] => {
+      const next = arr.length >= HISTORY ? arr.slice(arr.length - HISTORY + 1) : arr.slice()
+      next.push(v)
+      return next
+    }
     const pull = (): void => {
       try {
         void window.system
           ?.info()
           .then((i) => {
-            if (alive) setInfo(i)
+            if (!alive) return
+            setInfo(i)
+            const ram = i.mem.total > 0 ? (i.mem.total - i.mem.free) / i.mem.total : 0
+            setRamHist((h) => push(h, ram))
+            setCpuHist((h) => push(h, i.cpuLoad))
           })
           .catch(() => {})
       } catch {
@@ -165,7 +210,8 @@ export function AboutPage(): ReactNode {
   }, [])
 
   const ramUsed = info ? info.mem.total - info.mem.free : 0
-  const diskUsed = info?.disk ? info.disk.total - info.disk.free : 0
+  const ramPct = info && info.mem.total > 0 ? (ramUsed / info.mem.total) * 100 : 0
+  const cpuPct = info ? info.cpuLoad * 100 : 0
 
   return (
     <div className="space-y-6">
@@ -174,50 +220,74 @@ export function AboutPage(): ReactNode {
       {/* System */}
       <Card className="space-y-4">
         <SectionTitle title={t('about.system')} hint={t('about.system.hint')} />
+
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <Stat
             icon={MemoryStick}
             label={t('about.ram')}
             value={info ? t('about.used', { used: fmtBytes(ramUsed, fr), total: fmtBytes(info.mem.total, fr) }) : '…'}
+            accent={info ? `${Math.round(ramPct)}%` : undefined}
           >
-            {info && <Meter used={ramUsed} total={info.mem.total} />}
-          </Stat>
-
-          <Stat
-            icon={HardDrive}
-            label={t('about.storage')}
-            value={
-              info?.disk
-                ? t('about.used', { used: fmtBytes(diskUsed, fr), total: fmtBytes(info.disk.total, fr) })
-                : info
-                  ? t('about.diskNA')
-                  : '…'
-            }
-          >
-            {info?.disk && <Meter used={diskUsed} total={info.disk.total} />}
+            <Sparkline data={ramHist} tone={ramPct >= 85 ? 'danger' : ramPct >= 65 ? 'warn' : 'accent'} />
           </Stat>
 
           <Stat
             icon={Cpu}
-            label={t('about.cpu')}
-            value={info ? `${info.cpu}` : '…'}
+            label={t('about.cpuLoad')}
+            value={info ? info.cpu : '…'}
+            accent={info ? `${Math.round(cpuPct)}%` : undefined}
           >
-            {info && <span className="text-[11.5px] text-faint">{t('about.cores', { n: info.cpuCount })}</span>}
-          </Stat>
-
-          <Stat
-            icon={MonitorSmartphone}
-            label={t('about.os')}
-            value={info ? `${info.os}` : '…'}
-          >
-            {info && <span className="text-[11.5px] text-faint">{info.arch}</span>}
+            <Sparkline data={cpuHist} tone={cpuPct >= 85 ? 'danger' : cpuPct >= 65 ? 'warn' : 'accent'} />
+            {info && <span className="mt-1 block text-[11px] text-faint">{t('about.cores', { n: info.cpuCount })}</span>}
           </Stat>
         </div>
 
+        {/* Drives */}
+        <div>
+          <div className="mb-2 flex items-center gap-2 text-faint">
+            <HardDrive className="size-4" />
+            <span className="text-[11px] font-semibold uppercase tracking-wide">{t('about.drives')}</span>
+          </div>
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+            {info?.disks.length
+              ? info.disks.map((d) => {
+                  const used = d.total - d.free
+                  const pct = d.total > 0 ? (used / d.total) * 100 : 0
+                  return (
+                    <div key={d.name} className="rounded-xl border border-line/[0.07] bg-raised/40 p-3">
+                      <div className="flex items-baseline justify-between gap-2">
+                        <span className="truncate text-[13px] font-semibold text-ink">
+                          {d.name}
+                          {d.label ? <span className="ml-1.5 text-[11.5px] font-normal text-faint">{d.label}</span> : null}
+                        </span>
+                        <span className="shrink-0 text-[11px] font-semibold tabular-nums text-ink">{Math.round(pct)}%</span>
+                      </div>
+                      <div className="mt-2">
+                        <Meter pct={pct} />
+                      </div>
+                      <div className="mt-1.5 flex items-center justify-between text-[11px] text-faint">
+                        <span>{t('about.used', { used: fmtBytes(used, fr), total: fmtBytes(d.total, fr) })}</span>
+                        <span>{t('about.freeOf', { free: fmtBytes(d.free, fr) })}</span>
+                      </div>
+                    </div>
+                  )
+                })
+              : (
+                  <p className="text-[12px] text-faint">{info ? t('about.diskNA') : '…'}</p>
+                )}
+          </div>
+        </div>
+
+        {/* OS + versions */}
+        <div className="grid grid-cols-1 gap-3 border-t border-line/[0.07] pt-3 sm:grid-cols-2">
+          <Stat icon={MonitorSmartphone} label={t('about.os')} value={info ? info.os : '…'}>
+            {info && <span className="text-[11.5px] text-faint">{info.arch}</span>}
+          </Stat>
+          <Stat icon={Clock} label={t('about.uptime')} value={info ? fmtUptime(info.uptime) : '…'} />
+        </div>
+
         <div className="flex flex-wrap items-center gap-x-5 gap-y-1 border-t border-line/[0.07] pt-3 text-[11.5px] text-faint">
-          <span className="inline-flex items-center gap-1.5">
-            <Clock className="size-3.5" /> {t('about.uptime')} {info ? fmtUptime(info.uptime, fr) : '…'}
-          </span>
+          <span className="font-semibold uppercase tracking-wide">{t('about.versions')}</span>
           {info && (
             <>
               <span>Darling v{info.app}</span>

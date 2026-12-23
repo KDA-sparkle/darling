@@ -5,6 +5,7 @@ import { cx } from '../lib/format'
 import { useApp } from '../lib/store'
 import { GlitchText } from './YandereFX'
 import appIcon from '../assets/app-icon.png'
+import secretIconSrc from '../assets/secret.gif'
 
 function WindowButtons(): ReactNode {
   const { t } = useApp()
@@ -34,7 +35,9 @@ function WindowButtons(): ReactNode {
 }
 
 export function TitleBar({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => void }): ReactNode {
-  const { t, yandere, info } = useApp()
+  const { t, yandere, info, settings } = useApp()
+  // 1-in-a-billion easter egg: once rolled it stays, swapping the app icon.
+  const iconSrc = settings.secretIcon ? secretIconSrc : appIcon
   return (
     <header className="drag relative z-20 flex h-10 shrink-0 items-center gap-2 border-b border-line/10 bg-surface/70 pl-2 backdrop-blur">
       <button
@@ -45,7 +48,7 @@ export function TitleBar({ collapsed, onToggle }: { collapsed: boolean; onToggle
         {collapsed ? <PanelLeftOpen className="size-4" /> : <PanelLeftClose className="size-4" />}
       </button>
       <img
-        src={appIcon}
+        src={iconSrc}
         alt=""
         className={cx(
           'size-6 rounded-md object-cover ring-1 ring-accent/40',

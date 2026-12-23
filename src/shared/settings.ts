@@ -26,6 +26,9 @@ export const SettingsSchema = z.object({
   launchAtLogin: z.boolean().default(false),
   keepAwake: z.boolean().default(false),
   launchCount: z.number().int().nonnegative().default(0),
+  // Ultra-rare easter egg: rolled once per launch at 1-in-a-billion odds. Once
+  // it lands it stays true forever, swapping the app icon for the secret one.
+  secretIcon: z.boolean().default(false),
   // Module Manager: ids hidden from the sidebar/dashboard, and a custom order.
   hiddenModules: z.array(z.string()).default([]),
   moduleOrder: z.array(z.string()).default([]),
