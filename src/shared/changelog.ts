@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.103.1',
+    date: '2026-12-24',
+    items: [
+      { kind: 'feat', fr: 'Linux : Darling est maintenant disponible pour Linux. AppImage (toutes distros, se met à jour tout seul), .deb (Debian / Ubuntu / Mint) et .pacman (Arch / Manjaro), attachés à chaque version.', en: 'Linux: Darling is now available on Linux. AppImage (any distro, self-updating), .deb (Debian / Ubuntu / Mint) and .pacman (Arch / Manjaro), attached to every release.' }
+    ]
+  },
+  {
     version: '1.103.0',
     date: '2026-12-24',
     items: [
