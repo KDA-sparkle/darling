@@ -460,8 +460,11 @@ const identity: IdApi = {
   refresh: () => ipcRenderer.invoke(ID.refresh),
   adminStats: () => ipcRenderer.invoke(ID.adminStats),
   adminUsers: () => ipcRenderer.invoke(ID.adminUsers),
+  adminSearch: (query) => ipcRenderer.invoke(ID.adminSearch, query),
   adminBadge: (discordId, badge, action) => ipcRenderer.invoke(ID.adminBadge, discordId, badge, action),
   adminRole: (discordId, role, action) => ipcRenderer.invoke(ID.adminRole, discordId, role, action),
+  publicStats: () => ipcRenderer.invoke(ID.publicStats),
+  leaderboard: () => ipcRenderer.invoke(ID.leaderboard),
   onEvent: (cb) => {
     const handler = (_e: IpcRendererEvent, s: IdState): void => cb(s)
     ipcRenderer.on(ID.event, handler)

@@ -1,6 +1,8 @@
 import { ipcMain, shell, app, type BrowserWindow } from 'electron'
 import { randomUUID } from 'node:crypto'
 import { readSettings, writeSettings } from '../../store'
+import { listEntries } from '../../vault'
+import { listBots } from '../../bots/vault'
 import {
   ID,
   IDENTITY_BACKEND_URL,
@@ -8,7 +10,9 @@ import {
   type Identity,
   type IdState,
   type AdminStats,
-  type AdminUser
+  type AdminUser,
+  type PublicStats,
+  type LeaderRow
 } from '../../../shared/identity'
 
 const BASE = IDENTITY_BACKEND_URL
@@ -47,8 +51,28 @@ function toIdentity(j: Record<string, unknown>): Identity {
     badges: arr(j.badges),
     roles: arr(j.roles),
     since: typeof j.since === 'number' ? j.since : null,
-    totalMs: num(j.totalMs)
+    totalMs: num(j.totalMs),
+    anonName: str(j.anonName),
+    sbCount: num(j.sbCount),
+    botCount: num(j.botCount)
   }
+}
+
+/** Counts reported to the registry so the leaderboard can rank by them. */
+function counts(): { sbCount: number; botCount: number } {
+  let sbCount = 0
+  let botCount = 0
+  try {
+    sbCount = listEntries().length
+  } catch {
+    /* vault not ready */
+  }
+  try {
+    botCount = listBots().length
+  } catch {
+    /* bots vault not ready */
+  }
+  return { sbCount, botCount }
 }
 
 async function postJson(path: string, body: unknown, headers?: Record<string, string>): Promise<Record<string, unknown> | null> {
@@ -91,7 +115,14 @@ function ensureInstallId(): string {
 async function ping(): Promise<void> {
   if (!state.enabled) return
   const installId = ensureInstallId()
-  const j = await postJson('/ping', { installId, version: app.getVersion(), os: process.platform })
+  const c = counts()
+  const j = await postJson('/ping', {
+    installId,
+    version: app.getVersion(),
+    os: process.platform,
+    sbCount: c.sbCount,
+    botCount: c.botCount
+  })
   if (!j) {
     // keep last known identity; only note we could not reach the registry
     return
@@ -202,6 +233,24 @@ export function setupIdentity(getWindow: () => BrowserWindow | null): () => void
     return j.users as AdminUser[]
   })
 
+  ipcMain.handle(ID.adminSearch, async (_e, query: string): Promise<AdminUser[]> => {
+    const j = await getJson(`/admin/search?q=${encodeURIComponent(query || '')}`, adminHeaders())
+    if (!j || !Array.isArray(j.users)) return []
+    return j.users as AdminUser[]
+  })
+
+  ipcMain.handle(ID.publicStats, async (): Promise<PublicStats | null> => {
+    const j = await getJson('/public/stats')
+    if (!j || typeof j.online !== 'number') return null
+    return { online: Number(j.online) || 0, installs: Number(j.installs) || 0 }
+  })
+
+  ipcMain.handle(ID.leaderboard, async (): Promise<LeaderRow[]> => {
+    const j = await getJson('/public/leaderboard')
+    if (!j || !Array.isArray(j.top)) return []
+    return j.top as LeaderRow[]
+  })
+
   ipcMain.handle(ID.adminBadge, async (_e, discordId: string, badge: string, action: 'add' | 'remove') => {
     const j = await postJson('/admin/badge', { discordId, badge, action }, adminHeaders())
     if (!j || j.error) return { ok: false }
@@ -231,8 +280,11 @@ export function setupIdentity(getWindow: () => BrowserWindow | null): () => void
       ID.refresh,
       ID.adminStats,
       ID.adminUsers,
+      ID.adminSearch,
       ID.adminBadge,
-      ID.adminRole
+      ID.adminRole,
+      ID.publicStats,
+      ID.leaderboard
     ]) {
       ipcMain.removeHandler(ch)
     }

@@ -24,7 +24,8 @@ import {
   type IdState,
   type Identity,
   type AdminStats,
-  type AdminUser
+  type AdminUser,
+  type LeaderRow
 } from '@shared/identity'
 
 // -------------------------------------------------------------------------
@@ -117,9 +118,9 @@ function ProfileCard({ id, onLogin, onLogout, pairing }: { id: Identity; onLogin
   const badges = [...(id.owner ? ['owner'] : []), ...id.badges.filter((b) => b !== 'owner')]
 
   return (
-    <Card className="overflow-hidden p-0">
+    <div className="panel overflow-hidden">
       <div className="relative h-28 w-full bg-gradient-to-br from-accent/30 via-accent/10 to-transparent">
-        {banner && <img src={banner} alt="" className="h-full w-full object-cover" />}
+        {banner && <img src={banner} alt="" className="absolute inset-0 h-full w-full object-cover" />}
       </div>
       <div className="px-5 pb-5">
         <div className="-mt-9 flex items-end justify-between gap-3">
@@ -175,6 +176,66 @@ function ProfileCard({ id, onLogin, onLogout, pairing }: { id: Identity; onLogin
           </div>
         </div>
       </div>
+    </div>
+  )
+}
+
+function LeaderboardCard({ selfAnon }: { selfAnon: string | null }): ReactNode {
+  const { t, settings } = useApp()
+  const fr = settings.lang === 'fr'
+  const [rows, setRows] = useState<LeaderRow[] | null>(null)
+
+  useEffect(() => {
+    let alive = true
+    try {
+      void window.identity?.leaderboard().then((r) => {
+        if (alive) setRows(r)
+      })
+    } catch {
+      /* ignore */
+    }
+    return () => {
+      alive = false
+    }
+  }, [])
+
+  return (
+    <Card className="space-y-3">
+      <SectionTitle title={t('account.rank')} hint={t('account.rank.hint')} />
+      {rows === null && <p className="text-[12px] text-faint">…</p>}
+      {rows && rows.length === 0 && <p className="text-[12px] text-faint">{t('account.rank.empty')}</p>}
+      <div className="space-y-1.5">
+        {rows?.map((r, i) => {
+          const me = selfAnon !== null && r.anonName === selfAnon
+          return (
+            <div
+              key={`${r.anonName}-${i}`}
+              className={cx(
+                'flex items-center gap-3 rounded-xl border p-2.5',
+                me ? 'border-accent/40 bg-accent/10' : 'border-line/[0.07] bg-raised/40'
+              )}
+            >
+              <span
+                className={cx(
+                  'grid size-7 shrink-0 place-items-center rounded-lg text-[12px] font-bold tabular-nums',
+                  i === 0 ? 'bg-amber-400/20 text-amber-400' : i === 1 ? 'bg-slate-300/20 text-slate-300' : i === 2 ? 'bg-orange-400/20 text-orange-400' : 'bg-raised/70 text-faint'
+                )}
+              >
+                {i + 1}
+              </span>
+              <span className="min-w-0 flex-1 truncate text-[13px] font-semibold text-ink">
+                {r.anonName}
+                {me && <span className="ml-1.5 text-[11px] font-normal text-accent">({t('account.rank.you')})</span>}
+              </span>
+              <span className="shrink-0 text-[11px] text-faint">
+                {r.sbCount > 0 && <span title={t('account.rank.sb')}>🧩 {r.sbCount} </span>}
+                {r.botCount > 0 && <span title={t('account.rank.bot')}>🤖 {r.botCount}</span>}
+              </span>
+              <span className="shrink-0 text-[12px] font-semibold tabular-nums text-ink">{fmtDuration(r.totalMs, fr)}</span>
+            </div>
+          )
+        })}
+      </div>
     </Card>
   )
 }
@@ -183,25 +244,39 @@ function AdminPanel(): ReactNode {
   const { t, settings } = useApp()
   const fr = settings.lang === 'fr'
   const [stats, setStats] = useState<AdminStats | null>(null)
-  const [users, setUsers] = useState<AdminUser[]>([])
-  const [loading, setLoading] = useState(true)
+  const [statLoading, setStatLoading] = useState(true)
+  const [query, setQuery] = useState('')
+  const [users, setUsers] = useState<AdminUser[] | null>(null)
+  const [searching, setSearching] = useState(false)
   const [drafts, setDrafts] = useState<Record<string, string>>({})
 
-  const reload = useCallback(async () => {
-    setLoading(true)
+  const loadStats = useCallback(async () => {
+    setStatLoading(true)
     try {
-      const [s, u] = await Promise.all([window.identity.adminStats(), window.identity.adminUsers()])
-      setStats(s)
-      setUsers(u)
+      setStats(await window.identity.adminStats())
     } catch {
       /* ignore */
     }
-    setLoading(false)
+    setStatLoading(false)
+  }, [])
+
+  const runSearch = useCallback(async (q: string) => {
+    setSearching(true)
+    try {
+      setUsers(await window.identity.adminSearch(q))
+    } catch {
+      setUsers([])
+    }
+    setSearching(false)
   }, [])
 
   useEffect(() => {
-    void reload()
-  }, [reload])
+    void loadStats()
+  }, [loadStats])
+
+  const refreshUsers = (): void => {
+    if (users !== null) void runSearch(query)
+  }
 
   const addBadge = async (discordId: string): Promise<void> => {
     const badge = (drafts[discordId] || '').trim().toLowerCase()
@@ -209,12 +284,12 @@ function AdminPanel(): ReactNode {
     const r = await window.identity.adminBadge(discordId, badge, 'add')
     if (r.ok) {
       setDrafts((d) => ({ ...d, [discordId]: '' }))
-      void reload()
+      refreshUsers()
     }
   }
   const removeBadge = async (discordId: string, badge: string): Promise<void> => {
     const r = await window.identity.adminBadge(discordId, badge, 'remove')
-    if (r.ok) void reload()
+    if (r.ok) refreshUsers()
   }
 
   const versionRows = stats ? Object.entries(stats.versions).sort((a, b) => b[1] - a[1]) : []
@@ -224,10 +299,10 @@ function AdminPanel(): ReactNode {
       <div className="flex items-center justify-between">
         <SectionTitle title={t('account.admin')} hint={t('account.admin.hint')} />
         <button
-          onClick={() => void reload()}
+          onClick={() => void loadStats()}
           className="inline-flex items-center gap-1.5 rounded-lg border border-line/15 px-2.5 py-1.5 text-[12px] text-faint transition hover:text-ink"
         >
-          <RefreshCw className={cx('size-3.5', loading && 'animate-spin')} />
+          <RefreshCw className={cx('size-3.5', statLoading && 'animate-spin')} />
           {t('account.refresh')}
         </button>
       </div>
@@ -252,12 +327,29 @@ function AdminPanel(): ReactNode {
         </div>
       )}
 
-      {/* Users */}
+      {/* Users: search on demand, never load the whole base */}
       <div>
         <p className="mb-2 text-[10.5px] font-semibold uppercase tracking-wide text-faint">{t('account.users')}</p>
+        <div className="mb-2 flex items-center gap-2">
+          <input
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => e.key === 'Enter' && void runSearch(query)}
+            placeholder={t('account.searchPh')}
+            className="flex-1 rounded-lg border border-line/15 bg-surface px-3 py-2 text-[12.5px] text-ink outline-none focus:border-accent/40"
+          />
+          <button
+            onClick={() => void runSearch(query)}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-accent/15 px-3 py-2 text-[12.5px] font-semibold text-accent transition hover:bg-accent/25"
+          >
+            <RefreshCw className={cx('size-3.5', searching && 'animate-spin')} />
+            {t('account.search')}
+          </button>
+        </div>
         <div className="space-y-2">
-          {users.length === 0 && <p className="text-[12px] text-faint">{loading ? '…' : t('account.noUsers')}</p>}
-          {users.map((u) => {
+          {users === null && <p className="text-[12px] text-faint">{t('account.searchHint')}</p>}
+          {users !== null && users.length === 0 && <p className="text-[12px] text-faint">{searching ? '…' : t('account.noUsers')}</p>}
+          {(users ?? []).map((u) => {
             const avatar = avatarUrl(u.id, u.avatar, 64) ?? defaultAvatarUrl(u.id)
             const name = u.globalName || u.username || u.id
             return (
@@ -375,6 +467,8 @@ export function AccountPage(): ReactNode {
         />
         <p className="text-[11.5px] text-faint">{t('account.presence.note')}</p>
       </Card>
+
+      <LeaderboardCard selfAnon={state.identity.anonName} />
 
       {state.identity.owner && <AdminPanel />}
     </div>

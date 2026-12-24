@@ -58,6 +58,14 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.92.0',
+    date: '2026-12-24',
+    items: [
+      { kind: 'feat', fr: 'Profil : classement Top 10 anonyme (par temps passé, avec un pseudo aléatoire pour chacun, nb de selfbots/bots), nombre de personnes en ligne affiché sur l’accueil, et côté admin un panneau de recherche d’utilisateurs (au lieu de charger toute la base).', en: 'Profile: anonymous Top 10 leaderboard (by time spent, with a random name for everyone, selfbot/bot counts), live online count on the Home, and an admin user search panel (instead of loading the whole base).' },
+      { kind: 'fix', fr: 'Profil : correction de l’affichage de la photo et de la bannière qui se chevauchaient.', en: 'Profile: fixed the avatar and banner overlapping.' }
+    ]
+  },
+  {
     version: '1.91.0',
     date: '2026-12-24',
     items: [

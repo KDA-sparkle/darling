@@ -22,6 +22,9 @@ export interface Identity {
   roles: string[]
   since: number | null // first time the account linked (ms epoch)
   totalMs: number // total time spent in the app, all sessions combined
+  anonName: string | null // random public name used in the leaderboard
+  sbCount: number // number of selfbot accounts in the vault
+  botCount: number // number of real bots in the vault
 }
 
 export function emptyIdentity(): Identity {
@@ -36,8 +39,25 @@ export function emptyIdentity(): Identity {
     badges: [],
     roles: [],
     since: null,
-    totalMs: 0
+    totalMs: 0,
+    anonName: null,
+    sbCount: 0,
+    botCount: 0
   }
+}
+
+/** Public, anonymous leaderboard row (random name, no real identity). */
+export interface LeaderRow {
+  anonName: string
+  totalMs: number
+  sbCount: number
+  botCount: number
+}
+
+/** Public counters, readable by everyone (no identities). */
+export interface PublicStats {
+  online: number
+  installs: number
 }
 
 /** Aggregate numbers, only readable by an owner. */
@@ -61,6 +81,7 @@ export interface AdminUser {
   firstSeen?: number
   lastSeen?: number
   usageMs?: number
+  anonName?: string
 }
 
 export interface IdState {
@@ -79,8 +100,11 @@ export const ID = {
   refresh: 'id:refresh',
   adminStats: 'id:adminStats',
   adminUsers: 'id:adminUsers',
+  adminSearch: 'id:adminSearch',
   adminBadge: 'id:adminBadge',
   adminRole: 'id:adminRole',
+  publicStats: 'id:publicStats',
+  leaderboard: 'id:leaderboard',
   event: 'id:event'
 } as const
 
@@ -92,8 +116,11 @@ export interface IdApi {
   refresh(): Promise<void>
   adminStats(): Promise<AdminStats | null>
   adminUsers(): Promise<AdminUser[]>
+  adminSearch(query: string): Promise<AdminUser[]>
   adminBadge(discordId: string, badge: string, action: 'add' | 'remove'): Promise<{ ok: boolean; badges?: string[] }>
   adminRole(discordId: string, role: string, action: 'add' | 'remove'): Promise<{ ok: boolean; roles?: string[] }>
+  publicStats(): Promise<PublicStats | null>
+  leaderboard(): Promise<LeaderRow[]>
   onEvent(cb: (s: IdState) => void): () => void
 }
 

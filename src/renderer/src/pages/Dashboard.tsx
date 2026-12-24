@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
-import { useMemo, useState } from 'react'
-import { ArrowRight, HeartCrack, Search, ShieldCheck, Sparkles, WifiOff, X, Zap } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
+import { ArrowRight, HeartCrack, Search, ShieldCheck, Sparkles, WifiOff, X, Zap, Radio } from 'lucide-react'
 import { useApp } from '../lib/store'
 import { cx, normalize, byLabel } from '../lib/format'
 import { GROUP_LABEL, GROUP_ORDER, MODULE_BY_ID, MODULES, visibleModules, type ModuleId, type ModuleMeta } from '@shared/modules'
@@ -24,6 +24,25 @@ function Hero(): ReactNode {
   const { t, yandere, settings } = useApp()
   const ready = MODULES.filter((m) => m.status === 'ready').length
   const token = MODULES.filter((m) => m.needsToken).length
+  const [online, setOnline] = useState<number | null>(null)
+  useEffect(() => {
+    let alive = true
+    const pull = (): void => {
+      try {
+        void window.identity?.publicStats().then((s) => {
+          if (alive && s) setOnline(s.online)
+        })
+      } catch {
+        /* preload not ready */
+      }
+    }
+    pull()
+    const id = window.setInterval(pull, 30000)
+    return () => {
+      alive = false
+      window.clearInterval(id)
+    }
+  }, [])
   // The 1-in-a-billion easter egg also re-dresses the home: the secret pfp and
   // a secret greeting, taking precedence over the normal/yandere welcome.
   const secret = settings.secretIcon
@@ -69,6 +88,9 @@ function Hero(): ReactNode {
           <HeroStat icon={<ShieldCheck className="size-4" />} value={String(ready)} label={t('dash.stat.ready')} />
           <HeroStat icon={<Zap className="size-4" />} value={String(token)} label={t('dash.stat.token')} />
           <HeroStat icon={<WifiOff className="size-4" />} value={t('dash.stat.local.v')} label={t('dash.stat.local')} />
+          {online !== null && (
+            <HeroStat icon={<Radio className="size-4" />} value={String(online)} label={t('dash.stat.online')} />
+          )}
           {yandere && settings.launchCount > 0 && (
             <span className="ml-auto text-[12px] italic text-accent/80">{t('dash.visit', { n: settings.launchCount })} ♡</span>
           )}
