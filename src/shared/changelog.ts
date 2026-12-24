@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.105.0',
+    date: '2026-12-24',
+    items: [
+      { kind: 'feat', fr: 'Site web de présentation en ligne : kda-sparkle.github.io/darling. Une page claire pour faire découvrir Darling et le partager, avec tous les téléchargements (Windows, Linux, Android, iPhone). L’app web mobile vit désormais sur /app.', en: 'Online landing page: kda-sparkle.github.io/darling. A clean page to showcase Darling and share it, with every download (Windows, Linux, Android, iPhone). The mobile web app now lives at /app.' }
+    ]
+  },
+  {
     version: '1.104.0',
     date: '2026-12-24',
     items: [

@@ -1,17 +1,22 @@
-# Deploys the mobile remote as an installable PWA to GitHub Pages.
+# Deploys the marketing site and the installable PWA to GitHub Pages.
 #
-# The result is served at https://<owner>.github.io/darling/ , which iPhone and
-# Android users open in their browser and add to the home screen (no store, no
-# Apple account). The same web build also powers the native Android app.
+#   https://<owner>.github.io/darling/        -> marketing landing page (site/)
+#   https://<owner>.github.io/darling/app/    -> mobile remote PWA (mobile/dist)
+#
+# iPhone and Android users open the /app/ URL in their browser and add it to the
+# home screen (no store, no Apple account). The same web build also powers the
+# native Android app. The landing uses relative links, the PWA uses a relative
+# base and scope, so both work unchanged under the /darling/ sub-path.
 #
 # One-time setup: repo Settings > Pages > Source = "GitHub Actions".
-name: PWA (GitHub Pages)
+name: Site + PWA (GitHub Pages)
 
 on:
   push:
     branches: [main]
     paths:
       - mobile/**
+      - site/**
       - .github/workflows/pages.yml
   workflow_dispatch:
 
@@ -27,9 +32,6 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: mobile
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -37,14 +39,23 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: mobile/package-lock.json
-      - run: npm ci
-      - run: npm run build
+      - name: Build mobile PWA
+        working-directory: mobile
+        run: |
+          npm ci
+          npm run build
+      - name: Assemble site (landing at root, PWA under /app/)
+        run: |
+          rm -rf _site
+          mkdir -p _site/app
+          cp -r site/. _site/
+          cp -r mobile/dist/. _site/app/
       - uses: actions/configure-pages@v5
         with:
           enablement: true
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: mobile/dist
+          path: _site
 
   deploy:
     needs: build
