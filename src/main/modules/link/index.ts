@@ -33,6 +33,11 @@ import {
   buildSbSettings,
   buildSvm,
   buildTw,
+  buildSched,
+  schedSave,
+  schedToggle,
+  schedRemove,
+  schedRunNow,
   onFeatureChange,
   onSbFeatureChange,
   setFeature,
@@ -151,6 +156,7 @@ function buildSnapshot(): LinkSnapshot {
     return { id: b.id, label: b.label, link: st.link, guildCount: botHub.guildCount(b.id), enabled: kept.has(b.id) }
   })
   const tw = buildTw()
+  const sched = buildSched()
   const features = buildFeatures()
   const sbFeatures = buildSbFeatures()
   // Diff this state against the last one to grow the home activity feed.
@@ -169,7 +175,9 @@ function buildSnapshot(): LinkSnapshot {
     twBots: tw.bots,
     twKeepOnline: tw.keepOnline,
     sbSettings: sbSettingsCache ?? undefined,
-    recent: recentActivity()
+    recent: recentActivity(),
+    sched: sched.jobs,
+    schedAccounts: sched.accounts
   }
 }
 
@@ -368,6 +376,18 @@ async function applyCmd(cmd: LinkCommand): Promise<{ ok: boolean; error?: string
       if (!cmd.on) applyKeep(cmd.botId, false)
       setBotKept(cmd.botId, cmd.on)
       return { ok: true }
+    }
+    if (cmd.kind === 'schSave') {
+      return schedSave(cmd.job) ? { ok: true } : { ok: false, error: 'scheduler offline' }
+    }
+    if (cmd.kind === 'schToggle') {
+      return schedToggle(cmd.id, cmd.on) ? { ok: true } : { ok: false, error: 'scheduler offline' }
+    }
+    if (cmd.kind === 'schRemove') {
+      return schedRemove(cmd.id) ? { ok: true } : { ok: false, error: 'scheduler offline' }
+    }
+    if (cmd.kind === 'schRunNow') {
+      return await schedRunNow(cmd.id)
     }
     return { ok: false, error: 'unsupported' }
   } catch (e) {

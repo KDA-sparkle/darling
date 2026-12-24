@@ -17,6 +17,7 @@ import {
   type LinkEnvelope,
   type LinkMessage,
   type LinkPairing,
+  type LinkSchedDraft,
   type LinkSnapshot,
   type LinkSvmChannel,
   type LinkSvmChannelList,
@@ -284,6 +285,18 @@ export class LinkClient {
 
   setSbSetting(id: string, accountId: string, key: string, value: string | number | boolean | string[]): Promise<CmdResult> {
     return this.command(sbSetKey(id, accountId, key), { kind: 'setSbSetting', id, accountId, key, value })
+  }
+  schSave(job: LinkSchedDraft): Promise<CmdResult> {
+    return this.command(`sch-save-${job.id ?? 'new'}-${Date.now()}`, { kind: 'schSave', job })
+  }
+  schToggle(id: string, on: boolean): Promise<CmdResult> {
+    return this.command(`sch-toggle-${id}`, { kind: 'schToggle', id, on }, on)
+  }
+  schRemove(id: string): Promise<CmdResult> {
+    return this.command(`sch-remove-${id}`, { kind: 'schRemove', id })
+  }
+  schRunNow(id: string): Promise<CmdResult> {
+    return this.command(`sch-run-${id}`, { kind: 'schRunNow', id })
   }
 
   private view(): LinkView {

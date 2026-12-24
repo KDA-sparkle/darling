@@ -3,10 +3,31 @@ import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { SCH, computeNextRun, type SchedJob, type SchedState } from '@shared/scheduler'
+import type { LinkSchedJob, LinkSchedAccount, LinkSchedDraft } from '@shared/link'
 import { listEntries, revealEntry } from '../../vault'
 import { moduleLog } from '../../logging'
 
 const flog = moduleLog('scheduler')
+
+// Lets the Phone Link host read and drive the scheduler with no IPC round-trip.
+// setupScheduler wires it; null until then.
+export interface SchedulerLinkBridge {
+  list(): { jobs: LinkSchedJob[]; accounts: LinkSchedAccount[] }
+  save(draft: LinkSchedDraft): SchedState
+  toggle(id: string, on: boolean): SchedState
+  remove(id: string): SchedState
+  runNow(id: string): Promise<{ ok: boolean; error?: string }>
+}
+let schedulerBridge: SchedulerLinkBridge | null = null
+export const schedulerLink = {
+  list: (): { jobs: LinkSchedJob[]; accounts: LinkSchedAccount[] } =>
+    schedulerBridge?.list() ?? { jobs: [], accounts: [] },
+  save: (draft: LinkSchedDraft): SchedState | null => schedulerBridge?.save(draft) ?? null,
+  toggle: (id: string, on: boolean): SchedState | null => schedulerBridge?.toggle(id, on) ?? null,
+  remove: (id: string): SchedState | null => schedulerBridge?.remove(id) ?? null,
+  runNow: (id: string): Promise<{ ok: boolean; error?: string }> =>
+    schedulerBridge?.runNow(id) ?? Promise.resolve({ ok: false, error: 'offline' })
+}
 
 const USER_AGENT =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 ' +
@@ -171,12 +192,10 @@ export function setupScheduler(getWindow: () => BrowserWindow | null): () => voi
   for (const j of jobs) if (j.enabled && j.nextRun == null) j.nextRun = computeNextRun(j, Date.now())
   persist()
 
-  // ---- IPC ----
-  ipcMain.handle(SCH.getState, (): SchedState => state())
-
-  ipcMain.handle(SCH.save, (_e, data: Partial<SchedJob>): SchedState => {
+  // ---- operations (shared by IPC and the Phone Link bridge) ----
+  const doSave = (data: Partial<SchedJob>): SchedState => {
     const now = Date.now()
-    if (data.id) {
+    if (data.id && jobs.some((j) => j.id === data.id)) {
       jobs = jobs.map((j) => {
         if (j.id !== data.id) return j
         const merged = { ...j, ...data } as SchedJob
@@ -210,38 +229,74 @@ export function setupScheduler(getWindow: () => BrowserWindow | null): () => voi
     persist()
     flog.info('planification enregistrée')
     return push()
-  })
+  }
 
-  ipcMain.handle(SCH.remove, (_e, id: string): SchedState => {
+  const doRemove = (id: string): SchedState => {
     jobs = jobs.filter((j) => j.id !== id)
     persist()
     return push()
-  })
+  }
 
-  ipcMain.handle(SCH.toggle, (_e, id: string): SchedState => {
+  const doToggle = (id: string, on?: boolean): SchedState => {
     jobs = jobs.map((j) => {
       if (j.id !== id) return j
-      const enabled = !j.enabled
+      const enabled = on ?? !j.enabled
       return { ...j, enabled, nextRun: enabled ? computeNextRun({ ...j, enabled }, Date.now()) : null }
     })
     persist()
     return push()
-  })
+  }
 
-  ipcMain.handle(SCH.runNow, async (_e, id: string): Promise<{ ok: boolean; error?: string }> => {
+  const doRunNow = async (id: string): Promise<{ ok: boolean; error?: string }> => {
     const job = jobs.find((j) => j.id === id)
     if (!job) return { ok: false, error: 'job-introuvable' }
     await fire(job)
     persist()
     push()
     return { ok: job.lastStatus === 'ok', error: job.lastError ?? undefined }
+  }
+
+  // ---- IPC ----
+  ipcMain.handle(SCH.getState, (): SchedState => state())
+  ipcMain.handle(SCH.save, (_e, data: Partial<SchedJob>): SchedState => doSave(data))
+  ipcMain.handle(SCH.remove, (_e, id: string): SchedState => doRemove(id))
+  ipcMain.handle(SCH.toggle, (_e, id: string): SchedState => doToggle(id))
+  ipcMain.handle(SCH.runNow, (_e, id: string): Promise<{ ok: boolean; error?: string }> => doRunNow(id))
+
+  // ---- Phone Link bridge ----
+  const toLink = (j: SchedJob): LinkSchedJob => ({
+    id: j.id,
+    type: j.type === 'reminder' ? 'reminder' : 'message',
+    accountId: j.accountId,
+    accountLabel: j.accountLabel,
+    target: j.target === 'user' ? 'user' : 'channel',
+    channelId: j.channelId,
+    content: j.content,
+    kind: j.kind,
+    when: j.when,
+    time: j.time,
+    intervalMin: j.intervalMin,
+    enabled: j.enabled,
+    nextRun: j.nextRun,
+    lastStatus: j.lastStatus
   })
+  schedulerBridge = {
+    list: () => ({
+      jobs: jobs.map(toLink),
+      accounts: listEntries().map((e) => ({ id: e.id, label: e.label }))
+    }),
+    save: (draft) => doSave(draft as Partial<SchedJob>),
+    toggle: (id, on) => doToggle(id, on),
+    remove: (id) => doRemove(id),
+    runNow: (id) => doRunNow(id)
+  }
 
   flog.info(`module Planificateur prêt, ${jobs.length} tâche(s)`)
 
   return () => {
     clearInterval(timer)
     persist()
+    schedulerBridge = null
     ipcMain.removeHandler(SCH.getState)
     ipcMain.removeHandler(SCH.save)
     ipcMain.removeHandler(SCH.remove)

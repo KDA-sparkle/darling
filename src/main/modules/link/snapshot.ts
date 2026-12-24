@@ -7,11 +7,21 @@
 // in index.ts, which has the vault and servermod to hand; this file stays
 // self-contained on the registry.
 
-import type { LinkFeature, LinkSbFeature, LinkSvmBot, LinkSvmDetail, LinkTwBot } from '@shared/link'
+import type {
+  LinkFeature,
+  LinkSbFeature,
+  LinkSvmBot,
+  LinkSvmDetail,
+  LinkTwBot,
+  LinkSchedJob,
+  LinkSchedAccount,
+  LinkSchedDraft
+} from '@shared/link'
 import { botRegistry } from '../../bots/registry'
 import { registry as sbRegistry } from '../../selfbot/registry'
 import { servermodLink, type ServermodLinkFields } from '../servermod'
 import { twitchLink } from '../twitch'
+import { schedulerLink } from '../scheduler'
 import { sbSettings } from '../../selfbot/settings'
 import type { SbSettingValue, SbSettingsSnapshot } from '@shared/selfbot'
 
@@ -140,3 +150,12 @@ export const setTwPresence = (
 export const setTwUsername = (botId: string, name: string): Promise<{ ok: boolean; error?: string }> =>
   twitchLink.setUsername(botId, name)
 export const setTwKeepOnline = (on: boolean): void => twitchLink.setKeepOnline(on)
+
+/** The Message Scheduler jobs + the accounts a message job may use (no secrets). */
+export function buildSched(): { jobs: LinkSchedJob[]; accounts: LinkSchedAccount[] } {
+  return schedulerLink.list()
+}
+export const schedSave = (draft: LinkSchedDraft): boolean => schedulerLink.save(draft) != null
+export const schedToggle = (id: string, on: boolean): boolean => schedulerLink.toggle(id, on) != null
+export const schedRemove = (id: string): boolean => schedulerLink.remove(id) != null
+export const schedRunNow = (id: string): Promise<{ ok: boolean; error?: string }> => schedulerLink.runNow(id)

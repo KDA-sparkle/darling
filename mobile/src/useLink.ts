@@ -1,6 +1,7 @@
 import { App as CapApp } from '@capacitor/app'
 import type {
   LinkPairing,
+  LinkSchedDraft,
   LinkSvmChannel,
   LinkSvmChannelList,
   LinkSvmNumber,
@@ -46,6 +47,10 @@ export function useLink(): {
   setSbFocus: (id: string | null, accountId: string | null) => Promise<CmdResult>
   setSbSetting: (id: string, accountId: string, key: string, value: string | number | boolean | string[]) => Promise<CmdResult>
   setSbListItem: (id: string, accountId: string, key: string, op: 'add' | 'remove', item: string) => Promise<CmdResult>
+  schSave: (job: LinkSchedDraft) => Promise<CmdResult>
+  schToggle: (id: string, on: boolean) => Promise<CmdResult>
+  schRemove: (id: string) => Promise<CmdResult>
+  schRunNow: (id: string) => Promise<CmdResult>
   refresh: () => Promise<void>
 } {
   const [phase, setPhase] = useState<Phase>({ kind: 'loading' })
@@ -124,6 +129,10 @@ export function useLink(): {
       client.current?.setSbSetting(id, accountId, key, value) ?? Promise.resolve({ ok: false, error: 'network' }),
     setSbListItem: (id, accountId, key, op, item) =>
       client.current?.setSbListItem(id, accountId, key, op, item) ?? Promise.resolve({ ok: false, error: 'network' }),
+    schSave: (job) => client.current?.schSave(job) ?? Promise.resolve({ ok: false, error: 'network' }),
+    schToggle: (id, on) => client.current?.schToggle(id, on) ?? Promise.resolve({ ok: false, error: 'network' }),
+    schRemove: (id) => client.current?.schRemove(id) ?? Promise.resolve({ ok: false, error: 'network' }),
+    schRunNow: (id) => client.current?.schRunNow(id) ?? Promise.resolve({ ok: false, error: 'network' }),
     refresh: () => client.current?.refresh() ?? Promise.resolve()
   }
 }

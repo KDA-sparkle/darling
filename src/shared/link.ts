@@ -181,6 +181,55 @@ export interface LinkSnapshot {
    * it. No secret: only a name/label and the kind of change.
    */
   recent?: LinkActivity[]
+  /**
+   * The Message Scheduler jobs, and the accounts a message job may use.
+   * Additive (v1.9): an older remote ignores it. No token: accounts carry a
+   * label only, jobs carry the target id the user already typed on the PC.
+   */
+  sched?: LinkSchedJob[]
+  schedAccounts?: LinkSchedAccount[]
+}
+
+/** A selfbot account the phone may pick for a scheduled message (label only). */
+export interface LinkSchedAccount {
+  id: string
+  label: string
+}
+
+/** A scheduler job as the phone sees it (no token/secret). */
+export interface LinkSchedJob {
+  id: string
+  type: 'message' | 'reminder'
+  accountId: string
+  accountLabel: string
+  target: 'channel' | 'user'
+  channelId: string
+  content: string
+  kind: 'once' | 'daily' | 'interval'
+  /** once: epoch ms. */
+  when: number | null
+  /** daily: 'HH:MM'. */
+  time: string | null
+  /** interval: minutes. */
+  intervalMin: number | null
+  enabled: boolean
+  nextRun: number | null
+  lastStatus: 'ok' | 'error' | null
+}
+
+/** What the phone sends to create (no id) or edit (id set) a scheduler job. */
+export interface LinkSchedDraft {
+  id?: string
+  type: 'message' | 'reminder'
+  accountId: string
+  target: 'channel' | 'user'
+  channelId: string
+  content: string
+  kind: 'once' | 'daily' | 'interval'
+  when: number | null
+  time: string | null
+  intervalMin: number | null
+  enabled: boolean
 }
 
 /** One entry of the home activity feed: a state change the host observed. */
@@ -439,6 +488,12 @@ export type LinkCommand =
   // to the current server-side list (read-modify-write), so a concurrent PC edit
   // of the same list is never clobbered the way sending the whole array would.
   | { kind: 'setSbListItem'; id: string; accountId: string; key: string; op: 'add' | 'remove'; item: string }
+  // Additive (v1.9): drive the Message Scheduler. schSave creates (no id) or
+  // edits (id set) a job; the others act on one job by id.
+  | { kind: 'schSave'; job: LinkSchedDraft }
+  | { kind: 'schToggle'; id: string; on: boolean }
+  | { kind: 'schRemove'; id: string }
+  | { kind: 'schRunNow'; id: string }
 
 // ---- pairing ---------------------------------------------------------------
 /** Default relay when the user does not bring their own (public ntfy instance). */

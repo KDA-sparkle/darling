@@ -20,6 +20,9 @@ import {
   type LinkPairing,
   type LinkSbAccount,
   type LinkSbFeature,
+  type LinkSchedJob,
+  type LinkSchedAccount,
+  type LinkSchedDraft,
   type LinkSvmBot,
   type LinkSvmChannel,
   type LinkSvmChannelList,
@@ -42,10 +45,14 @@ import { App as CapApp } from '@capacitor/app'
 import {
   ArrowDownToLine,
   Bot,
+  CalendarClock,
   ChevronDown,
   ChevronRight,
   ClipboardPaste,
+  Copy,
   Home,
+  Play,
+  Trash2,
   Lock,
   ShieldCheck,
   LogOut,
@@ -238,7 +245,7 @@ function PairScreen({ onPair }: { onPair: (p: LinkPairing) => Promise<void> }): 
 }
 
 // ---------------------------------------------------------------- dashboard
-type Tab = 'home' | 'selfbot' | 'bots'
+type Tab = 'home' | 'selfbot' | 'bots' | 'sched'
 
 function Dashboard({ view, link }: { view: LinkView; link: ReturnType<typeof useLink> }): ReactNode {
   const [tab, setTab] = useState<Tab>('home')
@@ -297,6 +304,14 @@ function Dashboard({ view, link }: { view: LinkView; link: ReturnType<typeof use
     report(await link.setSbSetting(id, accountId, key, value))
   const sbListItem = async (id: string, accountId: string, key: string, op: 'add' | 'remove', item: string): Promise<void> =>
     report(await link.setSbListItem(id, accountId, key, op, item))
+  const schSave = async (job: LinkSchedDraft): Promise<boolean> => {
+    const r = await link.schSave(job)
+    report(r)
+    return r.ok
+  }
+  const schToggle = async (id: string, on: boolean): Promise<void> => report(await link.schToggle(id, on))
+  const schRemove = async (id: string): Promise<void> => report(await link.schRemove(id))
+  const schRunNow = async (id: string): Promise<void> => report(await link.schRunNow(id))
   const refresh = async (): Promise<void> => {
     setSpinning(true)
     await link.refresh()
@@ -430,6 +445,19 @@ function Dashboard({ view, link }: { view: LinkView; link: ReturnType<typeof use
             </section>
           )}
         </>
+      )}
+
+      {tab === 'sched' && (
+        <SchedSection
+          jobs={snap?.sched ?? []}
+          accounts={snap?.schedAccounts ?? []}
+          busy={view.busy}
+          disabled={!online}
+          onSave={schSave}
+          onToggle={schToggle}
+          onRemove={schRemove}
+          onRunNow={schRunNow}
+        />
       )}
       </div>
 
@@ -620,7 +648,8 @@ function TabBar({ tab, onChange }: { tab: Tab; onChange: (t: Tab) => void }): Re
   const tabs: { id: Tab; label: string; icon: ReactNode }[] = [
     { id: 'home', label: t('tabHome'), icon: <Home size={20} /> },
     { id: 'selfbot', label: t('tabSelfbot'), icon: <UserRound size={20} /> },
-    { id: 'bots', label: t('tabBots'), icon: <Bot size={20} /> }
+    { id: 'bots', label: t('tabBots'), icon: <Bot size={20} /> },
+    { id: 'sched', label: t('tabSched'), icon: <CalendarClock size={20} /> }
   ]
   return (
     <nav className="tabbar">
@@ -645,6 +674,283 @@ function Section({ title, children }: { title: string; children: ReactNode }): R
       <h2 className="section-title">{title}</h2>
       <div className="panel list">{children}</div>
     </section>
+  )
+}
+
+// ---------------------------------------------------------------- scheduler
+interface SchedDraft {
+  id?: string
+  type: 'message' | 'reminder'
+  accountId: string
+  target: 'channel' | 'user'
+  channelId: string
+  content: string
+  kind: 'once' | 'daily' | 'interval'
+  whenLocal: string
+  time: string
+  intervalMin: number
+  enabled: boolean
+}
+function emptySchedDraft(accountId: string): SchedDraft {
+  return {
+    type: accountId ? 'message' : 'reminder',
+    accountId,
+    target: 'channel',
+    channelId: '',
+    content: '',
+    kind: 'once',
+    whenLocal: '',
+    time: '09:00',
+    intervalMin: 60,
+    enabled: true
+  }
+}
+function schedToLocal(ts: number): string {
+  const d = new Date(ts - new Date().getTimezoneOffset() * 60000)
+  return d.toISOString().slice(0, 16)
+}
+function draftFromJob(j: LinkSchedJob, keepId: boolean): SchedDraft {
+  return {
+    id: keepId ? j.id : undefined,
+    type: j.type,
+    accountId: j.accountId,
+    target: j.target,
+    channelId: j.channelId,
+    content: j.content,
+    kind: j.kind,
+    whenLocal: keepId && j.when ? schedToLocal(j.when) : '',
+    time: j.time ?? '09:00',
+    intervalMin: j.intervalMin ?? 60,
+    enabled: j.enabled
+  }
+}
+function describeSched(j: LinkSchedJob): string {
+  if (j.kind === 'once') return j.when ? new Date(j.when).toLocaleString() : '-'
+  if (j.kind === 'daily') return j.time ?? '-'
+  return j.intervalMin ? `~${j.intervalMin} min` : '-'
+}
+
+function SchedSection({
+  jobs,
+  accounts,
+  busy,
+  disabled,
+  onSave,
+  onToggle,
+  onRemove,
+  onRunNow
+}: {
+  jobs: LinkSchedJob[]
+  accounts: LinkSchedAccount[]
+  busy: string[]
+  disabled: boolean
+  onSave: (job: LinkSchedDraft) => Promise<boolean>
+  onToggle: (id: string, on: boolean) => Promise<void>
+  onRemove: (id: string) => Promise<void>
+  onRunNow: (id: string) => Promise<void>
+}): ReactNode {
+  const [draft, setDraft] = useState<SchedDraft | null>(null)
+  return (
+    <section>
+      <div className="sched-head">
+        <h2 className="section-title">{t('schTitle')}</h2>
+        {!draft && (
+          <button className="btn primary small" disabled={disabled} onClick={() => setDraft(emptySchedDraft(accounts[0]?.id ?? ''))}>
+            <Plus size={16} /> {t('schNew')}
+          </button>
+        )}
+      </div>
+      {draft && (
+        <SchedForm
+          draft={draft}
+          accounts={accounts}
+          disabled={disabled}
+          onChange={setDraft}
+          onCancel={() => setDraft(null)}
+          onSubmit={async (payload) => {
+            const ok = await onSave(payload)
+            if (ok) setDraft(null)
+          }}
+        />
+      )}
+      <div className="panel list">
+        {jobs.length === 0 && <p className="muted empty">{t('schEmpty')}</p>}
+        {jobs.map((j) => (
+          <div className="item" key={j.id}>
+            <div className="item-main">
+              <div className="item-title">
+                {j.type === 'reminder' ? t('schReminder') : j.target === 'user' ? `DM ${j.channelId}` : `#${j.channelId}`}
+              </div>
+              <div className="muted small">
+                {describeSched(j)}
+                {j.type === 'message' ? ` · ${j.accountLabel}` : ''}
+                {j.lastStatus === 'error' ? ` · ${t('schFailed')}` : ''}
+              </div>
+            </div>
+            <div className="row tight">
+              <button
+                className="icon-btn"
+                aria-label={t('schRunNow')}
+                disabled={disabled || busy.includes(`sch-run-${j.id}`)}
+                onClick={() => void onRunNow(j.id)}
+              >
+                <Play size={16} />
+              </button>
+              <button className="icon-btn" aria-label={t('schDuplicate')} disabled={disabled} onClick={() => setDraft(draftFromJob(j, false))}>
+                <Copy size={16} />
+              </button>
+              <button
+                className="icon-btn"
+                aria-label={t('schRemove')}
+                disabled={disabled || busy.includes(`sch-remove-${j.id}`)}
+                onClick={() => void onRemove(j.id)}
+              >
+                <Trash2 size={16} />
+              </button>
+              <SwitchBtn
+                on={j.enabled}
+                busy={busy.includes(`sch-toggle-${j.id}`)}
+                disabled={disabled}
+                label={t('schEnabled')}
+                onClick={() => void onToggle(j.id, !j.enabled)}
+              />
+            </div>
+          </div>
+        ))}
+      </div>
+    </section>
+  )
+}
+
+function SchedForm({
+  draft,
+  accounts,
+  disabled,
+  onChange,
+  onCancel,
+  onSubmit
+}: {
+  draft: SchedDraft
+  accounts: LinkSchedAccount[]
+  disabled: boolean
+  onChange: (d: SchedDraft) => void
+  onCancel: () => void
+  onSubmit: (job: LinkSchedDraft) => Promise<void>
+}): ReactNode {
+  const [saving, setSaving] = useState(false)
+  const reminder = draft.type === 'reminder'
+  const idOk = /^\d{5,}$/.test(draft.channelId.trim())
+  const canSave =
+    (reminder || (!!draft.accountId && idOk)) &&
+    draft.content.trim().length > 0 &&
+    (draft.kind !== 'once' || !!draft.whenLocal) &&
+    (draft.kind !== 'daily' || /^\d{2}:\d{2}$/.test(draft.time)) &&
+    (draft.kind !== 'interval' || draft.intervalMin > 0)
+  const submit = async (): Promise<void> => {
+    setSaving(true)
+    const payload: LinkSchedDraft = {
+      id: draft.id,
+      type: draft.type,
+      accountId: reminder ? '' : draft.accountId,
+      target: draft.target,
+      channelId: reminder ? '' : draft.channelId.trim(),
+      content: draft.content,
+      kind: draft.kind,
+      when: draft.kind === 'once' && draft.whenLocal ? new Date(draft.whenLocal).getTime() : null,
+      time: draft.kind === 'daily' ? draft.time : null,
+      intervalMin: draft.kind === 'interval' ? draft.intervalMin : null,
+      enabled: draft.enabled
+    }
+    await onSubmit(payload)
+    setSaving(false)
+  }
+  return (
+    <div className="panel sched-form">
+      {accounts.length > 0 && (
+        <label className="field">
+          <span>{t('schType')}</span>
+          <select className="pick" value={draft.type} onChange={(e) => onChange({ ...draft, type: e.target.value as 'message' | 'reminder' })}>
+            <option value="message">{t('schTypeMessage')}</option>
+            <option value="reminder">{t('schTypeReminder')}</option>
+          </select>
+        </label>
+      )}
+      {!reminder && (
+        <>
+          <label className="field">
+            <span>{t('schAccount')}</span>
+            <select className="pick" value={draft.accountId} onChange={(e) => onChange({ ...draft, accountId: e.target.value })}>
+              {accounts.map((a) => (
+                <option key={a.id} value={a.id}>
+                  {a.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="field">
+            <span>{t('schTarget')}</span>
+            <select className="pick" value={draft.target} onChange={(e) => onChange({ ...draft, target: e.target.value as 'channel' | 'user' })}>
+              <option value="channel">{t('schTargetChannel')}</option>
+              <option value="user">{t('schTargetUser')}</option>
+            </select>
+          </label>
+          <label className="field">
+            <span>{draft.target === 'user' ? t('schUser') : t('schChannel')}</span>
+            <input
+              className="input"
+              inputMode="numeric"
+              value={draft.channelId}
+              onChange={(e) => onChange({ ...draft, channelId: e.target.value })}
+              placeholder="123456789012345678"
+            />
+          </label>
+        </>
+      )}
+      <label className="field">
+        <span>{reminder ? t('schReminderText') : t('schContent')}</span>
+        <textarea className="input" rows={3} value={draft.content} onChange={(e) => onChange({ ...draft, content: e.target.value })} />
+      </label>
+      <label className="field">
+        <span>{t('schKind')}</span>
+        <select className="pick" value={draft.kind} onChange={(e) => onChange({ ...draft, kind: e.target.value as SchedDraft['kind'] })}>
+          <option value="once">{t('schOnce')}</option>
+          <option value="daily">{t('schDaily')}</option>
+          <option value="interval">{t('schInterval')}</option>
+        </select>
+      </label>
+      {draft.kind === 'once' && (
+        <label className="field">
+          <span>{t('schWhen')}</span>
+          <input className="input" type="datetime-local" value={draft.whenLocal} onChange={(e) => onChange({ ...draft, whenLocal: e.target.value })} />
+        </label>
+      )}
+      {draft.kind === 'daily' && (
+        <label className="field">
+          <span>{t('schTime')}</span>
+          <input className="input" type="time" value={draft.time} onChange={(e) => onChange({ ...draft, time: e.target.value })} />
+        </label>
+      )}
+      {draft.kind === 'interval' && (
+        <label className="field">
+          <span>{t('schEvery')}</span>
+          <input
+            className="input"
+            type="number"
+            min={1}
+            value={draft.intervalMin}
+            onChange={(e) => onChange({ ...draft, intervalMin: Math.max(1, parseInt(e.target.value, 10) || 1) })}
+          />
+        </label>
+      )}
+      <div className="row tight sched-actions">
+        <button className="btn ghost grow" onClick={onCancel}>
+          {t('schCancel')}
+        </button>
+        <button className="btn primary grow" disabled={!canSave || saving || disabled} onClick={() => void submit()}>
+          {t('schSaveBtn')}
+        </button>
+      </div>
+    </div>
   )
 }
 

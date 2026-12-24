@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.90.0',
+    date: '2026-12-24',
+    items: [
+      { kind: 'feat', fr: 'Mobile : le Planificateur est pilotable depuis le téléphone. Nouvel onglet « Planif. » : tu vois tous les envois programmés, tu peux les activer/couper, les lancer tout de suite, les supprimer, les dupliquer, et en créer de nouveaux (compte, salon ou personne, message, date/heure ou quotidien ou toutes les N minutes). Le PC reste l’hôte qui envoie, à son horloge.', en: 'Mobile: the Scheduler is controllable from the phone. New "Schedule" tab: see every scheduled send, turn them on/off, run them now, delete them, duplicate them, and create new ones (account, channel or person, message, date/time or daily or every N minutes). The PC stays the host that sends, on its clock.' }
+    ]
+  },
+  {
     version: '1.89.0',
     date: '2026-12-24',
     items: [

@@ -312,3 +312,14 @@ h1 { font-size: 20px; font-weight: 600; letter-spacing: -0.01em; margin: 0 0 8px
 @keyframes pulse { 50% { opacity: 0.4; } }
 @keyframes rise { from { opacity: 0; transform: translateY(8px); } }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+
+/* ---- Scheduler tab ---- */
+.sched-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.sched-head .section-title { margin: 4px 0 8px; }
+.btn.small { padding: 7px 12px; font-size: 13.5px; }
+.sched-form { padding: 14px 16px; display: flex; flex-direction: column; gap: 12px; margin-bottom: 12px; }
+.field { display: flex; flex-direction: column; gap: 6px; }
+.field > span { font-size: 13px; font-weight: 500; color: rgb(var(--muted)); }
+.field .input, .field .pick { width: 100%; }
+.field textarea.input { resize: vertical; min-height: 64px; font-family: inherit; }
+.sched-actions { margin-top: 2px; }
