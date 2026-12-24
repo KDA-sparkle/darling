@@ -46,12 +46,18 @@ export function emptyIdentity(): Identity {
   }
 }
 
+/** The five public leaderboards the app can ask for. */
+export const LEADER_CATEGORIES = ['time', 'bots', 'selfbots', 'quests', 'oldest'] as const
+export type LeaderCategory = (typeof LEADER_CATEGORIES)[number]
+
 /** Public, anonymous leaderboard row (random name, no real identity). */
 export interface LeaderRow {
   anonName: string
   totalMs: number
   sbCount: number
   botCount: number
+  questCount: number
+  since: number | null
 }
 
 /** Public counters, readable by everyone (no identities). */
@@ -120,7 +126,7 @@ export interface IdApi {
   adminBadge(discordId: string, badge: string, action: 'add' | 'remove'): Promise<{ ok: boolean; badges?: string[] }>
   adminRole(discordId: string, role: string, action: 'add' | 'remove'): Promise<{ ok: boolean; roles?: string[] }>
   publicStats(): Promise<PublicStats | null>
-  leaderboard(): Promise<LeaderRow[]>
+  leaderboard(by: LeaderCategory): Promise<LeaderRow[]>
   onEvent(cb: (s: IdState) => void): () => void
 }
 

@@ -1,5 +1,7 @@
 import { ipcMain, shell, app, type BrowserWindow } from 'electron'
 import { randomUUID } from 'node:crypto'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { readSettings, writeSettings } from '../../store'
 import { listEntries } from '../../vault'
 import { listBots } from '../../bots/vault'
@@ -12,7 +14,9 @@ import {
   type AdminStats,
   type AdminUser,
   type PublicStats,
-  type LeaderRow
+  type LeaderRow,
+  type LeaderCategory,
+  LEADER_CATEGORIES
 } from '../../../shared/identity'
 
 const BASE = IDENTITY_BACKEND_URL
@@ -58,8 +62,19 @@ function toIdentity(j: Record<string, unknown>): Identity {
   }
 }
 
+/** Cumulative Discord quests claimed through the app (the Quest Farm journal). */
+function questCount(): number {
+  try {
+    const p = join(app.getPath('userData'), 'questfarm', 'journal.json')
+    const raw = JSON.parse(readFileSync(p, 'utf8'))
+    return Array.isArray(raw) ? raw.length : 0
+  } catch {
+    return 0
+  }
+}
+
 /** Counts reported to the registry so the leaderboard can rank by them. */
-function counts(): { sbCount: number; botCount: number } {
+function counts(): { sbCount: number; botCount: number; questCount: number } {
   let sbCount = 0
   let botCount = 0
   try {
@@ -72,7 +87,7 @@ function counts(): { sbCount: number; botCount: number } {
   } catch {
     /* bots vault not ready */
   }
-  return { sbCount, botCount }
+  return { sbCount, botCount, questCount: questCount() }
 }
 
 async function postJson(path: string, body: unknown, headers?: Record<string, string>): Promise<Record<string, unknown> | null> {
@@ -121,7 +136,8 @@ async function ping(): Promise<void> {
     version: app.getVersion(),
     os: process.platform,
     sbCount: c.sbCount,
-    botCount: c.botCount
+    botCount: c.botCount,
+    questCount: c.questCount
   })
   if (!j) {
     // keep last known identity; only note we could not reach the registry
@@ -245,8 +261,9 @@ export function setupIdentity(getWindow: () => BrowserWindow | null): () => void
     return { online: Number(j.online) || 0, installs: Number(j.installs) || 0 }
   })
 
-  ipcMain.handle(ID.leaderboard, async (): Promise<LeaderRow[]> => {
-    const j = await getJson('/public/leaderboard')
+  ipcMain.handle(ID.leaderboard, async (_e, by: LeaderCategory): Promise<LeaderRow[]> => {
+    const cat = (LEADER_CATEGORIES as readonly string[]).includes(by) ? by : 'time'
+    const j = await getJson(`/public/leaderboard?by=${encodeURIComponent(cat)}`)
     if (!j || !Array.isArray(j.top)) return []
     return j.top as LeaderRow[]
   })

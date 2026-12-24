@@ -86,7 +86,7 @@ import { CLIB, type ClibApi, type ClibState } from '@shared/cmdlib'
 import { MW, type MwApi, type MwState } from '@shared/msgwiper'
 import { UP, type UpApi, type UpState } from '@shared/updater'
 import { SYS, type SysApi } from '@shared/system'
-import { ID, type IdApi, type IdState } from '@shared/identity'
+import { ID, type IdApi, type IdState, type LeaderCategory } from '@shared/identity'
 import type { Api as TrackerApi, InvokeChannel, PushChannel } from '@tracker-shared/ipc'
 
 /**
@@ -464,7 +464,7 @@ const identity: IdApi = {
   adminBadge: (discordId, badge, action) => ipcRenderer.invoke(ID.adminBadge, discordId, badge, action),
   adminRole: (discordId, role, action) => ipcRenderer.invoke(ID.adminRole, discordId, role, action),
   publicStats: () => ipcRenderer.invoke(ID.publicStats),
-  leaderboard: () => ipcRenderer.invoke(ID.leaderboard),
+  leaderboard: (by: LeaderCategory) => ipcRenderer.invoke(ID.leaderboard, by),
   onEvent: (cb) => {
     const handler = (_e: IpcRendererEvent, s: IdState): void => cb(s)
     ipcRenderer.on(ID.event, handler)

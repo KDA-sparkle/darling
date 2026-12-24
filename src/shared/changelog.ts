@@ -58,6 +58,14 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.98.0',
+    date: '2026-12-24',
+    items: [
+      { kind: 'feat', fr: 'Classement : cinq classements au choix (temps en ligne, bots, selfbots, quêtes, ancienneté), toujours anonymes.', en: 'Leaderboard: five boards to pick from (online time, bots, selfbots, quests, longest member), still anonymous.' },
+      { kind: 'fix', fr: 'Mobile : la mise à jour automatique fonctionne enfin (le téléphone suivait les redirections GitHub de travers et restait bloqué sur une vieille version).', en: 'Mobile: auto-update finally works (the phone mishandled GitHub redirects and stayed stuck on an old version).' }
+    ]
+  },
+  {
     version: '1.97.0',
     date: '2026-12-24',
     items: [

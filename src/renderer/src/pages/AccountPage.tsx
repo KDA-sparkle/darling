@@ -25,7 +25,9 @@ import {
   type Identity,
   type AdminStats,
   type AdminUser,
-  type LeaderRow
+  type LeaderRow,
+  type LeaderCategory,
+  LEADER_CATEGORIES
 } from '@shared/identity'
 
 // -------------------------------------------------------------------------
@@ -180,15 +182,32 @@ function ProfileCard({ id, onLogin, onLogout, pairing }: { id: Identity; onLogin
   )
 }
 
+function leaderMetric(cat: LeaderCategory, r: LeaderRow, fr: boolean): string {
+  switch (cat) {
+    case 'bots':
+      return `🤖 ${r.botCount}`
+    case 'selfbots':
+      return `🧩 ${r.sbCount}`
+    case 'quests':
+      return `🎯 ${r.questCount}`
+    case 'oldest':
+      return r.since ? new Date(r.since).toLocaleDateString(fr ? 'fr-FR' : 'en-US') : '—'
+    default:
+      return fmtDuration(r.totalMs, fr)
+  }
+}
+
 function LeaderboardCard({ selfAnon }: { selfAnon: string | null }): ReactNode {
   const { t, settings } = useApp()
   const fr = settings.lang === 'fr'
+  const [cat, setCat] = useState<LeaderCategory>('time')
   const [rows, setRows] = useState<LeaderRow[] | null>(null)
 
   useEffect(() => {
     let alive = true
+    setRows(null)
     try {
-      void window.identity?.leaderboard().then((r) => {
+      void window.identity?.leaderboard(cat).then((r) => {
         if (alive) setRows(r)
       })
     } catch {
@@ -197,11 +216,25 @@ function LeaderboardCard({ selfAnon }: { selfAnon: string | null }): ReactNode {
     return () => {
       alive = false
     }
-  }, [])
+  }, [cat])
 
   return (
     <Card className="space-y-3">
       <SectionTitle title={t('account.rank')} hint={t('account.rank.hint')} />
+      <div className="flex flex-wrap gap-1.5">
+        {LEADER_CATEGORIES.map((c) => (
+          <button
+            key={c}
+            onClick={() => setCat(c)}
+            className={cx(
+              'rounded-lg px-2.5 py-1 text-[12px] font-medium transition',
+              cat === c ? 'bg-accent/15 text-accent' : 'text-faint hover:bg-white/[0.04] hover:text-ink'
+            )}
+          >
+            {t(`account.rank.cat.${c}`)}
+          </button>
+        ))}
+      </div>
       {rows === null && <p className="text-[12px] text-faint">…</p>}
       {rows && rows.length === 0 && <p className="text-[12px] text-faint">{t('account.rank.empty')}</p>}
       <div className="space-y-1.5">
@@ -227,11 +260,7 @@ function LeaderboardCard({ selfAnon }: { selfAnon: string | null }): ReactNode {
                 {r.anonName}
                 {me && <span className="ml-1.5 text-[11px] font-normal text-accent">({t('account.rank.you')})</span>}
               </span>
-              <span className="shrink-0 text-[11px] text-faint">
-                {r.sbCount > 0 && <span title={t('account.rank.sb')}>🧩 {r.sbCount} </span>}
-                {r.botCount > 0 && <span title={t('account.rank.bot')}>🤖 {r.botCount}</span>}
-              </span>
-              <span className="shrink-0 text-[12px] font-semibold tabular-nums text-ink">{fmtDuration(r.totalMs, fr)}</span>
+              <span className="shrink-0 text-[12px] font-semibold tabular-nums text-ink">{leaderMetric(cat, r, fr)}</span>
             </div>
           )
         })}
