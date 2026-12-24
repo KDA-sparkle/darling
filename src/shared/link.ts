@@ -505,6 +505,8 @@ export type LinkCommand =
   | { kind: 'setSvmRoleList'; botId: string; guildId: string; key: LinkSvmRoleList; roleId: string; on: boolean }
   | { kind: 'setSvmBadwords'; botId: string; guildId: string; words: string[] }
   | { kind: 'setSvmText'; botId: string; guildId: string; key: LinkSvmText; value: string }
+  // Additive: run any Server Manager command from the phone, in a channel.
+  | { kind: 'svmRunCommand'; botId: string; guildId: string; channelId: string; text: string }
   // Additive (v1.5): set a shared bot's presence / username, or the keep-online switch.
   | {
       kind: 'setTwPresence'

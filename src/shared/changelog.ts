@@ -58,6 +58,15 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.103.0',
+    date: '2026-12-24',
+    items: [
+      { kind: 'feat', fr: 'Gestion : console de commandes dans le tableau de bord. Lance N’IMPORTE QUELLE commande du bot depuis l’app, dans le salon de ton choix, avec les droits du propriétaire, plus une liste de toutes les commandes cherchable (sans accents) et cliquable.', en: 'Server Manager: a command console in the dashboard. Run ANY bot command from the app, in a channel of your choice, with owner rights, plus a searchable (accent-free) clickable list of every command.' },
+      { kind: 'feat', fr: 'Mobile : la même console de commandes Gestion est dispo depuis le téléphone, pour tout piloter à distance.', en: 'Mobile: the same Server Manager command console is available from the phone, to drive everything remotely.' },
+      { kind: 'feat', fr: 'Gestion : embeds encore plus lisibles, moins compacts. Les réponses ont un titre clair (Terminé / Refusé / À noter), et les logs (message supprimé/édité, serveur, rôle, salon, membre) s’affichent en colonnes avec l’avatar du bot et une miniature.', en: 'Server Manager: roomier, clearer embeds. Replies get a clear header (Done / Refused / Note), and logs (message deleted/edited, server, role, channel, member) show in columns with the bot avatar and a thumbnail.' }
+    ]
+  },
+  {
     version: '1.102.0',
     date: '2026-12-24',
     items: [

@@ -266,6 +266,9 @@ export class LinkClient {
   setSvmText(botId: string, guildId: string, key: LinkSvmText, value: string): Promise<CmdResult> {
     return this.command(svmTextKey(botId, guildId, key), { kind: 'setSvmText', botId, guildId, key, value })
   }
+  svmRunCommand(botId: string, guildId: string, channelId: string, text: string): Promise<CmdResult> {
+    return this.command(`svmrun:${botId}:${guildId}:${Date.now()}`, { kind: 'svmRunCommand', botId, guildId, channelId, text })
+  }
   setTwPresence(
     botId: string,
     p: { status: LinkTwStatus; activityType: LinkTwActivity; activityText: string; activityUrl: string }

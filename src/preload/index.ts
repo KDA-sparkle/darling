@@ -368,6 +368,7 @@ const servermod: ServerModApi = {
   listRoles: (botId, guildId) => ipcRenderer.invoke(SVM.listRoles, botId, guildId),
   listChannels: (botId, guildId) => ipcRenderer.invoke(SVM.listChannels, botId, guildId),
   getSanctions: (botId, guildId, userId) => ipcRenderer.invoke(SVM.getSanctions, botId, guildId, userId),
+  runCommand: (botId, guildId, channelId, text) => ipcRenderer.invoke(SVM.runCommand, botId, guildId, channelId, text),
   start: () => ipcRenderer.invoke(SVM.start),
   stop: () => ipcRenderer.invoke(SVM.stop),
   clearLogs: () => ipcRenderer.invoke(SVM.clearLogs),

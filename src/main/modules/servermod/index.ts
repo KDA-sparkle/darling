@@ -94,6 +94,8 @@ export interface ServermodLinkBridge {
   setRoleList(botId: string, guildId: string, key: string, roleId: string, on: boolean): boolean
   setBadwords(botId: string, guildId: string, words: string[]): boolean
   setText(botId: string, guildId: string, key: string, value: string): boolean
+  /** Run any bot command in a channel, as the owner (dashboard/phone console). */
+  runCommand(botId: string, guildId: string, channelId: string, text: string): Promise<SvmResult>
 }
 let servermodBridge: ServermodLinkBridge | null = null
 export const servermodLink = {
@@ -121,7 +123,9 @@ export const servermodLink = {
   setBadwords: (botId: string, guildId: string, words: string[]): boolean =>
     servermodBridge?.setBadwords(botId, guildId, words) ?? false,
   setText: (botId: string, guildId: string, key: string, value: string): boolean =>
-    servermodBridge?.setText(botId, guildId, key, value) ?? false
+    servermodBridge?.setText(botId, guildId, key, value) ?? false,
+  runCommand: (botId: string, guildId: string, channelId: string, text: string): Promise<SvmResult> =>
+    servermodBridge?.runCommand(botId, guildId, channelId, text) ?? Promise.resolve({ ok: false, error: 'Gestion indisponible.' })
 }
 
 // GUILDS | GUILD_MEMBERS | GUILD_MODERATION | GUILD_VOICE_STATES | GUILD_MESSAGES
@@ -492,19 +496,49 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
   // violet = neutral/info). Markdown, code and <@mentions> render inside an
   // embed just as in plain text, and allowed_mentions still suppresses pings.
   const BRAND_FOOTER = 'Darling • Gestion'
-  const replyEmbedBody = (content: string): Record<string, unknown> => {
+  // The bot's own name + avatar, for the embed author line. Falls back to a
+  // plain brand label until the gateway READY has delivered the self user.
+  const botAuthor = (botId: string): { name: string; icon_url?: string } => {
+    const self = botHub.selfOf(botId)
+    if (!self) return { name: BRAND_FOOTER }
+    if (self.avatar) {
+      const ext = self.avatar.startsWith('a_') ? 'gif' : 'png'
+      return { name: self.username, icon_url: `https://cdn.discordapp.com/avatars/${self.id}/${self.avatar}.${ext}?size=128` }
+    }
+    return { name: self.username }
+  }
+  // A short status header (title) chosen from the leading glyph, so a one-line
+  // confirmation reads as a titled card with a roomy body, not a cramped line.
+  const replyEmbedBody = (botId: string, content: string): Record<string, unknown> => {
     const t = content.trim()
     let color = 0x8b5cf6 // violet, the suite accent
-    if (/^(✅|👍|🎉|💜|♻️|🔓|🟢)/u.test(t)) color = 0x22c55e
-    else if (/^(❌|⛔|🚫|🔨|👢|🔴)/u.test(t)) color = 0xf43f5e
-    else if (/^(⚠️|ℹ️|📋|📝)/u.test(t) || /^(usage|utilisation)\s*:/i.test(t)) color = 0xf59e0b
-    return { description: t.slice(0, 4000), color, footer: { text: BRAND_FOOTER }, timestamp: new Date().toISOString() }
+    let title = 'ℹ️  Information'
+    if (/^(✅|👍|🎉|💜|♻️|🔓|🟢)/u.test(t)) {
+      color = 0x22c55e
+      title = '✅  Terminé'
+    } else if (/^(❌|⛔|🚫|🔨|👢|🔴)/u.test(t)) {
+      color = 0xf43f5e
+      title = '⛔  Action refusée'
+    } else if (/^(⚠️|ℹ️|📋|📝)/u.test(t) || /^(usage|utilisation)\s*:/i.test(t)) {
+      color = 0xf59e0b
+      title = /^(usage|utilisation)\s*:/i.test(t) ? '⚠️  Comment l’utiliser' : '⚠️  À noter'
+    }
+    // Drop a leading status glyph from the body so it isn't echoed under the title.
+    const body = t.replace(/^(✅|👍|🎉|💜|♻️|🔓|🟢|❌|⛔|🚫|🔨|👢|🔴|⚠️|ℹ️|📋|📝)\s*/u, '').trim()
+    return {
+      author: botAuthor(botId),
+      title,
+      description: (body || t).slice(0, 4000),
+      color,
+      footer: { text: BRAND_FOOTER },
+      timestamp: new Date().toISOString()
+    }
   }
   const reply = async (botId: string, channelId: string, content: string): Promise<void> => {
     try {
       const res = await rest(botId, `/channels/${channelId}/messages`, {
         method: 'POST',
-        body: { embeds: [replyEmbedBody(content)], allowed_mentions: { parse: [] } }
+        body: { embeds: [replyEmbedBody(botId, content)], allowed_mentions: { parse: [] } }
       })
       // Fall back to plain text if the embed is refused (e.g. no Embed Links perm).
       if (res && !res.ok) {
@@ -540,7 +574,11 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
     }
   }
 
+  // Commands run from the app's dashboard console carry full authority: they are
+  // issued by the bot's owner through a trusted IPC, never from Discord chat.
+  const consoleIds = new Set<string>()
   const canModerate = (botId: string, guildId: string, m: BotMessage): boolean => {
+    if (consoleIds.has(m.id)) return true
     const key = `${botId}:${guildId}`
     if (ownerByGuild.get(key) === m.authorId) return true
     const cfg = cfgOf(botId, guildId)
@@ -918,22 +956,31 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
 
   // ---- logs -----------------------------------------------------------------
   const EMBED_COLOR = 0x8b5cf6
-  const postEmbed = async (botId: string, channelId: string, title: string, desc: string, color = EMBED_COLOR): Promise<void> => {
+  type EmbedField = { name: string; value: string; inline?: boolean }
+  type EmbedExtra = { fields?: EmbedField[]; thumbnail?: string }
+  const postEmbed = async (
+    botId: string,
+    channelId: string,
+    title: string,
+    desc: string,
+    color = EMBED_COLOR,
+    extra?: EmbedExtra
+  ): Promise<void> => {
     try {
+      const embed: Record<string, unknown> = {
+        author: botAuthor(botId),
+        title: title.slice(0, 250),
+        color,
+        footer: { text: BRAND_FOOTER },
+        timestamp: new Date().toISOString()
+      }
+      if (desc) embed.description = desc.slice(0, 4000)
+      if (extra?.fields?.length)
+        embed.fields = extra.fields.slice(0, 25).map((f) => ({ name: f.name.slice(0, 256), value: f.value.slice(0, 1024) || '\u200b', inline: f.inline ?? false }))
+      if (extra?.thumbnail) embed.thumbnail = { url: extra.thumbnail }
       await rest(botId, `/channels/${channelId}/messages`, {
         method: 'POST',
-        body: {
-          embeds: [
-            {
-              title: title.slice(0, 250),
-              description: desc.slice(0, 4000),
-              color,
-              footer: { text: BRAND_FOOTER },
-              timestamp: new Date().toISOString()
-            }
-          ],
-          allowed_mentions: { parse: [] }
-        }
+        body: { embeds: [embed], allowed_mentions: { parse: [] } }
       })
     } catch {
       /* ignore */
@@ -989,7 +1036,12 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
     }
     const who = `<@${cached.authorId}>`
     const body = cached.content ? `>>> ${cached.content.slice(0, 1800)}` : '*(contenu vide)*'
-    await postEmbed(botId, cfg.messageLogChannelId, '🗑️ Message supprimé', `**Auteur :** ${who}\n**Salon :** <#${del.channelId}>\n${body}`, 0xf43f5e)
+    await postEmbed(botId, cfg.messageLogChannelId, '🗑️ Message supprimé', body, 0xf43f5e, {
+      fields: [
+        { name: 'Auteur', value: who, inline: true },
+        { name: 'Salon', value: `<#${del.channelId}>`, inline: true }
+      ]
+    })
   }
 
   const handleMessageUpdate = async (botId: string, upd: BotMessageUpdate): Promise<void> => {
@@ -1015,7 +1067,14 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
     const before = cached?.content ? cached.content.slice(0, 900) : '*(non mis en cache)*'
     if (cached) cached.content = upd.content
     const who = upd.authorId ? `<@${upd.authorId}>` : cached ? `<@${cached.authorId}>` : 'inconnu'
-    await postEmbed(botId, cfg.messageLogChannelId, '✏️ Message édité', `**Auteur :** ${who}\n**Salon :** <#${upd.channelId}>\n**Avant :** ${before}\n**Après :** ${upd.content.slice(0, 900)}`, 0xf59e0b)
+    await postEmbed(botId, cfg.messageLogChannelId, '✏️ Message édité', '', 0xf59e0b, {
+      fields: [
+        { name: 'Auteur', value: who, inline: true },
+        { name: 'Salon', value: `<#${upd.channelId}>`, inline: true },
+        { name: 'Avant', value: before, inline: false },
+        { name: 'Après', value: upd.content.slice(0, 900), inline: false }
+      ]
+    })
   }
 
   const handleVoiceState = async (botId: string, vs: BotVoiceState): Promise<void> => {
@@ -2418,8 +2477,16 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
         case 'serverinfo': {
           const gr = await rest(botId, `/guilds/${guildId}?with_counts=true`)
           if (!gr || !gr.ok) return void (await reply(botId, m.channelId, '❌ Lecture impossible.'))
-          const g = (await gr.json()) as { name: string; id: string; owner_id: string; approximate_member_count?: number; approximate_presence_count?: number; premium_subscription_count?: number; premium_tier?: number }
-          await postEmbed(botId, m.channelId, `ℹ️ ${g.name}`, [`**ID :** ${g.id}`, `**Propriétaire :** <@${g.owner_id}>`, `**Membres :** ${g.approximate_member_count ?? '?'} (${g.approximate_presence_count ?? '?'} en ligne)`, `**Boosts :** ${g.premium_subscription_count ?? 0} (niveau ${g.premium_tier ?? 0})`].join('\n'), cfg.embedColor)
+          const g = (await gr.json()) as { name: string; id: string; icon?: string | null; owner_id: string; approximate_member_count?: number; approximate_presence_count?: number; premium_subscription_count?: number; premium_tier?: number }
+          await postEmbed(botId, m.channelId, `ℹ️ ${g.name}`, '', cfg.embedColor, {
+            thumbnail: iconUrl(g.id, g.icon ?? null) ?? undefined,
+            fields: [
+              { name: 'ID', value: g.id, inline: true },
+              { name: 'Propriétaire', value: `<@${g.owner_id}>`, inline: true },
+              { name: 'Membres', value: `${g.approximate_member_count ?? '?'} (${g.approximate_presence_count ?? '?'} en ligne)`, inline: true },
+              { name: 'Boosts', value: `${g.premium_subscription_count ?? 0} (niveau ${g.premium_tier ?? 0})`, inline: true }
+            ]
+          })
           break
         }
         case 'vocinfo': {
@@ -2430,7 +2497,14 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
         case 'role': {
           const role = resolveRole(botId, guildId, rest0.join(' '))
           if (!role) return void (await reply(botId, m.channelId, 'Usage : `role <rôle>`'))
-          await postEmbed(botId, m.channelId, `🎭 ${role.name}`, [`**ID :** ${role.id}`, `**Position :** ${role.position}`, `**Géré :** ${role.managed ? 'oui' : 'non'}`, `**Admin :** ${(role.perms & PERM_ADMIN) === PERM_ADMIN ? 'oui' : 'non'}`].join('\n'), cfg.embedColor)
+          await postEmbed(botId, m.channelId, `🎭 ${role.name}`, '', cfg.embedColor, {
+            fields: [
+              { name: 'ID', value: role.id, inline: true },
+              { name: 'Position', value: String(role.position), inline: true },
+              { name: 'Géré', value: role.managed ? 'oui' : 'non', inline: true },
+              { name: 'Admin', value: (role.perms & PERM_ADMIN) === PERM_ADMIN ? 'oui' : 'non', inline: true }
+            ]
+          })
           break
         }
         case 'channel': {
@@ -2438,7 +2512,13 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
           const cr = await rest(botId, `/channels/${chId}`)
           if (!cr || !cr.ok) return void (await reply(botId, m.channelId, '❌ Lecture impossible.'))
           const ch = (await cr.json()) as { name: string; id: string; type: number; topic?: string; nsfw?: boolean }
-          await postEmbed(botId, m.channelId, `#️⃣ ${ch.name}`, [`**ID :** ${ch.id}`, `**Type :** ${ch.type}`, ch.topic ? `**Sujet :** ${ch.topic}` : '', ch.nsfw ? '**NSFW**' : ''].filter(Boolean).join('\n'), cfg.embedColor)
+          await postEmbed(botId, m.channelId, `#️⃣ ${ch.name}`, ch.topic ? `>>> ${ch.topic.slice(0, 1000)}` : '', cfg.embedColor, {
+            fields: [
+              { name: 'ID', value: ch.id, inline: true },
+              { name: 'Type', value: String(ch.type), inline: true },
+              { name: 'NSFW', value: ch.nsfw ? 'oui' : 'non', inline: true }
+            ]
+          })
           break
         }
         case 'user':
@@ -2446,19 +2526,24 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
           const uid = parseTargets(argStr)[0] ?? m.authorId
           const ur = await rest(botId, `/users/${uid}`)
           if (!ur || !ur.ok) return void (await reply(botId, m.channelId, '❌ Utilisateur introuvable.'))
-          const u = (await ur.json()) as { username: string; global_name?: string; id: string }
+          const u = (await ur.json()) as { username: string; global_name?: string; id: string; avatar: string | null }
           const created = Math.floor(Number((BigInt(uid) >> 22n) + 1420070400000n) / 1000)
-          const lines = [`**ID :** ${u.id}`, `**Nom :** ${u.global_name ?? u.username}`, `**Compte créé :** <t:${created}:R>`]
+          const fields: EmbedField[] = [
+            { name: 'ID', value: u.id, inline: true },
+            { name: 'Nom', value: u.global_name ?? u.username, inline: true },
+            { name: 'Compte créé', value: `<t:${created}:R>`, inline: true }
+          ]
           if (cmd === 'member') {
             const mr = await rest(botId, `/guilds/${guildId}/members/${uid}`)
             if (mr && mr.ok) {
               const mem = (await mr.json()) as { joined_at?: string; roles: string[]; premium_since?: string | null }
-              if (mem.joined_at) lines.push(`**A rejoint :** <t:${Math.floor(new Date(mem.joined_at).getTime() / 1000)}:R>`)
-              lines.push(`**Rôles :** ${mem.roles.length}`)
-              if (mem.premium_since) lines.push('**Booste le serveur** 💜')
+              if (mem.joined_at) fields.push({ name: 'A rejoint', value: `<t:${Math.floor(new Date(mem.joined_at).getTime() / 1000)}:R>`, inline: true })
+              fields.push({ name: 'Rôles', value: String(mem.roles.length), inline: true })
+              if (mem.premium_since) fields.push({ name: 'Boost', value: 'Booste le serveur 💜', inline: true })
             }
           }
-          await postEmbed(botId, m.channelId, `👤 ${u.global_name ?? u.username}`, lines.join('\n'), cfg.embedColor)
+          const uAvatar = u.avatar ? `https://cdn.discordapp.com/avatars/${u.id}/${u.avatar}.${u.avatar.startsWith('a_') ? 'gif' : 'png'}?size=256` : undefined
+          await postEmbed(botId, m.channelId, `👤 ${u.global_name ?? u.username}`, '', cfg.embedColor, { fields, thumbnail: uAvatar })
           break
         }
         case 'pic':
@@ -3973,6 +4058,55 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
 
   ipcMain.handle(SVM.getSanctions, (_e, botId: string, guildId: string, userId: string): SvmSanction[] => sanctionsOf(String(botId), String(guildId), String(userId)))
 
+  // Run any command from the dashboard console: synthesize a trusted message and
+  // feed it through the very same handler Discord messages use, so every command
+  // behaves identically whether typed in chat or launched from the app (or phone).
+  const runConsoleCommand = async (botId: string, guildId: string, channelId: string, text: string): Promise<SvmResult> => {
+    const bid = String(botId)
+    const gid = String(guildId)
+    const cid = String(channelId)
+    const raw = String(text ?? '').trim()
+    if (!raw) return { ok: false, error: 'commande vide' }
+    if (!store.running) return { ok: false, error: 'La Gestion est arrêtée.' }
+    if (botEnabled(bid) === false) return { ok: false, error: 'Ce bot est désactivé.' }
+    if (!(guildsByBot.get(bid) ?? []).some((g) => g.id === gid)) return { ok: false, error: 'Serveur introuvable pour ce bot.' }
+    if (!cid) return { ok: false, error: 'Aucun salon choisi.' }
+    const cfg = cfgOf(bid, gid)
+    await ensureGuildMeta(bid, gid)
+    const content = raw.startsWith(cfg.prefix) ? raw : cfg.prefix + raw
+    const id = `console-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+    const mentionIds = Array.from(content.matchAll(/<@!?(\d{15,25})>/g)).map((x) => x[1])
+    const authorId = ownerByGuild.get(`${bid}:${gid}`) ?? botHub.selfOf(bid)?.id ?? 'console'
+    const msg: BotMessage = {
+      id,
+      guildId: gid,
+      channelId: cid,
+      authorId,
+      authorBot: false,
+      authorName: 'Dashboard',
+      content,
+      memberRoleIds: cfg.modRoleIds,
+      mentionIds,
+      mentionEveryone: false,
+      referenceMessageId: null,
+      attachments: 0
+    }
+    consoleIds.add(id)
+    try {
+      await handleMessage(bid, msg)
+      log('ok', `console : ${raw.slice(0, 120)}`, guildNameOf(bid, gid))
+      return { ok: true }
+    } catch (e) {
+      const em = e instanceof Error ? e.message : String(e)
+      log('error', `console « ${raw.slice(0, 80)} » a échoué : ${em}`, guildNameOf(bid, gid))
+      return { ok: false, error: em }
+    } finally {
+      consoleIds.delete(id)
+      msgCache.delete(id)
+    }
+  }
+  ipcMain.handle(SVM.runCommand, (_e, botId: string, guildId: string, channelId: string, text: string): Promise<SvmResult> => runConsoleCommand(botId, guildId, channelId, text))
+
   ipcMain.handle(SVM.start, () => {
     startRunning()
     return state()
@@ -4123,7 +4257,9 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
       const v = String(value ?? '').slice(0, LINK_SVM_TEXT_MAX)
       patchCfg(botId, guildId, { [key]: v || null } as Partial<SvmGuildConfig>)
       return true
-    }
+    },
+    runCommand: (botId: string, guildId: string, channelId: string, text: string): Promise<SvmResult> =>
+      runConsoleCommand(botId, guildId, channelId, text)
   }
 
   // Resume if it was running last session.
@@ -4142,6 +4278,7 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
     ipcMain.removeHandler(SVM.listRoles)
     ipcMain.removeHandler(SVM.listChannels)
     ipcMain.removeHandler(SVM.getSanctions)
+    ipcMain.removeHandler(SVM.runCommand)
     ipcMain.removeHandler(SVM.start)
     ipcMain.removeHandler(SVM.stop)
     ipcMain.removeHandler(SVM.clearLogs)

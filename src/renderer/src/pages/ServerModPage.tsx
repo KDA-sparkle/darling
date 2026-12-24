@@ -1,10 +1,14 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { ShieldCheck, Power, Plus, Trash2, AlertTriangle, ChevronDown, Hash } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { ShieldCheck, Power, Plus, Trash2, AlertTriangle, ChevronDown, Hash, Terminal, Send, Search } from 'lucide-react'
 import { useApp } from '../lib/store'
 import { cx } from '../lib/format'
 import { Card, ConsoleBox, Field, PageHeader, SectionTitle, Toggle, EmptyState } from '../components/ui'
 import type { SvmGuardLevel, SvmGuild, SvmGuildConfig, SvmOption, SvmRaidAction, SvmState } from '@shared/servermod'
-import { SVM_DEFAULT_CONFIG, SVM_RAID_FNS } from '@shared/servermod'
+import { SVM_COMMAND_GROUPS, SVM_DEFAULT_CONFIG, SVM_RAID_FNS } from '@shared/servermod'
+
+// Strip accents + lower-case, so the command search matches with or without
+// diacritics ("moderation" finds "Modération").
+const norm = (s: string): string => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
 
 const EMPTY: SvmState = {
   running: false,
@@ -160,9 +164,165 @@ function BotsCard({ s, refresh }: { s: SvmState; refresh: () => void }): ReactNo
   )
 }
 
+// The dashboard command console: run ANY bot command from the app, in a chosen
+// channel, as the owner. Feeds the exact same handler the bot uses in Discord,
+// so every one of the ~180 commands is reachable here with no per-command UI.
+function ConsoleRunner({
+  botId,
+  guildId,
+  channels,
+  prefix,
+  running,
+  L
+}: {
+  botId: string
+  guildId: string
+  channels: SvmOption[] | null
+  prefix: string
+  running: boolean
+  L: (f: string, e: string) => string
+}): ReactNode {
+  const [channelId, setChannelId] = useState('')
+  const [text, setText] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [result, setResult] = useState<{ ok: boolean; msg: string } | null>(null)
+  const [refOpen, setRefOpen] = useState(false)
+  const [q, setQ] = useState('')
+  const inputRef = useRef<HTMLInputElement | null>(null)
+
+  useEffect(() => {
+    if (!channelId && channels && channels.length) setChannelId(channels[0].id)
+  }, [channels, channelId])
+
+  // Filter the grouped reference by accent-insensitive query (name or command).
+  const groups = useMemo(() => {
+    const needle = norm(q.trim())
+    if (!needle) return SVM_COMMAND_GROUPS
+    return SVM_COMMAND_GROUPS.map((g) => ({
+      title: g.title,
+      commands: g.commands.filter((c) => norm(c).includes(needle) || norm(g.title).includes(needle))
+    })).filter((g) => g.commands.length)
+  }, [q])
+
+  const run = async (): Promise<void> => {
+    const cmd = text.trim()
+    if (!cmd || busy) return
+    if (!channelId) {
+      setResult({ ok: false, msg: L('Choisis un salon.', 'Pick a channel.') })
+      return
+    }
+    setBusy(true)
+    setResult(null)
+    try {
+      const r = await window.servermod.runCommand(botId, guildId, channelId, cmd)
+      setResult(
+        r.ok
+          ? { ok: true, msg: L('Commande exécutée dans le salon.', 'Command ran in the channel.') }
+          : { ok: false, msg: r.error ?? L('Échec.', 'Failed.') }
+      )
+      if (r.ok) setText('')
+    } catch (e) {
+      setResult({ ok: false, msg: e instanceof Error ? e.message : String(e) })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const pick = (c: string): void => {
+    // Insert the command stem, dropping the <…>/[…] placeholders, ready to fill.
+    const stem = c.replace(/\s*[<[].*$/, '').trim()
+    setText(stem)
+    setRefOpen(false)
+    inputRef.current?.focus()
+  }
+
+  return (
+    <div className={SECTION}>
+      <div className="flex items-center gap-2">
+        <Terminal className="size-3.5 text-faint" />
+        <div className={SECTION_TITLE}>{L('Console de commandes', 'Command console')}</div>
+      </div>
+      <p className="text-[11px] text-faint">
+        {L(
+          'Lance n’importe quelle commande du bot depuis l’app, dans le salon choisi, avec les droits du propriétaire.',
+          'Run any bot command from the app, in the chosen channel, with owner rights.'
+        )}
+      </p>
+      <div className="grid gap-2 sm:grid-cols-[minmax(0,180px)_1fr_auto]">
+        <select className="input" value={channelId} onChange={(e) => setChannelId(e.target.value)}>
+          <option value="">{L('Salon…', 'Channel…')}</option>
+          {(channels ?? []).map((c) => (
+            <option key={c.id} value={c.id}>
+              #{c.name}
+            </option>
+          ))}
+        </select>
+        <div className="flex items-stretch overflow-hidden rounded-md border border-line/10 bg-black/20">
+          <span className="flex items-center px-2 font-mono text-[12px] text-faint">{prefix}</span>
+          <input
+            ref={inputRef}
+            className="min-w-0 flex-1 bg-transparent px-1 py-1.5 font-mono text-[12px] text-ink outline-none"
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') void run()
+            }}
+            placeholder={L('ban @membre spam…', 'ban @member spam…')}
+            list="svm-cmd-list"
+          />
+        </div>
+        <button className="btn btn-primary gap-1.5" onClick={() => void run()} disabled={busy || !running}>
+          <Send className="size-4" /> {L('Lancer', 'Run')}
+        </button>
+      </div>
+      <datalist id="svm-cmd-list">
+        {SVM_COMMAND_GROUPS.flatMap((g) => g.commands).map((c) => {
+          const stem = c.replace(/\s*[<[].*$/, '').trim()
+          return <option key={c} value={stem} />
+        })}
+      </datalist>
+      {!running && <p className="text-[11px] text-amber-300/80">{L('Démarre la Gestion pour lancer des commandes.', 'Start the Server Manager to run commands.')}</p>}
+      {result && <p className={cx('text-[11px]', result.ok ? 'text-ok' : 'text-rose-400')}>{result.msg}</p>}
+
+      <button onClick={() => setRefOpen((v) => !v)} className="flex items-center gap-1.5 text-[11px] text-muted transition hover:text-ink">
+        <ChevronDown className={cx('size-3.5 transition', refOpen && 'rotate-180')} />
+        {L('Toutes les commandes', 'All commands')}
+      </button>
+      {refOpen && (
+        <div className="space-y-2.5">
+          <div className="flex items-center gap-2 rounded-md border border-line/10 bg-black/20 px-2">
+            <Search className="size-3.5 text-faint" />
+            <input className="min-w-0 flex-1 bg-transparent py-1.5 text-[12px] text-ink outline-none" value={q} onChange={(e) => setQ(e.target.value)} placeholder={L('Rechercher une commande…', 'Search a command…')} />
+          </div>
+          <div className="max-h-72 space-y-3 overflow-y-auto pr-1">
+            {groups.map((g) => (
+              <div key={g.title} className="space-y-1">
+                <div className={SECTION_TITLE}>{g.title}</div>
+                <div className="flex flex-wrap gap-1.5">
+                  {g.commands.map((c) => (
+                    <button
+                      key={c}
+                      onClick={() => pick(c)}
+                      title={L('Insérer', 'Insert')}
+                      className="rounded-md border border-line/10 px-2 py-1 font-mono text-[11px] text-muted transition hover:border-accent/50 hover:text-ink"
+                    >
+                      {c}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ))}
+            {groups.length === 0 && <p className="text-[11px] text-faint">{L('Aucune commande.', 'No command.')}</p>}
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
 const RAID_ACTIONS: SvmRaidAction[] = ['derank', 'kick', 'ban']
 
-function GuildCard({ botId, guild, cfg, refresh }: { botId: string; guild: SvmGuild; cfg: SvmGuildConfig; refresh: () => void }): ReactNode {
+function GuildCard({ botId, guild, cfg, refresh, running }: { botId: string; guild: SvmGuild; cfg: SvmGuildConfig; refresh: () => void; running: boolean }): ReactNode {
   const { t, settings } = useApp()
   const fr = settings.lang === 'fr'
   const L = (f: string, e: string): string => (fr ? f : e)
@@ -569,6 +729,9 @@ function GuildCard({ botId, guild, cfg, refresh }: { botId: string; guild: SvmGu
             </Field>
             <p className="text-[11px] text-faint">{L('Variables : {user} {username} {server} {count}', 'Placeholders: {user} {username} {server} {count}')}</p>
           </div>
+
+          {/* Command console: run any command from the app */}
+          <ConsoleRunner botId={botId} guildId={guild.id} channels={channels} prefix={cfg.prefix} running={running} L={L} />
         </div>
       )}
     </div>
@@ -626,7 +789,7 @@ export function ServerMod(): ReactNode {
           ) : (
             <div className="space-y-2">
               {s.guilds.map((g) => (
-                <GuildCard key={g.id} botId={s.currentBotId as string} guild={g} cfg={cfgFor(g.id)} refresh={refresh} />
+                <GuildCard key={g.id} botId={s.currentBotId as string} guild={g} cfg={cfgFor(g.id)} refresh={refresh} running={s.running} />
               ))}
             </div>
           )}

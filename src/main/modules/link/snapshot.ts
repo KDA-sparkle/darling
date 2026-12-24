@@ -139,6 +139,16 @@ export const setSvmBadwords = (botId: string, guildId: string, words: string[]):
   servermodLink.setBadwords(botId, guildId, words)
 export const setSvmText = (botId: string, guildId: string, key: string, value: string): boolean =>
   servermodLink.setText(botId, guildId, key, value)
+/** Run any Server Manager command from the phone console (svmRunCommand). */
+export async function svmRunCommand(
+  botId: string,
+  guildId: string,
+  channelId: string,
+  text: string
+): Promise<{ ok: boolean; error?: string }> {
+  const r = await servermodLink.runCommand(botId, guildId, channelId, text)
+  return { ok: r.ok, error: r.error }
+}
 
 /** The shared bots' presence + name, and the keep-online switch (Twitch Notif). */
 export function buildTw(): { bots: LinkTwBot[]; keepOnline: boolean } {

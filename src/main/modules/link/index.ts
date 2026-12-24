@@ -59,6 +59,7 @@ import {
   setSvmRole,
   setSvmRoleList,
   setSvmText,
+  svmRunCommand,
   setSvmToggle,
   setTwKeepOnline,
   setTwPresence,
@@ -339,6 +340,9 @@ async function applyCmd(cmd: LinkCommand): Promise<{ ok: boolean; error?: string
       const ok = setSvmText(cmd.botId, cmd.guildId, cmd.key, cmd.value)
       if (ok) refreshSvmCache(cmd.botId, cmd.guildId)
       return ok ? { ok: true } : { ok: false, error: 'unknown server' }
+    }
+    if (cmd.kind === 'svmRunCommand') {
+      return svmRunCommand(cmd.botId, cmd.guildId, cmd.channelId, cmd.text)
     }
     if (cmd.kind === 'setTwPresence') {
       return setTwPresence(cmd.botId, {

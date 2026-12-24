@@ -299,11 +299,18 @@ export const SVM = {
   listRoles: 'svm:listRoles',
   listChannels: 'svm:listChannels',
   getSanctions: 'svm:getSanctions',
+  runCommand: 'svm:runCommand',
   start: 'svm:start',
   stop: 'svm:stop',
   clearLogs: 'svm:clearLogs',
   event: 'svm:event'
 } as const
+
+/** The full command reference, grouped, for the dashboard console. */
+export interface SvmCommandGroup {
+  title: string
+  commands: string[]
+}
 
 export interface ServerModApi {
   getState(): Promise<SvmState>
@@ -315,6 +322,8 @@ export interface ServerModApi {
   listRoles(botId: string, guildId: string): Promise<SvmOption[]>
   listChannels(botId: string, guildId: string): Promise<SvmOption[]>
   getSanctions(botId: string, guildId: string, userId: string): Promise<SvmSanction[]>
+  /** Run any bot command from the app, as the owner, in the given channel. */
+  runCommand(botId: string, guildId: string, channelId: string, text: string): Promise<SvmResult>
   start(): Promise<SvmState>
   stop(): Promise<SvmState>
   clearLogs(): Promise<SvmState>
@@ -378,3 +387,306 @@ export const SVM_DEFAULT_CONFIG = (guildId: string): SvmGuildConfig => ({
   suggestionChannelId: null,
   tempvocHubId: null
 })
+
+/**
+ * Every bot command, grouped, as structured data for the dashboard console
+ * (and the mobile remote). Each entry is a usage string; the first token is the
+ * command name. Kept in step with the in-Discord HELP text.
+ */
+export const SVM_COMMAND_GROUPS: SvmCommandGroup[] = [
+  {
+    title: 'Modération',
+    commands: [
+      'clear <n> [membre]',
+      'clear all sanctions',
+      'warn <membre> [raison]',
+      'mute <membre> [durée] [raison]',
+      'tempmute <membre> <durée> [raison]',
+      'unmute <membre>',
+      'kick <membre> [raison]',
+      'ban <membre> [raison]',
+      'tempban <membre> <durée> [raison]',
+      'unban <membre>',
+      'banlist',
+      'unbanall',
+      'timeout <membre> <durée> [raison]',
+      'addrole <membre> <rôle>',
+      'delrole <membre> <rôle>',
+      'temprole <membre> <rôle> <durée>',
+      'untemprole <membre> <rôle>',
+      'derank <membre>',
+      'lock [salon]',
+      'unlock [salon]',
+      'lockall',
+      'unlockall',
+      'slowmode <durée> [salon]',
+      'sanctions <membre>',
+      'del sanction <membre> <n>',
+      'clear sanction <membre>',
+      'clearallsanctions'
+    ]
+  },
+  {
+    title: 'Réglages',
+    commands: [
+      'settings',
+      'prefix <p>',
+      'mainprefix <p>',
+      'say <message>',
+      'timeout on/off',
+      'clear limit <n>',
+      'set muterole <rôle>',
+      'theme <hex>'
+    ]
+  },
+  {
+    title: 'Automod',
+    commands: [
+      'antispam on/off',
+      'antispam <n>/<sec>',
+      'antilink on/off',
+      'antilink invite/all',
+      'antimassmention on/off',
+      'antimassmention <n>',
+      'antibadword on/off',
+      'badword add <mot>',
+      'badword del <mot>',
+      'badword list',
+      'clear badwords',
+      'spam allow/deny/reset [salon]',
+      'link allow/deny/reset [salon]'
+    ]
+  },
+  {
+    title: 'Strikes',
+    commands: [
+      'strike',
+      'strike <spam/link/mention/badword> <n>',
+      'punish',
+      'add punish <strikes> <mute/kick/ban> [durée]',
+      'del punish <n>',
+      'punish setup'
+    ]
+  },
+  {
+    title: 'Antiraid',
+    commands: [
+      'secur off/on/max',
+      'antitoken on/off/lock',
+      'antitoken <n>/<durée>',
+      'creation limit <durée>',
+      'antiupdate off/on/max',
+      'antichannel off/on/max',
+      'antirole off/on/max',
+      'antirole danger/all',
+      'antiwebhook off/on/max',
+      'antiunban off/on/max',
+      'antibot off/on/max',
+      'antiban off/on/max',
+      'antiban <n>/<durée>',
+      'antieveryone off/on/max',
+      'antieveryone <n>/<durée>',
+      'antideco off/on/max',
+      'antideco <n>/<durée>',
+      'blrank on/off/max',
+      'blrank danger/all',
+      'blrank add/del <membre>',
+      'punition <protection/all> <derank/kick/ban>',
+      'wl <membre>',
+      'unwl <membre>',
+      'clear wl',
+      'clear webhooks',
+      'raidlog on/off [salon]',
+      'raidping <rôles>'
+    ]
+  },
+  {
+    title: 'Logs',
+    commands: [
+      'modlog on/off [salon]',
+      'messagelog on/off [salon]',
+      'messagelog verbose on/off',
+      'voicelog on/off [salon]',
+      'rolelog on/off [salon]',
+      'boostlog on/off [salon]',
+      'nolog add/del [salon]',
+      'autoconfiglog',
+      'boost embed on/off/test',
+      'set boostembed <texte>'
+    ]
+  },
+  {
+    title: 'Outils',
+    commands: [
+      'serverinfo',
+      'user [membre]',
+      'member [membre]',
+      'role <rôle>',
+      'channel [salon]',
+      'pic [membre]',
+      'banner [membre]',
+      'server pic',
+      'server banner',
+      'snipe',
+      'emoji <émoji>',
+      'boosters',
+      'alladmins',
+      'allbots',
+      'botadmins',
+      'rolemembers <rôle>',
+      'vocinfo'
+    ]
+  },
+  {
+    title: 'Mod+',
+    commands: [
+      'cmute <membre>',
+      'tempcmute <membre> <durée>',
+      'uncmute <membre>',
+      'mutelist',
+      'unmuteall',
+      'noderank add/del <rôle>',
+      'massiverole <rôle> [rôle]',
+      'unmassiverole <rôle> [rôle]',
+      'piconly add/del [salon]',
+      'public on/off',
+      'public allow/deny/reset [salon]',
+      'autopublish on/off',
+      'autodelete moderation command on/off/<durée>',
+      'perms',
+      'set perm <cmd> <rôle>',
+      'del perm <rôle>',
+      'clear perms'
+    ]
+  },
+  {
+    title: 'Bot',
+    commands: [
+      'set name',
+      'set pic',
+      'set profil',
+      'stream [texte]',
+      'playto [texte]',
+      'watch [texte]',
+      'listen [texte]',
+      'compet [texte]',
+      'remove activity',
+      'online',
+      'idle',
+      'dnd',
+      'invisible',
+      'server list',
+      'invite <id>',
+      'serverleave <id>',
+      'mp <membre> <message>',
+      'bl <membre> [raison]',
+      'unbl <membre>',
+      'blinfo <membre>',
+      'bl list',
+      'clear bl'
+    ]
+  },
+  {
+    title: 'Communauté',
+    commands: [
+      'rolemenu <rôles>',
+      'suggestion settings',
+      'suggestion <message>',
+      'leaderboard suggestion',
+      'reminder <durée> <message>',
+      'reminder list',
+      'tempvoc <id salon>/off',
+      'custom <mot> <réponse>',
+      'custom del <mot>',
+      'custom transfer <id>',
+      'customlist',
+      'clear custom'
+    ]
+  },
+  {
+    title: 'Divers',
+    commands: [
+      'calc <calcul>',
+      'choose <a, b, c>',
+      'wiki <mot>',
+      'wiki search <mot>',
+      'loading <durée> <message>',
+      'sync <salon/catégorie/all>',
+      'renew [salon]'
+    ]
+  },
+  {
+    title: 'Giveaways',
+    commands: ['giveaway <durée> [nb] <lot>', 'end giveaway <id>', 'reroll [id]']
+  },
+  {
+    title: 'Vocal',
+    commands: ['voicemove <départ> <arrivée>', 'voicekick <membre...>', 'cleanup [salon]', 'bringall <salon>']
+  },
+  {
+    title: 'Serveur',
+    commands: [
+      'restrict <émoji> <rôle>',
+      'unrestrict <émoji>',
+      'autoreact add/del <salon> <émoji>',
+      'autoreact list',
+      'create <émoji> [nom]',
+      'newsticker [nom]'
+    ]
+  },
+  {
+    title: 'Arrivées / Départs',
+    commands: [
+      'join settings',
+      'join message <…/off>',
+      'join channel <…/off>',
+      'join dm <…/off>',
+      'join role add/del <rôle>',
+      'join test',
+      'leave settings',
+      'leave message <…/off>',
+      'leave channel <…/off>',
+      'leave test'
+    ]
+  },
+  {
+    title: 'Tickets',
+    commands: [
+      'ticket panel [salon]',
+      'ticket category <catégorie/off>',
+      'ticket role add/del <rôle>',
+      'ticket log <salon/off>',
+      'claim',
+      'rename <nom>',
+      'add <membre>',
+      'del <membre>',
+      'close [raison]'
+    ]
+  },
+  {
+    title: 'Formulaires',
+    commands: [
+      'formulaire list',
+      'formulaire create <#salon-log> | Titre | Q1 | Q2 …',
+      'formulaire panel <id> [salon]',
+      'formulaire del <id>'
+    ]
+  },
+  {
+    title: 'Modmail',
+    commands: ['modmail on/off', 'modmail category <catégorie>', 'openmodmail <membre>', 'close']
+  },
+  {
+    title: 'Backups',
+    commands: [
+      'server backup <nom>',
+      'backup list server',
+      'load server backup <nom>',
+      'delete server backup <nom>',
+      'emoji backup <nom>',
+      'backup list',
+      'load emoji backup <nom>',
+      'delete emoji backup <nom>'
+    ]
+  }
+]

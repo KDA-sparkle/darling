@@ -58,6 +58,7 @@ import {
   Play,
   Trash2,
   Lock,
+  Send,
   ShieldCheck,
   LogOut,
   Minus,
@@ -71,7 +72,8 @@ import {
   X,
   Zap
 } from 'lucide-react'
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { SVM_COMMAND_GROUPS } from '@shared/servermod'
 import {
   botKey,
   sbKey,
@@ -298,6 +300,12 @@ function Dashboard({ view, link }: { view: LinkView; link: ReturnType<typeof use
     report(await link.setSvmBadwords(botId, guildId, words))
   const svmText = async (botId: string, guildId: string, key: LinkSvmText, value: string): Promise<void> =>
     report(await link.setSvmText(botId, guildId, key, value))
+  // The console awaits the host's ack and surfaces its error inline, so it does
+  // not go through report() (which only flashes a toast on failure).
+  const svmRunCommand = async (botId: string, guildId: string, channelId: string, text: string): Promise<{ ok: boolean; detail?: string }> => {
+    const r = await link.svmRunCommand(botId, guildId, channelId, text)
+    return r.ok ? { ok: true } : { ok: false, detail: r.detail ?? r.error }
+  }
   const twPresence = async (
     botId: string,
     p: { status: LinkTwStatus; activityType: LinkTwActivity; activityText: string; activityUrl: string }
@@ -439,6 +447,7 @@ function Dashboard({ view, link }: { view: LinkView; link: ReturnType<typeof use
                 onSvmRoleList={svmRoleList}
                 onSvmBadwords={svmBadwords}
                 onSvmText={svmText}
+                onSvmRunCommand={svmRunCommand}
               />
             ))}
           </Section>
@@ -1055,6 +1064,7 @@ interface SvmHandlers {
   onSvmRoleList: (botId: string, guildId: string, key: LinkSvmRoleList, roleId: string, on: boolean) => void
   onSvmBadwords: (botId: string, guildId: string, words: string[]) => void
   onSvmText: (botId: string, guildId: string, key: LinkSvmText, value: string) => void
+  onSvmRunCommand: (botId: string, guildId: string, channelId: string, text: string) => Promise<{ ok: boolean; detail?: string }>
 }
 
 function BotBlock(props: {
@@ -1114,7 +1124,7 @@ function GuildRow(props: {
 } & SvmHandlers): ReactNode {
   const { botId, g, detail, busy, disabled } = props
   const { onSvm, onSvmNumber, onSvmMode, onSvmPrefix, onSvmFocus } = props
-  const { onSvmChannel, onSvmChannelList, onSvmRole, onSvmRoleList, onSvmBadwords, onSvmText } = props
+  const { onSvmChannel, onSvmChannelList, onSvmRole, onSvmRoleList, onSvmBadwords, onSvmText, onSvmRunCommand } = props
   const [open, setOpen] = useState(false)
   const gid = g.guildId
   return (
@@ -1195,6 +1205,7 @@ function GuildRow(props: {
             onRoleList={onSvmRoleList}
             onBadwords={onSvmBadwords}
             onText={onSvmText}
+            onRunCommand={onSvmRunCommand}
           />
         </>
       )}
@@ -1218,6 +1229,7 @@ function PickSection(props: {
   onRoleList: (botId: string, guildId: string, key: LinkSvmRoleList, roleId: string, on: boolean) => void
   onBadwords: (botId: string, guildId: string, words: string[]) => void
   onText: (botId: string, guildId: string, key: LinkSvmText, value: string) => void
+  onRunCommand: (botId: string, guildId: string, channelId: string, text: string) => Promise<{ ok: boolean; detail?: string }>
 }): ReactNode {
   const { botId, gid, detail, busy, disabled } = props
   const [open, setOpen] = useState(false)
@@ -1317,9 +1329,113 @@ function PickSection(props: {
               onSet={(v) => props.onText(botId, gid, key, v)}
             />
           ))}
+
+          <div className="svm-head">{t('svmConsoleHead')}</div>
+          <SvmConsole
+            channels={detail!.channels}
+            disabled={disabled}
+            onRun={(channelId, text) => props.onRunCommand(botId, gid, channelId, text)}
+          />
         </>
       )}
     </>
+  )
+}
+
+// Mobile command console: pick a channel, run any bot command, see ok/error.
+function SvmConsole(props: {
+  channels: LinkSvmOption[]
+  disabled: boolean
+  onRun: (channelId: string, text: string) => Promise<{ ok: boolean; detail?: string }>
+}): ReactNode {
+  const { channels, disabled, onRun } = props
+  const [channelId, setChannelId] = useState('')
+  const [text, setText] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
+  const [refOpen, setRefOpen] = useState(false)
+  const [q, setQ] = useState('')
+
+  useEffect(() => {
+    if (!channelId && channels.length) setChannelId(channels[0].id)
+  }, [channels, channelId])
+
+  const groups = useMemo(() => {
+    const needle = q.trim().normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+    const match = (s: string): boolean => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().includes(needle)
+    if (!needle) return SVM_COMMAND_GROUPS
+    return SVM_COMMAND_GROUPS.map((g) => ({ title: g.title, commands: g.commands.filter((c) => match(c) || match(g.title)) })).filter((g) => g.commands.length)
+  }, [q])
+
+  const run = async (): Promise<void> => {
+    const cmd = text.trim()
+    if (!cmd || busy) return
+    if (!channelId) {
+      setMsg({ ok: false, text: t('svmConsolePick') })
+      return
+    }
+    setBusy(true)
+    setMsg(null)
+    const r = await onRun(channelId, cmd)
+    setMsg(r.ok ? { ok: true, text: t('svmConsoleOk') } : { ok: false, text: r.detail ?? '…' })
+    if (r.ok) setText('')
+    setBusy(false)
+  }
+
+  return (
+    <div className="svm-console">
+      <p className="muted small">{t('svmConsoleHint')}</p>
+      <select className="pick" value={channelId} disabled={disabled} onChange={(e) => setChannelId(e.target.value)}>
+        <option value="">{t('pickNone')}</option>
+        {channels.map((c) => (
+          <option key={c.id} value={c.id}>
+            {c.name}
+          </option>
+        ))}
+      </select>
+      <div className="console-row">
+        <input
+          className="prefix-input console-input"
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          placeholder={t('svmConsolePh')}
+        />
+        <button className="btn-run" disabled={disabled || busy} onClick={() => void run()}>
+          <Send size={15} /> {t('svmConsoleRun')}
+        </button>
+      </div>
+      {msg && <p className={msg.ok ? 'ok small' : 'err small'}>{msg.text}</p>}
+      <button className="guild sub-pick" aria-expanded={refOpen} onClick={() => setRefOpen((o) => !o)}>
+        <span className="guild-name small">{t('svmConsoleAll')}</span>
+        <ChevronDown size={15} className="guild-chev" />
+      </button>
+      {refOpen && (
+        <>
+          <input className="prefix-input" value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('svmConsoleSearch')} />
+          <div className="cmd-ref">
+            {groups.map((g) => (
+              <div key={g.title} className="cmd-group">
+                <div className="svm-head">{g.title}</div>
+                <div className="cmd-chips">
+                  {g.commands.map((c) => (
+                    <button
+                      key={c}
+                      className="cmd-chip"
+                      onClick={() => {
+                        setText(c.replace(/\s*[<[].*$/, '').trim())
+                        setRefOpen(false)
+                      }}
+                    >
+                      {c}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        </>
+      )}
+    </div>
   )
 }
 
