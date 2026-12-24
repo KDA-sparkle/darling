@@ -411,6 +411,19 @@ export function SettingsPage(): ReactNode {
           <Row label={t('set.reduceMotion')}>
             <Toggle on={settings.reduceMotion} onChange={(v) => updateSettings({ reduceMotion: v })} label={t('set.reduceMotion')} />
           </Row>
+          {(settings.secret500k || settings.secretIcon) && (
+            <Row label={t('set.secretSkin')} hint={t('set.secretSkin.hint')}>
+              <Segmented
+                value={settings.secretSkin}
+                onChange={(v) => updateSettings({ secretSkin: v })}
+                options={[
+                  { value: 'none' as const, label: t('set.secretSkin.none') },
+                  ...(settings.secret500k ? [{ value: 's500k' as const, label: t('set.secretSkin.s500k') }] : []),
+                  ...(settings.secretIcon ? [{ value: 's1b' as const, label: t('set.secretSkin.s1b') }] : [])
+                ]}
+              />
+            </Row>
+          )}
         </div>
       </Card>
 

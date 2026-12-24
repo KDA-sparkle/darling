@@ -7,6 +7,8 @@ import { registerIpc } from './ipc'
 import { readSettings, writeSettings } from './store'
 import { readWinState, boundsVisible, trackWindow } from './windowState'
 import { secretIconPath, applySecretShortcuts } from './secretIcon'
+import type { SecretSkin } from '@shared/settings'
+import { SECRET_ROLL } from '@shared/secret'
 import { hideOnClose, setupDesktop, showMainWindow, startsHidden } from './desktop'
 import { setupTracker } from './modules/tracker'
 import { registerActivitySchemes, setupActivity } from './modules/activity'
@@ -200,15 +202,28 @@ let mainWindow: BrowserWindow | null = null
 
 function createWindow(): void {
   const settings = readSettings()
-  // Ultra-rare easter egg: one roll per launch, 1 in a billion. Once it lands it
-  // is kept forever (the icon swap is permanent).
-  const launchPatch: { launchCount: number; secretIcon?: boolean } = {
+  // Ultra-rare easter egg: one roll per launch per tier (1-in-500k and
+  // 1-in-a-billion, independent). A tier is kept forever once it lands, and the
+  // "it just dropped" moment auto-shows its skin; the user can switch later.
+  const launchPatch: { launchCount: number; secret500k?: boolean; secretIcon?: boolean; secretSkin?: SecretSkin } = {
     launchCount: settings.launchCount + 1
   }
-  if (!settings.secretIcon && Math.random() < 1e-9) launchPatch.secretIcon = true
+  if (!settings.secret500k && Math.random() < SECRET_ROLL.s500k) {
+    launchPatch.secret500k = true
+    if (settings.secretSkin === 'none') launchPatch.secretSkin = 's500k'
+  }
+  if (!settings.secretIcon && Math.random() < SECRET_ROLL.s1b) {
+    launchPatch.secretIcon = true
+    launchPatch.secretSkin = 's1b' // the rarest tier takes precedence on drop
+  }
+  // Migrate installs that unlocked the billion tier before skins existed.
+  if (settings.secretIcon && settings.secretSkin === 'none' && launchPatch.secretSkin === undefined) {
+    launchPatch.secretSkin = 's1b'
+  }
   writeSettings(launchPatch)
-  const secretOn = settings.secretIcon || launchPatch.secretIcon === true
-  const windowIcon = (secretOn && secretIconPath()) || appIcon
+  const skin: SecretSkin = launchPatch.secretSkin ?? settings.secretSkin
+  const skinIco = skin === 's1b' ? secretIconPath('secret.ico') : skin === 's500k' ? secretIconPath('secret500k.ico') : null
+  const windowIcon = skinIco || appIcon
 
   // Reopen where the user left the window (incl. which monitor), unless the
   // saved spot no longer lands on a connected display.
@@ -238,9 +253,9 @@ function createWindow(): void {
   if (winState.maximized) mainWindow.maximize()
   trackWindow(mainWindow)
 
-  // Easter egg landed: point the Windows shortcuts (desktop, start menu, pinned
-  // taskbar) at the secret icon too. Best-effort, runs once per launch.
-  if (secretOn) applySecretShortcuts()
+  // A secret skin is shown: point the Windows shortcuts (desktop, start menu,
+  // pinned taskbar) at its icon too. Best-effort, runs once per launch.
+  if (skinIco) applySecretShortcuts(skinIco)
 
   mainWindow.on('ready-to-show', () => {
     logStep('window ready-to-show')

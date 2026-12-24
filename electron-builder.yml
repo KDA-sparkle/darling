@@ -19,6 +19,8 @@ extraResources:
   # window icon and used as the shortcut IconLocation.
   - from: resources/secret.ico
     to: secret.ico
+  - from: resources/secret500k.ico
+    to: secret500k.ico
 win:
   target:
     - target: nsis

@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.94.0',
+    date: '2026-12-24',
+    items: [
+      { kind: 'feat', fr: 'Secret : une nouvelle icône ultra-rare (1 sur 500 000) peut apparaître au lancement, en plus de celle à 1 sur un milliard. Une fois débloquée, tu choisis dans les réglages laquelle afficher : chaque skin change l’icône de l’app (fenêtre, barre des tâches, raccourci) et habille l’app de son propre thème.', en: 'Secret: a new ultra-rare icon (1 in 500,000) can appear on launch, alongside the 1-in-a-billion one. Once unlocked, you pick in Settings which to show: each skin swaps the app icon (window, taskbar, shortcut) and dresses the app in its own theme.' }
+    ]
+  },
+  {
     version: '1.93.0',
     date: '2026-12-24',
     items: [

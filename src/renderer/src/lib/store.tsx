@@ -10,6 +10,7 @@ import {
 } from 'react'
 import { translate } from '@shared/i18n'
 import { applyThemeVars } from './theme'
+import { effectiveTheme } from '@shared/secret'
 import type { Settings } from '@shared/settings'
 import type { AppInfo, VaultEntryMeta } from '@shared/ipc'
 import type { ModuleId } from '@shared/modules'
@@ -36,7 +37,7 @@ const AppContext = createContext<AppContextValue | null>(null)
 
 function applyChrome(s: Settings): void {
   const el = document.documentElement
-  el.dataset['theme'] = s.theme
+  el.dataset['theme'] = effectiveTheme(s.secretSkin, s.theme)
   el.dataset['accent'] = s.accent
   el.dataset['compact'] = String(s.compact)
   el.dataset['reduce'] = String(s.reduceMotion)
@@ -103,9 +104,10 @@ export function AppProvider({
     setVault(await window.api.vault.list())
   }, [])
 
+  const theme = effectiveTheme(settings.secretSkin, settings.theme)
   const t = useCallback<T>(
-    (key, vars) => translate(settings.lang, key, vars, settings.theme === 'yandere'),
-    [settings.lang, settings.theme]
+    (key, vars) => translate(settings.lang, key, vars, theme === 'yandere'),
+    [settings.lang, theme]
   )
 
   const value = useMemo<AppContextValue>(
@@ -119,9 +121,9 @@ export function AppProvider({
       prevRoute,
       navigate,
       t,
-      yandere: settings.theme === 'yandere'
+      yandere: theme === 'yandere'
     }),
-    [info, settings, updateSettings, vault, refreshVault, route, prevRoute, navigate, t]
+    [info, settings, updateSettings, vault, refreshVault, route, prevRoute, navigate, t, theme]
   )
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>

@@ -6,6 +6,7 @@ import { useApp } from '../lib/store'
 import { GlitchText } from './YandereFX'
 import appIcon from '../assets/app-icon.png'
 import secretIconSrc from '../assets/secret.gif'
+import secret500kSrc from '../assets/secret500k.jpg'
 
 function WindowButtons(): ReactNode {
   const { t } = useApp()
@@ -36,8 +37,9 @@ function WindowButtons(): ReactNode {
 
 export function TitleBar({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => void }): ReactNode {
   const { t, yandere, info, settings } = useApp()
-  // 1-in-a-billion easter egg: once rolled it stays, swapping the app icon.
-  const iconSrc = settings.secretIcon ? secretIconSrc : appIcon
+  // Rare easter-egg skins swap the app icon: the 1-in-a-billion animated one,
+  // or the 1-in-500k portrait. 'none' keeps the normal icon.
+  const iconSrc = settings.secretSkin === 's1b' ? secretIconSrc : settings.secretSkin === 's500k' ? secret500kSrc : appIcon
   return (
     <header className="drag relative z-20 flex h-10 shrink-0 items-center gap-2 border-b border-line/10 bg-surface/70 pl-2 backdrop-blur">
       <button

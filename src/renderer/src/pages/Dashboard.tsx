@@ -7,6 +7,7 @@ import { GROUP_LABEL, GROUP_ORDER, MODULE_BY_ID, MODULES, visibleModules, type M
 import { ModuleIcon } from '../components/ModuleIcon'
 import { GlitchText } from '../components/YandereFX'
 import secretIconSrc from '../assets/secret.gif'
+import secret500kSrc from '../assets/secret500k.jpg'
 
 function HeroStat({ icon, value, label }: { icon: ReactNode; value: string; label: string }): ReactNode {
   return (
@@ -43,9 +44,12 @@ function Hero(): ReactNode {
       window.clearInterval(id)
     }
   }, [])
-  // The 1-in-a-billion easter egg also re-dresses the home: the secret pfp and
-  // a secret greeting, taking precedence over the normal/yandere welcome.
-  const secret = settings.secretIcon
+  // A rare easter-egg skin also re-dresses the home: its pfp and a secret
+  // greeting, taking precedence over the normal/yandere welcome.
+  const skin = settings.secretSkin
+  const secret = skin !== 'none'
+  const sfx = skin === 's1b' ? '.secret' : skin === 's500k' ? '.s500k' : ''
+  const secretPfp = skin === 's500k' ? secret500kSrc : secretIconSrc
   return (
     <div className="panel hud relative overflow-hidden p-7 sm:p-9">
       {/* animated glow + grid + scanline behind the hero content */}
@@ -63,7 +67,7 @@ function Hero(): ReactNode {
         <div className="flex items-start gap-4">
           <span className={cx('glyph-tile size-14 shrink-0 animate-float', secret && '!p-0 overflow-hidden')}>
             {secret ? (
-              <img src={secretIconSrc} alt="" className="size-full rounded-[inherit] object-cover" />
+              <img src={secretPfp} alt="" className="size-full rounded-[inherit] object-cover" />
             ) : yandere ? (
               <HeartCrack className="size-6" fill="currentColor" />
             ) : (
@@ -72,13 +76,13 @@ function Hero(): ReactNode {
           </span>
           <div className="min-w-0 flex-1">
             <div className="mb-1 inline-flex items-center gap-1.5 rounded-full border border-accent/25 bg-accent/10 px-2.5 py-0.5 text-[10.5px] font-semibold uppercase tracking-[0.14em] text-accent">
-              <Zap className="size-3" /> {secret ? t('dash.tagline.secret') : t('dash.tagline')}
+              <Zap className="size-3" /> {secret ? t(`dash.tagline${sfx}`) : t('dash.tagline')}
             </div>
             <h1 className="neon-text text-[30px] font-black leading-tight">
-              <GlitchText>{secret ? t('dash.hello.secret') : yandere ? t('dash.hello.yandere') : t('dash.hello')}</GlitchText>
+              <GlitchText>{secret ? t(`dash.hello${sfx}`) : yandere ? t('dash.hello.yandere') : t('dash.hello')}</GlitchText>
             </h1>
             <p className="mt-1.5 max-w-xl text-[13.5px] leading-relaxed text-muted">
-              {secret ? t('dash.intro.secret') : t('dash.intro')}
+              {secret ? t(`dash.intro${sfx}`) : t('dash.intro')}
             </p>
           </div>
         </div>

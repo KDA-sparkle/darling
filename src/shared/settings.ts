@@ -12,6 +12,11 @@ export type Theme = (typeof THEMES)[number]
 export const ACCENTS = ['indigo', 'violet', 'rose', 'blood', 'cyan', 'emerald'] as const
 export type Accent = (typeof ACCENTS)[number]
 
+// Ultra-rare easter-egg skins the user can display once unlocked: 'none' is the
+// normal app icon + the user's theme; 's500k' and 's1b' are the rolled tiers.
+export const SECRET_SKINS = ['none', 's500k', 's1b'] as const
+export type SecretSkin = (typeof SECRET_SKINS)[number]
+
 export const SettingsSchema = z.object({
   lang: z.enum(LANGS).default('fr'),
   theme: z.enum(THEMES).default('sober'),
@@ -26,9 +31,13 @@ export const SettingsSchema = z.object({
   launchAtLogin: z.boolean().default(false),
   keepAwake: z.boolean().default(false),
   launchCount: z.number().int().nonnegative().default(0),
-  // Ultra-rare easter egg: rolled once per launch at 1-in-a-billion odds. Once
-  // it lands it stays true forever, swapping the app icon for the secret one.
+  // Ultra-rare easter egg: rolled once per launch. secretIcon marks the 1-in-a-
+  // billion tier as unlocked, secret500k the 1-in-500k tier. Both stay true once
+  // landed. secretSkin is which unlocked skin is currently shown (its icon + its
+  // own theme); 'none' keeps the normal icon and the user's theme.
   secretIcon: z.boolean().default(false),
+  secret500k: z.boolean().default(false),
+  secretSkin: z.enum(SECRET_SKINS).default('none'),
   // App identity / admin: anonymous per-install id (presence) and the user-facing
   // switch for the presence heartbeat. The Discord account link lives server-side.
   installId: z.string().default(''),

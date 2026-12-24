@@ -157,7 +157,7 @@ interface YanLifeValue {
 const Ctx = createContext<YanLifeValue | null>(null)
 
 export function YanLifeProvider({ children }: { children: ReactNode }): ReactNode {
-  const { route, settings } = useApp()
+  const { route, yandere } = useApp()
   const [life, setLife] = useState<YanLifeState>(() => applyVisit(load(), Date.now()))
   const [now, setNow] = useState(() => Date.now())
 
@@ -231,9 +231,9 @@ export function YanLifeProvider({ children }: { children: ReactNode }): ReactNod
     el.style.setProperty('--yan-intensity', String(intensity.toFixed(3)))
     el.style.setProperty('--yan-affection', String(Math.round(life.affection)))
     el.style.setProperty('--yan-corruption', String(Math.round(life.corruption)))
-    el.dataset.yanMood = settings.theme === 'yandere' ? mood : ''
-    el.dataset.yanTier = settings.theme === 'yandere' ? tier : ''
-  }, [intensity, life.affection, life.corruption, mood, tier, settings.theme])
+    el.dataset.yanMood = yandere ? mood : ''
+    el.dataset.yanTier = yandere ? tier : ''
+  }, [intensity, life.affection, life.corruption, mood, tier, yandere])
 
   const value = useMemo<YanLifeValue>(
     () => ({ life, tier, mood, intensity, bump, unlockSecret, reset }),

@@ -10,18 +10,17 @@ import { log } from './logging'
 // shortcuts (Desktop, Start Menu, pinned taskbar) so the desktop icon changes
 // too. A GIF can't be a Windows icon, so a frozen frame is shipped as secret.ico.
 
-/** Absolute path of the shipped secret icon, or null if it is not on disk. */
-export function secretIconPath(): string | null {
+/** Absolute path of a shipped .ico by file name, or null if it is not on disk. */
+export function secretIconPath(file = 'secret.ico'): string | null {
   const p = app.isPackaged
-    ? join(process.resourcesPath, 'secret.ico')
-    : join(app.getAppPath(), 'resources', 'secret.ico')
+    ? join(process.resourcesPath, file)
+    : join(app.getAppPath(), 'resources', file)
   return existsSync(p) ? p : null
 }
 
-/** Points the app's Windows shortcuts at the secret icon. Best-effort, silent. */
-export function applySecretShortcuts(): void {
+/** Points the app's Windows shortcuts at the given .ico. Best-effort, silent. */
+export function applySecretShortcuts(ico: string | null): void {
   if (process.platform !== 'win32') return
-  const ico = secretIconPath()
   if (!ico) return
   const lnks = [
     join(app.getPath('desktop'), 'Darling.lnk'),
