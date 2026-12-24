@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.104.0',
+    date: '2026-12-24',
+    items: [
+      { kind: 'feat', fr: 'iPhone / web : l’app mobile s’installe maintenant en PWA, sans App Store ni compte Apple. Sur iPhone : Safari > Partager > « Sur l’écran d’accueil ». L’appairage se fait en collant le code copié depuis le PC (le scan caméra reste pour l’app Android installée).', en: 'iPhone / web: the mobile app now installs as a PWA, no App Store or Apple account. On iPhone: Safari > Share > "Add to Home Screen". Pairing is done by pasting the code copied from the PC (camera scan stays for the installed Android app).' }
+    ]
+  },
+  {
     version: '1.103.2',
     date: '2026-12-24',
     items: [

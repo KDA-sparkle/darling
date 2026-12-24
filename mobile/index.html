@@ -4,7 +4,17 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#0c0d12" />
+    <meta name="description" content="Pilote Darling depuis ton téléphone." />
     <title>Darling Remote</title>
+    <!-- Installable web app (PWA). On iPhone: Safari > Partager > Sur l'écran
+         d'accueil. These tags are harmless inside the native Capacitor app. -->
+    <link rel="manifest" href="manifest.webmanifest" />
+    <link rel="icon" type="image/png" href="icon-512.png" />
+    <link rel="apple-touch-icon" href="icon-512.png" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Darling" />
   </head>
   <body>
     <div id="root"></div>

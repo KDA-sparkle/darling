@@ -29,6 +29,9 @@ function moduleNames(): Plugin {
 }
 
 export default defineConfig({
+  // Relative asset URLs, so the same build runs from the native app's localhost
+  // root AND as a PWA hosted under any sub-path (e.g. GitHub Pages /darling/).
+  base: './',
   plugins: [react(), moduleNames(), fakeRelay()],
   define: { __APP_VERSION__: JSON.stringify(pkg.version) },
   resolve: { alias: { '@shared': fileURLToPath(new URL('../src/shared', import.meta.url)) } },

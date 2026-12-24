@@ -3,6 +3,7 @@ import {
   CapacitorBarcodeScannerAndroidScanningLibrary,
   CapacitorBarcodeScannerTypeHint
 } from '@capacitor/barcode-scanner'
+import { Capacitor } from '@capacitor/core'
 import {
   LINK_SVM_CHANNEL_LISTS,
   LINK_SVM_CHANNELS,
@@ -233,10 +234,14 @@ function PairScreen({ onPair }: { onPair: (p: LinkPairing) => Promise<void> }): 
           </div>
         ) : (
           <div className="stack">
-            <button className="btn primary" onClick={() => void scan()}>
-              <QrCode size={18} /> {t('scan')}
-            </button>
-            <button className="btn ghost" onClick={() => setPasting(true)}>
+            {/* The native camera scanner only exists in the installed app; in a
+                browser / PWA the pairing code is pasted (copied from the PC). */}
+            {Capacitor.isNativePlatform() && (
+              <button className="btn primary" onClick={() => void scan()}>
+                <QrCode size={18} /> {t('scan')}
+              </button>
+            )}
+            <button className={Capacitor.isNativePlatform() ? 'btn ghost' : 'btn primary'} onClick={() => setPasting(true)}>
               <ClipboardPaste size={18} /> {t('paste')}
             </button>
           </div>
