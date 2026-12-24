@@ -162,6 +162,41 @@ h1 { font-size: 20px; font-weight: 600; letter-spacing: -0.01em; margin: 0 0 8px
 /* Tabbed app: leave room for the fixed bottom bar. */
 .app { padding-bottom: calc(76px + env(safe-area-inset-bottom)); }
 
+/* Home hero: mirrors the desktop dashboard greeting. */
+.hero {
+  position: relative; overflow: hidden;
+  border-radius: var(--radius);
+  border: 1px solid rgb(var(--line) / 0.08);
+  background: linear-gradient(140deg, rgb(var(--surface) / 0.95), rgb(var(--raised) / 0.9));
+  padding: 18px 18px 16px;
+}
+.hero-glow {
+  position: absolute; inset: -40% 40% auto -10%; height: 220px;
+  background: radial-gradient(circle at 30% 30%, rgb(var(--accent) / 0.35), transparent 60%);
+  filter: blur(26px); pointer-events: none;
+}
+.hero-body { position: relative; display: grid; gap: 8px; }
+.hero-tag {
+  display: inline-flex; align-items: center; gap: 6px; width: fit-content;
+  padding: 4px 10px; border-radius: 999px;
+  background: rgb(var(--accent) / 0.12); border: 1px solid rgb(var(--accent) / 0.25);
+  color: rgb(var(--accent)); font-size: 11px; font-weight: 700;
+  text-transform: uppercase; letter-spacing: 0.06em;
+}
+.hero-hi { margin: 2px 0 0; font-size: 26px; font-weight: 800; line-height: 1.15; }
+.hero-intro { margin: 0; color: rgb(var(--muted)); font-size: 13px; line-height: 1.4; }
+.hero-link {
+  display: inline-flex; align-items: center; gap: 7px; width: fit-content;
+  margin-top: 4px; font-size: 12px; font-weight: 600; color: rgb(var(--muted));
+}
+.hero-link .dot { width: 8px; height: 8px; border-radius: 999px; background: rgb(var(--muted)); }
+.hero-link.online { color: rgb(var(--ok)); }
+.hero-link.online .dot { background: rgb(var(--ok)); box-shadow: 0 0 0 3px rgb(var(--ok) / 0.15); }
+.hero-link.offline { color: rgb(var(--danger)); }
+.hero-link.offline .dot { background: rgb(var(--danger)); }
+.hero-link.connecting { color: rgb(var(--warn)); }
+.hero-link.connecting .dot { background: rgb(var(--warn)); animation: pulse 1.4s ease-in-out infinite; }
+
 .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
 .stat {
   display: flex; flex-direction: column; align-items: flex-start; gap: 2px;
@@ -191,7 +226,7 @@ h1 { font-size: 20px; font-weight: 600; letter-spacing: -0.01em; margin: 0 0 8px
 .hub-row .faint { color: rgb(var(--faint)); flex: none; }
 
 /* Gentle entrance when switching tabs (keyed remount replays it). */
-.tab-view { animation: tab-in 0.22s ease both; }
+.tab-view { display: flex; flex-direction: column; gap: 18px; animation: tab-in 0.22s ease both; }
 @keyframes tab-in {
   from { opacity: 0; transform: translateY(6px); }
   to { opacity: 1; transform: none; }

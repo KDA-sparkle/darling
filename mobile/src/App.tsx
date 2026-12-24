@@ -64,7 +64,8 @@ import {
   SlidersHorizontal,
   Unplug,
   UserRound,
-  X
+  X,
+  Zap
 } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 import {
@@ -356,7 +357,7 @@ function Dashboard({ view, link }: { view: LinkView; link: ReturnType<typeof use
       {!view.networkError && view.status === 'offline' && <div className="banner">{t('offlineHint')}</div>}
 
       <div className="tab-view" key={tab}>
-      {tab === 'home' && <HomeTab snap={snap} onGo={setTab} />}
+      {tab === 'home' && <HomeTab snap={snap} status={view.status} onGo={setTab} />}
 
       {tab === 'selfbot' && (
         <>
@@ -496,7 +497,7 @@ function activityDot(event: LinkActivity['event']): string {
   return 'live'
 }
 
-function HomeTab({ snap, onGo }: { snap: LinkView['snapshot']; onGo: (t: Tab) => void }): ReactNode {
+function HomeTab({ snap, status, onGo }: { snap: LinkView['snapshot']; status: LinkView['status']; onGo: (t: Tab) => void }): ReactNode {
   const features = snap?.features ?? []
   const sb = snap?.sbFeatures ?? []
   const bots = snap?.bots ?? []
@@ -525,8 +526,24 @@ function HomeTab({ snap, onGo }: { snap: LinkView['snapshot']; onGo: (t: Tab) =>
   const shown = running.slice(0, RUNNING_MAX)
   const extra = running.length - shown.length
 
+  const heroStatus = status === 'online' ? 'heroLinked' : status === 'offline' ? 'heroOffline' : 'heroConnecting'
+
   return (
     <>
+      <section className="hero">
+        <div className="hero-glow" />
+        <div className="hero-body">
+          <span className="hero-tag">
+            <Zap size={12} /> {t('heroTag')}
+          </span>
+          <h1 className="hero-hi">{t('heroHi')}</h1>
+          <p className="hero-intro">{t('heroIntro')}</p>
+          <span className={`hero-link ${status}`}>
+            <span className="dot" /> {t(heroStatus)}
+          </span>
+        </div>
+      </section>
+
       <section className="stats">
         <StatTile
           icon={<UserRound size={18} />}

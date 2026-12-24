@@ -58,6 +58,14 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.93.0',
+    date: '2026-12-24',
+    items: [
+      { kind: 'fix', fr: 'Mobile : le contenu ne passe plus sous la barre de navigation ni sous le bouton accueil du téléphone. L’app respecte maintenant les zones sûres de l’écran sur tous les appareils.', en: 'Mobile: content no longer slides under the phone’s navigation bar or home button. The app now respects the screen’s safe areas on every device.' },
+      { kind: 'feat', fr: 'Mobile : nouvel accueil avec un en-tête de bienvenue et l’état de connexion au PC, dans le même esprit que l’accueil de l’app PC.', en: 'Mobile: new home with a welcome header and the PC connection state, in the same spirit as the desktop home.' }
+    ]
+  },
+  {
     version: '1.92.1',
     date: '2026-12-24',
     items: [
