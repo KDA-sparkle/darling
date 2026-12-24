@@ -539,8 +539,13 @@ export type LinkCommand =
   | { kind: 'abRemove'; accountId: string; taskId: string }
 
 // ---- pairing ---------------------------------------------------------------
-/** Default relay when the user does not bring their own (public ntfy instance). */
-export const LINK_DEFAULT_RELAY = 'https://ntfy.sh'
+/**
+ * Default relay when the user does not bring their own. Our own Cloudflare relay
+ * (one Durable Object room per topic, ntfy-compatible wire format), which is far
+ * steadier than the public ntfy instance we used before. Still carries only
+ * end-to-end-encrypted envelopes; re-pair the phone to move onto it.
+ */
+export const LINK_DEFAULT_RELAY = 'https://darling-registry.dark-cloud-e3fd.workers.dev/r'
 /** Topic charset the relay accepts, and the length of the random root we mint (base64url of 32 bytes). */
 export const LINK_TOPIC_RE = /^[A-Za-z0-9_-]{16,48}$/
 

@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.99.0',
+    date: '2026-12-24',
+    items: [
+      { kind: 'feat', fr: 'Liaison téléphone : nouveau relais Darling, bien plus stable que l’ancien relais public (la connexion ne lâchait qu’une fois sur dix). Toujours chiffré de bout en bout. Ré-appaire ton téléphone pour passer dessus.', en: 'Phone link: a new Darling relay, far steadier than the old public one (the link used to work about one time in ten). Still end-to-end encrypted. Re-pair your phone to move onto it.' }
+    ]
+  },
+  {
     version: '1.98.0',
     date: '2026-12-24',
     items: [
