@@ -389,7 +389,11 @@ body {
     rgb(255 120 70 / 0.08) 300deg, transparent 330deg, transparent 360deg
   );
   mix-blend-mode: screen;
-  opacity: 0.8;
+  opacity: 0.6;
+  /* Fade the rays into a disc around the core so the rotating square edges of
+     the conic gradient never show (that was the "spinning square"). */
+  -webkit-mask: radial-gradient(circle at 50% 46%, #000 0%, #000 26%, transparent 56%);
+  mask: radial-gradient(circle at 50% 46%, #000 0%, #000 26%, transparent 56%);
   animation: billion-spin 60s linear infinite;
 }
 

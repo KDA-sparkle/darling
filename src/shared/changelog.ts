@@ -58,6 +58,14 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.101.1',
+    date: '2026-12-24',
+    items: [
+      { kind: 'fix', fr: 'Astral (1 sur 1 milliard) : plus de « carré qui tourne » (les rayons sont contenus dans un disque), et le fond d’ambiance d’un autre thème ne se superpose plus par-dessus.', en: 'Astral (1 in a billion): no more "spinning square" (the rays are masked to a disc), and another theme\u2019s ambient backdrop no longer stacks over it.' },
+      { kind: 'fix', fr: 'Changer de skin secret met à jour l’icône de l’app (fenêtre + barre des tâches) tout de suite, sans redémarrer.', en: 'Switching secret skin updates the app icon (window + taskbar) right away, no restart.' }
+    ]
+  },
+  {
     version: '1.101.0',
     date: '2026-12-24',
     items: [

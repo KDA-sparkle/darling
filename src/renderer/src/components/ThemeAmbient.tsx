@@ -1,5 +1,6 @@
 import { useEffect, useRef, type ReactNode } from 'react'
 import { useApp } from '../lib/store'
+import { effectiveTheme } from '@shared/secret'
 
 /*
  * Real-time ambient backdrop per theme, rendered to a single full-viewport
@@ -790,7 +791,10 @@ function SceneCanvas({ theme, reduceMotion }: { theme: string; reduceMotion: boo
 
 export function ThemeAmbient(): ReactNode {
   const { settings } = useApp()
-  const theme = settings.theme
+  // Use the EFFECTIVE theme: when a secret skin is on it forces its own theme
+  // (secret500k / secret1b), which is not one of these, so this shader scene is
+  // skipped and the secret wallpaper is the only backdrop (no two-layer overlap).
+  const theme = effectiveTheme(settings.secretSkin, settings.theme)
   if (theme !== 'obsidian' && theme !== 'midnight' && theme !== 'crimson' && theme !== 'cyber') return null
   return (
     <div className="fx-sky" aria-hidden>

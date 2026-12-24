@@ -1,8 +1,10 @@
-import { app, BrowserWindow, ipcMain } from 'electron'
+import { app, BrowserWindow, ipcMain, nativeImage } from 'electron'
 import { IPC, type AppInfo } from '@shared/ipc'
-import type { Settings } from '@shared/settings'
+import type { Settings, SecretSkin } from '@shared/settings'
+import appIcon from '../../resources/icon.png?asset'
 import { readSettings, writeSettings } from './store'
 import { applyDesktopSettings } from './desktop'
+import { secretIconPath, applySecretShortcuts } from './secretIcon'
 import {
   addEntry,
   encryptionAvailable,
@@ -12,6 +14,17 @@ import {
   revealEntrySecret,
   setEntrySecret
 } from './vault'
+
+// Swap the running app icon to match the chosen secret skin, live, so switching
+// skin in Settings updates the window + taskbar icon everywhere at once (no
+// restart). A skin shows its .ico; 'none' restores the normal app icon. The
+// desktop/Start-Menu shortcuts are also re-pointed when a skin is picked.
+function applySkinIcon(skin: SecretSkin): void {
+  const ico = skin === 's1b' ? secretIconPath('secret.ico') : skin === 's500k' ? secretIconPath('secret500k.ico') : null
+  const img = nativeImage.createFromPath(ico ?? appIcon)
+  if (!img.isEmpty()) for (const w of BrowserWindow.getAllWindows()) w.setIcon(img)
+  if (ico) applySecretShortcuts(ico)
+}
 
 export function registerIpc(): void {
   ipcMain.handle(IPC.appInfo, (): AppInfo => ({
@@ -25,6 +38,7 @@ export function registerIpc(): void {
   ipcMain.handle(IPC.settingsSet, (_e, patch: Partial<Settings>): Settings => {
     const next = writeSettings(patch)
     applyDesktopSettings(next)
+    if (patch.secretSkin !== undefined) applySkinIcon(next.secretSkin)
     return next
   })
 
