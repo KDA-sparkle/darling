@@ -3,7 +3,7 @@ import { ShieldCheck, Power, Plus, Trash2, AlertTriangle, ChevronDown, Hash } fr
 import { useApp } from '../lib/store'
 import { cx } from '../lib/format'
 import { Card, ConsoleBox, Field, PageHeader, SectionTitle, Toggle, EmptyState } from '../components/ui'
-import type { SvmGuardLevel, SvmGuild, SvmGuildConfig, SvmOption, SvmState } from '@shared/servermod'
+import type { SvmGuardLevel, SvmGuild, SvmGuildConfig, SvmOption, SvmRaidAction, SvmState } from '@shared/servermod'
 import { SVM_DEFAULT_CONFIG, SVM_RAID_FNS } from '@shared/servermod'
 
 const EMPTY: SvmState = {
@@ -15,6 +15,87 @@ const EMPTY: SvmState = {
   configs: [],
   logs: []
 }
+
+// Toggle one id in/out of an id array.
+const toggleIn = (arr: string[], id: string): string[] => (arr.includes(id) ? arr.filter((x) => x !== id) : [...arr, id])
+
+// A small number input with clamp, used all over the per-guild config.
+function NumIn({ value, min, max, step, onChange, w = 'w-16' }: { value: number; min: number; max?: number; step?: number; onChange: (n: number) => void; w?: string }): ReactNode {
+  return (
+    <input
+      className={cx('input h-7 py-0 text-[11px]', w)}
+      type="number"
+      min={min}
+      max={max}
+      step={step}
+      value={value}
+      onChange={(e) => {
+        let n = Number(e.target.value)
+        if (!Number.isFinite(n)) n = min
+        n = Math.max(min, max != null ? Math.min(max, n) : n)
+        onChange(n)
+      }}
+    />
+  )
+}
+
+// A chip multi-picker over role/channel options.
+function MultiPick({ options, selected, onToggle, kind }: { options: SvmOption[] | null; selected: string[]; onToggle: (id: string) => void; kind: 'role' | 'channel' }): ReactNode {
+  if (options === null) return <span className="text-[11px] text-faint">…</span>
+  if (options.length === 0) return <span className="text-[11px] text-faint">—</span>
+  return (
+    <div className="flex flex-wrap gap-1.5">
+      {options.map((o) => {
+        const on = selected.includes(o.id)
+        return (
+          <button
+            key={o.id}
+            onClick={() => onToggle(o.id)}
+            className={cx('rounded-md border px-2 py-1 text-[11px] font-medium transition', on ? 'border-accent/60 bg-accent/15 text-ink' : 'border-line/10 text-muted hover:border-line/25')}
+          >
+            {kind === 'channel' ? '#' : ''}
+            {o.name}
+          </button>
+        )
+      })}
+    </div>
+  )
+}
+
+// A free-text editor for a list of raw IDs (members/roles not always in the
+// option lists), stored as a string[]; commits the split list on blur.
+function IdListField({ label, hint, value, onCommit, ph }: { label: string; hint?: string; value: string[]; onCommit: (ids: string[]) => void; ph?: string }): ReactNode {
+  const [text, setText] = useState(value.join(', '))
+  useEffect(() => setText(value.join(', ')), [value])
+  return (
+    <Field label={label} hint={hint}>
+      <input
+        className="input font-mono text-[11px]"
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        onBlur={() => onCommit(text.split(/[\s,]+/).map((x) => x.trim()).filter(Boolean))}
+        placeholder={ph ?? '123…, 456…'}
+      />
+    </Field>
+  )
+}
+
+// A single channel <select> bound to a config key.
+function ChannelSelect({ channels, value, onChange, none }: { channels: SvmOption[] | null; value: string | null; onChange: (id: string | null) => void; none: string }): ReactNode {
+  return (
+    <select className="input" value={value ?? ''} onChange={(e) => onChange(e.target.value || null)}>
+      <option value="">{none}</option>
+      {(channels ?? []).map((c) => (
+        <option key={c.id} value={c.id}>
+          #{c.name}
+        </option>
+      ))}
+    </select>
+  )
+}
+
+const SECTION = 'space-y-3 rounded-lg border border-line/10 bg-white/[0.02] p-3'
+const SECTION_TITLE = 'text-[11px] font-semibold uppercase tracking-[0.1em] text-faint'
 
 function BotsCard({ s, refresh }: { s: SvmState; refresh: () => void }): ReactNode {
   const { t } = useApp()
@@ -79,8 +160,12 @@ function BotsCard({ s, refresh }: { s: SvmState; refresh: () => void }): ReactNo
   )
 }
 
+const RAID_ACTIONS: SvmRaidAction[] = ['derank', 'kick', 'ban']
+
 function GuildCard({ botId, guild, cfg, refresh }: { botId: string; guild: SvmGuild; cfg: SvmGuildConfig; refresh: () => void }): ReactNode {
-  const { t } = useApp()
+  const { t, settings } = useApp()
+  const fr = settings.lang === 'fr'
+  const L = (f: string, e: string): string => (fr ? f : e)
   const [open, setOpen] = useState(false)
   const [roles, setRoles] = useState<SvmOption[] | null>(null)
   const [channels, setChannels] = useState<SvmOption[] | null>(null)
@@ -93,10 +178,16 @@ function GuildCard({ botId, guild, cfg, refresh }: { botId: string; guild: SvmGu
   }, [open, roles, botId, guild.id])
 
   const patch = (p: Partial<SvmGuildConfig>): void => void window.servermod.setGuildConfig(botId, guild.id, p).then(refresh)
-  const toggleRole = (id: string): void => {
-    const next = cfg.modRoleIds.includes(id) ? cfg.modRoleIds.filter((x) => x !== id) : [...cfg.modRoleIds, id]
-    patch({ modRoleIds: next })
+  const none = t('svm.cfg.none')
+
+  // --- strike/punish ladder helpers ---
+  const setTier = (i: number, p: Partial<SvmGuildConfig['punishments'][number]>): void =>
+    patch({ punishments: cfg.punishments.map((x, idx) => (idx === i ? { ...x, ...p } : x)) })
+  const addTier = (): void => {
+    const last = cfg.punishments[cfg.punishments.length - 1]
+    patch({ punishments: [...cfg.punishments, { strikes: (last?.strikes ?? 0) + 2, action: 'mute', durationMs: 10 * 60_000 }] })
   }
+  const delTier = (i: number): void => patch({ punishments: cfg.punishments.filter((_, idx) => idx !== i) })
 
   return (
     <div className="rounded-xl border border-line/10 bg-black/10">
@@ -111,12 +202,13 @@ function GuildCard({ botId, guild, cfg, refresh }: { botId: string; guild: SvmGu
       </div>
       {open && (
         <div className="space-y-4 border-t border-line/10 px-3.5 py-3">
+          {/* General */}
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label={t('svm.cfg.prefix')}>
               <input className="input w-24 font-mono" value={cfg.prefix} maxLength={5} onChange={(e) => patch({ prefix: e.target.value || '+' })} />
             </Field>
             <Field label={t('svm.cfg.clearLimit')}>
-              <input className="input w-28" type="number" min={1} max={100} value={cfg.clearLimit} onChange={(e) => patch({ clearLimit: Math.min(100, Math.max(1, Number(e.target.value) || 1)) })} />
+              <NumIn value={cfg.clearLimit} min={1} max={1000} w="w-28" onChange={(n) => patch({ clearLimit: n })} />
             </Field>
           </div>
 
@@ -127,7 +219,7 @@ function GuildCard({ botId, guild, cfg, refresh }: { botId: string; guild: SvmGu
           {!cfg.useTimeout && (
             <Field label={t('svm.cfg.muteRole')}>
               <select className="input" value={cfg.muteRoleId ?? ''} onChange={(e) => patch({ muteRoleId: e.target.value || null })}>
-                <option value="">{t('svm.cfg.none')}</option>
+                <option value="">{none}</option>
                 {(roles ?? []).map((r) => (
                   <option key={r.id} value={r.id}>
                     {r.name}
@@ -138,48 +230,26 @@ function GuildCard({ botId, guild, cfg, refresh }: { botId: string; guild: SvmGu
           )}
 
           <Field label={t('svm.cfg.logChannel')}>
-            <select className="input" value={cfg.logChannelId ?? ''} onChange={(e) => patch({ logChannelId: e.target.value || null })}>
-              <option value="">{t('svm.cfg.none')}</option>
-              {(channels ?? []).map((c) => (
-                <option key={c.id} value={c.id}>
-                  #{c.name}
-                </option>
-              ))}
-            </select>
+            <ChannelSelect channels={channels} value={cfg.logChannelId} none={none} onChange={(id) => patch({ logChannelId: id })} />
           </Field>
 
           <Field label={t('svm.cfg.modRoles')} hint={t('svm.cfg.modRolesHint')}>
-            {roles === null ? (
-              <span className="text-[11px] text-faint">…</span>
-            ) : roles.length === 0 ? (
-              <span className="text-[11px] text-faint">{t('svm.cfg.none')}</span>
-            ) : (
-              <div className="flex flex-wrap gap-1.5">
-                {roles.map((r) => {
-                  const on = cfg.modRoleIds.includes(r.id)
-                  return (
-                    <button
-                      key={r.id}
-                      onClick={() => toggleRole(r.id)}
-                      className={cx('rounded-md border px-2 py-1 text-[11px] font-medium transition', on ? 'border-accent/60 bg-accent/15 text-ink' : 'border-line/10 text-muted hover:border-line/25')}
-                    >
-                      {r.name}
-                    </button>
-                  )
-                })}
-              </div>
-            )}
+            <MultiPick options={roles} selected={cfg.modRoleIds} kind="role" onToggle={(id) => patch({ modRoleIds: toggleIn(cfg.modRoleIds, id) })} />
           </Field>
 
-          <div className="space-y-3 rounded-lg border border-line/10 bg-white/[0.02] p-3">
-            <div className="text-[11px] font-semibold uppercase tracking-[0.1em] text-faint">{t('svm.cfg.automod')}</div>
-            <div className="flex items-center justify-between">
+          {/* Automod */}
+          <div className={SECTION}>
+            <div className={SECTION_TITLE}>{t('svm.cfg.automod')}</div>
+            <div className="flex items-center justify-between gap-2">
               <span className="text-[12px] text-muted">{t('svm.cfg.antispam')}</span>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-1.5">
                 {cfg.antispam && (
-                  <span className="text-[11px] text-faint">
-                    {cfg.antispamCount}/{cfg.antispamWindow}s
-                  </span>
+                  <>
+                    <NumIn value={cfg.antispamCount} min={2} w="w-14" onChange={(n) => patch({ antispamCount: n })} />
+                    <span className="text-[11px] text-faint">/</span>
+                    <NumIn value={cfg.antispamWindow} min={1} w="w-14" onChange={(n) => patch({ antispamWindow: n })} />
+                    <span className="text-[11px] text-faint">s</span>
+                  </>
                 )}
                 <Toggle on={cfg.antispam} onChange={(v) => patch({ antispam: v })} />
               </div>
@@ -199,9 +269,7 @@ function GuildCard({ botId, guild, cfg, refresh }: { botId: string; guild: SvmGu
             <div className="flex items-center justify-between">
               <span className="text-[12px] text-muted">{t('svm.cfg.antimassmention')}</span>
               <div className="flex items-center gap-2">
-                {cfg.antimassmention && (
-                  <input className="input h-7 w-16 py-0 text-[11px]" type="number" min={2} value={cfg.antimassmentionCount} onChange={(e) => patch({ antimassmentionCount: Math.max(2, Number(e.target.value) || 2) })} />
-                )}
+                {cfg.antimassmention && <NumIn value={cfg.antimassmentionCount} min={2} onChange={(n) => patch({ antimassmentionCount: n })} />}
                 <Toggle on={cfg.antimassmention} onChange={(v) => patch({ antimassmention: v })} />
               </div>
             </div>
@@ -215,30 +283,78 @@ function GuildCard({ botId, guild, cfg, refresh }: { botId: string; guild: SvmGu
                   className="input"
                   value={bw}
                   onChange={(e) => setBw(e.target.value)}
-                  onBlur={() =>
-                    patch({
-                      badwords: bw
-                        .split(',')
-                        .map((w) => w.trim().toLowerCase())
-                        .filter(Boolean)
-                    })
-                  }
+                  onBlur={() => patch({ badwords: bw.split(',').map((w) => w.trim().toLowerCase()).filter(Boolean) })}
                   placeholder="mot1, mot2, …"
                 />
               </Field>
             )}
-            <p className="text-[11px] text-faint">{t('svm.cfg.punishHint', { ladder: cfg.punishments.map((p) => `${p.strikes}→${p.action}`).join(', ') || '—' })}</p>
           </div>
 
-          <div className="space-y-3 rounded-lg border border-line/10 bg-white/[0.02] p-3">
-            <div className="text-[11px] font-semibold uppercase tracking-[0.1em] text-faint">{t('svm.cfg.antiraid')}</div>
+          {/* Strikes -> punishments */}
+          <div className={SECTION}>
+            <div className={SECTION_TITLE}>{L('Sanctions progressives', 'Strikes & punishments')}</div>
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+              <div className="flex items-center gap-1.5">
+                <span className="text-[12px] text-muted">{L('Fenêtre', 'Window')}</span>
+                <NumIn value={cfg.strikeWindow} min={10} w="w-20" onChange={(n) => patch({ strikeWindow: n })} />
+                <span className="text-[11px] text-faint">s</span>
+              </div>
+            </div>
+            <div>
+              <div className="mb-1.5 text-[11px] text-faint">{L('Poids d’un avertissement par type', 'Strike weight per violation')}</div>
+              <div className="flex flex-wrap gap-3">
+                {(['spam', 'link', 'mention', 'badword'] as const).map((k) => (
+                  <label key={k} className="flex items-center gap-1.5">
+                    <span className="text-[11px] text-muted">{k}</span>
+                    <NumIn value={cfg.strikeWeights[k]} min={0} max={10} w="w-12" onChange={(n) => patch({ strikeWeights: { ...cfg.strikeWeights, [k]: n } })} />
+                  </label>
+                ))}
+              </div>
+            </div>
+            <div className="space-y-1.5">
+              <div className="text-[11px] text-faint">{L('Paliers : à N avertissements, appliquer…', 'Ladder: at N strikes, apply…')}</div>
+              {cfg.punishments.length === 0 && <div className="text-[11px] text-faint">—</div>}
+              {cfg.punishments.map((p, i) => (
+                <div key={i} className="flex flex-wrap items-center gap-1.5">
+                  <NumIn value={p.strikes} min={1} w="w-14" onChange={(n) => setTier(i, { strikes: n })} />
+                  <span className="text-[11px] text-faint">→</span>
+                  <select className="input h-7 w-24 py-0 text-[11px]" value={p.action} onChange={(e) => setTier(i, { action: e.target.value as 'mute' | 'kick' | 'ban' })}>
+                    <option value="mute">mute</option>
+                    <option value="kick">kick</option>
+                    <option value="ban">ban</option>
+                  </select>
+                  {p.action !== 'kick' && (
+                    <span className="flex items-center gap-1">
+                      <NumIn
+                        value={p.durationMs ? Math.round(p.durationMs / 60_000) : 0}
+                        min={0}
+                        w="w-16"
+                        onChange={(mins) => setTier(i, { durationMs: mins > 0 ? mins * 60_000 : null })}
+                      />
+                      <span className="text-[11px] text-faint">{L('min (0 = perm.)', 'min (0 = perm.)')}</span>
+                    </span>
+                  )}
+                  <button onClick={() => delTier(i)} className="text-faint transition hover:text-rose-400" title={t('svm.bots.remove')}>
+                    <Trash2 className="size-3.5" />
+                  </button>
+                </div>
+              ))}
+              <button onClick={addTier} className="btn-quiet w-fit gap-1 text-[11px]">
+                <Plus className="size-3.5" /> {L('Ajouter un palier', 'Add a tier')}
+              </button>
+            </div>
+          </div>
+
+          {/* Antiraid */}
+          <div className={SECTION}>
+            <div className={SECTION_TITLE}>{t('svm.cfg.antiraid')}</div>
 
             <div className="flex items-center justify-between">
               <span className="text-[12px] text-muted">{t('svm.cfg.antitoken')}</span>
               <div className="flex items-center gap-2">
-                <input className="input h-7 w-14 py-0 text-[11px]" type="number" min={1} value={cfg.antitokenCount} onChange={(e) => patch({ antitokenCount: Math.max(1, Number(e.target.value) || 1) })} />
+                <NumIn value={cfg.antitokenCount} min={1} w="w-14" onChange={(n) => patch({ antitokenCount: n })} />
                 <span className="text-[11px] text-faint">/</span>
-                <input className="input h-7 w-14 py-0 text-[11px]" type="number" min={1} value={cfg.antitokenWindow} onChange={(e) => patch({ antitokenWindow: Math.max(1, Number(e.target.value) || 1) })} />
+                <NumIn value={cfg.antitokenWindow} min={1} w="w-14" onChange={(n) => patch({ antitokenWindow: n })} />
                 <span className="text-[11px] text-faint">s</span>
                 <select
                   className="input h-7 w-20 py-0 text-[11px]"
@@ -255,60 +371,107 @@ function GuildCard({ botId, guild, cfg, refresh }: { botId: string; guild: SvmGu
             <div className="flex items-center justify-between">
               <span className="text-[12px] text-muted">{t('svm.cfg.creationLimit')}</span>
               <div className="flex items-center gap-2">
-                <input
-                  className="input h-7 w-16 py-0 text-[11px]"
-                  type="number"
-                  min={0}
+                <NumIn
                   value={cfg.creationLimitMs ? Math.round(cfg.creationLimitMs / 86_400_000) : 0}
-                  onChange={(e) => {
-                    const days = Math.max(0, Number(e.target.value) || 0)
-                    patch({ creationLimitMs: days > 0 ? days * 86_400_000 : null })
-                  }}
+                  min={0}
+                  onChange={(days) => patch({ creationLimitMs: days > 0 ? days * 86_400_000 : null })}
                 />
                 <span className="text-[11px] text-faint">{t('svm.cfg.days')}</span>
               </div>
             </div>
 
-            <div className="grid gap-x-3 gap-y-2 sm:grid-cols-2">
-              {SVM_RAID_FNS.map((fn) => (
-                <div key={fn} className="flex items-center justify-between gap-2">
-                  <span className="text-[12px] text-muted">{t(`svm.raid.${fn}`)}</span>
-                  <div className="flex items-center gap-1.5">
-                    {(fn === 'antiban' || fn === 'antieveryone' || fn === 'antideco') && cfg.raid[fn] !== 'off' && (
-                      <span className="text-[10px] text-faint">
-                        {fn === 'antiban' ? `${cfg.antibanCount}/${cfg.antibanWindow}s` : fn === 'antieveryone' ? `${cfg.antieveryoneCount}/${cfg.antieveryoneWindow}s` : `${cfg.antidecoCount}/${cfg.antidecoWindow}s`}
-                      </span>
-                    )}
-                    <select
-                      className={cx('input h-7 w-20 py-0 text-[11px]', cfg.raid[fn] === 'max' && 'text-rose-300', cfg.raid[fn] === 'on' && 'text-emerald-300')}
-                      value={cfg.raid[fn]}
-                      onChange={(e) => patch({ raid: { ...cfg.raid, [fn]: e.target.value as SvmGuardLevel } })}
-                    >
-                      <option value="off">off</option>
-                      <option value="on">on</option>
-                      <option value="max">max</option>
-                    </select>
+            {/* Each protection: level + punishment, with inline rate for the counted ones. */}
+            <div className="space-y-2">
+              {SVM_RAID_FNS.map((fn) => {
+                const counted = fn === 'antiban' || fn === 'antieveryone' || fn === 'antideco'
+                return (
+                  <div key={fn} className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[12px] text-muted">{t(`svm.raid.${fn}`)}</span>
+                    <div className="flex items-center gap-1.5">
+                      {counted && cfg.raid[fn] !== 'off' && (
+                        <>
+                          <NumIn
+                            value={fn === 'antiban' ? cfg.antibanCount : fn === 'antieveryone' ? cfg.antieveryoneCount : cfg.antidecoCount}
+                            min={1}
+                            w="w-12"
+                            onChange={(n) => patch(fn === 'antiban' ? { antibanCount: n } : fn === 'antieveryone' ? { antieveryoneCount: n } : { antidecoCount: n })}
+                          />
+                          <span className="text-[10px] text-faint">/</span>
+                          <NumIn
+                            value={fn === 'antiban' ? cfg.antibanWindow : fn === 'antieveryone' ? cfg.antieveryoneWindow : cfg.antidecoWindow}
+                            min={1}
+                            w="w-14"
+                            onChange={(n) => patch(fn === 'antiban' ? { antibanWindow: n } : fn === 'antieveryone' ? { antieveryoneWindow: n } : { antidecoWindow: n })}
+                          />
+                          <span className="text-[10px] text-faint">s</span>
+                        </>
+                      )}
+                      {cfg.raid[fn] !== 'off' && (
+                        <select
+                          className="input h-7 w-20 py-0 text-[11px]"
+                          value={cfg.raidPunish[fn]}
+                          onChange={(e) => patch({ raidPunish: { ...cfg.raidPunish, [fn]: e.target.value as SvmRaidAction } })}
+                        >
+                          {RAID_ACTIONS.map((a) => (
+                            <option key={a} value={a}>
+                              {a}
+                            </option>
+                          ))}
+                        </select>
+                      )}
+                      <select
+                        className={cx('input h-7 w-20 py-0 text-[11px]', cfg.raid[fn] === 'max' && 'text-rose-300', cfg.raid[fn] === 'on' && 'text-emerald-300')}
+                        value={cfg.raid[fn]}
+                        onChange={(e) => patch({ raid: { ...cfg.raid, [fn]: e.target.value as SvmGuardLevel } })}
+                      >
+                        <option value="off">off</option>
+                        <option value="on">on</option>
+                        <option value="max">max</option>
+                      </select>
+                    </div>
                   </div>
-                </div>
-              ))}
+                )
+              })}
             </div>
 
-            <Field label={t('svm.cfg.raidLog')}>
-              <select className="input" value={cfg.raidLogChannelId ?? ''} onChange={(e) => patch({ raidLogChannelId: e.target.value || null })}>
-                <option value="">{t('svm.cfg.none')}</option>
-                {(channels ?? []).map((c) => (
-                  <option key={c.id} value={c.id}>
-                    #{c.name}
-                  </option>
-                ))}
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field label={L('Portée antirole', 'Antirole scope')}>
+                <select className="input h-7 py-0 text-[11px]" value={cfg.antiroleScope} onChange={(e) => patch({ antiroleScope: e.target.value as 'danger' | 'all' })}>
+                  <option value="danger">{L('rôles dangereux', 'dangerous roles')}</option>
+                  <option value="all">{L('tous les rôles', 'all roles')}</option>
+                </select>
+              </Field>
+              <Field label={L('Portée blacklist-rank', 'Blrank scope')}>
+                <select className="input h-7 py-0 text-[11px]" value={cfg.blrankScope} onChange={(e) => patch({ blrankScope: e.target.value as 'danger' | 'all' })}>
+                  <option value="danger">{L('rôles dangereux', 'dangerous roles')}</option>
+                  <option value="all">{L('tous les rôles', 'all roles')}</option>
+                </select>
+              </Field>
+            </div>
+
+            <div className="flex items-center justify-between">
+              <span className="text-[12px] text-muted">{L('Blacklist-rank (jamais de rôle)', 'Blacklist-rank (never gets roles)')}</span>
+              <select className="input h-7 w-20 py-0 text-[11px]" value={cfg.blrank} onChange={(e) => patch({ blrank: e.target.value as SvmGuardLevel })}>
+                <option value="off">off</option>
+                <option value="on">on</option>
+                <option value="max">max</option>
               </select>
+            </div>
+            <IdListField label={L('Membres blacklist-rank', 'Blacklist-rank members')} value={cfg.blrankIds} onCommit={(ids) => patch({ blrankIds: ids })} />
+            <IdListField label={L('Liste blanche antiraid', 'Antiraid whitelist')} hint={L('Membres/rôles exemptés (sauf protections « max »)', 'Members/roles exempt (except "max")')} value={cfg.whitelistIds} onCommit={(ids) => patch({ whitelistIds: ids })} />
+
+            <Field label={L('Rôles pingés à la détection', 'Roles pinged on detection')}>
+              <MultiPick options={roles} selected={cfg.raidPingRoleIds} kind="role" onToggle={(id) => patch({ raidPingRoleIds: toggleIn(cfg.raidPingRoleIds, id) })} />
             </Field>
 
-            <p className="text-[11px] text-faint">{t('svm.cfg.raidHint', { wl: String(cfg.whitelistIds.length), bl: String(cfg.blrankIds.length) })}</p>
+            <Field label={t('svm.cfg.raidLog')}>
+              <ChannelSelect channels={channels} value={cfg.raidLogChannelId} none={none} onChange={(id) => patch({ raidLogChannelId: id })} />
+            </Field>
           </div>
 
-          <div className="space-y-3 rounded-lg border border-line/10 bg-white/[0.02] p-3">
-            <div className="text-[11px] font-semibold uppercase tracking-[0.1em] text-faint">{t('svm.cfg.logsSection')}</div>
+          {/* Logs */}
+          <div className={SECTION}>
+            <div className={SECTION_TITLE}>{t('svm.cfg.logsSection')}</div>
             {(
               [
                 ['modLogChannelId', 'svm.cfg.modLog'],
@@ -319,16 +482,16 @@ function GuildCard({ botId, guild, cfg, refresh }: { botId: string; guild: SvmGu
               ] as const
             ).map(([key, label]) => (
               <Field key={key} label={t(label)}>
-                <select className="input" value={(cfg[key] as string | null) ?? ''} onChange={(e) => patch({ [key]: e.target.value || null })}>
-                  <option value="">{t('svm.cfg.none')}</option>
-                  {(channels ?? []).map((c) => (
-                    <option key={c.id} value={c.id}>
-                      #{c.name}
-                    </option>
-                  ))}
-                </select>
+                <ChannelSelect channels={channels} value={cfg[key] as string | null} none={none} onChange={(id) => patch({ [key]: id })} />
               </Field>
             ))}
+            <div className="flex items-center justify-between">
+              <span className="text-[12px] text-muted">{L('Logs de messages : mode diagnostic', 'Message logs: verbose/diagnostic')}</span>
+              <Toggle on={cfg.messageLogVerbose} onChange={(v) => patch({ messageLogVerbose: v })} />
+            </div>
+            <Field label={L('Salons exclus des logs', 'Channels excluded from logs')}>
+              <MultiPick options={channels} selected={cfg.noLogChannelIds} kind="channel" onToggle={(id) => patch({ noLogChannelIds: toggleIn(cfg.noLogChannelIds, id) })} />
+            </Field>
             <div className="flex items-center justify-between">
               <span className="text-[12px] text-muted">{t('svm.cfg.boostEmbed')}</span>
               <Toggle on={cfg.boostEmbed} onChange={(v) => patch({ boostEmbed: v })} />
@@ -341,8 +504,9 @@ function GuildCard({ botId, guild, cfg, refresh }: { botId: string; guild: SvmGu
             <p className="text-[11px] text-faint">{t('svm.cfg.boostEmbedHint')}</p>
           </div>
 
-          <div className="space-y-3 rounded-lg border border-line/10 bg-white/[0.02] p-3">
-            <div className="text-[11px] font-semibold uppercase tracking-[0.1em] text-faint">{t('svm.cfg.community')}</div>
+          {/* Community & tools */}
+          <div className={SECTION}>
+            <div className={SECTION_TITLE}>{t('svm.cfg.community')}</div>
             <div className="flex items-center justify-between">
               <span className="text-[12px] text-muted">{t('svm.cfg.publicCommands')}</span>
               <Toggle on={cfg.publicCommands} onChange={(v) => patch({ publicCommands: v })} />
@@ -356,20 +520,54 @@ function GuildCard({ botId, guild, cfg, refresh }: { botId: string; guild: SvmGu
                 onChange={(e) => patch({ embedColor: parseInt(e.target.value.replace('#', ''), 16) })}
               />
             </div>
+            <div className="flex items-center justify-between">
+              <span className="text-[12px] text-muted">{L('Republier les annonces (autopublish)', 'Auto-publish announcements')}</span>
+              <Toggle on={cfg.autopublish ?? false} onChange={(v) => patch({ autopublish: v })} />
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[12px] text-muted">{L('Effacer la commande après', 'Delete command message after')}</span>
+              <div className="flex items-center gap-1.5">
+                <NumIn value={cfg.autodeleteCmdSec ?? 0} min={0} max={60} onChange={(n) => patch({ autodeleteCmdSec: n })} />
+                <span className="text-[11px] text-faint">s (0 = {L('off', 'off')})</span>
+              </div>
+            </div>
             <Field label={t('svm.cfg.suggestionChannel')}>
-              <select className="input" value={cfg.suggestionChannelId ?? ''} onChange={(e) => patch({ suggestionChannelId: e.target.value || null })}>
-                <option value="">{t('svm.cfg.none')}</option>
-                {(channels ?? []).map((c) => (
-                  <option key={c.id} value={c.id}>
-                    #{c.name}
-                  </option>
-                ))}
-              </select>
+              <ChannelSelect channels={channels} value={cfg.suggestionChannelId} none={none} onChange={(id) => patch({ suggestionChannelId: id })} />
             </Field>
             <Field label={t('svm.cfg.tempvocHub')}>
               <input className="input font-mono" value={cfg.tempvocHubId ?? ''} onChange={(e) => patch({ tempvocHubId: e.target.value.trim() || null })} placeholder="ID salon vocal" />
             </Field>
+            <Field label={L('Rôles jamais retirés (noderank)', 'Roles never stripped (noderank)')}>
+              <MultiPick options={roles} selected={cfg.noderankRoleIds} kind="role" onToggle={(id) => patch({ noderankRoleIds: toggleIn(cfg.noderankRoleIds, id) })} />
+            </Field>
+            <Field label={L('Salons images uniquement', 'Image-only channels')}>
+              <MultiPick options={channels} selected={cfg.picOnlyChannelIds} kind="channel" onToggle={(id) => patch({ picOnlyChannelIds: toggleIn(cfg.picOnlyChannelIds, id) })} />
+            </Field>
             <p className="text-[11px] text-faint">{t('svm.cfg.communityHint')}</p>
+          </div>
+
+          {/* Join / leave */}
+          <div className={SECTION}>
+            <div className={SECTION_TITLE}>{L('Arrivée / départ', 'Join / leave')}</div>
+            <Field label={L('Message de bienvenue', 'Welcome message')}>
+              <input className="input" defaultValue={cfg.joinMessage ?? ''} onBlur={(e) => patch({ joinMessage: e.target.value.slice(0, 1500) || null })} placeholder="Bienvenue {user} sur {server} !" />
+            </Field>
+            <Field label={L('Salon de bienvenue', 'Welcome channel')}>
+              <ChannelSelect channels={channels} value={cfg.joinChannelId ?? null} none={none} onChange={(id) => patch({ joinChannelId: id })} />
+            </Field>
+            <Field label={L('MP de bienvenue (privé)', 'Welcome DM (private)')}>
+              <input className="input" defaultValue={cfg.joinDm ?? ''} onBlur={(e) => patch({ joinDm: e.target.value.slice(0, 1500) || null })} placeholder="{user} …" />
+            </Field>
+            <Field label={L('Rôles à l’arrivée (autorole)', 'Roles on join (autorole)')}>
+              <MultiPick options={roles} selected={cfg.joinRoleIds ?? []} kind="role" onToggle={(id) => patch({ joinRoleIds: toggleIn(cfg.joinRoleIds ?? [], id) })} />
+            </Field>
+            <Field label={L('Message de départ', 'Goodbye message')}>
+              <input className="input" defaultValue={cfg.leaveMessage ?? ''} onBlur={(e) => patch({ leaveMessage: e.target.value.slice(0, 1500) || null })} placeholder="{username} a quitté {server}." />
+            </Field>
+            <Field label={L('Salon de départ', 'Goodbye channel')}>
+              <ChannelSelect channels={channels} value={cfg.leaveChannelId ?? null} none={none} onChange={(id) => patch({ leaveChannelId: id })} />
+            </Field>
+            <p className="text-[11px] text-faint">{L('Variables : {user} {username} {server} {count}', 'Placeholders: {user} {username} {server} {count}')}</p>
           </div>
         </div>
       )}

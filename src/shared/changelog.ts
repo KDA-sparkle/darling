@@ -58,6 +58,14 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.102.0',
+    date: '2026-12-24',
+    items: [
+      { kind: 'feat', fr: 'Gestion : les réponses des commandes et les logs sont maintenant de beaux embeds soignés (couleur selon le résultat, pied de page, horodatage), avec repli en texte si le bot n’a pas la permission d’embed.', en: 'Server Manager: command replies and logs are now tidy embeds (colour by result, footer, timestamp), with a plain-text fallback if the bot lacks Embed permission.' },
+      { kind: 'feat', fr: 'Gestion : vrai tableau de bord par serveur, TOUS les réglages sont éditables (antispam/antilink compteurs, poids et paliers de sanctions, antiraid complet avec punition et seuils par protection, blacklist-rank, liste blanche, rôles pingés, logs + exclusions, noderank, salons images, autopublish, auto-suppression, arrivée/départ avec rôles et MP).', en: 'Server Manager: a real per-server dashboard where EVERY setting is editable (antispam/antilink counters, strike weights and punishment ladder, full antiraid with per-protection action and thresholds, blacklist-rank, whitelist, pinged roles, logs + exclusions, noderank, image-only channels, autopublish, command auto-delete, join/leave with roles and DM).' }
+    ]
+  },
+  {
     version: '1.101.2',
     date: '2026-12-24',
     items: [

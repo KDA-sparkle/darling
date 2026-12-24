@@ -487,9 +487,32 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
     })
   }
 
+  // Command feedback is wrapped in a tidy branded embed, colour-coded from the
+  // leading glyph (green = done, red = refused/blocked, amber = usage/warning,
+  // violet = neutral/info). Markdown, code and <@mentions> render inside an
+  // embed just as in plain text, and allowed_mentions still suppresses pings.
+  const BRAND_FOOTER = 'Darling • Gestion'
+  const replyEmbedBody = (content: string): Record<string, unknown> => {
+    const t = content.trim()
+    let color = 0x8b5cf6 // violet, the suite accent
+    if (/^(✅|👍|🎉|💜|♻️|🔓|🟢)/u.test(t)) color = 0x22c55e
+    else if (/^(❌|⛔|🚫|🔨|👢|🔴)/u.test(t)) color = 0xf43f5e
+    else if (/^(⚠️|ℹ️|📋|📝)/u.test(t) || /^(usage|utilisation)\s*:/i.test(t)) color = 0xf59e0b
+    return { description: t.slice(0, 4000), color, footer: { text: BRAND_FOOTER }, timestamp: new Date().toISOString() }
+  }
   const reply = async (botId: string, channelId: string, content: string): Promise<void> => {
     try {
-      await rest(botId, `/channels/${channelId}/messages`, { method: 'POST', body: { content: content.slice(0, 1900), allowed_mentions: { parse: [] } } })
+      const res = await rest(botId, `/channels/${channelId}/messages`, {
+        method: 'POST',
+        body: { embeds: [replyEmbedBody(content)], allowed_mentions: { parse: [] } }
+      })
+      // Fall back to plain text if the embed is refused (e.g. no Embed Links perm).
+      if (res && !res.ok) {
+        await rest(botId, `/channels/${channelId}/messages`, {
+          method: 'POST',
+          body: { content: content.slice(0, 1900), allowed_mentions: { parse: [] } }
+        })
+      }
     } catch {
       /* ignore */
     }
@@ -899,7 +922,18 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
     try {
       await rest(botId, `/channels/${channelId}/messages`, {
         method: 'POST',
-        body: { embeds: [{ title: title.slice(0, 250), description: desc.slice(0, 4000), color, timestamp: new Date().toISOString() }], allowed_mentions: { parse: [] } }
+        body: {
+          embeds: [
+            {
+              title: title.slice(0, 250),
+              description: desc.slice(0, 4000),
+              color,
+              footer: { text: BRAND_FOOTER },
+              timestamp: new Date().toISOString()
+            }
+          ],
+          allowed_mentions: { parse: [] }
+        }
       })
     } catch {
       /* ignore */
