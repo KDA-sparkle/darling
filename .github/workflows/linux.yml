@@ -1,0 +1,60 @@
+# Builds the Linux desktop app and attaches it to the GitHub release.
+#
+# On every published release: a portable AppImage (self-updating) plus .deb
+# (Debian/Ubuntu/Mint), .rpm (Fedora/openSUSE) and .pacman (Arch/Manjaro)
+# packages, and latest-linux.yml so the AppImage can auto-update. Run by hand
+# from the Actions tab for a test build (artifacts only, no release upload).
+name: Linux desktop
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: linux-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Packaging tools
+        run: sudo apt-get update && sudo apt-get install -y rpm
+
+      - name: Install and build
+        run: |
+          npm ci
+          npm run build
+
+      - name: Package (release, publish to the release)
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: npx electron-builder --linux --publish always
+
+      - name: Package (manual test build, no publish)
+        if: github.event_name != 'release'
+        run: npx electron-builder --linux --publish never
+
+      - name: Test build artifacts
+        if: github.event_name != 'release'
+        uses: actions/upload-artifact@v4
+        with:
+          name: darling-linux
+          path: |
+            dist/*.AppImage
+            dist/*.deb
+            dist/*.rpm
+            dist/*.pacman

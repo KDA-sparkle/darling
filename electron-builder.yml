@@ -27,6 +27,20 @@ win:
       arch: [x64]
   icon: build/icon.ico
   artifactName: Darling-Setup-${version}-x64.${ext}
+linux:
+  # .deb (Debian/Ubuntu/Mint), .rpm (Fedora/openSUSE), .pacman (Arch/Manjaro),
+  # and a portable AppImage that runs on any distro and self-updates.
+  target:
+    - AppImage
+    - deb
+    - rpm
+    - pacman
+  icon: resources/icon.png
+  category: Utility
+  maintainer: KDA-sparkle <darling@users.noreply.github.com>
+  synopsis: Darling
+  description: Darling, the all-in-one Discord suite.
+  artifactName: Darling-${version}-${arch}.${ext}
 publish:
   provider: github
   owner: KDA-sparkle
