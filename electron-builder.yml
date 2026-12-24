@@ -28,12 +28,12 @@ win:
   icon: build/icon.ico
   artifactName: Darling-Setup-${version}-x64.${ext}
 linux:
-  # .deb (Debian/Ubuntu/Mint), .rpm (Fedora/openSUSE), .pacman (Arch/Manjaro),
-  # and a portable AppImage that runs on any distro and self-updates.
+  # .deb (Debian/Ubuntu/Mint), .pacman (Arch/Manjaro), and a portable AppImage
+  # that runs on any distro and self-updates. (.rpm is skipped: rpmbuild on the
+  # CI host is flaky and Fedora/openSUSE users can run the AppImage.)
   target:
     - AppImage
     - deb
-    - rpm
     - pacman
   icon: resources/icon.png
   category: Utility

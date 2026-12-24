@@ -56,5 +56,4 @@ jobs:
           path: |
             dist/*.AppImage
             dist/*.deb
-            dist/*.rpm
             dist/*.pacman
