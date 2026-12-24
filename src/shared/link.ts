@@ -188,6 +188,12 @@ export interface LinkSnapshot {
    */
   sched?: LinkSchedJob[]
   schedAccounts?: LinkSchedAccount[]
+  /**
+   * The rare easter-egg skin the host is currently showing, so the phone can
+   * wear the same portrait. Additive (v1.10): an older remote ignores it.
+   * 'none' or absent means the normal look.
+   */
+  secretSkin?: 'none' | 's500k' | 's1b'
 }
 
 /** A selfbot account the phone may pick for a scheduled message (label only). */

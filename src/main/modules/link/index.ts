@@ -26,6 +26,7 @@ import {
 } from '@shared/link'
 import { botHub } from '../../bots/hub'
 import { listBots, revealBot } from '../../bots/vault'
+import { readSettings } from '../../store'
 import { open, seal } from './crypto'
 import {
   buildFeatures,
@@ -177,7 +178,8 @@ function buildSnapshot(): LinkSnapshot {
     sbSettings: sbSettingsCache ?? undefined,
     recent: recentActivity(),
     sched: sched.jobs,
-    schedAccounts: sched.accounts
+    schedAccounts: sched.accounts,
+    secretSkin: readSettings().secretSkin
   }
 }
 

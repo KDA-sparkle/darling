@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.95.0',
+    date: '2026-12-24',
+    items: [
+      { kind: 'feat', fr: 'Mobile : quand une icône secrète rare est active sur le PC, le téléphone affiche la même photo dans l’en-tête de l’accueil (synchronisée via la liaison).', en: 'Mobile: when a rare secret icon is active on the PC, the phone shows the same portrait in the home header (synced over the link).' }
+    ]
+  },
+  {
     version: '1.94.0',
     date: '2026-12-24',
     items: [

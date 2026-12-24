@@ -42,6 +42,8 @@ import {
 } from '@shared/link'
 import type { SbSettingField } from '@shared/selfbot'
 import { App as CapApp } from '@capacitor/app'
+import secretGif from './assets/secret.gif'
+import secret500k from './assets/secret500k.jpg'
 import {
   ArrowDownToLine,
   Bot,
@@ -527,12 +529,15 @@ function HomeTab({ snap, status, onGo }: { snap: LinkView['snapshot']; status: L
   const extra = running.length - shown.length
 
   const heroStatus = status === 'online' ? 'heroLinked' : status === 'offline' ? 'heroOffline' : 'heroConnecting'
+  const skin = snap?.secretSkin ?? 'none'
+  const skinPfp = skin === 's1b' ? secretGif : skin === 's500k' ? secret500k : null
 
   return (
     <>
-      <section className="hero">
+      <section className={`hero${skinPfp ? ' hero-skin' : ''}`}>
         <div className="hero-glow" />
         <div className="hero-body">
+          {skinPfp && <img className="hero-pfp" src={skinPfp} alt="" />}
           <span className="hero-tag">
             <Zap size={12} /> {t('heroTag')}
           </span>
