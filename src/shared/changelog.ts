@@ -58,6 +58,14 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.101.0',
+    date: '2026-12-24',
+    items: [
+      { kind: 'feat', fr: 'Skins secrets : chaque palier a enfin SON propre thème (couleurs, police et fond d’écran animé) au lieu de reprendre yandere/crimson. Le 1 sur 500k = « Rose Noire » (pétales qui tombent, police Cinzel), le 1 sur 1 milliard = « Astral » (cosmos doré/violet retravaillé, police Michroma).', en: 'Secret skins: each tier finally has ITS OWN theme (colours, font and animated wallpaper) instead of reusing yandere/crimson. 1-in-500k = "Rose Noire" (falling petals, Cinzel font), 1-in-a-billion = "Astral" (reworked gold/violet cosmos, Michroma font).' },
+      { kind: 'fix', fr: 'Corrige la superposition de deux fonds d’écran quand un skin secret et un thème se mélangeaient : un seul fond s’affiche désormais.', en: 'Fixes two wallpapers stacking when a secret skin and a theme mixed: only one backdrop shows now.' }
+    ]
+  },
+  {
     version: '1.100.0',
     date: '2026-12-24',
     items: [

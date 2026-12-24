@@ -186,6 +186,80 @@
 [data-accent='cyan'] { --accent: 72 206 240; --accent-2: 56 150 230; }
 [data-accent='emerald'] { --accent: 52 211 153; --accent-2: 16 185 129; }
 
+/* ---- Secret skins: dedicated, skin-bound themes (not in the theme picker).
+   Placed AFTER the accent palettes so each one pins its own --accent regardless
+   of the user's accent choice, and sets its own font + self-contained backdrop
+   so no other theme's substrate can bleed through under its wallpaper. ---- */
+
+/* 1-in-500k "Rose Noire": wine-black, rose-gold, engraved Cinzel caps, a slow
+   drift of petals and hearts (see .s500-* + Secret500kFX). */
+[data-theme='secret500k'] {
+  --bg: 13 8 11;
+  --surface: 22 13 17;
+  --raised: 33 20 26;
+  --line: 255 224 230;
+  --ink: 245 234 237;
+  --muted: 196 162 172;
+  --faint: 140 110 120;
+  --ok: 120 224 172;
+  --warn: 250 196 110;
+  --danger: 248 92 112;
+  --info: 220 160 210;
+  --accent: 232 162 160;
+  --accent-2: 196 86 112;
+  --accent-soft: rgb(232 162 160 / 0.16);
+  --backdrop: radial-gradient(1100px 620px at 50% -10%, rgb(150 40 70 / 0.22), transparent 60%),
+    radial-gradient(820px 520px at 12% 112%, rgb(90 16 40 / 0.26), transparent 62%),
+    linear-gradient(180deg, #0c070a, #130a0e 60%, #0a0608);
+  --font-display: "Cinzel", "Zilla Slab", Georgia, serif;
+  --display-spacing: 0.04em;
+  --display-transform: none;
+  --panel-bg: 0.78;
+  --panel-blur: 18px;
+  --panel-border: rgb(232 162 160 / 0.14);
+  --panel-shadow: 0 1px 0 0 rgb(255 220 225 / 0.05) inset, 0 28px 60px -32px rgb(0 0 0 / 0.95);
+  --grid-opacity: 0;
+  --substrate: none;
+  --substrate-size: 0 0;
+  --substrate-mask: none;
+  color-scheme: dark;
+}
+
+/* 1-in-a-billion "Astral": deep-space indigo, radiant gold + violet, wide
+   Michroma display, a full cosmic scene (see .billion-* + BillionFX). The
+   backdrop is the void base; the billion layer paints the scene over it. */
+[data-theme='secret1b'] {
+  --bg: 6 7 15;
+  --surface: 12 13 24;
+  --raised: 19 21 36;
+  --line: 228 226 255;
+  --ink: 237 237 250;
+  --muted: 168 170 198;
+  --faint: 112 116 150;
+  --ok: 108 226 176;
+  --warn: 252 210 128;
+  --danger: 248 96 120;
+  --info: 150 150 255;
+  --accent: 245 206 120;
+  --accent-2: 150 120 255;
+  --accent-soft: rgb(245 206 120 / 0.14);
+  --backdrop: radial-gradient(1200px 700px at 50% 36%, rgb(60 40 120 / 0.28), transparent 60%),
+    radial-gradient(900px 600px at 50% 122%, rgb(20 14 40 / 0.5), transparent 60%),
+    linear-gradient(180deg, #06070f, #080a16 55%, #050409);
+  --font-display: "Michroma", "Orbitron", "Segoe UI", sans-serif;
+  --display-spacing: 0.06em;
+  --display-transform: uppercase;
+  --panel-bg: 0.76;
+  --panel-blur: 20px;
+  --panel-border: rgb(200 190 255 / 0.12);
+  --panel-shadow: 0 1px 0 0 rgb(220 220 255 / 0.05) inset, 0 30px 64px -34px rgb(0 0 0 / 0.98);
+  --grid-opacity: 0;
+  --substrate: none;
+  --substrate-size: 0 0;
+  --substrate-mask: none;
+  color-scheme: dark;
+}
+
 html,
 body,
 #root {
@@ -296,9 +370,9 @@ body {
   overflow: hidden;
   transform: translateZ(0);
   background:
-    radial-gradient(130% 100% at 50% 42%, rgb(40 18 10 / 0.55), transparent 60%),
-    radial-gradient(160% 120% at 50% 120%, rgb(120 20 30 / 0.3), transparent 55%),
-    linear-gradient(180deg, #070309, #0a0406 55%, #050206);
+    radial-gradient(130% 100% at 50% 42%, rgb(30 24 70 / 0.5), transparent 60%),
+    radial-gradient(160% 120% at 50% 120%, rgb(60 20 90 / 0.3), transparent 55%),
+    linear-gradient(180deg, #05060f, #070812 55%, #040309);
 }
 .billion-layer > div { position: absolute; inset: 0; }
 
@@ -325,11 +399,11 @@ body {
   mix-blend-mode: screen;
 }
 .billion-nebula.a {
-  background: radial-gradient(42% 42% at 32% 38%, rgb(255 170 80 / 0.5), transparent 70%);
+  background: radial-gradient(48% 48% at 30% 36%, rgb(255 200 110 / 0.5), transparent 72%);
   animation: billion-drift-a 26s ease-in-out infinite alternate;
 }
 .billion-nebula.b {
-  background: radial-gradient(44% 44% at 70% 64%, rgb(214 40 70 / 0.5), transparent 70%);
+  background: radial-gradient(50% 50% at 72% 66%, rgb(150 120 255 / 0.5), transparent 72%);
   animation: billion-drift-b 32s ease-in-out infinite alternate;
 }
 
@@ -363,24 +437,26 @@ body {
   animation: billion-twinkle 7s ease-in-out infinite reverse, billion-float 90s linear infinite;
 }
 
-/* The pulsing supernova core. */
+/* The pulsing core: a bright heart with a wide golden-violet bloom that fills
+   the scene, so it reads as a radiant cosmos rather than a disc in a box. */
 .billion-core {
   background: radial-gradient(
-    circle at 50% 44%,
-    rgb(255 255 245 / 0.95) 0%,
-    rgb(255 210 120 / 0.8) 5%,
-    rgb(255 140 70 / 0.5) 11%,
-    rgb(214 40 70 / 0.28) 18%,
-    transparent 34%
+    circle at 50% 46%,
+    rgb(255 255 248 / 0.98) 0%,
+    rgb(255 226 150 / 0.85) 4%,
+    rgb(255 180 90 / 0.5) 9%,
+    rgb(190 130 255 / 0.3) 17%,
+    rgb(120 90 220 / 0.14) 30%,
+    transparent 58%
   );
   mix-blend-mode: screen;
   animation: billion-pulse 6s ease-in-out infinite;
 }
-/* A thin rotating halo ring around the core. */
+/* A soft accretion halo around the core (wide and feathered, not a hard ring). */
 .billion-halo {
-  background: radial-gradient(circle at 50% 44%, transparent 15.4%, rgb(255 200 120 / 0.5) 16%, transparent 17.2%);
+  background: radial-gradient(circle at 50% 46%, transparent 13%, rgb(255 210 140 / 0.34) 18%, rgb(170 130 255 / 0.14) 24%, transparent 30%);
   mix-blend-mode: screen;
-  opacity: 0.7;
+  opacity: 0.8;
   animation: billion-pulse 6s ease-in-out infinite 0.4s;
 }
 
@@ -401,7 +477,7 @@ body {
 }
 
 .billion-vignette {
-  background: radial-gradient(120% 100% at 50% 44%, transparent 52%, rgb(3 1 5 / 0.72) 100%);
+  background: radial-gradient(140% 120% at 50% 48%, transparent 66%, rgb(4 3 10 / 0.5) 100%);
 }
 
 @keyframes billion-spin { to { transform: rotate(360deg); } }
@@ -439,6 +515,76 @@ body {
 .billion-layer.still .billion-stars,
 .billion-layer.still .billion-core,
 .billion-layer.still .billion-halo { animation: none; }
+
+/* ---- 1-in-500k "Rose Noire" wallpaper: a slow fall of petals and rising hearts
+   over a soft wine bloom. pointer-events off; .still (reduceMotion) keeps the
+   bloom and drops the moving pieces. ---- */
+.s500-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+  transform: translateZ(0);
+  background:
+    radial-gradient(120% 90% at 50% -8%, rgb(150 40 70 / 0.22), transparent 58%),
+    radial-gradient(90% 80% at 85% 112%, rgb(90 16 46 / 0.3), transparent 60%),
+    linear-gradient(180deg, #0c070a, #130a0e 60%, #0a0608);
+}
+.s500-layer > div { position: absolute; inset: 0; }
+.s500-bloom {
+  background: radial-gradient(42% 46% at 50% 44%, rgb(240 150 170 / 0.16), transparent 70%);
+  mix-blend-mode: screen;
+  animation: s500-breathe 9s ease-in-out infinite;
+}
+.s500-petals span,
+.s500-hearts span {
+  position: absolute;
+  opacity: 0;
+}
+.s500-petals span {
+  top: -6%;
+  left: var(--x, 20%);
+  width: 14px;
+  height: 10px;
+  background: radial-gradient(60% 90% at 50% 0%, rgb(255 190 205 / 0.92), rgb(210 90 120 / 0.72) 70%, transparent);
+  border-radius: 80% 12% 80% 12%;
+  filter: drop-shadow(0 0 6px rgb(230 120 150 / 0.4));
+  animation: s500-fall var(--dur, 12s) linear infinite;
+  animation-delay: var(--d, 0s);
+}
+.s500-hearts span {
+  bottom: -5%;
+  left: var(--x, 50%);
+  color: rgb(255 175 195 / 0.6);
+  font-size: var(--s, 16px);
+  line-height: 1;
+  animation: s500-rise var(--dur, 15s) ease-in infinite;
+  animation-delay: var(--d, 0s);
+}
+.s500-hearts span::before { content: '\2661'; }
+.s500-vignette {
+  background: radial-gradient(140% 120% at 50% 46%, transparent 64%, rgb(6 3 5 / 0.5) 100%);
+}
+@keyframes s500-fall {
+  0% { opacity: 0; transform: translateY(0) translateX(0) rotate(0deg); }
+  8% { opacity: 1; }
+  92% { opacity: 1; }
+  100% { opacity: 0; transform: translateY(112vh) translateX(var(--drift, 40px)) rotate(420deg); }
+}
+@keyframes s500-rise {
+  0% { opacity: 0; transform: translateY(0) scale(0.7); }
+  12% { opacity: 0.9; }
+  88% { opacity: 0.9; }
+  100% { opacity: 0; transform: translateY(-112vh) scale(1.1); }
+}
+@keyframes s500-breathe {
+  0%, 100% { opacity: 0.7; transform: scale(1); }
+  50% { opacity: 1; transform: scale(1.05); }
+}
+.s500-layer.still .s500-bloom { animation: none; opacity: 0.85; }
+.s500-layer.still .s500-petals,
+.s500-layer.still .s500-hearts { display: none; }
 
 /* Glitch text: RGB-split copies via data-text, jittered on a loop. */
 .glitch-on {
