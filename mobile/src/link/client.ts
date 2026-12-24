@@ -79,6 +79,9 @@ export interface ClientDeps {
 
 export const ACK_TIMEOUT_MS = 20000
 export const SWEEP_MS = 1000
+// While not online, re-probe on this cadence so the phone reconnects on its own
+// (must be > LINK_STALE_AFTER_MS so "offline" is still shown briefly in between).
+export const RETRY_PROBE_MS = 20000
 // 24 to match the host: a focused module's long list setting can span more than
 // 8 relay messages once serialized (each part still fits one small relay message).
 const CHUNK_MAX_PARTS = 24
@@ -329,10 +332,18 @@ export class LinkClient {
       this.settle(id, p, { ok: false, error: 'timeout' })
       changed = true
     }
-    // Only a pending probe can turn us offline: once online we stay online (and
-    // keep receiving pushes) until the next refresh, because there is no heartbeat.
+    // Connecting too long with no answer: show offline.
     if (this.status === 'connecting' && now - this.pingAt > LINK_STALE_AFTER_MS) {
       this.status = 'offline'
+      changed = true
+    }
+    // Self-heal: while not online, re-probe on a cadence so a transient slow start
+    // or a PC that was briefly unreachable reconnects on its own, with no manual
+    // pull-to-refresh. (The sweep is stopped while the app is backgrounded.)
+    if (this.running && this.status !== 'online' && now - this.pingAt > RETRY_PROBE_MS) {
+      this.status = 'connecting'
+      this.pingAt = now
+      void this.sendPing()
       changed = true
     }
     this.sweepChunks(now)
@@ -362,6 +373,8 @@ export class LinkClient {
     }
     if (!(env.seq > this.c.hostSeq)) return // stale / replayed / rolled back
     this.c.hostSeq = env.seq
+    // A valid host message proves connectivity: clear any stale network-error.
+    this.networkError = false
     void this.deps.saveCounters({ ...this.c })
     const now = this.now()
     if (env.mid && typeof env.part === 'number' && typeof env.parts === 'number') {

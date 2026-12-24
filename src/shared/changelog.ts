@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.92.1',
+    date: '2026-12-24',
+    items: [
+      { kind: 'fix', fr: 'Mobile : corrige le PC affiché à tort « hors ligne » (l’app se reconnecte maintenant toute seule au lieu de rester bloquée) et le faux « pas de connexion internet » qui persistait après une coupure passagère.', en: 'Mobile: fixed the PC wrongly shown as "offline" (the app now reconnects on its own instead of getting stuck) and the false "no internet" that lingered after a brief hiccup.' }
+    ]
+  },
+  {
     version: '1.92.0',
     date: '2026-12-24',
     items: [
