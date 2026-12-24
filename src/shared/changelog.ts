@@ -58,6 +58,16 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.97.0',
+    date: '2026-12-24',
+    items: [
+      { kind: 'feat', fr: 'Secret : le palier « 1 sur 1 milliard » a maintenant son propre fond d’écran, une scène cosmique animée (cœur de supernova, nébuleuses, pluie d’étoiles filantes).', en: 'Secret: the "1 in a billion" tier now has its own wallpaper, an animated cosmic scene (supernova core, nebulae, shooting stars).' },
+      { kind: 'fix', fr: 'Profil : la bannière ne passe plus devant la photo de profil.', en: 'Profile: the banner no longer sits in front of the avatar.' },
+      { kind: 'fix', fr: 'Barre de défilement redessinée partout : plus fine, flottante et arrondie au lieu de carrée.', en: 'Scrollbar redrawn everywhere: thinner, floating and rounded instead of square.' },
+      { kind: 'fix', fr: 'Barre latérale : l’étoile « épingler » ne chevauche plus le badge « token ».', en: 'Sidebar: the pin star no longer overlaps the "token" badge.' }
+    ]
+  },
+  {
     version: '1.96.0',
     date: '2026-12-24',
     items: [

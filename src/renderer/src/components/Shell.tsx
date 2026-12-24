@@ -5,6 +5,7 @@ import { useApp } from '../lib/store'
 import { TitleBar } from './TitleBar'
 import { Sidebar } from './Sidebar'
 import { YandereFX } from './YandereFX'
+import { BillionFX } from './BillionFX'
 import { ThemeAmbient } from './ThemeAmbient'
 import { SecretEvents } from './SecretEvents'
 import { CommandPalette } from './CommandPalette'
@@ -222,6 +223,7 @@ export function Shell(): ReactNode {
   return (
     <div className="flex h-full flex-col">
       <YandereFX />
+      <BillionFX />
       <ThemeAmbient />
       <SecretEvents />
       <CommandPalette />

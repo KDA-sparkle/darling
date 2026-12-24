@@ -40,9 +40,9 @@ function Item({
         aria-current={active ? 'page' : undefined}
         title={collapsed ? label : undefined}
         className={cx(
-          'relative flex h-9 w-full items-center gap-3 rounded-lg px-2.5 text-left text-[13px] font-medium transition-colors',
+          'relative flex h-9 w-full items-center gap-3 rounded-lg text-left text-[13px] font-medium transition-colors',
           active ? 'bg-accent/[0.14] text-ink' : 'text-muted hover:bg-white/[0.04] hover:text-ink',
-          collapsed && 'justify-center px-0'
+          collapsed ? 'justify-center px-0' : onTogglePin ? 'pl-2.5 pr-9' : 'px-2.5'
         )}
       >
         {active && (
@@ -53,7 +53,7 @@ function Item({
         </span>
         {!collapsed && <span className="flex-1 truncate">{label}</span>}
         {!collapsed && token && (
-          <span className="chip border-danger/30 bg-danger/10 text-danger" title={t('badge.token.title')}>
+          <span className="chip shrink-0 border-danger/30 bg-danger/10 text-danger" title={t('badge.token.title')}>
             {t('badge.token')}
           </span>
         )}

@@ -119,10 +119,10 @@ function ProfileCard({ id, onLogin, onLogout, pairing }: { id: Identity; onLogin
 
   return (
     <div className="panel overflow-hidden">
-      <div className="relative h-28 w-full bg-gradient-to-br from-accent/30 via-accent/10 to-transparent">
+      <div className="relative z-0 h-28 w-full bg-gradient-to-br from-accent/30 via-accent/10 to-transparent">
         {banner && <img src={banner} alt="" className="absolute inset-0 h-full w-full object-cover" />}
       </div>
-      <div className="px-5 pb-5">
+      <div className="relative z-10 px-5 pb-5">
         <div className="-mt-9 flex items-end justify-between gap-3">
           <img
             src={avatar}
