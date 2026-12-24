@@ -115,8 +115,10 @@ export function Sidebar({ collapsed }: { collapsed: boolean }): ReactNode {
     items: sortAlpha(shown.filter((m) => m.group === g))
   })).filter((g) => g.items.length > 0)
 
-  // Favourites pseudo-group, in pin order, shown first when non-empty.
-  const favItems = pinnedIds.map((id) => MODULE_BY_ID[id as ModuleId]).filter(Boolean) as ModuleMeta[]
+  // Favourites pseudo-group, alphabetical, shown first when non-empty.
+  const favItems = (pinnedIds.map((id) => MODULE_BY_ID[id as ModuleId]).filter(Boolean) as ModuleMeta[]).sort(
+    (a, b) => byLabel(t(a.nameKey), t(b.nameKey))
+  )
   const sections =
     favItems.length > 0
       ? [{ key: 'favorites', label: 'group.favorites', items: favItems }, ...groups]

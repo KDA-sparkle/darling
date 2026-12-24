@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, nativeImage } from 'electron'
+import { app, BrowserWindow, ipcMain } from 'electron'
 import { IPC, type AppInfo } from '@shared/ipc'
 import type { Settings, SecretSkin } from '@shared/settings'
 import appIcon from '../../resources/icon.png?asset'
@@ -21,8 +21,17 @@ import {
 // desktop/Start-Menu shortcuts are also re-pointed when a skin is picked.
 function applySkinIcon(skin: SecretSkin): void {
   const ico = skin === 's1b' ? secretIconPath('secret.ico') : skin === 's500k' ? secretIconPath('secret500k.ico') : null
-  const img = nativeImage.createFromPath(ico ?? appIcon)
-  if (!img.isEmpty()) for (const w of BrowserWindow.getAllWindows()) w.setIcon(img)
+  // Pass the path straight to setIcon (what the window's `icon:` option does):
+  // Electron loads .ico/.png natively there, whereas createFromPath on a
+  // multi-size .ico can return an empty image and silently skip the update.
+  const iconPath = ico ?? appIcon
+  for (const w of BrowserWindow.getAllWindows()) {
+    try {
+      w.setIcon(iconPath)
+    } catch {
+      /* a window may be closing */
+    }
+  }
   if (ico) applySecretShortcuts(ico)
 }
 

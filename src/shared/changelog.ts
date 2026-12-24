@@ -58,6 +58,14 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.101.2',
+    date: '2026-12-24',
+    items: [
+      { kind: 'fix', fr: 'Skin secret : l’icône de la fenêtre et de la barre des tâches change bien en direct au changement de skin (le mauvais format d’icône était passé, l’app l’ignorait).', en: 'Secret skin: the window and taskbar icon now actually swaps live when you change skin (the wrong icon format was passed, so it was ignored).' },
+      { kind: 'fix', fr: 'Accueil et barre latérale : les modules favoris sont triés par ordre alphabétique.', en: 'Home and sidebar: favourite modules are sorted alphabetically.' }
+    ]
+  },
+  {
     version: '1.101.1',
     date: '2026-12-24',
     items: [

@@ -155,10 +155,12 @@ export function Dashboard(): ReactNode {
     (g) => g.items.length > 0
   )
   const shownIds = new Set(shown.map((m) => m.id))
-  const favItems = settings.pinnedModules
-    .filter((id) => shownIds.has(id as ModuleId))
-    .map((id) => MODULE_BY_ID[id as ModuleId])
-    .filter(Boolean) as ModuleMeta[]
+  const favItems = (
+    settings.pinnedModules
+      .filter((id) => shownIds.has(id as ModuleId))
+      .map((id) => MODULE_BY_ID[id as ModuleId])
+      .filter(Boolean) as ModuleMeta[]
+  ).sort((a, b) => byLabel(t(a.nameKey), t(b.nameKey)))
 
   const q = normalize(query)
   const results = useMemo(() => {
