@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.100.0',
+    date: '2026-12-24',
+    items: [
+      { kind: 'feat', fr: 'À propos : les dons sont en place. Ko-fi et PayPal cliquables, plus un bloc crypto avec 9 adresses (BTC, ETH/EVM, SOL, TRX, XRP, ADA, LTC, DOGE, ATOM), chacune avec bouton « Copier » et QR code à scanner.', en: 'About: donations are live. Clickable Ko-fi and PayPal, plus a crypto block with 9 addresses (BTC, ETH/EVM, SOL, TRX, XRP, ADA, LTC, DOGE, ATOM), each with a Copy button and a scannable QR code.' }
+    ]
+  },
+  {
     version: '1.99.0',
     date: '2026-12-24',
     items: [

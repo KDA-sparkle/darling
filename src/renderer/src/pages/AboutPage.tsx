@@ -12,8 +12,12 @@ import {
   Heart,
   Coffee,
   Wallet,
+  Copy,
+  Check,
+  QrCode,
   ExternalLink
 } from 'lucide-react'
+import QRCode from 'qrcode'
 import { useApp } from '../lib/store'
 import { cx } from '../lib/format'
 import { Card, PageHeader, SectionTitle } from '../components/ui'
@@ -29,10 +33,23 @@ const LINKS = {
   discord: 'https://discord.gg/3B8b6ZVnR'
 }
 const DONATE = {
-  kofi: '', // e.g. https://ko-fi.com/xxxxx
-  paypal: '', // e.g. https://paypal.me/xxxxx
-  crypto: '' // address or a page link
+  kofi: 'https://ko-fi.com/kda_sparkle',
+  paypal: 'https://paypal.me/supportdarling'
 }
+// Public receiving addresses. Transcribed exactly as given; one wrong character
+// loses funds, so edit with care. Ethereum is one EVM address good on every EVM
+// chain (ETH, BSC, Polygon, Arbitrum, ...).
+const WALLETS: { coin: string; note: string; address: string }[] = [
+  { coin: 'Bitcoin', note: 'BTC', address: 'bc1qmnzgvje49yfslu4t4mwxsj4dzxsy6fwvlzxk3p' },
+  { coin: 'Ethereum', note: 'ETH / EVM (ERC-20)', address: '0x6a683f2155ddEd06f0919c65aF98a49Db0bA256e' },
+  { coin: 'Solana', note: 'SOL', address: 'BoD3QQXMEn393roRXJPyVaEMW2EmEVbndg4BdUVSqrzE' },
+  { coin: 'Tron', note: 'TRX / TRC-20', address: 'TMzNBZ7nFPqWWxoTeBmhpUsQVUKzj4vwFG' },
+  { coin: 'XRP', note: 'XRP', address: 'rMX1SGtDHDpMTNL526EwB5J4eq3q1Dw8cy' },
+  { coin: 'Cardano', note: 'ADA', address: 'addr1qxkg3m8tzs9ju7sw4tkqley0rz6yf868u0rtkgh0u8hmwq9v3rkwk9qt9eaqa2hvpljg7x95gj050c7xhv3wlc00kuqq6f3vg5' },
+  { coin: 'Litecoin', note: 'LTC', address: 'LcuR2B6xAtzwAe4HZvgjhg3n2wu5X8wMVm' },
+  { coin: 'Dogecoin', note: 'DOGE', address: 'D7Ky3Gn8X1ZdjJq1dPKDfx65QWKLgyEccT' },
+  { coin: 'Cosmos', note: 'ATOM', address: 'cosmos1q8ymvlt8lw8fuhschszeu66pvfdagj0t0alcju' }
+]
 const HISTORY = 48 // samples kept for the live curves (~96s at 2s polling)
 // -------------------------------------------------------------------------
 
@@ -168,6 +185,102 @@ function LinkRow({
     </a>
   ) : (
     <div className={cx(cls, 'opacity-60')}>{inner}</div>
+  )
+}
+
+function CryptoRow({
+  coin,
+  note,
+  address,
+  copyLabel,
+  copiedLabel,
+  qrLabel
+}: {
+  coin: string
+  note: string
+  address: string
+  copyLabel: string
+  copiedLabel: string
+  qrLabel: string
+}): ReactNode {
+  const [copied, setCopied] = useState(false)
+  const [showQr, setShowQr] = useState(false)
+  const [qr, setQr] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (!showQr || qr) return
+    let alive = true
+    void QRCode.toDataURL(address, { errorCorrectionLevel: 'M', margin: 1, width: 180 })
+      .then((u) => {
+        if (alive) setQr(u)
+      })
+      .catch(() => {})
+    return () => {
+      alive = false
+    }
+  }, [showQr, qr, address])
+
+  const copy = (): void => {
+    void navigator.clipboard
+      ?.writeText(address)
+      .then(() => {
+        setCopied(true)
+        window.setTimeout(() => setCopied(false), 1500)
+      })
+      .catch(() => {})
+  }
+
+  return (
+    <div className="rounded-xl border border-line/[0.07] bg-raised/40">
+      <div className="flex items-center gap-3 p-2.5">
+        <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-raised/60 text-accent">
+          <Wallet className="size-[18px]" />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="flex items-baseline gap-1.5">
+            <span className="text-[13px] font-medium text-ink">{coin}</span>
+            <span className="text-[11px] text-faint">{note}</span>
+          </span>
+          <span className="block truncate font-mono text-[11px] text-faint" title={address}>
+            {address}
+          </span>
+        </span>
+        <button
+          onClick={() => setShowQr((v) => !v)}
+          title={qrLabel}
+          aria-pressed={showQr}
+          className={cx(
+            'flex shrink-0 items-center rounded-lg p-1.5 transition',
+            showQr ? 'bg-accent/15 text-accent' : 'text-faint hover:bg-white/[0.04] hover:text-ink'
+          )}
+        >
+          <QrCode className="size-3.5" />
+        </button>
+        <button
+          onClick={copy}
+          title={copied ? copiedLabel : copyLabel}
+          className={cx(
+            'flex shrink-0 items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium transition',
+            copied ? 'bg-accent/15 text-accent' : 'text-faint hover:bg-white/[0.04] hover:text-ink'
+          )}
+        >
+          {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
+          {copied ? copiedLabel : copyLabel}
+        </button>
+      </div>
+      {showQr && (
+        <div className="flex flex-col items-center gap-2 border-t border-line/[0.07] p-3">
+          {qr ? (
+            <img src={qr} alt={`${coin} QR`} className="size-40 rounded-lg bg-white p-2" />
+          ) : (
+            <div className="size-40 animate-pulse rounded-lg bg-raised/60" />
+          )}
+          <span className="text-[11px] text-faint">
+            {coin} {note}
+          </span>
+        </div>
+      )}
+    </div>
   )
 }
 
@@ -313,11 +426,32 @@ export function AboutPage(): ReactNode {
       {/* Support */}
       <Card className="space-y-3">
         <SectionTitle title={t('about.dons')} hint={t('about.dons.hint')} />
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-          <LinkRow icon={Coffee} label={t('about.dons.kofi')} desc="ko-fi.com" href={DONATE.kofi} soon={t('about.dons.soon')} />
-          <LinkRow icon={Heart} label={t('about.dons.paypal')} desc="paypal.me" href={DONATE.paypal} soon={t('about.dons.soon')} />
-          <LinkRow icon={Wallet} label={t('about.dons.crypto')} desc="BTC / ETH / …" href={DONATE.crypto} soon={t('about.dons.soon')} />
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          <LinkRow icon={Coffee} label={t('about.dons.kofi')} desc="ko-fi.com/kda_sparkle" href={DONATE.kofi} soon={t('about.dons.soon')} />
+          <LinkRow icon={Heart} label={t('about.dons.paypal')} desc="paypal.me/supportdarling" href={DONATE.paypal} soon={t('about.dons.soon')} />
         </div>
+
+        <div className="pt-1">
+          <div className="mb-2 flex items-center gap-2 text-faint">
+            <Wallet className="size-4" />
+            <span className="text-[11px] font-semibold uppercase tracking-wide">{t('about.dons.crypto')}</span>
+          </div>
+          <div className="grid grid-cols-1 gap-2">
+            {WALLETS.map((w) => (
+              <CryptoRow
+                key={w.coin}
+                coin={w.coin}
+                note={w.note}
+                address={w.address}
+                copyLabel={t('about.dons.copy')}
+                copiedLabel={t('about.dons.copied')}
+                qrLabel={t('about.dons.qr')}
+              />
+            ))}
+          </div>
+          <p className="mt-2 text-[11px] text-faint">{t('about.dons.cryptoHint')}</p>
+        </div>
+
         <p className="pt-1 text-[11.5px] text-faint">{t('about.madeBy')}</p>
       </Card>
     </div>
