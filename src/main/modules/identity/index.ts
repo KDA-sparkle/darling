@@ -20,7 +20,7 @@ import {
 } from '../../../shared/identity'
 
 const BASE = IDENTITY_BACKEND_URL
-const PING_EVERY = 60_000 // presence heartbeat
+const PING_EVERY = 180_000 // presence heartbeat (every 3 min; the registry coalesces writes)
 const LOGIN_TIMEOUT = 150_000 // give up polling after ~2.5 min
 const LOGIN_POLL = 2500
 
