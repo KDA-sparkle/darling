@@ -29,6 +29,10 @@ export const SettingsSchema = z.object({
   // Ultra-rare easter egg: rolled once per launch at 1-in-a-billion odds. Once
   // it lands it stays true forever, swapping the app icon for the secret one.
   secretIcon: z.boolean().default(false),
+  // App identity / admin: anonymous per-install id (presence) and the user-facing
+  // switch for the presence heartbeat. The Discord account link lives server-side.
+  installId: z.string().default(''),
+  telemetry: z.boolean().default(true),
   // Module Manager: ids hidden from the sidebar/dashboard, and a custom order.
   hiddenModules: z.array(z.string()).default([]),
   moduleOrder: z.array(z.string()).default([]),

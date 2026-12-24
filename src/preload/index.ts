@@ -86,6 +86,7 @@ import { CLIB, type ClibApi, type ClibState } from '@shared/cmdlib'
 import { MW, type MwApi, type MwState } from '@shared/msgwiper'
 import { UP, type UpApi, type UpState } from '@shared/updater'
 import { SYS, type SysApi } from '@shared/system'
+import { ID, type IdApi, type IdState } from '@shared/identity'
 import type { Api as TrackerApi, InvokeChannel, PushChannel } from '@tracker-shared/ipc'
 
 /**
@@ -449,6 +450,25 @@ const system: SysApi = {
   info: () => ipcRenderer.invoke(SYS.info)
 }
 safeExpose('system', system)
+
+// ------------------------------------------- App identity / admin bridge
+const identity: IdApi = {
+  getState: () => ipcRenderer.invoke(ID.getState),
+  setEnabled: (on) => ipcRenderer.invoke(ID.setEnabled, on),
+  login: () => ipcRenderer.invoke(ID.login),
+  logout: () => ipcRenderer.invoke(ID.logout),
+  refresh: () => ipcRenderer.invoke(ID.refresh),
+  adminStats: () => ipcRenderer.invoke(ID.adminStats),
+  adminUsers: () => ipcRenderer.invoke(ID.adminUsers),
+  adminBadge: (discordId, badge, action) => ipcRenderer.invoke(ID.adminBadge, discordId, badge, action),
+  adminRole: (discordId, role, action) => ipcRenderer.invoke(ID.adminRole, discordId, role, action),
+  onEvent: (cb) => {
+    const handler = (_e: IpcRendererEvent, s: IdState): void => cb(s)
+    ipcRenderer.on(ID.event, handler)
+    return () => ipcRenderer.removeListener(ID.event, handler)
+  }
+}
+safeExpose('identity', identity)
 
 // ------------------------------------------------ Stats module bridge (token)
 const stats: StatsApi = {

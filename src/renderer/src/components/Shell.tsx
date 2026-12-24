@@ -41,6 +41,7 @@ import { JsonStudio } from '../pages/JsonStudio'
 import { ModManager } from '../pages/ModManager'
 import { Documentation } from '../pages/Documentation'
 import { AboutPage } from '../pages/AboutPage'
+import { AccountPage } from '../pages/AccountPage'
 import { StatsPage } from '../pages/StatsPage'
 import { ServerManager } from '../pages/ServerManager'
 import { WebhookStudio } from '../pages/WebhookStudio'
@@ -120,6 +121,7 @@ export function Shell(): ReactNode {
   else if (route === 'settings') page = <SettingsPage />
   else if (route === 'docs') page = <Documentation />
   else if (route === 'about') page = <AboutPage />
+  else if (route === 'account') page = <AccountPage />
   else if (route === 'tracker') page = <TrackerApp />
   else if (route === 'activity') page = <ActivityApp />
   else if (route === 'fakegames') page = <FakeGames />

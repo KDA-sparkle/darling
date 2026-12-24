@@ -1,0 +1,382 @@
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import {
+  UserRound,
+  LogIn,
+  LogOut,
+  ShieldCheck,
+  Users,
+  Activity,
+  Clock,
+  CalendarDays,
+  Crown,
+  Plus,
+  X,
+  RefreshCw
+} from 'lucide-react'
+import { useApp } from '../lib/store'
+import { cx } from '../lib/format'
+import { Card, PageHeader, SectionTitle, Toggle } from '../components/ui'
+import {
+  avatarUrl,
+  bannerUrl,
+  defaultAvatarUrl,
+  emptyIdentity,
+  type IdState,
+  type Identity,
+  type AdminStats,
+  type AdminUser
+} from '@shared/identity'
+
+// -------------------------------------------------------------------------
+const BADGE_META: Record<string, { emoji: string; fr: string; en: string }> = {
+  owner: { emoji: '👑', fr: 'Administrateur', en: 'Administrator' },
+  founder: { emoji: '✦', fr: 'Fondateur', en: 'Founder' },
+  beta: { emoji: '⚡', fr: 'Bêta-testeur', en: 'Beta tester' },
+  vip: { emoji: '★', fr: 'VIP', en: 'VIP' },
+  early: { emoji: '🌙', fr: 'Première heure', en: 'Early supporter' }
+}
+
+function badgeLabel(slug: string, fr: boolean): string {
+  const m = BADGE_META[slug]
+  return m ? `${m.emoji} ${fr ? m.fr : m.en}` : slug
+}
+
+function fmtDuration(ms: number, fr: boolean): string {
+  const s = Math.max(0, Math.floor(ms / 1000))
+  const h = Math.floor(s / 3600)
+  const m = Math.floor((s % 3600) / 60)
+  const d = Math.floor(h / 24)
+  const rh = h % 24
+  if (d > 0) return fr ? `${d} j ${rh} h` : `${d}d ${rh}h`
+  if (h > 0) return `${h} h ${m} min`
+  if (m > 0) return `${m} min`
+  return `${s} s`
+}
+
+function fmtDate(ms: number, lang: string): string {
+  try {
+    return new Date(ms).toLocaleDateString(lang === 'fr' ? 'fr-FR' : 'en-US', {
+      day: '2-digit',
+      month: 'long',
+      year: 'numeric'
+    })
+  } catch {
+    return '—'
+  }
+}
+// -------------------------------------------------------------------------
+
+function Chip({ children, onRemove }: { children: ReactNode; onRemove?: () => void }): ReactNode {
+  return (
+    <span className="inline-flex items-center gap-1 rounded-full border border-accent/30 bg-accent/10 px-2.5 py-1 text-[11.5px] font-semibold text-accent">
+      {children}
+      {onRemove && (
+        <button onClick={onRemove} className="grid size-3.5 place-items-center rounded-full hover:bg-accent/20" title="x">
+          <X className="size-3" />
+        </button>
+      )}
+    </span>
+  )
+}
+
+function ProfileCard({ id, onLogin, onLogout, pairing }: { id: Identity; onLogin: () => void; onLogout: () => void; pairing: boolean }): ReactNode {
+  const { t, settings } = useApp()
+  const fr = settings.lang === 'fr'
+
+  if (!id.linked || !id.discordId) {
+    return (
+      <Card className="space-y-4">
+        <div className="flex flex-col items-center gap-3 py-6 text-center">
+          <span className="grid size-16 place-items-center rounded-full bg-raised/60 text-faint">
+            <UserRound className="size-8" />
+          </span>
+          <div>
+            <p className="text-[15px] font-semibold text-ink">{t('account.notLinked')}</p>
+            <p className="mx-auto mt-1 max-w-sm text-[12.5px] text-faint">{t('account.notLinked.hint')}</p>
+          </div>
+          <button
+            onClick={onLogin}
+            disabled={pairing}
+            className={cx(
+              'mt-1 inline-flex items-center gap-2 rounded-xl bg-[#5865F2] px-4 py-2.5 text-[13px] font-semibold text-white transition',
+              pairing ? 'opacity-70' : 'hover:brightness-110'
+            )}
+          >
+            <LogIn className="size-4" />
+            {pairing ? t('account.pairing') : t('account.login')}
+          </button>
+          {pairing && <p className="text-[11.5px] text-faint">{t('account.pairing.hint')}</p>}
+        </div>
+      </Card>
+    )
+  }
+
+  const banner = bannerUrl(id.discordId, id.banner, 600)
+  const avatar = avatarUrl(id.discordId, id.avatar, 128) ?? defaultAvatarUrl(id.discordId)
+  const name = id.globalName || id.username || 'Discord'
+  const badges = [...(id.owner ? ['owner'] : []), ...id.badges.filter((b) => b !== 'owner')]
+
+  return (
+    <Card className="overflow-hidden p-0">
+      <div className="relative h-28 w-full bg-gradient-to-br from-accent/30 via-accent/10 to-transparent">
+        {banner && <img src={banner} alt="" className="h-full w-full object-cover" />}
+      </div>
+      <div className="px-5 pb-5">
+        <div className="-mt-9 flex items-end justify-between gap-3">
+          <img
+            src={avatar}
+            alt={name}
+            className="size-[72px] rounded-2xl border-4 border-surface bg-surface object-cover shadow-lg"
+          />
+          <button
+            onClick={onLogout}
+            className="mb-1 inline-flex items-center gap-1.5 rounded-lg border border-line/15 px-2.5 py-1.5 text-[12px] font-medium text-faint transition hover:border-danger/40 hover:text-danger"
+          >
+            <LogOut className="size-3.5" />
+            {t('account.logout')}
+          </button>
+        </div>
+
+        <div className="mt-3">
+          <div className="flex items-center gap-2">
+            <h2 className="text-[18px] font-bold text-ink">{name}</h2>
+            {id.owner && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-amber-400/15 px-2 py-0.5 text-[11px] font-semibold text-amber-400">
+                <Crown className="size-3" />
+                {t('account.owner')}
+              </span>
+            )}
+          </div>
+          {id.username && <p className="text-[12.5px] text-faint">@{id.username}</p>}
+        </div>
+
+        {badges.length > 0 && (
+          <div className="mt-3 flex flex-wrap gap-1.5">
+            {badges.map((b) => (
+              <Chip key={b}>{badgeLabel(b, fr)}</Chip>
+            ))}
+          </div>
+        )}
+
+        <div className="mt-4 grid grid-cols-2 gap-3">
+          <div className="rounded-xl border border-line/[0.07] bg-raised/40 p-3">
+            <div className="flex items-center gap-1.5 text-faint">
+              <CalendarDays className="size-3.5" />
+              <span className="text-[10.5px] font-semibold uppercase tracking-wide">{t('account.since')}</span>
+            </div>
+            <p className="mt-1 text-[13.5px] font-semibold text-ink">{id.since ? fmtDate(id.since, settings.lang) : '—'}</p>
+          </div>
+          <div className="rounded-xl border border-line/[0.07] bg-raised/40 p-3">
+            <div className="flex items-center gap-1.5 text-faint">
+              <Clock className="size-3.5" />
+              <span className="text-[10.5px] font-semibold uppercase tracking-wide">{t('account.total')}</span>
+            </div>
+            <p className="mt-1 text-[13.5px] font-semibold text-ink">{fmtDuration(id.totalMs, fr)}</p>
+          </div>
+        </div>
+      </div>
+    </Card>
+  )
+}
+
+function AdminPanel(): ReactNode {
+  const { t, settings } = useApp()
+  const fr = settings.lang === 'fr'
+  const [stats, setStats] = useState<AdminStats | null>(null)
+  const [users, setUsers] = useState<AdminUser[]>([])
+  const [loading, setLoading] = useState(true)
+  const [drafts, setDrafts] = useState<Record<string, string>>({})
+
+  const reload = useCallback(async () => {
+    setLoading(true)
+    try {
+      const [s, u] = await Promise.all([window.identity.adminStats(), window.identity.adminUsers()])
+      setStats(s)
+      setUsers(u)
+    } catch {
+      /* ignore */
+    }
+    setLoading(false)
+  }, [])
+
+  useEffect(() => {
+    void reload()
+  }, [reload])
+
+  const addBadge = async (discordId: string): Promise<void> => {
+    const badge = (drafts[discordId] || '').trim().toLowerCase()
+    if (!badge) return
+    const r = await window.identity.adminBadge(discordId, badge, 'add')
+    if (r.ok) {
+      setDrafts((d) => ({ ...d, [discordId]: '' }))
+      void reload()
+    }
+  }
+  const removeBadge = async (discordId: string, badge: string): Promise<void> => {
+    const r = await window.identity.adminBadge(discordId, badge, 'remove')
+    if (r.ok) void reload()
+  }
+
+  const versionRows = stats ? Object.entries(stats.versions).sort((a, b) => b[1] - a[1]) : []
+
+  return (
+    <Card className="space-y-4">
+      <div className="flex items-center justify-between">
+        <SectionTitle title={t('account.admin')} hint={t('account.admin.hint')} />
+        <button
+          onClick={() => void reload()}
+          className="inline-flex items-center gap-1.5 rounded-lg border border-line/15 px-2.5 py-1.5 text-[12px] text-faint transition hover:text-ink"
+        >
+          <RefreshCw className={cx('size-3.5', loading && 'animate-spin')} />
+          {t('account.refresh')}
+        </button>
+      </div>
+
+      {/* Stats tiles */}
+      <div className="grid grid-cols-3 gap-3">
+        <StatTile icon={Users} label={t('account.stat.installs')} value={stats ? String(stats.installs) : '…'} />
+        <StatTile icon={Activity} label={t('account.stat.online')} value={stats ? String(stats.online) : '…'} tone="accent" />
+        <StatTile icon={ShieldCheck} label={t('account.stat.linked')} value={stats ? String(stats.linkedUsers) : '…'} />
+      </div>
+
+      {versionRows.length > 0 && (
+        <div className="rounded-xl border border-line/[0.07] bg-raised/40 p-3">
+          <p className="mb-2 text-[10.5px] font-semibold uppercase tracking-wide text-faint">{t('account.versions')}</p>
+          <div className="flex flex-wrap gap-1.5">
+            {versionRows.map(([v, n]) => (
+              <span key={v} className="rounded-md bg-raised/70 px-2 py-1 text-[11.5px] text-ink">
+                v{v} <span className="text-faint">· {n}</span>
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Users */}
+      <div>
+        <p className="mb-2 text-[10.5px] font-semibold uppercase tracking-wide text-faint">{t('account.users')}</p>
+        <div className="space-y-2">
+          {users.length === 0 && <p className="text-[12px] text-faint">{loading ? '…' : t('account.noUsers')}</p>}
+          {users.map((u) => {
+            const avatar = avatarUrl(u.id, u.avatar, 64) ?? defaultAvatarUrl(u.id)
+            const name = u.globalName || u.username || u.id
+            return (
+              <div key={u.id} className="rounded-xl border border-line/[0.07] bg-raised/40 p-3">
+                <div className="flex items-center gap-3">
+                  <img src={avatar} alt="" className="size-9 rounded-lg object-cover" />
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-[13px] font-semibold text-ink">{name}</p>
+                    <p className="truncate text-[11px] text-faint">
+                      {u.id}
+                      {u.usageMs ? ` · ${fmtDuration(u.usageMs, fr)}` : ''}
+                    </p>
+                  </div>
+                </div>
+                <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                  {u.badges.map((b) => (
+                    <Chip key={b} onRemove={() => void removeBadge(u.id, b)}>
+                      {badgeLabel(b, fr)}
+                    </Chip>
+                  ))}
+                  <div className="flex items-center gap-1">
+                    <input
+                      value={drafts[u.id] || ''}
+                      onChange={(e) => setDrafts((d) => ({ ...d, [u.id]: e.target.value }))}
+                      onKeyDown={(e) => e.key === 'Enter' && void addBadge(u.id)}
+                      placeholder={t('account.badgePh')}
+                      className="w-28 rounded-lg border border-line/15 bg-surface px-2 py-1 text-[11.5px] text-ink outline-none focus:border-accent/40"
+                    />
+                    <button
+                      onClick={() => void addBadge(u.id)}
+                      className="grid size-7 place-items-center rounded-lg bg-accent/15 text-accent transition hover:bg-accent/25"
+                      title={t('account.addBadge')}
+                    >
+                      <Plus className="size-3.5" />
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )
+          })}
+        </div>
+      </div>
+    </Card>
+  )
+}
+
+function StatTile({
+  icon: Icon,
+  label,
+  value,
+  tone
+}: {
+  icon: typeof Users
+  label: string
+  value: string
+  tone?: 'accent'
+}): ReactNode {
+  return (
+    <div className="rounded-xl border border-line/[0.07] bg-raised/40 p-3">
+      <div className="flex items-center gap-1.5 text-faint">
+        <Icon className="size-3.5" />
+        <span className="text-[10.5px] font-semibold uppercase tracking-wide">{label}</span>
+      </div>
+      <p className={cx('mt-1 text-[20px] font-bold tabular-nums', tone === 'accent' ? 'text-accent' : 'text-ink')}>{value}</p>
+    </div>
+  )
+}
+
+export function AccountPage(): ReactNode {
+  const { t } = useApp()
+  const [state, setState] = useState<IdState>({
+    enabled: true,
+    installId: null,
+    identity: emptyIdentity(),
+    pairing: false,
+    error: null
+  })
+
+  useEffect(() => {
+    let alive = true
+    try {
+      void window.identity?.getState().then((s) => {
+        if (alive) setState(s)
+      })
+    } catch {
+      /* preload not ready */
+    }
+    const off = window.identity?.onEvent((s) => setState(s))
+    return () => {
+      alive = false
+      off?.()
+    }
+  }, [])
+
+  const login = (): void => {
+    void window.identity?.login()
+  }
+  const logout = (): void => {
+    void window.identity?.logout()
+  }
+
+  return (
+    <div className="mx-auto max-w-3xl space-y-6">
+      <PageHeader icon={<UserRound className="size-6" />} title={t('account.title')} subtitle={t('account.subtitle')} />
+
+      <ProfileCard id={state.identity} onLogin={login} onLogout={logout} pairing={state.pairing} />
+
+      {/* Presence / telemetry switch */}
+      <Card className="space-y-2">
+        <SectionTitle title={t('account.presence')} hint={t('account.presence.hint')} />
+        <Toggle
+          on={state.enabled}
+          onChange={(v) => void window.identity?.setEnabled(v)}
+          label={t('account.presence.toggle')}
+        />
+        <p className="text-[11.5px] text-faint">{t('account.presence.note')}</p>
+      </Card>
+
+      {state.identity.owner && <AdminPanel />}
+    </div>
+  )
+}

@@ -1,0 +1,123 @@
+// App identity / admin ("A propos de moi").
+//
+// A distributed Darling install talks to a tiny Cloudflare Worker (the "registry")
+// that we own. It NEVER sends Discord tokens or selfbot accounts: only an anonymous
+// install id for presence, and, if the user clicks "Se connecter avec Discord",
+// their base profile (id, pseudo, avatar, banner) obtained through the standard
+// OAuth2 `identify` scope. The host stays the owner of everything.
+
+// Base URL of the registry Worker (serverless, we host it on Cloudflare).
+export const IDENTITY_BACKEND_URL = 'https://darling-registry.dark-cloud-e3fd.workers.dev'
+
+/** The user's public profile as the registry returns it. */
+export interface Identity {
+  linked: boolean
+  owner: boolean
+  discordId: string | null
+  username: string | null
+  globalName: string | null
+  avatar: string | null // Discord avatar hash
+  banner: string | null // Discord banner hash
+  badges: string[]
+  roles: string[]
+  since: number | null // first time the account linked (ms epoch)
+  totalMs: number // total time spent in the app, all sessions combined
+}
+
+export function emptyIdentity(): Identity {
+  return {
+    linked: false,
+    owner: false,
+    discordId: null,
+    username: null,
+    globalName: null,
+    avatar: null,
+    banner: null,
+    badges: [],
+    roles: [],
+    since: null,
+    totalMs: 0
+  }
+}
+
+/** Aggregate numbers, only readable by an owner. */
+export interface AdminStats {
+  installs: number
+  online: number
+  linkedUsers: number
+  versions: Record<string, number>
+  oses: Record<string, number>
+}
+
+/** One linked account, as the admin dashboard lists it. */
+export interface AdminUser {
+  id: string
+  username: string | null
+  globalName: string | null
+  avatar: string | null
+  banner: string | null
+  badges: string[]
+  roles: string[]
+  firstSeen?: number
+  lastSeen?: number
+  usageMs?: number
+}
+
+export interface IdState {
+  enabled: boolean // presence / telemetry on (user-facing switch)
+  installId: string | null
+  identity: Identity
+  pairing: boolean // a login is in progress
+  error: string | null
+}
+
+export const ID = {
+  getState: 'id:getState',
+  setEnabled: 'id:setEnabled',
+  login: 'id:login',
+  logout: 'id:logout',
+  refresh: 'id:refresh',
+  adminStats: 'id:adminStats',
+  adminUsers: 'id:adminUsers',
+  adminBadge: 'id:adminBadge',
+  adminRole: 'id:adminRole',
+  event: 'id:event'
+} as const
+
+export interface IdApi {
+  getState(): Promise<IdState>
+  setEnabled(on: boolean): Promise<void>
+  login(): Promise<{ ok: boolean; error?: string }>
+  logout(): Promise<void>
+  refresh(): Promise<void>
+  adminStats(): Promise<AdminStats | null>
+  adminUsers(): Promise<AdminUser[]>
+  adminBadge(discordId: string, badge: string, action: 'add' | 'remove'): Promise<{ ok: boolean; badges?: string[] }>
+  adminRole(discordId: string, role: string, action: 'add' | 'remove'): Promise<{ ok: boolean; roles?: string[] }>
+  onEvent(cb: (s: IdState) => void): () => void
+}
+
+/** Discord CDN helpers (public URLs, safe to load in an <img>). */
+export function avatarUrl(id: string, hash: string | null, size = 128): string | null {
+  if (!hash) return null
+  const ext = hash.startsWith('a_') ? 'gif' : 'png'
+  return `https://cdn.discordapp.com/avatars/${id}/${hash}.${ext}?size=${size}`
+}
+
+export function bannerUrl(id: string, hash: string | null, size = 600): string | null {
+  if (!hash) return null
+  const ext = hash.startsWith('a_') ? 'gif' : 'png'
+  return `https://cdn.discordapp.com/banners/${id}/${hash}.${ext}?size=${size}`
+}
+
+/** Default avatar for an account with no custom pfp (Discord's 6 blurples). */
+export function defaultAvatarUrl(id: string): string {
+  // New username system: (id >> 22) % 6
+  let idx = 0
+  try {
+    idx = Number((BigInt(id) >> 22n) % 6n)
+  } catch {
+    idx = 0
+  }
+  return `https://cdn.discordapp.com/embed/avatars/${idx}.png`
+}

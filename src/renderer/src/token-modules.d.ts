@@ -82,6 +82,7 @@ import type { ClibApi } from '@shared/cmdlib'
 import type { MwApi } from '@shared/msgwiper'
 import type { UpApi } from '@shared/updater'
 import type { SysApi } from '@shared/system'
+import type { IdApi } from '@shared/identity'
 
 declare global {
   interface Window {
@@ -169,6 +170,7 @@ declare global {
     msgwiper: MwApi
     updater: UpApi
     system: SysApi
+    identity: IdApi
   }
 }
 

@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.91.0',
+    date: '2026-12-24',
+    items: [
+      { kind: 'feat', fr: 'Nouvelle page « Mon profil » : connecte ton compte Discord (en un clic, via Discord, sans mot de passe ni token) pour afficher ta photo et ta bannière Discord, tes badges, ta date d’arrivée et ton temps total passé sur l’app. Une présence anonyme (activable/désactivable) indique juste que l’app tourne. Les administrateurs voient en plus des statistiques et peuvent attribuer des badges.', en: 'New "My profile" page: link your Discord account (one click, via Discord, no password or token) to show your Discord avatar and banner, your badges, your join date and your total time in the app. An anonymous presence (toggleable) just signals the app is running. Administrators also get stats and can award badges.' }
+    ]
+  },
+  {
     version: '1.90.0',
     date: '2026-12-24',
     items: [

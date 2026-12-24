@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Home, Search, Settings as SettingsIcon, Palette, Languages, FileText, DownloadCloud, BookOpen, Info } from 'lucide-react'
+import { Home, Search, Settings as SettingsIcon, Palette, Languages, FileText, DownloadCloud, BookOpen, Info, UserRound } from 'lucide-react'
 import { useApp } from '../lib/store'
 import { cx, normalize, byLabel } from '../lib/format'
 import { visibleModules } from '@shared/modules'
@@ -51,6 +51,7 @@ export function CommandPalette(): ReactNode {
     const nav: Command[] = [
       { id: 'dashboard', label: t('nav.dashboard'), hint: '', icon: <Home className="size-4" />, group: t('cmd.group.nav'), run: go('dashboard') },
       { id: 'docs', label: t('nav.docs'), hint: '', icon: <BookOpen className="size-4" />, group: t('cmd.group.nav'), run: go('docs') },
+      { id: 'account', label: t('nav.account'), hint: '', icon: <UserRound className="size-4" />, group: t('cmd.group.nav'), run: go('account') },
       { id: 'about', label: t('nav.about'), hint: '', icon: <Info className="size-4" />, group: t('cmd.group.nav'), run: go('about') },
       { id: 'settings', label: t('nav.settings'), hint: '', icon: <SettingsIcon className="size-4" />, group: t('cmd.group.nav'), run: go('settings') }
     ]

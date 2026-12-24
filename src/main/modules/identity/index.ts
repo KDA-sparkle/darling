@@ -1,0 +1,240 @@
+import { ipcMain, shell, app, type BrowserWindow } from 'electron'
+import { randomUUID } from 'node:crypto'
+import { readSettings, writeSettings } from '../../store'
+import {
+  ID,
+  IDENTITY_BACKEND_URL,
+  emptyIdentity,
+  type Identity,
+  type IdState,
+  type AdminStats,
+  type AdminUser
+} from '../../../shared/identity'
+
+const BASE = IDENTITY_BACKEND_URL
+const PING_EVERY = 60_000 // presence heartbeat
+const LOGIN_TIMEOUT = 150_000 // give up polling after ~2.5 min
+const LOGIN_POLL = 2500
+
+let state: IdState = {
+  enabled: true,
+  installId: null,
+  identity: emptyIdentity(),
+  pairing: false,
+  error: null
+}
+
+let getWin: (() => BrowserWindow | null) | null = null
+let timer: ReturnType<typeof setInterval> | null = null
+
+function emit(): void {
+  getWin?.()?.webContents.send(ID.event, state)
+}
+
+/** Narrow the registry's JSON into a safe Identity. */
+function toIdentity(j: Record<string, unknown>): Identity {
+  const arr = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [])
+  const str = (v: unknown): string | null => (typeof v === 'string' && v.length > 0 ? v : null)
+  const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0)
+  return {
+    linked: j.linked === true,
+    owner: j.owner === true,
+    discordId: str(j.discordId),
+    username: str(j.username),
+    globalName: str(j.globalName),
+    avatar: str(j.avatar),
+    banner: str(j.banner),
+    badges: arr(j.badges),
+    roles: arr(j.roles),
+    since: typeof j.since === 'number' ? j.since : null,
+    totalMs: num(j.totalMs)
+  }
+}
+
+async function postJson(path: string, body: unknown, headers?: Record<string, string>): Promise<Record<string, unknown> | null> {
+  try {
+    const res = await fetch(`${BASE}${path}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', ...(headers ?? {}) },
+      body: JSON.stringify(body)
+    })
+    if (!res.ok && res.status !== 400 && res.status !== 404) return null
+    return (await res.json()) as Record<string, unknown>
+  } catch {
+    return null
+  }
+}
+
+async function getJson(path: string, headers?: Record<string, string>): Promise<Record<string, unknown> | null> {
+  try {
+    const res = await fetch(`${BASE}${path}`, { headers })
+    if (!res.ok && res.status !== 401 && res.status !== 404) return null
+    return (await res.json()) as Record<string, unknown>
+  } catch {
+    return null
+  }
+}
+
+function ensureInstallId(): string {
+  if (state.installId) return state.installId
+  const s = readSettings()
+  let id = s.installId
+  if (!id) {
+    id = randomUUID()
+    writeSettings({ installId: id })
+  }
+  state.installId = id
+  return id
+}
+
+/** Presence heartbeat: registers the install and refreshes the identity. */
+async function ping(): Promise<void> {
+  if (!state.enabled) return
+  const installId = ensureInstallId()
+  const j = await postJson('/ping', { installId, version: app.getVersion(), os: process.platform })
+  if (!j) {
+    // keep last known identity; only note we could not reach the registry
+    return
+  }
+  state.identity = toIdentity(j)
+  state.error = null
+  emit()
+}
+
+function startLoop(): void {
+  stopLoop()
+  void ping()
+  timer = setInterval(() => void ping(), PING_EVERY)
+}
+
+function stopLoop(): void {
+  if (timer) {
+    clearInterval(timer)
+    timer = null
+  }
+}
+
+/** Opens Discord OAuth in the browser, then polls until the account is linked. */
+async function login(): Promise<{ ok: boolean; error?: string }> {
+  const installId = ensureInstallId()
+  state.pairing = true
+  state.error = null
+  emit()
+  try {
+    await shell.openExternal(`${BASE}/oauth/start?install=${encodeURIComponent(installId)}`)
+  } catch {
+    state.pairing = false
+    state.error = 'browser'
+    emit()
+    return { ok: false, error: 'browser' }
+  }
+  const deadline = Date.now() + LOGIN_TIMEOUT
+  while (Date.now() < deadline) {
+    await new Promise((r) => setTimeout(r, LOGIN_POLL))
+    if (!state.pairing) break // cancelled (e.g. logout)
+    const j = await getJson(`/me?install=${encodeURIComponent(installId)}`)
+    if (j && j.linked === true) {
+      state.identity = toIdentity(j)
+      state.pairing = false
+      state.error = null
+      emit()
+      return { ok: true }
+    }
+  }
+  state.pairing = false
+  emit()
+  return { ok: false, error: 'timeout' }
+}
+
+async function logout(): Promise<void> {
+  const installId = ensureInstallId()
+  await postJson('/unlink', { installId })
+  state.identity = emptyIdentity()
+  state.pairing = false
+  emit()
+}
+
+/** Admin calls authenticate with the install id (allowed only if owner). */
+function adminHeaders(): Record<string, string> {
+  return { 'x-install-id': ensureInstallId() }
+}
+
+export function setupIdentity(getWindow: () => BrowserWindow | null): () => void {
+  getWin = getWindow
+  const s = readSettings()
+  state = {
+    enabled: s.telemetry,
+    installId: s.installId || null,
+    identity: emptyIdentity(),
+    pairing: false,
+    error: null
+  }
+
+  ipcMain.handle(ID.getState, () => state)
+
+  ipcMain.handle(ID.setEnabled, (_e, on: boolean) => {
+    state.enabled = !!on
+    writeSettings({ telemetry: state.enabled })
+    if (state.enabled) startLoop()
+    else stopLoop()
+    emit()
+  })
+
+  ipcMain.handle(ID.login, () => login())
+  ipcMain.handle(ID.logout, () => logout())
+  ipcMain.handle(ID.refresh, () => ping())
+
+  ipcMain.handle(ID.adminStats, async (): Promise<AdminStats | null> => {
+    const j = await getJson('/admin/stats', adminHeaders())
+    if (!j || j.error) return null
+    return {
+      installs: Number(j.installs) || 0,
+      online: Number(j.online) || 0,
+      linkedUsers: Number(j.linkedUsers) || 0,
+      versions: (j.versions as Record<string, number>) || {},
+      oses: (j.oses as Record<string, number>) || {}
+    }
+  })
+
+  ipcMain.handle(ID.adminUsers, async (): Promise<AdminUser[]> => {
+    const j = await getJson('/admin/users', adminHeaders())
+    if (!j || !Array.isArray(j.users)) return []
+    return j.users as AdminUser[]
+  })
+
+  ipcMain.handle(ID.adminBadge, async (_e, discordId: string, badge: string, action: 'add' | 'remove') => {
+    const j = await postJson('/admin/badge', { discordId, badge, action }, adminHeaders())
+    if (!j || j.error) return { ok: false }
+    return { ok: true, badges: Array.isArray(j.badges) ? (j.badges as string[]) : undefined }
+  })
+
+  ipcMain.handle(ID.adminRole, async (_e, discordId: string, role: string, action: 'add' | 'remove') => {
+    const j = await postJson('/admin/role', { discordId, role, action }, adminHeaders())
+    if (!j || j.error) return { ok: false }
+    return { ok: true, roles: Array.isArray(j.roles) ? (j.roles as string[]) : undefined }
+  })
+
+  // Start the presence heartbeat shortly after launch so startup stays snappy.
+  const kickoff = setTimeout(() => {
+    if (state.enabled) startLoop()
+  }, 4000)
+
+  return () => {
+    clearTimeout(kickoff)
+    stopLoop()
+    getWin = null
+    for (const ch of [
+      ID.getState,
+      ID.setEnabled,
+      ID.login,
+      ID.logout,
+      ID.refresh,
+      ID.adminStats,
+      ID.adminUsers,
+      ID.adminBadge,
+      ID.adminRole
+    ]) {
+      ipcMain.removeHandler(ch)
+    }
+  }
+}
