@@ -210,20 +210,16 @@ h1.display em { font-style: italic; color: var(--sakura); text-shadow: 0 0 36px 
 .ecg { position: relative; max-width: var(--maxw); margin: 26px auto 8px; padding: 0 24px; }
 .ecg-label { font-family: var(--font-mono); font-size: 11px; color: var(--paper-dimmer); }
 .ecg-label i { color: var(--blood-bright); font-style: normal; }
-.ecg-svg { display: block; width: 100%; height: 52px; margin-top: 4px; }
+.ecg-svg { display: block; width: 100%; height: 52px; margin-top: 4px; overflow: visible; }
 .ecg-line { fill: none; stroke: var(--blood); stroke-width: 1.6; vector-effect: non-scaling-stroke; filter: drop-shadow(0 0 5px rgba(194, 55, 79, 0.6)); }
-.ecg-scan {
-  position: absolute; top: 19px; height: 52px; width: 84px; left: 24px;
-  transform: translateX(-50%); pointer-events: none; mix-blend-mode: screen; filter: blur(1px);
-  background: radial-gradient(55% 48% at 50% 50%, rgba(194, 55, 79, 0.5), rgba(194, 55, 79, 0.12) 46%, transparent 72%);
-  animation: ecgSweep 4.2s linear infinite;
+/* A lit pulse that travels along the trace itself, climbing the spikes. */
+.ecg-pulse {
+  fill: none; stroke: #ff6079; stroke-width: 2.6; stroke-linecap: round; vector-effect: non-scaling-stroke;
+  stroke-dasharray: 85 1290; stroke-dashoffset: 1375;
+  filter: drop-shadow(0 0 5px rgba(255, 96, 121, 0.95)) drop-shadow(0 0 13px rgba(194, 55, 79, 0.7));
+  animation: ecgPulse 3.8s linear infinite;
 }
-.ecg-scan::before {
-  content: ""; position: absolute; top: 9px; bottom: 9px; left: 50%; width: 2px; transform: translateX(-50%);
-  background: linear-gradient(180deg, transparent, var(--blood-bright) 50%, transparent);
-  box-shadow: 0 0 12px 2px rgba(194, 55, 79, 0.75);
-}
-@keyframes ecgSweep { from { left: 24px; } to { left: calc(100% - 24px); } }
+@keyframes ecgPulse { to { stroke-dashoffset: 0; } }
 
 /* ---- STATS ---- */
 .stats { max-width: var(--maxw); margin: 0 auto; padding: 24px 24px 8px; display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
@@ -349,7 +345,7 @@ h2.display { font-family: var(--font-display); font-weight: 600; font-size: clam
   .tp-midnight::after, .tp-crimson::before, .tp-obsidian::before, .tp-yandere::before, .tp-yandere::after,
   .console-body .cur { animation: none; }
   .cracks path { stroke-dashoffset: 0; }
-  .petals, .cursor-glow, .ecg-scan { display: none; }
+  .petals, .cursor-glow, .ecg-pulse { display: none; }
   .btn:hover { animation: none; }
   .dl::after { display: none; }
 }
