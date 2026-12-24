@@ -212,7 +212,17 @@ h1.display em { font-style: italic; color: var(--sakura); text-shadow: 0 0 36px 
 .ecg-label i { color: var(--blood-bright); font-style: normal; }
 .ecg-svg { display: block; width: 100%; height: 52px; margin-top: 4px; }
 .ecg-line { fill: none; stroke: var(--blood); stroke-width: 1.6; vector-effect: non-scaling-stroke; filter: drop-shadow(0 0 5px rgba(194, 55, 79, 0.6)); }
-.ecg-scan { position: absolute; top: 20px; bottom: 0; left: 0; width: 120px; transform: translateX(-120px); pointer-events: none; background: linear-gradient(90deg, transparent, rgba(194, 55, 79, 0.3), transparent); animation: ecgSweep 4.2s linear infinite; }
+.ecg-scan {
+  position: absolute; top: 19px; height: 52px; width: 84px; left: 24px;
+  transform: translateX(-50%); pointer-events: none; mix-blend-mode: screen; filter: blur(1px);
+  background: radial-gradient(55% 48% at 50% 50%, rgba(194, 55, 79, 0.5), rgba(194, 55, 79, 0.12) 46%, transparent 72%);
+  animation: ecgSweep 4.2s linear infinite;
+}
+.ecg-scan::before {
+  content: ""; position: absolute; top: 9px; bottom: 9px; left: 50%; width: 2px; transform: translateX(-50%);
+  background: linear-gradient(180deg, transparent, var(--blood-bright) 50%, transparent);
+  box-shadow: 0 0 12px 2px rgba(194, 55, 79, 0.75);
+}
 @keyframes ecgSweep { from { left: 24px; } to { left: calc(100% - 24px); } }
 
 /* ---- STATS ---- */
@@ -339,7 +349,7 @@ h2.display { font-family: var(--font-display); font-weight: 600; font-size: clam
   .tp-midnight::after, .tp-crimson::before, .tp-obsidian::before, .tp-yandere::before, .tp-yandere::after,
   .console-body .cur { animation: none; }
   .cracks path { stroke-dashoffset: 0; }
-  .petals, .cursor-glow { display: none; }
+  .petals, .cursor-glow, .ecg-scan { display: none; }
   .btn:hover { animation: none; }
   .dl::after { display: none; }
 }
