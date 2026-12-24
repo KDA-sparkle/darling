@@ -45,11 +45,49 @@ export function setupScheduler(getWindow: () => BrowserWindow | null): () => voi
 
   const label = (id: string): string => listEntries().find((e) => e.id === id)?.label ?? id
 
-  const sendMessage = async (accountId: string, channelId: string, content: string): Promise<{ ok: boolean; error?: string }> => {
+  // Resolved DM channels, keyed by `${accountId}:${userId}`, so an interval job
+  // to a person does not re-open the DM on every send.
+  const dmCache = new Map<string, string>()
+
+  const openDm = async (token: string, accountId: string, userId: string): Promise<{ ok: boolean; channelId?: string; error?: string }> => {
+    const key = `${accountId}:${userId}`
+    const cached = dmCache.get(key)
+    if (cached) return { ok: true, channelId: cached }
+    try {
+      const r = await fetch('https://discord.com/api/v9/users/@me/channels', {
+        method: 'POST',
+        headers: { Authorization: token, 'Content-Type': 'application/json', 'User-Agent': USER_AGENT },
+        body: JSON.stringify({ recipient_id: userId })
+      })
+      if (!r.ok) {
+        const text = await r.text().catch(() => '')
+        return { ok: false, error: `DM HTTP ${r.status} ${text.slice(0, 160)}` }
+      }
+      const j = (await r.json()) as { id?: string }
+      if (!j.id) return { ok: false, error: 'dm-channel-introuvable' }
+      dmCache.set(key, j.id)
+      return { ok: true, channelId: j.id }
+    } catch (e) {
+      return { ok: false, error: (e as Error).message }
+    }
+  }
+
+  const sendMessage = async (
+    accountId: string,
+    channelId: string,
+    content: string,
+    target?: 'channel' | 'user'
+  ): Promise<{ ok: boolean; error?: string }> => {
     const token = revealEntry(accountId)
     if (!token) return { ok: false, error: 'token-introuvable' }
-    const cid = (channelId ?? '').trim()
-    if (!/^\d{5,}$/.test(cid)) return { ok: false, error: 'channel-id-invalide' }
+    const id = (channelId ?? '').trim()
+    if (!/^\d{5,}$/.test(id)) return { ok: false, error: 'id-invalide' }
+    let cid = id
+    if (target === 'user') {
+      const dm = await openDm(token, accountId, id)
+      if (!dm.ok || !dm.channelId) return { ok: false, error: dm.error ?? 'dm-echec' }
+      cid = dm.channelId
+    }
     try {
       const r = await fetch(`https://discord.com/api/v9/channels/${cid}/messages`, {
         method: 'POST',
@@ -98,7 +136,9 @@ export function setupScheduler(getWindow: () => BrowserWindow | null): () => voi
 
   const fire = async (job: SchedJob): Promise<void> => {
     const reminder = job.type === 'reminder'
-    const res = reminder ? showReminder(job.content) : await sendMessage(job.accountId, job.channelId, job.content)
+    const res = reminder
+      ? showReminder(job.content)
+      : await sendMessage(job.accountId, job.channelId, job.content, job.target)
     job.lastRun = Date.now()
     job.runs += 1
     job.lastStatus = res.ok ? 'ok' : 'error'
@@ -151,6 +191,7 @@ export function setupScheduler(getWindow: () => BrowserWindow | null): () => voi
         accountId: data.accountId ?? '',
         accountLabel: label(data.accountId ?? ''),
         channelId: data.channelId ?? '',
+        target: data.target === 'user' ? 'user' : 'channel',
         content: data.content ?? '',
         kind: data.kind ?? 'once',
         when: data.when ?? null,

@@ -14,6 +14,7 @@ interface Draft {
   id?: string
   type: SchedType
   accountId: string
+  target: 'channel' | 'user'
   channelId: string
   content: string
   kind: SchedKind
@@ -25,7 +26,7 @@ interface Draft {
 
 function emptyDraft(accountId: string): Draft {
   // no account in the vault: only a reminder can be created
-  return { type: accountId ? 'message' : 'reminder', accountId, channelId: '', content: '', kind: 'once', whenLocal: '', time: '09:00', intervalMin: 60, enabled: true }
+  return { type: accountId ? 'message' : 'reminder', accountId, target: 'channel', channelId: '', content: '', kind: 'once', whenLocal: '', time: '09:00', intervalMin: 60, enabled: true }
 }
 
 function toLocalInput(ts: number): string {
@@ -52,6 +53,7 @@ export function Scheduler(): ReactNode {
       id: j.id,
       type: j.type ?? 'message',
       accountId: j.accountId || (accounts[0]?.id ?? ''),
+      target: j.target === 'user' ? 'user' : 'channel',
       channelId: j.channelId,
       content: j.content,
       kind: j.kind,
@@ -68,6 +70,7 @@ export function Scheduler(): ReactNode {
       id: draft.id,
       type: draft.type,
       accountId: reminder ? '' : draft.accountId,
+      target: draft.target,
       channelId: reminder ? '' : draft.channelId.trim(),
       content: draft.content,
       kind: draft.kind,
@@ -136,7 +139,20 @@ export function Scheduler(): ReactNode {
                   ))}
                 </select>
               </Field>
-              <Field label={t('sch.channel')} hint={t('sch.channelHint')}>
+              <Field label={t('sch.target')}>
+                <select
+                  value={draft.target}
+                  onChange={(e) => setDraft({ ...draft, target: e.target.value as 'channel' | 'user' })}
+                  className="input"
+                >
+                  <option value="channel">{t('sch.target.channel')}</option>
+                  <option value="user">{t('sch.target.user')}</option>
+                </select>
+              </Field>
+              <Field
+                label={draft.target === 'user' ? t('sch.user') : t('sch.channel')}
+                hint={draft.target === 'user' ? t('sch.userHint') : t('sch.channelHint')}
+              >
                 <input
                   value={draft.channelId}
                   onChange={(e) => setDraft({ ...draft, channelId: e.target.value })}

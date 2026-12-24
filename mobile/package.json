@@ -1,7 +1,7 @@
 {
   "name": "darling-remote",
   "private": true,
-  "version": "1.87.0",
+  "version": "1.88.0",
   "type": "module",
   "description": "Android remote for Darling: pairs with the desktop app, shows its state and flips its toggles.",
   "scripts": {

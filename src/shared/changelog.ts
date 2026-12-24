@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.88.0',
+    date: '2026-12-24',
+    items: [
+      { kind: 'feat', fr: 'Planificateur (selfbot) : on peut maintenant programmer un message vers une personne en DM, pas seulement vers un salon. Choisis « Une personne (DM) », colle l’ID du membre, et le DM s’ouvre tout seul à l’envoi. Rappel : l’envoi se fait à la date et l’heure de ton PC, tant que Darling est ouvert.', en: 'Scheduler (selfbot): you can now schedule a message to a person in DM, not just to a channel. Pick "A person (DM)", paste the member ID, and the DM opens on its own at send time. Reminder: sending happens at your PC date and time, while Darling is open.' }
+    ]
+  },
+  {
     version: '1.85.0',
     date: '2026-12-23',
     items: [

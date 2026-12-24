@@ -16,7 +16,11 @@ export interface SchedJob {
   type?: SchedType
   accountId: string
   accountLabel: string // snapshot of the vault label, for display
+  /** The snowflake to send to: a channel id, or a user id when target='user'. */
   channelId: string
+  /** 'channel' (default/legacy): channelId is a channel. 'user': channelId is a
+   *  member id and a DM channel is opened automatically before sending. */
+  target?: 'channel' | 'user'
   content: string
   kind: SchedKind
   /** once: epoch ms of the single send. */
