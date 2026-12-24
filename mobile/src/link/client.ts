@@ -301,6 +301,18 @@ export class LinkClient {
   schRunNow(id: string): Promise<CmdResult> {
     return this.command(`sch-run-${id}`, { kind: 'schRunNow', id })
   }
+  abInterval(accountId: string, taskId: string, minutes: number): Promise<CmdResult> {
+    return this.command(`ab-int-${taskId}`, { kind: 'abInterval', accountId, taskId, minutes })
+  }
+  abToggle(accountId: string, taskId: string, on: boolean): Promise<CmdResult> {
+    return this.command(`ab-tog-${taskId}`, { kind: 'abToggle', accountId, taskId, on }, on)
+  }
+  abRunNow(accountId: string, taskId: string): Promise<CmdResult> {
+    return this.command(`ab-run-${taskId}`, { kind: 'abRunNow', accountId, taskId })
+  }
+  abRemove(accountId: string, taskId: string): Promise<CmdResult> {
+    return this.command(`ab-rm-${taskId}`, { kind: 'abRemove', accountId, taskId })
+  }
 
   private view(): LinkView {
     const snapshot = this.raw && {

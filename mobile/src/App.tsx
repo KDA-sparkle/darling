@@ -23,6 +23,8 @@ import {
   type LinkSchedJob,
   type LinkSchedAccount,
   type LinkSchedDraft,
+  type LinkAbAccount,
+  type LinkAbTask,
   type LinkSvmBot,
   type LinkSvmChannel,
   type LinkSvmChannelList,
@@ -315,6 +317,12 @@ function Dashboard({ view, link }: { view: LinkView; link: ReturnType<typeof use
   const schToggle = async (id: string, on: boolean): Promise<void> => report(await link.schToggle(id, on))
   const schRemove = async (id: string): Promise<void> => report(await link.schRemove(id))
   const schRunNow = async (id: string): Promise<void> => report(await link.schRunNow(id))
+  const abInterval = async (accountId: string, taskId: string, minutes: number): Promise<void> =>
+    report(await link.abInterval(accountId, taskId, minutes))
+  const abToggle = async (accountId: string, taskId: string, on: boolean): Promise<void> =>
+    report(await link.abToggle(accountId, taskId, on))
+  const abRunNow = async (accountId: string, taskId: string): Promise<void> => report(await link.abRunNow(accountId, taskId))
+  const abRemove = async (accountId: string, taskId: string): Promise<void> => report(await link.abRemove(accountId, taskId))
   const refresh = async (): Promise<void> => {
     setSpinning(true)
     await link.refresh()
@@ -384,6 +392,24 @@ function Dashboard({ view, link }: { view: LinkView; link: ReturnType<typeof use
                   onSbListItem={sbListItem}
                 />
               ))}
+            </Section>
+          )}
+          {snap?.ab && snap.ab.some((a) => a.tasks.length > 0) && (
+            <Section title={t('abTitle')}>
+              {snap.ab
+                .filter((a) => a.tasks.length > 0)
+                .map((a) => (
+                  <AbAccountBlock
+                    key={a.accountId}
+                    acct={a}
+                    busy={view.busy}
+                    disabled={!online}
+                    onInterval={abInterval}
+                    onToggle={abToggle}
+                    onRunNow={abRunNow}
+                    onRemove={abRemove}
+                  />
+                ))}
             </Section>
           )}
         </>
@@ -1593,6 +1619,113 @@ function TwBotCard(props: {
           }}
         />
       )}
+    </div>
+  )
+}
+
+// --------------------------------------------------------------- auto-bump
+function AbAccountBlock(props: {
+  acct: LinkAbAccount
+  busy: string[]
+  disabled: boolean
+  onInterval: (accountId: string, taskId: string, minutes: number) => void
+  onToggle: (accountId: string, taskId: string, on: boolean) => void
+  onRunNow: (accountId: string, taskId: string) => void
+  onRemove: (accountId: string, taskId: string) => void
+}): ReactNode {
+  const { acct, busy, disabled, onInterval, onToggle, onRunNow, onRemove } = props
+  // The host reports AbLink ('online'); the mobile dot vocabulary uses 'live'.
+  const dot = acct.link === 'online' ? 'live' : acct.link
+  return (
+    <div className="ab-acct">
+      <div className="ab-acct-head">
+        <span className={`dot ${dot}`} />
+        <span className="item-title small">{acct.label}</span>
+      </div>
+      {acct.tasks.map((task) => (
+        <AbTaskRow
+          key={task.id}
+          accountId={acct.accountId}
+          task={task}
+          busy={busy}
+          disabled={disabled}
+          onInterval={onInterval}
+          onToggle={onToggle}
+          onRunNow={onRunNow}
+          onRemove={onRemove}
+        />
+      ))}
+    </div>
+  )
+}
+
+function AbTaskRow(props: {
+  accountId: string
+  task: LinkAbTask
+  busy: string[]
+  disabled: boolean
+  onInterval: (accountId: string, taskId: string, minutes: number) => void
+  onToggle: (accountId: string, taskId: string, on: boolean) => void
+  onRunNow: (accountId: string, taskId: string) => void
+  onRemove: (accountId: string, taskId: string) => void
+}): ReactNode {
+  const { accountId, task, busy, disabled, onInterval, onToggle, onRunNow, onRemove } = props
+  const [mins, setMins] = useState(task.intervalMinutes)
+  useEffect(() => setMins(task.intervalMinutes), [task.intervalMinutes])
+  const changed = mins !== task.intervalMinutes
+  const where = [task.channelName, task.guildName].filter(Boolean).join(' • ')
+  const sub = [task.botName, task.command].filter(Boolean).join(' ')
+  return (
+    <div className="ab-task">
+      <div className="ab-task-head">
+        <div className="item-main">
+          <div className="item-title small">{task.name || task.command || t('abTask')}</div>
+          {where && <div className="muted small">{where}</div>}
+          {sub && <div className="muted small">{sub}</div>}
+        </div>
+        <SwitchBtn
+          on={task.enabled}
+          busy={busy.includes(`ab-tog-${task.id}`)}
+          disabled={disabled}
+          label={t('abEnabled')}
+          onClick={() => onToggle(accountId, task.id, !task.enabled)}
+        />
+      </div>
+      <NumberStepper
+        label={t('abEvery')}
+        value={mins}
+        range={{ min: 1, max: 1440, step: 5 }}
+        busy={busy.includes(`ab-int-${task.id}`)}
+        disabled={disabled}
+        onChange={(v) => setMins(v)}
+      />
+      <div className="ab-task-actions">
+        {changed && (
+          <button
+            className="btn primary small"
+            disabled={disabled || busy.includes(`ab-int-${task.id}`)}
+            onClick={() => onInterval(accountId, task.id, mins)}
+          >
+            {t('abApply')}
+          </button>
+        )}
+        <button
+          className="btn ghost small"
+          disabled={disabled || busy.includes(`ab-run-${task.id}`)}
+          onClick={() => onRunNow(accountId, task.id)}
+        >
+          <Play size={15} /> {t('abRunNow')}
+        </button>
+        <button
+          className="btn danger-ghost small"
+          disabled={disabled || busy.includes(`ab-rm-${task.id}`)}
+          onClick={() => {
+            if (confirm(t('abRemoveConfirm'))) onRemove(accountId, task.id)
+          }}
+        >
+          <Trash2 size={15} /> {t('abDelete')}
+        </button>
+      </div>
     </div>
   )
 }

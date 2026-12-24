@@ -15,13 +15,15 @@ import type {
   LinkTwBot,
   LinkSchedJob,
   LinkSchedAccount,
-  LinkSchedDraft
+  LinkSchedDraft,
+  LinkAbAccount
 } from '@shared/link'
 import { botRegistry } from '../../bots/registry'
 import { registry as sbRegistry } from '../../selfbot/registry'
 import { servermodLink, type ServermodLinkFields } from '../servermod'
 import { twitchLink } from '../twitch'
 import { schedulerLink } from '../scheduler'
+import { autobumpLink } from '../autobump'
 import { sbSettings } from '../../selfbot/settings'
 import type { SbSettingValue, SbSettingsSnapshot } from '@shared/selfbot'
 
@@ -159,3 +161,14 @@ export const schedSave = (draft: LinkSchedDraft): boolean => schedulerLink.save(
 export const schedToggle = (id: string, on: boolean): boolean => schedulerLink.toggle(id, on) != null
 export const schedRemove = (id: string): boolean => schedulerLink.remove(id) != null
 export const schedRunNow = (id: string): Promise<{ ok: boolean; error?: string }> => schedulerLink.runNow(id)
+
+/** Auto-Bump tasks per account (no secret); and the per-task edits from the phone. */
+export function buildAb(): LinkAbAccount[] {
+  return autobumpLink.list()
+}
+export const abInterval = (accountId: string, taskId: string, minutes: number): boolean =>
+  autobumpLink.setInterval(accountId, taskId, minutes)
+export const abToggle = (accountId: string, taskId: string, on: boolean): boolean =>
+  autobumpLink.toggle(accountId, taskId, on)
+export const abRunNow = (accountId: string, taskId: string): boolean => autobumpLink.runNow(accountId, taskId)
+export const abRemove = (accountId: string, taskId: string): boolean => autobumpLink.remove(accountId, taskId)

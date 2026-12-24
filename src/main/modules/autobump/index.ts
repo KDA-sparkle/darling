@@ -2,11 +2,32 @@ import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { app, BrowserWindow, ipcMain } from 'electron'
 import { AB, type AbAccountRef, type AbLink, type AbLog, type AbState, type AbTask, type AbUser } from '@shared/autobump'
+import type { LinkAbAccount, LinkAbTask } from '@shared/link'
 import { listEntries } from '../../vault'
 import Bumper from './bumper.js'
 import { moduleLog } from '../../logging'
 import { makeMultiConsumer } from '../../selfbot/multiConsumer'
 import { createPerAccountStore } from '../../selfbot/perAccountStore'
+
+// Lets the Phone Link host read and drive Auto-Bump with no IPC round-trip.
+// setupAutoBump wires it; null until then.
+export interface AutobumpLinkBridge {
+  list(): LinkAbAccount[]
+  setInterval(accountId: string, taskId: string, minutes: number): boolean
+  toggle(accountId: string, taskId: string, on: boolean): boolean
+  runNow(accountId: string, taskId: string): boolean
+  remove(accountId: string, taskId: string): boolean
+}
+let autobumpBridge: AutobumpLinkBridge | null = null
+export const autobumpLink = {
+  list: (): LinkAbAccount[] => autobumpBridge?.list() ?? [],
+  setInterval: (accountId: string, taskId: string, minutes: number): boolean =>
+    autobumpBridge?.setInterval(accountId, taskId, minutes) ?? false,
+  toggle: (accountId: string, taskId: string, on: boolean): boolean =>
+    autobumpBridge?.toggle(accountId, taskId, on) ?? false,
+  runNow: (accountId: string, taskId: string): boolean => autobumpBridge?.runNow(accountId, taskId) ?? false,
+  remove: (accountId: string, taskId: string): boolean => autobumpBridge?.remove(accountId, taskId) ?? false
+}
 
 // What the per-account store keeps for each account: its own bump tasks
 // (channel, bot command, interval, window, counters...).
@@ -197,9 +218,61 @@ export function setupAutoBump(getWindow: () => BrowserWindow | null): () => void
   ipcMain.handle(AB.stopTask, (_e, id: string) => bumperFor(currentId())?.stopTask(id))
   ipcMain.handle(AB.bumpNow, (_e, id: string) => bumperFor(currentId())?.bumpNow(id))
 
+  // ---- Phone Link bridge: read tasks and edit interval / enable / delete from
+  // the phone. Creating a task stays on the PC (it needs channel/command browse).
+  const abTaskExists = (accountId: string, taskId: string): boolean =>
+    (bumperFor(accountId)?.list() ?? []).some((t) => t.id === taskId)
+  autobumpBridge = {
+    list: (): LinkAbAccount[] =>
+      accounts().map((a) => {
+        const b = bumperFor(a.id)
+        const tasks: LinkAbTask[] = (b?.list() ?? []).map((t) => ({
+          id: t.id,
+          name: t.name,
+          guildName: t.guildName,
+          channelName: t.channelName,
+          botName: t.botName,
+          command: t.command,
+          intervalMinutes: t.intervalMinutes,
+          enabled: t.enabled,
+          nextAt: t.nextAt,
+          lastAt: t.lastAt,
+          count: t.count
+        }))
+        return { accountId: a.id, label: a.label, link: multi.statusFor(a.id).link as string, tasks }
+      }),
+    setInterval: (accountId, taskId, minutes): boolean => {
+      if (!abTaskExists(accountId, taskId)) return false
+      bumperFor(accountId)?.saveTask({ id: taskId, intervalMinutes: Math.max(1, Math.round(minutes)) })
+      flushFor(accountId)
+      return true
+    },
+    toggle: (accountId, taskId, on): boolean => {
+      if (!abTaskExists(accountId, taskId)) return false
+      const b = bumperFor(accountId)
+      if (on) b?.startTask(taskId)
+      else b?.stopTask(taskId)
+      flushFor(accountId)
+      return true
+    },
+    runNow: (accountId, taskId): boolean => {
+      if (!abTaskExists(accountId, taskId)) return false
+      bumperFor(accountId)?.bumpNow(taskId)
+      flushFor(accountId)
+      return true
+    },
+    remove: (accountId, taskId): boolean => {
+      if (!abTaskExists(accountId, taskId)) return false
+      bumperFor(accountId)?.removeTask(taskId)
+      flushFor(accountId)
+      return true
+    }
+  }
+
   flog.info('module Auto-Bump prêt (multi-comptes)')
 
   return () => {
+    autobumpBridge = null
     try {
       multi.dispose()
     } catch {
@@ -213,6 +286,11 @@ interface BumperInstance {
   on(ev: string, cb: (payload: never) => void): void
   loadTasks(tasks: unknown[]): void
   list(): AbTask[]
+  saveTask(data: Partial<AbTask>): AbTask
+  removeTask(id: string): void
+  startTask(id: string): void
+  stopTask(id: string): void
+  bumpNow(id: string): void
   useClient(client: unknown): void
   dropClient(): void
   user: AbUser | null

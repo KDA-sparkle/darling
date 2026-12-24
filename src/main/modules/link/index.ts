@@ -39,6 +39,11 @@ import {
   schedToggle,
   schedRemove,
   schedRunNow,
+  buildAb,
+  abInterval,
+  abToggle,
+  abRunNow,
+  abRemove,
   onFeatureChange,
   onSbFeatureChange,
   setFeature,
@@ -179,7 +184,8 @@ function buildSnapshot(): LinkSnapshot {
     recent: recentActivity(),
     sched: sched.jobs,
     schedAccounts: sched.accounts,
-    secretSkin: readSettings().secretSkin
+    secretSkin: readSettings().secretSkin,
+    ab: buildAb()
   }
 }
 
@@ -390,6 +396,18 @@ async function applyCmd(cmd: LinkCommand): Promise<{ ok: boolean; error?: string
     }
     if (cmd.kind === 'schRunNow') {
       return await schedRunNow(cmd.id)
+    }
+    if (cmd.kind === 'abInterval') {
+      return abInterval(cmd.accountId, cmd.taskId, cmd.minutes) ? { ok: true } : { ok: false, error: 'autobump offline' }
+    }
+    if (cmd.kind === 'abToggle') {
+      return abToggle(cmd.accountId, cmd.taskId, cmd.on) ? { ok: true } : { ok: false, error: 'autobump offline' }
+    }
+    if (cmd.kind === 'abRunNow') {
+      return abRunNow(cmd.accountId, cmd.taskId) ? { ok: true } : { ok: false, error: 'autobump offline' }
+    }
+    if (cmd.kind === 'abRemove') {
+      return abRemove(cmd.accountId, cmd.taskId) ? { ok: true } : { ok: false, error: 'autobump offline' }
     }
     return { ok: false, error: 'unsupported' }
   } catch (e) {

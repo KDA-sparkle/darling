@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.96.0',
+    date: '2026-12-24',
+    items: [
+      { kind: 'feat', fr: 'Mobile : pilote l’Auto-Bump depuis le téléphone. Chaque compte liste ses bumps avec le salon visé ; tu peux changer le délai, activer/mettre en pause, bumper tout de suite ou supprimer. La création d’un bump reste sur le PC (elle a besoin de parcourir les salons et les commandes).', en: 'Mobile: drive Auto-Bump from the phone. Each account lists its bumps with the target channel; you can change the interval, enable/pause, bump now or delete. Creating a bump stays on the PC (it needs to browse channels and commands).' }
+    ]
+  },
+  {
     version: '1.95.0',
     date: '2026-12-24',
     items: [

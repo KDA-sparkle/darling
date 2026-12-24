@@ -194,6 +194,36 @@ export interface LinkSnapshot {
    * 'none' or absent means the normal look.
    */
   secretSkin?: 'none' | 's500k' | 's1b'
+  /**
+   * Auto-Bump tasks, grouped by account. Additive (v1.11): an older remote
+   * ignores it. No token: each task carries only its already-chosen target
+   * names/ids and timing. New tasks are still created on the PC (channel/command
+   * browsing lives there); the phone edits interval, enables/disables, deletes.
+   */
+  ab?: LinkAbAccount[]
+}
+
+/** One Auto-Bump account and its tasks, for the phone (no token). */
+export interface LinkAbAccount {
+  accountId: string
+  label: string
+  link: string
+  tasks: LinkAbTask[]
+}
+
+/** One Auto-Bump task as the phone sees it (scalar, no secret). */
+export interface LinkAbTask {
+  id: string
+  name: string
+  guildName: string
+  channelName: string
+  botName: string
+  command: string
+  intervalMinutes: number
+  enabled: boolean
+  nextAt: number | null
+  lastAt: number | null
+  count: number
 }
 
 /** A selfbot account the phone may pick for a scheduled message (label only). */
@@ -500,6 +530,13 @@ export type LinkCommand =
   | { kind: 'schToggle'; id: string; on: boolean }
   | { kind: 'schRemove'; id: string }
   | { kind: 'schRunNow'; id: string }
+  // Additive (v1.11): drive Auto-Bump tasks by account + task id. No create
+  // (channel/command browsing stays on the PC): the phone tunes the interval,
+  // enables/disables, bumps now, or deletes an existing task.
+  | { kind: 'abInterval'; accountId: string; taskId: string; minutes: number }
+  | { kind: 'abToggle'; accountId: string; taskId: string; on: boolean }
+  | { kind: 'abRunNow'; accountId: string; taskId: string }
+  | { kind: 'abRemove'; accountId: string; taskId: string }
 
 // ---- pairing ---------------------------------------------------------------
 /** Default relay when the user does not bring their own (public ntfy instance). */

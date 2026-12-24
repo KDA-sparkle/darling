@@ -51,6 +51,10 @@ export function useLink(): {
   schToggle: (id: string, on: boolean) => Promise<CmdResult>
   schRemove: (id: string) => Promise<CmdResult>
   schRunNow: (id: string) => Promise<CmdResult>
+  abInterval: (accountId: string, taskId: string, minutes: number) => Promise<CmdResult>
+  abToggle: (accountId: string, taskId: string, on: boolean) => Promise<CmdResult>
+  abRunNow: (accountId: string, taskId: string) => Promise<CmdResult>
+  abRemove: (accountId: string, taskId: string) => Promise<CmdResult>
   refresh: () => Promise<void>
 } {
   const [phase, setPhase] = useState<Phase>({ kind: 'loading' })
@@ -133,6 +137,14 @@ export function useLink(): {
     schToggle: (id, on) => client.current?.schToggle(id, on) ?? Promise.resolve({ ok: false, error: 'network' }),
     schRemove: (id) => client.current?.schRemove(id) ?? Promise.resolve({ ok: false, error: 'network' }),
     schRunNow: (id) => client.current?.schRunNow(id) ?? Promise.resolve({ ok: false, error: 'network' }),
+    abInterval: (accountId, taskId, minutes) =>
+      client.current?.abInterval(accountId, taskId, minutes) ?? Promise.resolve({ ok: false, error: 'network' }),
+    abToggle: (accountId, taskId, on) =>
+      client.current?.abToggle(accountId, taskId, on) ?? Promise.resolve({ ok: false, error: 'network' }),
+    abRunNow: (accountId, taskId) =>
+      client.current?.abRunNow(accountId, taskId) ?? Promise.resolve({ ok: false, error: 'network' }),
+    abRemove: (accountId, taskId) =>
+      client.current?.abRemove(accountId, taskId) ?? Promise.resolve({ ok: false, error: 'network' }),
     refresh: () => client.current?.refresh() ?? Promise.resolve()
   }
 }
