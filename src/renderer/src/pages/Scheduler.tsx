@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { useEffect, useMemo, useState } from 'react'
-import { Plus, Trash2, Play, Pencil, X, Check, Clock, Bell, CircleCheck, CircleX, Power } from 'lucide-react'
+import { Plus, Trash2, Play, Pencil, Copy, X, Check, Clock, Bell, CircleCheck, CircleX, Power } from 'lucide-react'
 import { useApp } from '../lib/store'
 import { cx } from '../lib/format'
 import { Card, SectionTitle, Segmented, Toggle, EmptyState } from '../components/ui'
@@ -48,20 +48,23 @@ export function Scheduler(): ReactNode {
   }, [])
 
   const openAdd = (): void => setDraft(emptyDraft(accounts[0]?.id ?? ''))
-  const openEdit = (j: SchedJob): void =>
-    setDraft({
-      id: j.id,
-      type: j.type ?? 'message',
-      accountId: j.accountId || (accounts[0]?.id ?? ''),
-      target: j.target === 'user' ? 'user' : 'channel',
-      channelId: j.channelId,
-      content: j.content,
-      kind: j.kind,
-      whenLocal: j.when ? toLocalInput(j.when) : '',
-      time: j.time ?? '09:00',
-      intervalMin: j.intervalMin ?? 60,
-      enabled: j.enabled
-    })
+  const draftFrom = (j: SchedJob, keepId: boolean): Draft => ({
+    id: keepId ? j.id : undefined,
+    type: j.type ?? 'message',
+    accountId: j.accountId || (accounts[0]?.id ?? ''),
+    target: j.target === 'user' ? 'user' : 'channel',
+    channelId: j.channelId,
+    content: j.content,
+    kind: j.kind,
+    // On a copy, drop the one-time date so it can't fire in the past: the user
+    // picks a fresh time (the whole point of duplicating is a new time/target).
+    whenLocal: keepId && j.when ? toLocalInput(j.when) : '',
+    time: j.time ?? '09:00',
+    intervalMin: j.intervalMin ?? 60,
+    enabled: j.enabled
+  })
+  const openEdit = (j: SchedJob): void => setDraft(draftFrom(j, true))
+  const openDuplicate = (j: SchedJob): void => setDraft(draftFrom(j, false))
 
   const save = async (): Promise<void> => {
     if (!draft) return
@@ -228,7 +231,7 @@ export function Scheduler(): ReactNode {
         ) : (
           <div className="space-y-2">
             {state.jobs.map((j) => (
-              <JobRow key={j.id} job={j} onEdit={() => openEdit(j)} />
+              <JobRow key={j.id} job={j} onEdit={() => openEdit(j)} onDuplicate={() => openDuplicate(j)} />
             ))}
           </div>
         )}
@@ -237,7 +240,7 @@ export function Scheduler(): ReactNode {
   )
 }
 
-function JobRow({ job, onEdit }: { job: SchedJob; onEdit: () => void }): ReactNode {
+function JobRow({ job, onEdit, onDuplicate }: { job: SchedJob; onEdit: () => void; onDuplicate: () => void }): ReactNode {
   const { t } = useApp()
   const [busy, setBusy] = useState(false)
   const reminder = job.type === 'reminder'
@@ -304,6 +307,9 @@ function JobRow({ job, onEdit }: { job: SchedJob; onEdit: () => void }): ReactNo
           </button>
           <button className="btn-ghost grid size-7 place-items-center !px-0" onClick={onEdit} title={t('sch.edit')}>
             <Pencil className="size-3.5" />
+          </button>
+          <button className="btn-ghost grid size-7 place-items-center !px-0" onClick={onDuplicate} title={t('sch.duplicate')}>
+            <Copy className="size-3.5" />
           </button>
           <button className="btn-ghost grid size-7 place-items-center !px-0 text-danger" onClick={remove} title={t('sch.remove')}>
             <Trash2 className="size-3.5" />

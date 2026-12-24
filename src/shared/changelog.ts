@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.89.0',
+    date: '2026-12-24',
+    items: [
+      { kind: 'feat', fr: 'Planificateur : bouton « Dupliquer » sur chaque envoi. Il rouvre le formulaire pré-rempli en nouvel envoi (ton message est gardé), tu changes juste ce que tu veux (l’heure, le destinataire) et tu enregistres. La date « une fois » est remise à zéro pour que tu choisisses une nouvelle heure.', en: 'Scheduler: a "Duplicate" button on each job. It reopens the form pre-filled as a new job (your message is kept), you change only what you want (the time, the recipient) and save. The one-time date is cleared so you pick a fresh time.' }
+    ]
+  },
+  {
     version: '1.88.0',
     date: '2026-12-24',
     items: [
