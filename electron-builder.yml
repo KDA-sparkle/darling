@@ -45,6 +45,9 @@ publish:
   provider: github
   owner: KDA-sparkle
   repo: darling
+  # Upload to the already-published release, not a draft (the Linux CI runs
+  # after the release is published; the default "draft" would skip the upload).
+  releaseType: release
 nsis:
   oneClick: false
   perMachine: false
