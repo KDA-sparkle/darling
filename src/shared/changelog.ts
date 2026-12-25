@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.109.0',
+    date: '2026-12-25',
+    items: [
+      { kind: 'fix', fr: 'Sécurité renforcée : la fenêtre tourne maintenant en bac à sable (sandbox), ne peut plus être détournée vers une page externe, et une politique de sécurité du contenu (CSP) bloque tout script injecté. Rien ne change pour toi à l’usage.', en: 'Hardened security: the window now runs sandboxed, can no longer be navigated away to an external page, and a Content-Security-Policy blocks any injected script. Nothing changes for you day to day.' }
+    ]
+  },
+  {
     version: '1.108.0',
     date: '2026-12-25',
     items: [

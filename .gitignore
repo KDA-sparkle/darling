@@ -8,6 +8,21 @@ dist/
 vault.json
 config.json
 
+# Defensive: never let a credentials file land in the tree. The admin backend
+# and its secrets live OUTSIDE this repo; these patterns just make an accident
+# impossible (env files, keys, token/secret dumps).
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.keystore
+.bot-token
+.admin-token
+*.secret
+secrets.json
+credentials.json
+
 # Optional local token importer: the "grab from installed Discord" extractor.
 # Deliberately NOT distributed — the app loads it only if present (see
 # src/main/token-login.ts). Keeping it out of the repo is the real safeguard

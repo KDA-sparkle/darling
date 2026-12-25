@@ -1,4 +1,4 @@
-import { app, BrowserWindow, shell } from 'electron'
+import { app, BrowserWindow, shell, type Event as ElectronEvent } from 'electron'
 import { join } from 'node:path'
 import appIcon from '../../resources/icon.png?asset'
 import { IPC } from '@shared/ipc'
@@ -244,9 +244,12 @@ function createWindow(): void {
     autoHideMenuBar: true,
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
-      sandbox: false,
+      // The preload uses no Node built-ins (only ipcRenderer + contextBridge),
+      // so the renderer can run fully sandboxed at OS level.
+      sandbox: true,
       contextIsolation: true,
-      nodeIntegration: false
+      nodeIntegration: false,
+      webSecurity: true
     }
   })
 
@@ -284,6 +287,46 @@ function createWindow(): void {
     if (url.startsWith('https://') || url.startsWith('http://')) shell.openExternal(url)
     return { action: 'deny' }
   })
+
+  // Keep the shell pinned to the app itself: never let the renderer navigate the
+  // main window away (a stray link, or an injection, must not replace the UI).
+  // A real link is handled above and opens in the browser; anything else is
+  // blocked outright.
+  const pinnedNav = (e: ElectronEvent, url: string): void => {
+    const dev = process.env['ELECTRON_RENDERER_URL']
+    const ok = dev ? url.startsWith(dev) : url.startsWith('file://')
+    if (!ok) {
+      e.preventDefault()
+      if (url.startsWith('http://') || url.startsWith('https://')) shell.openExternal(url)
+    }
+  }
+  wc.on('will-navigate', pinnedNav)
+  wc.on('will-redirect', pinnedNav)
+
+  // Content-Security-Policy, production only (the dev server needs eval + inline
+  // scripts). Every script is bundled locally, so script-src 'self' blocks any
+  // injected remote script, the main XSS vector. Styles stay inline (React /
+  // Tailwind). Outbound calls reach many HTTPS hosts (Discord, the registry,
+  // Twitch...), so connect-src stays broad; images/media come from HTTPS CDNs.
+  if (!process.env['ELECTRON_RENDERER_URL']) {
+    const csp =
+      "default-src 'self'; " +
+      "script-src 'self'; " +
+      "style-src 'self' 'unsafe-inline'; " +
+      "img-src 'self' data: blob: https:; " +
+      "media-src 'self' data: blob: https:; " +
+      "font-src 'self' data:; " +
+      "connect-src 'self' https: wss: ws:; " +
+      "frame-src 'none'; object-src 'none'; base-uri 'self'; form-action 'none'"
+    wc.session.webRequest.onHeadersReceived((details, cb) => {
+      cb({
+        responseHeaders: {
+          ...details.responseHeaders,
+          'Content-Security-Policy': [csp]
+        }
+      })
+    })
+  }
 
   const devUrl = process.env['ELECTRON_RENDERER_URL']
   if (devUrl) {
