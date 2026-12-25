@@ -1,11 +1,8 @@
 import { EventEmitter } from 'node:events'
-import { Client } from 'discord.js-selfbot-v13'
+import { hub } from '../../selfbot/hub.js'
 
-// A selfbot IDENTIFY on a large account (hundreds of guilds) can take a while to
-// reach 'ready', especially when another module already holds a gateway session
-// for the same account (Discord serialises IDENTIFY per account). 30s was too
-// tight and produced false "timeout" failures; 75s covers big accounts.
-const CONNECT_TIMEOUT_MS = 75000
+// Shared-login consumer id for the hub (one gateway per account, shared).
+const CONSUMER = 'servermgr'
 
 /**
  * Connects a selfbot client on demand to enumerate the account's guilds (with
@@ -23,60 +20,44 @@ class ServerManager extends EventEmitter {
   }
 
   async connect(id, token) {
-    // Already connected and ready for this account? Reuse it instead of opening a
-    // second gateway session, a concurrent fresh IDENTIFY for the same account
-    // tends to hang behind the first one and time out.
+    // Already connected and ready for this account? Reuse it.
     const existing = this.clients.get(id)
     if (existing && existing.client && existing.client.user) {
       return { ok: true, tag: existing.client.user.tag, reused: true }
     }
 
     this.disconnect(id)
-    const client = new Client({ checkUpdate: false })
-    const entry = { client, selfId: null }
+    const entry = { client: null, selfId: null }
     this.clients.set(id, entry)
 
-    // Capture the real reason behind a silent hang (captcha, auth fail, etc.).
-    let lastDiag = null
-    const onErr = (e) => {
-      lastDiag = e && e.message ? e.message : String(e)
-    }
-    client.on('error', onErr)
-    client.on('warn', onErr)
-    client.on('shardError', onErr)
-    if (client.ws && typeof client.ws.on === 'function') {
-      client.ws.on('close', (code) => {
-        lastDiag = `gateway fermée (code ${code})`
-      })
+    // Use the account's ONE shared gateway via the hub instead of opening our
+    // own: a second concurrent login for the same token gets it reset.
+    const r = await hub.acquire(id, CONSUMER, token)
+
+    if (this.clients.get(id) !== entry) {
+      if (r.ok) {
+        try {
+          hub.release(id, CONSUMER)
+        } catch {
+          /* noop */
+        }
+      }
+      return { ok: false, error: 'aborted' }
     }
 
-    try {
-      await new Promise((resolve, reject) => {
-        const timeout = setTimeout(
-          () => reject(new Error(lastDiag ? `timeout, ${lastDiag}` : 'Discord ne répond pas (timeout). Token expiré, captcha, ou réseau bloqué ?')),
-          CONNECT_TIMEOUT_MS
-        )
-        client.once('ready', () => {
-          clearTimeout(timeout)
-          resolve()
-        })
-        client.login(token).catch((err) => {
-          clearTimeout(timeout)
-          const msg = err && err.code === 'TOKEN_INVALID' ? 'Token invalide.' : (err && err.message) || lastDiag || 'login échoué'
-          reject(new Error(msg))
-        })
-      })
-      entry.selfId = client.user ? client.user.id : null
-      return { ok: true, tag: client.user ? client.user.tag : null }
-    } catch (err) {
+    if (!r.ok || !r.client) {
+      this.clients.delete(id)
       try {
-        client.destroy()
+        hub.release(id, CONSUMER)
       } catch {
         /* noop */
       }
-      this.clients.delete(id)
-      return { ok: false, error: err.message }
+      return { ok: false, error: r.error || 'connexion échouée' }
     }
+
+    entry.client = r.client
+    entry.selfId = r.client.user ? r.client.user.id : null
+    return { ok: true, tag: r.client.user ? r.client.user.tag : null }
   }
 
   guilds(id) {
@@ -117,12 +98,14 @@ class ServerManager extends EventEmitter {
   disconnect(id) {
     const entry = this.clients.get(id)
     if (!entry) return
+    this.clients.delete(id)
+    // servermgr adds no persistent listeners, so just release our hold; the hub
+    // closes the shared login only when the last script on this account leaves.
     try {
-      if (entry.client) entry.client.destroy()
+      hub.release(id, CONSUMER)
     } catch {
       /* noop */
     }
-    this.clients.delete(id)
   }
 
   stopAll() {

@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.111.1',
+    date: '2026-12-25',
+    items: [
+      { kind: 'fix', fr: 'Connexion des comptes : tous les scripts actifs sur un même compte partagent désormais UNE seule connexion (comme un vrai client), au lieu d’en ouvrir une chacun. C’était la cause des tokens qui « sautaient » quand plusieurs scripts tournaient en même temps.', en: 'Account connection: every active script on the same account now shares ONE single connection (like a real client) instead of each opening its own. This was the cause of tokens getting "dropped" when several scripts ran at once.' }
+    ]
+  },
+  {
     version: '1.111.0',
     date: '2026-12-25',
     items: [

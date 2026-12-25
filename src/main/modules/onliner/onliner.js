@@ -1,10 +1,11 @@
 import { EventEmitter } from 'node:events'
 import { readFileSync } from 'node:fs'
-import { Client } from 'discord.js-selfbot-v13'
+import { hub } from '../../selfbot/hub.js'
 
 const STATUSES = new Set(['online', 'idle', 'dnd', 'invisible'])
 const PRONOUN_POOL = ['he/him', 'she/her', 'they/them']
-const CONNECT_TIMEOUT_MS = 30000
+// Shared-login consumer id for the hub (one gateway per account, shared).
+const CONSUMER = 'onliner'
 
 function pick(arr) {
   return arr && arr.length ? arr[Math.floor(Math.random() * arr.length)] : undefined
@@ -41,11 +42,11 @@ class Onliner extends EventEmitter {
   }
 
   async connect(id, token, profile) {
-    // Tear down any previous client for this id.
-    const old = this.clients.get(id)
-    if (old && old.client) {
+    // Drop any shared login we were already holding for this account.
+    if (this.clients.has(id)) {
+      this.clients.delete(id)
       try {
-        old.client.destroy()
+        hub.release(id, CONSUMER)
       } catch {
         /* noop */
       }
@@ -55,48 +56,47 @@ class Onliner extends EventEmitter {
     this.clients.set(id, entry)
     this.changed()
 
-    const client = new Client({ checkUpdate: false })
-    entry.client = client
+    // Acquire the ONE shared gateway for this account instead of opening our own.
+    // Several active scripts on the same token used to each open a separate
+    // login, which Discord treats as abuse and resets the token.
+    const r = await hub.acquire(id, CONSUMER, token)
 
-    try {
-      await new Promise((resolve, reject) => {
-        const timeout = setTimeout(
-          () => reject(new Error('Discord ne répond pas (timeout).')),
-          CONNECT_TIMEOUT_MS
-        )
-        client.once('ready', () => {
-          clearTimeout(timeout)
-          resolve()
-        })
-        client.login(token).catch((err) => {
-          clearTimeout(timeout)
-          reject(new Error(err.code === 'TOKEN_INVALID' ? 'Token invalide.' : err.message))
-        })
-      })
+    // Turned off while connecting: don't keep a ghost holder.
+    if (this.clients.get(id) !== entry) {
+      if (r.ok) {
+        try {
+          hub.release(id, CONSUMER)
+        } catch {
+          /* noop */
+        }
+      }
+      return entry
+    }
 
-      entry.tag = client.user.tag
-      entry.avatar = client.user.displayAvatarURL({ size: 64, format: 'png' })
+    if (r.ok && r.client) {
+      const client = r.client
+      entry.client = client
+      entry.tag = client.user ? client.user.tag : null
+      entry.avatar = client.user ? client.user.displayAvatarURL({ size: 64, format: 'png' }) : null
       entry.link = 'online'
       entry.error = null
-      client.on('error', () => {
-        /* keep the process alive; a transient socket error is non-fatal */
-      })
       this.log('love', `en ligne : ${entry.tag} ♥`, entry.tag)
       this.changed()
       if (profile) await this.applyProfile(entry, profile)
       return entry
-    } catch (err) {
-      entry.link = 'error'
-      entry.error = err.message
-      this.log('error', `${token.slice(0, 12)}… : ${err.message}`)
-      try {
-        client.destroy()
-      } catch {
-        /* noop */
-      }
-      this.changed()
-      return entry
     }
+
+    entry.link = 'error'
+    entry.error = r.error || 'connexion échouée'
+    this.log('error', `${token.slice(0, 12)}… : ${entry.error}`)
+    this.clients.delete(id)
+    try {
+      hub.release(id, CONSUMER)
+    } catch {
+      /* noop */
+    }
+    this.changed()
+    return entry
   }
 
   async applyProfile(entry, profile) {
@@ -153,20 +153,22 @@ class Onliner extends EventEmitter {
   disconnect(id) {
     const entry = this.clients.get(id)
     if (entry) {
+      this.clients.delete(id)
+      // Release our hold on the shared login; the hub closes it only when the
+      // last script on this account lets go.
       try {
-        entry.client?.destroy()
+        hub.release(id, CONSUMER)
       } catch {
         /* noop */
       }
-      this.clients.delete(id)
       this.changed()
     }
   }
 
   async stopAll() {
-    for (const entry of this.clients.values()) {
+    for (const id of [...this.clients.keys()]) {
       try {
-        entry.client?.destroy()
+        hub.release(id, CONSUMER)
       } catch {
         /* noop */
       }

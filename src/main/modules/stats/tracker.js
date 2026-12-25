@@ -1,9 +1,8 @@
 import { EventEmitter } from 'node:events'
-import { Client } from 'discord.js-selfbot-v13'
+import { hub } from '../../selfbot/hub.js'
 
-// Large accounts (hundreds of guilds) can need well over 30s to reach 'ready',
-// especially when another module holds a gateway session for the same account.
-const CONNECT_TIMEOUT_MS = 75000
+// Shared-login consumer id for the hub (one gateway per account, shared).
+const CONSUMER = 'stats'
 // guildCreate fires once per guild right after READY (initial guild sync); only
 // count a join that happens after this grace window as a real "server join".
 const JOIN_GRACE_MS = 15000
@@ -42,81 +41,62 @@ class StatsTracker extends EventEmitter {
     this.disconnect(id)
     this.status(id, 'connecting')
 
-    const client = new Client({ checkUpdate: false })
-    const entry = { id, client, selfId: null, readyAt: 0, voice: null }
+    const entry = { id, client: null, selfId: null, readyAt: 0, voice: null, listeners: [] }
     this.clients.set(id, entry)
 
-    let lastDiag = null
-    const onDiag = (e) => {
-      lastDiag = e && e.message ? e.message : String(e)
+    // Share the account's ONE gateway via the hub instead of opening our own:
+    // several scripts each opening a login for the same token gets it reset.
+    const r = await hub.acquire(id, CONSUMER, token)
+
+    // Stopped while connecting: don't attach to a ghost.
+    if (this.clients.get(id) !== entry) {
+      if (r.ok) {
+        try {
+          hub.release(id, CONSUMER)
+        } catch {
+          /* noop */
+        }
+      }
+      return { ok: false, error: 'aborted' }
     }
 
-    try {
-      await new Promise((resolve, reject) => {
-        const timeout = setTimeout(
-          () =>
-            reject(
-              new Error(
-                lastDiag
-                  ? `timeout, ${lastDiag}`
-                  : 'Discord ne répond pas (timeout). Token expiré, captcha, ou réseau bloqué ?'
-              )
-            ),
-          CONNECT_TIMEOUT_MS
-        )
-        client.on('error', onDiag)
-        client.on('warn', onDiag)
-        client.on('shardError', onDiag)
-        if (client.ws && typeof client.ws.on === 'function') {
-          client.ws.on('close', (code) => {
-            lastDiag = `gateway fermée (code ${code})`
-          })
-        }
-        client.once('ready', () => {
-          clearTimeout(timeout)
-          resolve()
-        })
-        client.login(token).catch((err) => {
-          clearTimeout(timeout)
-          const base =
-            err && err.code === 'TOKEN_INVALID'
-              ? 'Token invalide.'
-              : (err && err.message) || 'login échoué'
-          reject(new Error(lastDiag && !/invalide/i.test(base) ? `${base}, ${lastDiag}` : base))
-        })
-      })
-
-      entry.selfId = client.user ? client.user.id : null
-      entry.readyAt = Date.now()
-      this.status(id, 'online')
-      this.attach(entry)
-      return { ok: true, tag: client.user ? client.user.tag : null }
-    } catch (err) {
-      this.status(id, 'error', err.message)
+    if (!r.ok || !r.client) {
+      this.status(id, 'error', r.error || 'connexion échouée')
+      this.clients.delete(id)
       try {
-        client.destroy()
+        hub.release(id, CONSUMER)
       } catch {
         /* noop */
       }
-      this.clients.delete(id)
-      return { ok: false, error: err.message }
+      return { ok: false, error: r.error }
     }
+
+    const client = r.client
+    entry.client = client
+    entry.selfId = client.user ? client.user.id : null
+    entry.readyAt = Date.now()
+    this.status(id, 'online')
+    this.attach(entry)
+    return { ok: true, tag: client.user ? client.user.tag : null }
   }
 
   attach(entry) {
     const { client, id } = entry
     const self = entry.selfId
 
-    client.on('error', () => {
-      /* transient socket error: keep the process alive */
-    })
+    // The client is SHARED (owned by the hub), so track every listener we add
+    // and remove exactly those on disconnect; never destroy the client here.
+    const on = (event, fn) => {
+      client.on(event, fn)
+      entry.listeners.push([event, fn])
+    }
 
     const guildOf = (obj) => {
       const g = obj && obj.guild ? obj.guild : null
       return g ? { gid: g.id, gname: g.name || g.id } : { gid: 'dm', gname: 'Messages privés' }
     }
 
-    client.on('messageCreate', (msg) => {
+    on('messageCreate', (msg) => {
       try {
         const { gid, gname } = guildOf(msg)
         const authorId = msg.author ? msg.author.id : null
@@ -138,7 +118,7 @@ class StatsTracker extends EventEmitter {
       }
     })
 
-    client.on('messageReactionAdd', (reaction, user) => {
+    on('messageReactionAdd', (reaction, user) => {
       try {
         const msg = reaction ? reaction.message : null
         const { gid, gname } = guildOf(msg)
@@ -155,7 +135,7 @@ class StatsTracker extends EventEmitter {
       }
     })
 
-    client.on('guildCreate', (guild) => {
+    on('guildCreate', (guild) => {
       // ignore the initial guild sync burst that follows READY
       if (Date.now() - entry.readyAt > JOIN_GRACE_MS) {
         this.count(id, 'serverJoin', guild ? guild.id : 'dm', guild ? guild.name : '')
@@ -192,7 +172,7 @@ class StatsTracker extends EventEmitter {
       /* cache not ready: just start counting at the next join */
     }
 
-    client.on('voiceStateUpdate', (oldState, newState) => {
+    on('voiceStateUpdate', (oldState, newState) => {
       try {
         const uid = (newState && newState.id) || (oldState && oldState.id)
         if (!self || uid !== self) return // only this account's own voice state
@@ -221,12 +201,28 @@ class StatsTracker extends EventEmitter {
     } catch {
       /* noop */
     }
+    // Remove exactly the listeners we attached; the shared client lives on for
+    // any other script still using this account.
     try {
-      if (entry.client) entry.client.destroy()
+      if (entry.client && entry.listeners) {
+        for (const [event, fn] of entry.listeners) {
+          try {
+            entry.client.off(event, fn)
+          } catch {
+            /* noop */
+          }
+        }
+      }
     } catch {
       /* noop */
     }
+    entry.listeners = []
     this.clients.delete(id)
+    try {
+      hub.release(id, CONSUMER)
+    } catch {
+      /* noop */
+    }
     this.status(id, 'offline')
   }
 
