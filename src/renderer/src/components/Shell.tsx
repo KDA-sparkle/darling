@@ -8,6 +8,7 @@ import { YandereFX } from './YandereFX'
 import { BillionFX } from './BillionFX'
 import { Secret500kFX } from './Secret500kFX'
 import { ThemeAmbient } from './ThemeAmbient'
+import { FestiveFX } from './FestiveFX'
 import { SecretEvents } from './SecretEvents'
 import { CommandPalette } from './CommandPalette'
 import { UpdateBanner } from './UpdateBanner'
@@ -227,6 +228,7 @@ export function Shell(): ReactNode {
       <BillionFX />
       <Secret500kFX />
       <ThemeAmbient />
+      <FestiveFX />
       <SecretEvents />
       <CommandPalette />
       <UpdateBanner />

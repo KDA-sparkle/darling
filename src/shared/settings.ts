@@ -23,6 +23,10 @@ export const SettingsSchema = z.object({
   accent: z.enum(ACCENTS).default('indigo'),
   compact: z.boolean().default(false),
   reduceMotion: z.boolean().default(false),
+  // Seasonal festive overlay (snow, a top garland and a bottom chalet/moon
+  // scene). 'auto' shows it only during the Christmas period, 'on' always,
+  // 'off' never. Purely decorative, drawn over the current theme.
+  festive: z.enum(['auto', 'on', 'off']).default('auto'),
   sidebarCollapsed: z.boolean().default(false),
   // Legacy: never had any effect, kept because saved workspaces contain it. It
   // defaulted to true, so closeToTray is a separate key that people opt into.

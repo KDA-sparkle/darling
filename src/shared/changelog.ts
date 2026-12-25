@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.112.0',
+    date: '2026-12-25',
+    items: [
+      { kind: 'feat', fr: 'Déco de Noël : neige, guirlande lumineuse en haut et petit chalet sous la lune en bas, par-dessus ton thème. Dans Réglages > Apparence : Auto (seulement pendant les fêtes), Toujours ou Jamais. Se fige si tu réduis les animations.', en: 'Christmas decor: snow, a glowing garland on top and a little chalet under the moon at the bottom, over your theme. In Settings > Appearance: Auto (holidays only), Always or Never. Freezes when you reduce animations.' }
+    ]
+  },
+  {
     version: '1.111.1',
     date: '2026-12-25',
     items: [

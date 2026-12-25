@@ -1369,3 +1369,21 @@ button.switch.switch-on .switch-knob {
   width: 100%;
   height: 100%;
 }
+
+/* Seasonal festive overlay: framing decoration drawn OVER the app (snow, a top
+   garland, a low night scene). Above page content and the title bar, but below
+   toasts (55), the update banner (60) and the command palette (100), and always
+   click-through. transform makes it the containing block for its canvas. */
+.fx-festive {
+  position: fixed;
+  inset: 0;
+  z-index: 45;
+  pointer-events: none;
+  overflow: hidden;
+  transform: translateZ(0);
+}
+.fx-festive canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
