@@ -114,13 +114,14 @@ const api: SuiteApi = {
   setSettings: (patch) => ipcRenderer.invoke(IPC.settingsSet, patch),
   vault: {
     list: () => ipcRenderer.invoke(IPC.vaultList),
-    add: (label, token, username = null, cookie = null) =>
-      ipcRenderer.invoke(IPC.vaultAdd, label, token, username, cookie),
+    add: (label, token, username = null, cookie = null, partition = null) =>
+      ipcRenderer.invoke(IPC.vaultAdd, label, token, username, cookie, partition),
     reveal: (id) => ipcRenderer.invoke(IPC.vaultReveal, id),
     remove: (id) => ipcRenderer.invoke(IPC.vaultRemove, id),
     setToken: (id, token) => ipcRenderer.invoke(IPC.vaultSetToken, id, token),
     setCookie: (id, cookie) => ipcRenderer.invoke(IPC.vaultSetCookie, id, cookie),
-    revealCookie: (id) => ipcRenderer.invoke(IPC.vaultRevealCookie, id)
+    revealCookie: (id) => ipcRenderer.invoke(IPC.vaultRevealCookie, id),
+    refresh: (id) => ipcRenderer.invoke(IPC.vaultRefresh, id)
   },
   token: {
     loginCapture: () => ipcRenderer.invoke(TOKEN.loginCapture),

@@ -11,10 +11,12 @@ import {
   listEntries,
   removeEntry,
   revealEntry,
+  revealEntryPartition,
   revealEntrySecret,
   setEntrySecret,
   setEntryToken
 } from './vault'
+import { refreshViaSession } from './token-login'
 
 // Swap the running app icon to match the chosen secret skin, live, so switching
 // skin in Settings updates the window + taskbar icon everywhere at once (no
@@ -53,8 +55,10 @@ export function registerIpc(): void {
   })
 
   ipcMain.handle(IPC.vaultList, () => listEntries())
-  ipcMain.handle(IPC.vaultAdd, (_e, label: string, token: string, username: string | null, cookie: string | null) =>
-    addEntry(label, token, username, cookie)
+  ipcMain.handle(
+    IPC.vaultAdd,
+    (_e, label: string, token: string, username: string | null, cookie: string | null, partition: string | null) =>
+      addEntry(label, token, username, cookie, partition)
   )
   ipcMain.handle(IPC.vaultReveal, (_e, id: string) => revealEntry(id))
   ipcMain.handle(IPC.vaultRemove, (_e, id: string) => removeEntry(id))
@@ -63,6 +67,19 @@ export function registerIpc(): void {
     setEntrySecret(id, 'cookie', cookie)
   )
   ipcMain.handle(IPC.vaultRevealCookie, (_e, id: string) => revealEntrySecret(id, 'cookie'))
+  // Silent token refresh from the account's persistent web session. On success
+  // the fresh token (and renewed cf_clearance) replace the stored ones, so the
+  // modules can reconnect without the user pasting or logging in again.
+  ipcMain.handle(IPC.vaultRefresh, async (e, id: string): Promise<{ ok: boolean; error?: string }> => {
+    const partition = revealEntryPartition(id)
+    if (!partition) return { ok: false, error: 'no-session' }
+    const parent = BrowserWindow.fromWebContents(e.sender)
+    const res = await refreshViaSession(partition, parent)
+    if (!res.ok || !res.token) return { ok: false, error: res.error ?? 'refresh-failed' }
+    setEntryToken(id, res.token)
+    if (res.cookie) setEntrySecret(id, 'cookie', res.cookie)
+    return { ok: true }
+  })
 
   const win = (e: Electron.IpcMainEvent): BrowserWindow | null =>
     BrowserWindow.fromWebContents(e.sender)

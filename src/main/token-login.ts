@@ -1,6 +1,7 @@
 import { app, BrowserWindow, ipcMain, session } from 'electron'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
+import { randomUUID } from 'node:crypto'
 import { TOKEN, type CapturedUser, type TokenResult, type TokenScanResult } from '@shared/token'
 
 const DISCORD_LOGIN = 'https://discord.com/login'
@@ -156,12 +157,36 @@ export async function fetchClearance(
   })
 }
 
-async function captureViaLogin(
-  parent: BrowserWindow | null
-): Promise<{ ok: boolean; token?: string; cookie?: string | null; error?: string }> {
-  // No `persist:` prefix → an in-memory session that is discarded afterwards.
-  const partition = `temp-login-${Date.now()}-${Math.random().toString(36).slice(2)}`
-  const ses = session.fromPartition(partition, { cache: false })
+interface LoginCapture {
+  ok: boolean
+  token?: string
+  cookie?: string | null
+  partition?: string
+  error?: string
+}
+
+// Wipe a session's storage + cache from disk. Used only when a login is
+// cancelled or fails, so a persistent partition is never left half-created.
+async function wipeSession(ses: Electron.Session): Promise<void> {
+  try {
+    await ses.clearStorageData()
+  } catch {
+    /* best-effort */
+  }
+  try {
+    await ses.clearCache()
+  } catch {
+    /* best-effort */
+  }
+}
+
+async function captureViaLogin(parent: BrowserWindow | null): Promise<LoginCapture> {
+  // A PERSISTENT per-account partition: the web login (cookies, device ids) is
+  // kept on disk after capture, exactly like a browser that never signs out,
+  // so the token can be refreshed silently later (refreshViaSession). The
+  // partition id is random and carries no account info.
+  const partition = `persist:acct-${randomUUID()}`
+  const ses = session.fromPartition(partition, { cache: true })
   let captured: string | null = null
 
   ses.webRequest.onBeforeSendHeaders(
@@ -195,46 +220,111 @@ async function captureViaLogin(
     }
   })
 
-  const wipe = async (): Promise<void> => {
-    try {
-      await ses.clearStorageData()
-    } catch {
-      /* best-effort */
-    }
-    try {
-      await ses.clearCache()
-    } catch {
-      /* best-effort */
-    }
-  }
-
-  return await new Promise((resolve) => {
+  return await new Promise<LoginCapture>((resolve) => {
     let settled = false
-    const finish = (res: { ok: boolean; token?: string; cookie?: string | null; error?: string }): void => {
+    // Success: keep the session on disk so it can refresh the token later.
+    const succeed = (res: LoginCapture): void => {
       if (settled) return
       settled = true
       clearInterval(poll)
-      void wipe().finally(() => {
+      if (!win.isDestroyed()) win.destroy()
+      resolve({ ...res, partition })
+    }
+    // Cancel / failure: no account is saved, so wipe the fresh partition.
+    const fail = (error: string): void => {
+      if (settled) return
+      settled = true
+      clearInterval(poll)
+      void wipeSession(ses).finally(() => {
         if (!win.isDestroyed()) win.destroy()
-        resolve(res)
+        resolve({ ok: false, error })
       })
     }
     const poll = setInterval(() => {
       if (captured) {
         clearInterval(poll)
-        // grab the Cloudflare clearance cookie before the session is wiped
-        void readClearance(ses).then((cookie) => finish({ ok: true, token: captured!, cookie }))
+        void readClearance(ses).then((cookie) => succeed({ ok: true, token: captured!, cookie }))
       }
     }, 250)
     win.on('closed', () => {
       if (!settled) {
         settled = true
         clearInterval(poll)
-        void wipe()
+        void wipeSession(ses)
         resolve({ ok: false, error: 'cancelled' })
       }
     })
-    win.loadURL(DISCORD_LOGIN, { userAgent: CHROME_UA }).catch(() => finish({ ok: false, error: 'load-failed' }))
+    win.loadURL(DISCORD_LOGIN, { userAgent: CHROME_UA }).catch(() => fail('load-failed'))
+  })
+}
+
+// Refresh a dead token WITHOUT any user action, from the account's persistent
+// web session. Opens a hidden window in that partition: because the cookies are
+// still on disk, Discord treats it as the same signed-in browser and issues a
+// fresh token on its own first authenticated request, which we sniff. No
+// password is asked. If the stored session has itself expired (the web login is
+// gone), there is nothing to capture and this reports 'session-expired', so the
+// caller falls back to a full login. The session is never wiped here.
+export async function refreshViaSession(
+  partition: string,
+  parent: BrowserWindow | null
+): Promise<LoginCapture> {
+  if (!partition || !partition.startsWith('persist:')) {
+    return { ok: false, error: 'no-session' }
+  }
+  const ses = session.fromPartition(partition, { cache: true })
+  let captured: string | null = null
+
+  ses.webRequest.onBeforeSendHeaders(
+    { urls: ['https://discord.com/api/*', 'https://*.discord.com/api/*'] },
+    (details, cb) => {
+      if (!captured) {
+        const h = details.requestHeaders
+        const auth = (h['Authorization'] ?? h['authorization']) as string | undefined
+        if (typeof auth === 'string' && auth && !/^(Bot |Bearer )/i.test(auth) && USER_TOKEN_RE.test(auth)) {
+          captured = auth
+        }
+      }
+      cb({ requestHeaders: details.requestHeaders })
+    }
+  )
+
+  const win = new BrowserWindow({
+    parent: parent ?? undefined,
+    show: false,
+    width: 520,
+    height: 780,
+    webPreferences: {
+      partition,
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      devTools: false
+    }
+  })
+
+  return await new Promise<LoginCapture>((resolve) => {
+    let settled = false
+    const started = Date.now()
+    const finish = (res: LoginCapture): void => {
+      if (settled) return
+      settled = true
+      clearInterval(poll)
+      if (!win.isDestroyed()) win.destroy()
+      resolve(res)
+    }
+    const poll = setInterval(() => {
+      if (captured) {
+        clearInterval(poll)
+        void readClearance(ses).then((cookie) => finish({ ok: true, token: captured!, cookie, partition }))
+        return
+      }
+      // The session loads discord.com/app; if it is still logged in, an
+      // authenticated API request fires within a few seconds. If none has by
+      // the timeout, the web session is dead and a full re-login is needed.
+      if (Date.now() - started > 30000) finish({ ok: false, error: 'session-expired' })
+    }, 250)
+    win.loadURL('https://discord.com/app', { userAgent: CHROME_UA }).catch(() => finish({ ok: false, error: 'load-failed' }))
   })
 }
 
@@ -244,7 +334,10 @@ export function setupTokenLogin(getWindow: () => BrowserWindow | null): () => vo
     if (!res.ok || !res.token) return { ok: false, error: res.error ?? 'cancelled' }
     const who = await identify(res.token)
     if (!who) return { ok: false, error: 'invalid-token' }
-    return { ok: true, user: { ...who, source: 'login', cookie: res.cookie ?? null } }
+    return {
+      ok: true,
+      user: { ...who, source: 'login', cookie: res.cookie ?? null, partition: res.partition ?? null }
+    }
   })
 
   ipcMain.handle(TOKEN.localAvailable, (): boolean => !!loadLocalImporter())

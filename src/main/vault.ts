@@ -1,4 +1,4 @@
-import { app, safeStorage } from 'electron'
+import { app, safeStorage, session } from 'electron'
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
@@ -18,6 +18,9 @@ interface StoredEntry {
   enc: string
   cookieEnc?: string
   fpEnc?: string
+  /** Electron session partition (persist:...) holding this account's live web
+   *  login, used to refresh the token silently. Not a secret, just an id. */
+  partition?: string
 }
 
 export type VaultSecret = 'cookie' | 'fingerprint'
@@ -49,7 +52,8 @@ const meta = (e: StoredEntry): VaultEntryMeta => ({
   username: e.username,
   createdAt: e.createdAt,
   hasCookie: !!e.cookieEnc,
-  hasFingerprint: !!e.fpEnc
+  hasFingerprint: !!e.fpEnc,
+  hasSession: !!e.partition
 })
 
 export function encryptionAvailable(): boolean {
@@ -68,13 +72,15 @@ export function addEntry(
   label: string,
   token: string,
   username: string | null = null,
-  cookie: string | null = null
+  cookie: string | null = null,
+  partition: string | null = null
 ): VaultEntryMeta[] {
   if (!encryptionAvailable()) throw new Error('encryption-unavailable')
   const clean = token.trim()
   if (!clean) throw new Error('empty-token')
   const enc = safeStorage.encryptString(clean).toString('base64')
   const ck = (cookie ?? '').trim()
+  const part = (partition ?? '').trim()
   const entries = load()
   entries.push({
     id: randomUUID(),
@@ -82,7 +88,8 @@ export function addEntry(
     username: username?.trim() || null,
     createdAt: Date.now(),
     enc,
-    cookieEnc: ck ? safeStorage.encryptString(ck).toString('base64') : undefined
+    cookieEnc: ck ? safeStorage.encryptString(ck).toString('base64') : undefined,
+    partition: part || undefined
   })
   persist(entries)
   return entries.map(meta)
@@ -128,6 +135,13 @@ export function setEntryToken(id: string, token: string): VaultEntryMeta[] {
   return entries.map(meta)
 }
 
+/** The persistent session partition bound to an account, or null. Used to
+ *  refresh the token silently from the still-alive web login. */
+export function revealEntryPartition(id: string): string | null {
+  const entry = load().find((e) => e.id === id)
+  return entry?.partition ?? null
+}
+
 export function revealEntry(id: string): string | null {
   const entry = load().find((e) => e.id === id)
   if (!entry) return null
@@ -139,7 +153,18 @@ export function revealEntry(id: string): string | null {
 }
 
 export function removeEntry(id: string): VaultEntryMeta[] {
-  const entries = load().filter((e) => e.id !== id)
+  const all = load()
+  const gone = all.find((e) => e.id === id)
+  const entries = all.filter((e) => e.id !== id)
   persist(entries)
+  // Wipe the account's persistent web session from disk too, so a removed
+  // account leaves no live login behind. Best-effort, never blocks removal.
+  if (gone?.partition) {
+    try {
+      void session.fromPartition(gone.partition).clearStorageData()
+    } catch {
+      /* best-effort */
+    }
+  }
   return entries.map(meta)
 }

@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { KeyRound, Loader2, LogIn, MonitorDown, Plug, PlugZap, ShieldCheck, Trash2, UserRound } from 'lucide-react'
+import { KeyRound, Loader2, LogIn, MonitorDown, Plug, PlugZap, RefreshCw, ShieldCheck, Trash2, UserRound } from 'lucide-react'
 import { useApp } from '../lib/store'
 import { cx } from '../lib/format'
 import type { CapturedUser } from '@shared/token'
@@ -35,6 +35,7 @@ export function TokenPicker({
   const [autoErr, setAutoErr] = useState<string | null>(null)
   const [save, setSave] = useState(true)
   const [candidates, setCandidates] = useState<CapturedUser[] | null>(null)
+  const [reconnecting, setReconnecting] = useState<string | null>(null)
 
   useEffect(() => {
     window.api.token.localAvailable().then(setLocalOk).catch(() => setLocalOk(false))
@@ -60,7 +61,13 @@ export function TokenPicker({
       try {
         // Save the token AND the captured cf_clearance cookie, bound to this
         // account, then connect by vaultId so the cookie/fingerprint load.
-        const list = await window.api.vault.add(u.origin || u.username || 'Discord', u.token, u.username, u.cookie ?? null)
+        const list = await window.api.vault.add(
+          u.origin || u.username || 'Discord',
+          u.token,
+          u.username,
+          u.cookie ?? null,
+          u.partition ?? null
+        )
         await refreshVault()
         setCandidates(null)
         const added = list[list.length - 1]
@@ -81,6 +88,25 @@ export function TokenPicker({
     const list = await window.api.vault.remove(v.id)
     await refreshVault()
     if (vaultId === v.id) setVaultId(list[0]?.id ?? '')
+  }
+
+  // Silent re-login from the account's persistent web session: gets a fresh
+  // token without asking for the password, then reconnects if it is selected.
+  const reconnect = async (v: VaultEntryMeta): Promise<void> => {
+    setReconnecting(v.id)
+    try {
+      const r = await window.api.vault.refresh(v.id)
+      await refreshVault()
+      if (r.ok) {
+        if (vaultId === v.id && connected) onConnect({ vaultId: v.id })
+      } else {
+        setAutoErr(r.error === 'session-expired' ? t('tok.err.sessionExpired') : errMsg(r.error ?? 'generic'))
+      }
+    } catch (e) {
+      setAutoErr(errMsg((e as Error).message))
+    } finally {
+      setReconnecting(null)
+    }
   }
 
   const doLogin = async (): Promise<void> => {
@@ -235,7 +261,23 @@ export function TokenPicker({
                       <KeyRound className="size-3.5 text-accent" />
                     </span>
                   )}
+                  {v.hasSession && (
+                    <span title={t('tok.sessionLinked')} className="shrink-0">
+                      <PlugZap className="size-3.5 text-ok" />
+                    </span>
+                  )}
                 </button>
+                {v.hasSession && (
+                  <button
+                    type="button"
+                    className="shrink-0 rounded-md p-1.5 text-faint transition hover:bg-accent/10 hover:text-accent disabled:opacity-50"
+                    title={t('tok.reconnect')}
+                    disabled={reconnecting === v.id}
+                    onClick={() => reconnect(v)}
+                  >
+                    <RefreshCw className={cx('size-3.5', reconnecting === v.id && 'animate-spin')} />
+                  </button>
+                )}
                 <button
                   type="button"
                   className="shrink-0 rounded-md p-1.5 text-faint transition hover:bg-danger/10 hover:text-danger"

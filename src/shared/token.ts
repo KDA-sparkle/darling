@@ -2,10 +2,13 @@
 //
 // Two mechanisms, both strictly local to this machine and this user's own
 // account; the captured token only ever goes into the OS-encrypted vault:
-//   - login   : an EPHEMERAL Discord login window (in-memory session, wiped
-//               after use) whose own authenticated API request reveals the
-//               user token. Contains no credential-extraction code, so it is
-//               safe to ship in the open source.
+//   - login   : a Discord login window whose own authenticated API request
+//               reveals the user token. Its browser session is kept alive in a
+//               PERSISTENT per-account partition (cookies stay on disk, like a
+//               browser that never signs out), so a dead token can later be
+//               refreshed silently without asking for the password again.
+//               Contains no credential-extraction code, so it is safe to ship
+//               in the open source.
 //   - local   : reading the token from a Discord desktop client already
 //               installed on this PC. This is the same technique token
 //               grabbers use, so it lives in an OPTIONAL file that is kept out
@@ -24,6 +27,9 @@ export interface CapturedUser {
   origin?: string
   /** cf_clearance cookie captured alongside the token (login flow only). */
   cookie?: string | null
+  /** Persistent session partition that holds the live web login, so the token
+   *  can be refreshed silently later. Set by the login flow only. */
+  partition?: string | null
 }
 
 export const TOKEN = {

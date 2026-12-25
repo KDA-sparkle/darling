@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.113.0',
+    date: '2026-12-26',
+    items: [
+      { kind: 'feat', fr: 'Connexion durable : quand tu ajoutes un compte par « Connexion Discord », la session web reste liée au compte (comme un navigateur qui ne se déconnecte jamais). Si Discord invalide le token, un bouton « Reconnecter » récupère un token frais sans te redemander ton mot de passe. Le collage de token reste disponible.', en: 'Durable login: when you add an account via "Discord login", the web session stays bound to the account (like a browser that never signs out). If Discord invalidates the token, a "Reconnect" button fetches a fresh token without asking for your password again. Pasting a token stays available.' }
+    ]
+  },
+  {
     version: '1.112.4',
     date: '2026-12-25',
     items: [

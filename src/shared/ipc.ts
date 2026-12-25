@@ -12,6 +12,9 @@ export interface VaultEntryMeta {
   hasCookie: boolean
   /** Whether this account has a saved activity fingerprint bound to it. */
   hasFingerprint: boolean
+  /** Whether this account has a persistent web session that can refresh its
+   *  token silently (no password re-entry) when Discord invalidates it. */
+  hasSession: boolean
 }
 
 export interface AppInfo {
@@ -33,6 +36,7 @@ export const IPC = {
   vaultSetCookie: 'vault:setCookie',
   vaultRevealCookie: 'vault:revealCookie',
   vaultSetToken: 'vault:setToken',
+  vaultRefresh: 'vault:refresh',
   winMinimize: 'win:minimize',
   winMaximizeToggle: 'win:maximizeToggle',
   winClose: 'win:close',
@@ -47,7 +51,13 @@ export interface SuiteApi {
   setSettings(patch: Partial<Settings>): Promise<Settings>
   vault: {
     list(): Promise<VaultEntryMeta[]>
-    add(label: string, token: string, username?: string | null, cookie?: string | null): Promise<VaultEntryMeta[]>
+    add(
+      label: string,
+      token: string,
+      username?: string | null,
+      cookie?: string | null,
+      partition?: string | null
+    ): Promise<VaultEntryMeta[]>
     reveal(id: string): Promise<string | null>
     remove(id: string): Promise<VaultEntryMeta[]>
     /** Replace the token of an existing account, keeping its label and secrets. */
@@ -56,6 +66,9 @@ export interface SuiteApi {
     setCookie(id: string, cookie: string): Promise<VaultEntryMeta[]>
     /** Reveal the cf_clearance cookie bound to an account, or null. */
     revealCookie(id: string): Promise<string | null>
+    /** Refresh a dead token silently from the account's persistent web session
+     *  (no password re-entry). Updates the stored token/cookie on success. */
+    refresh(id: string): Promise<{ ok: boolean; error?: string }>
   }
   token: TokenApi
   window: {
