@@ -35,6 +35,37 @@ const USER_AGENT =
 
 const TICK_MS = 30_000
 
+// --- Anti-spam send gate ----------------------------------------------------
+// Hard guarantee: two scheduled messages never leave at the same instant. Every
+// real Discord send is funneled through this single queue, which forces a
+// randomized minimum delay between one send and the next, globally across every
+// job and every "run now". Reminders (local notifications) do not pass through
+// it. This keeps the scheduler from being usable as a burst-spam tool even when
+// many jobs share the exact same time: they are serialized and spread out.
+const MIN_SEND_GAP_MS = 30_000
+const MAX_SEND_GAP_MS = 60_000
+let sendChain: Promise<unknown> = Promise.resolve()
+let lastSendAt = 0
+
+function gatedSend<T>(run: () => Promise<T>): Promise<T> {
+  const task = sendChain.then(async () => {
+    const gap = MIN_SEND_GAP_MS + Math.floor(Math.random() * (MAX_SEND_GAP_MS - MIN_SEND_GAP_MS + 1))
+    const wait = Math.max(0, lastSendAt + gap - Date.now())
+    if (wait > 0) {
+      flog.info(`anti-spam : prochain envoi espacé de ${Math.round(wait / 1000)}s`)
+      await new Promise((r) => setTimeout(r, wait))
+    }
+    lastSendAt = Date.now()
+    return run()
+  })
+  // Keep the chain alive even if a send rejects, so one failure cannot wedge it.
+  sendChain = task.then(
+    () => undefined,
+    () => undefined
+  )
+  return task
+}
+
 export function setupScheduler(getWindow: () => BrowserWindow | null): () => void {
   const dir = join(app.getPath('userData'), 'scheduler')
   const storePath = join(dir, 'jobs.json')
@@ -155,36 +186,59 @@ export function setupScheduler(getWindow: () => BrowserWindow | null): () => voi
     }
   }
 
+  // Jobs currently mid-send, so neither an overlapping tick nor a manual run can
+  // fire the same job twice while its (possibly delayed) send is in flight.
+  const inFlight = new Set<string>()
+  let ticking = false
+
   const fire = async (job: SchedJob): Promise<void> => {
-    const reminder = job.type === 'reminder'
-    const res = reminder
-      ? showReminder(job.content)
-      : await sendMessage(job.accountId, job.channelId, job.content, job.target)
-    job.lastRun = Date.now()
-    job.runs += 1
-    job.lastStatus = res.ok ? 'ok' : 'error'
-    job.lastError = res.ok ? null : res.error ?? 'échec'
-    if (reminder) {
-      if (res.ok) flog.info('rappel affiché')
-      else flog.warn(`rappel non affiché : ${job.lastError}`)
-    } else if (res.ok) flog.info(`[${label(job.accountId)}] message envoyé → ${job.channelId}`)
-    else flog.warn(`[${label(job.accountId)}] envoi échoué → ${job.channelId} : ${job.lastError}`)
-    if (job.kind === 'once') {
-      job.enabled = false
-      job.nextRun = null
-    } else {
-      job.nextRun = computeNextRun(job, Date.now())
+    if (inFlight.has(job.id)) return
+    inFlight.add(job.id)
+    try {
+      const reminder = job.type === 'reminder'
+      const res = reminder
+        ? showReminder(job.content)
+        : await gatedSend(() => sendMessage(job.accountId, job.channelId, job.content, job.target))
+      job.lastRun = Date.now()
+      job.runs += 1
+      job.lastStatus = res.ok ? 'ok' : 'error'
+      job.lastError = res.ok ? null : res.error ?? 'échec'
+      if (reminder) {
+        if (res.ok) flog.info('rappel affiché')
+        else flog.warn(`rappel non affiché : ${job.lastError}`)
+      } else if (res.ok) flog.info(`[${label(job.accountId)}] message envoyé → ${job.channelId}`)
+      else flog.warn(`[${label(job.accountId)}] envoi échoué → ${job.channelId} : ${job.lastError}`)
+      if (job.kind === 'once') {
+        job.enabled = false
+        job.nextRun = null
+      } else {
+        job.nextRun = computeNextRun(job, Date.now())
+      }
+    } finally {
+      inFlight.delete(job.id)
     }
   }
 
-  // Scheduler loop: fire any due & enabled jobs.
+  // Scheduler loop: fire any due & enabled jobs. A single run at a time (the
+  // guard), one job after another, each send spaced by the anti-spam gate, so a
+  // batch sharing the same time can never leave simultaneously. Persist after
+  // each send so a crash mid-batch keeps whatever already went out.
   const tick = async (): Promise<void> => {
-    const now = Date.now()
-    const due = jobs.filter((j) => j.enabled && j.nextRun != null && j.nextRun <= now)
-    if (!due.length) return
-    for (const job of due) await fire(job)
-    persist()
-    push()
+    if (ticking) return
+    ticking = true
+    try {
+      const now = Date.now()
+      const due = jobs.filter(
+        (j) => j.enabled && j.nextRun != null && j.nextRun <= now && !inFlight.has(j.id)
+      )
+      for (const job of due) {
+        await fire(job)
+        persist()
+        push()
+      }
+    } finally {
+      ticking = false
+    }
   }
   const timer = setInterval(() => void tick(), TICK_MS)
 

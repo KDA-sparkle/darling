@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.107.0',
+    date: '2026-12-25',
+    items: [
+      { kind: 'fix', fr: 'Planificateur : deux messages ne partent plus jamais en même temps. Un délai aléatoire de 30 à 60 s est maintenant imposé entre chaque envoi, pour tous les comptes, même quand plusieurs tâches tombent à la même heure. Impossible d’en faire un outil de spam.', en: 'Scheduler: two messages never go out at the same instant anymore. A random 30 to 60 s delay is now enforced between every send, across all accounts, even when several tasks share the same time. It cannot be used as a spam tool.' }
+    ]
+  },
+  {
     version: '1.105.0',
     date: '2026-12-24',
     items: [
