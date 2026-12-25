@@ -88,7 +88,7 @@ class DumpDriver extends EventEmitter {
     if (msg.reference && msg.reference.messageId) lines.push(`  ↪ réponse à ${msg.reference.messageId}`)
     if (msg.content) lines.push(msg.content)
     for (const e of msg.embeds || []) {
-      const t = [e.title, e.description].filter(Boolean).join(' — ')
+      const t = [e.title, e.description].filter(Boolean).join(' · ')
       if (t) lines.push(`  [embed] ${t}`)
     }
     if (this.config.attachments) {
@@ -114,7 +114,7 @@ class DumpDriver extends EventEmitter {
     parts.push(`<div class="h"><b>${author}</b> <span>${esc(when)}</span></div>`)
     if (msg.content) parts.push(`<div class="c">${esc(msg.content).replace(/\n/g, '<br>')}</div>`)
     for (const e of msg.embeds || []) {
-      const t = [e.title, e.description].filter(Boolean).join(' — ')
+      const t = [e.title, e.description].filter(Boolean).join(' · ')
       if (t) parts.push(`<div class="e">${esc(t)}</div>`)
     }
     if (this.config.attachments) {
@@ -222,7 +222,7 @@ h1{font-size:20px;margin:0 0 18px}
 
       if (c.html) {
         const htmlPath = join(folder, `${base}.html`)
-        writeFileSync(htmlPath, this.htmlDoc(`${label} — ${guildName}`, collected.map((m) => this.formatHtml(m)).join('')), 'utf8')
+        writeFileSync(htmlPath, this.htmlDoc(`${label} · ${guildName}`, collected.map((m) => this.formatHtml(m)).join('')), 'utf8')
         this.log('ok', `html : ${htmlPath}`)
         lastPath = htmlPath
       }

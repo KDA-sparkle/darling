@@ -1,19 +1,14 @@
 // Minimal read-only Discord gateway client: connects, identifies with the same
-// client-shaped super-properties the REST side uses, and reports *our own*
-// presence (status + custom status + current activity). Ported from
+// client-shaped identity the selfbot hub uses, and reports *our own* presence
+// (status + custom status + current activity). Ported from
 // spoof-discord-badges' gateway, but over plain JSON frames (encoding=json, no
 // zlib-stream) using the `ws` client, so there is no inflate bookkeeping.
 import WebSocket from 'ws'
 import type { BgPresence, BgStatus } from '@shared/badges'
 import { USER_AGENT, userIdFromToken } from './science'
+import { IDENTIFY_PROPERTIES } from '../../discord/clientIdentity'
 
 const GATEWAY_URL = 'wss://gateway.discord.gg/?v=9&encoding=json'
-
-// Mirror of the identify block from the origin project (desktop client shape).
-const CLIENT_VERSION = '1.0.9253'
-const CLIENT_BUILD_NUMBER = 594031
-const NATIVE_BUILD_NUMBER = 88414
-const OS_VERSION = '10.0.26200'
 
 type Json = Record<string, unknown>
 
@@ -67,10 +62,14 @@ export interface PresenceGateway {
 /**
  * Connect, keep the socket alive, and call `onPresence` whenever our own
  * presence is (re)established. Reconnects with backoff; stops cleanly on stop().
+ *
+ * `_superProps` is no longer read for the identify, the identity comes from the
+ * frozen module set so both gateways send the exact same card. The parameter is
+ * kept so call sites don't change.
  */
 export function startPresenceGateway(
   token: string,
-  superProps: string,
+  _superProps: string,
   onPresence: (p: BgPresence) => void
 ): PresenceGateway {
   const uid = userIdFromToken(token)
@@ -102,35 +101,17 @@ export function startPresenceGateway(
   }
 
   const identify = (): void => {
-    // The gateway derives most client metadata from these properties; they match
-    // the REST super-properties so the two look like one client.
-    let props: Json = {}
-    try {
-      props = JSON.parse(Buffer.from(superProps, 'base64').toString('utf8')) as Json
-    } catch {
-      props = {}
-    }
+    // The gateway must present exactly the same identity as the selfbot hub, so
+    // it is read from the frozen module set instead of the REST super-properties.
     sendJson({
       op: 2,
       d: {
         token,
         capabilities: 161,
-        properties: {
-          os: 'Windows',
-          browser: 'Discord Client',
-          device: '',
-          system_locale: 'en-GB',
-          browser_user_agent: USER_AGENT,
-          browser_version: '42.7.1',
-          os_version: OS_VERSION,
-          os_arch: 'x64',
-          app_arch: 'x64',
-          release_channel: 'stable',
-          client_build_number: (props['client_build_number'] as number) ?? CLIENT_BUILD_NUMBER,
-          native_build_number: (props['native_build_number'] as number) ?? NATIVE_BUILD_NUMBER,
-          client_version: CLIENT_VERSION,
-          client_event_source: null
-        },
+        properties: { ...IDENTIFY_PROPERTIES },
+        os_arch: 'x64',
+        app_arch: 'x64',
+        release_channel: 'stable',
         compress: false,
         client_state: { guild_versions: {} },
         // GUILDS | GUILD_PRESENCES, lets READY/own presence come through.

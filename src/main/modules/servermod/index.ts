@@ -617,9 +617,9 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
 
   const logSanction = async (botId: string, guildId: string, guildName: string | null, cfg: SvmGuildConfig, kind: SvmSanctionKind, targetId: string, modId: string, modName: string, reason: string | null): Promise<void> => {
     addSanction(botId, guildId, { kind, targetId, targetName: targetId, modId, modName, reason })
-    log('ok', `${kind} ${targetId}${reason ? ` — ${reason}` : ''} (par ${modName})`, guildName)
+    log('ok', `${kind} ${targetId}${reason ? ` · ${reason}` : ''} (par ${modName})`, guildName)
     if (cfg.logChannelId) {
-      await reply(botId, cfg.logChannelId, `🛡️ **${kind.toUpperCase()}** <@${targetId}> par <@${modId}>${reason ? ` — ${reason}` : ''}`)
+      await reply(botId, cfg.logChannelId, `🛡️ **${kind.toUpperCase()}** <@${targetId}> par <@${modId}>${reason ? ` · ${reason}` : ''}`)
     }
   }
 
@@ -635,8 +635,8 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
 
   const autoLog = async (botId: string, guildId: string, guildName: string | null, cfg: SvmGuildConfig, kind: SvmSanctionKind, userId: string, reason: string): Promise<void> => {
     addSanction(botId, guildId, { kind, targetId: userId, targetName: userId, modId: 'automod', modName: 'AutoMod', reason })
-    log('warn', `AutoMod ${kind} <@${userId}> — ${reason}`, guildName)
-    if (cfg.logChannelId) await reply(botId, cfg.logChannelId, `🤖 **AutoMod ${kind.toUpperCase()}** <@${userId}> — ${reason}`)
+    log('warn', `AutoMod ${kind} <@${userId}> · ${reason}`, guildName)
+    if (cfg.logChannelId) await reply(botId, cfg.logChannelId, `🤖 **AutoMod ${kind.toUpperCase()}** <@${userId}> · ${reason}`)
   }
 
   const applyAction = async (botId: string, guildId: string, guildName: string | null, cfg: SvmGuildConfig, userId: string, action: SvmPunishment['action'], durationMs: number | null, reason: string): Promise<void> => {
@@ -777,7 +777,7 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
   }
 
   const raidLog = async (botId: string, guildId: string, guildName: string | null, cfg: SvmGuildConfig, text: string): Promise<void> => {
-    log('warn', `Antiraid — ${text}`, guildName)
+    log('warn', `Antiraid · ${text}`, guildName)
     if (cfg.raidLogChannelId) {
       const ping = cfg.raidPingRoleIds.map((r) => `<@&${r}>`).join(' ')
       try {
@@ -857,7 +857,7 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
         if (e.userId) parts.push(`**Par :** <@${e.userId}>`)
         if (e.targetId) parts.push(`**Cible :** <@${e.targetId}> (\`${e.targetId}\`)`)
         if (e.reason) parts.push(`**Raison :** ${e.reason}`)
-        await postEmbed(botId, cfg.modLogChannelId, label, parts.join('\n') || '—')
+        await postEmbed(botId, cfg.modLogChannelId, label, parts.join('\n') || '-')
       }
     }
 
@@ -1319,7 +1319,7 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
     })
     await rest(botId, `/channels/${g.channelId}/messages/${g.id}`, {
       method: 'PATCH',
-      body: { content: `🎉 **GIVEAWAY TERMINÉ** — ${g.prize}\n${won.length ? `Gagnant(s) : ${won.map((id) => `<@${id}>`).join(', ')}` : 'Aucun gagnant.'}` }
+      body: { content: `🎉 **GIVEAWAY TERMINÉ** · ${g.prize}\n${won.length ? `Gagnant(s) : ${won.map((id) => `<@${id}>`).join(', ')}` : 'Aucun gagnant.'}` }
     }).catch(() => {})
   }
   const scheduleGiveaway = (botId: string, g: SvmGiveaway): void => {
@@ -1530,7 +1530,7 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
 
   // ---- command handling -----------------------------------------------------
   const HELP = [
-    '**Modération** — préfixe configurable',
+    '**Modération** · préfixe configurable',
     '`clear <n> [membre]` · `clear all sanctions` · `warn <membre> [raison]`',
     '`mute/tempmute/unmute <membre> [durée] [raison]`',
     '`kick/ban/tempban/unban <membre> [durée] [raison]` · `banlist` · `unbanall`',
@@ -1905,7 +1905,7 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
           if (!uid) return void (await reply(botId, m.channelId, 'Usage : `sanctions <membre>`'))
           const list = sanctionsOf(botId, guildId, uid)
           if (!list.length) return void (await reply(botId, m.channelId, 'Aucune sanction.'))
-          const lines = list.slice(-15).map((s, i) => `\`${i + 1}\` ${s.kind}${s.reason ? ` — ${s.reason}` : ''} · <t:${Math.floor(s.at / 1000)}:R>`)
+          const lines = list.slice(-15).map((s, i) => `\`${i + 1}\` ${s.kind}${s.reason ? ` · ${s.reason}` : ''} · <t:${Math.floor(s.at / 1000)}:R>`)
           await reply(botId, m.channelId, `📒 Sanctions de <@${uid}> (${list.length}) :\n${lines.join('\n')}`)
           break
         }
@@ -1942,7 +1942,7 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
             botId,
             m.channelId,
             [
-              `⚙️ **Réglages** — ${guildName ?? guildId}`,
+              `⚙️ **Réglages** · ${guildName ?? guildId}`,
               `préfixe \`${cfg.prefix}\` · clear max ${cfg.clearLimit} · mute ${cfg.useTimeout ? 'timeout' : 'rôle'}`,
               `logs ${cfg.logChannelId ? `<#${cfg.logChannelId}>` : 'off'} · rôles mod : ${cfg.modRoleIds.length}`,
               `antispam ${yn(cfg.antispam)} (${cfg.antispamCount}/${cfg.antispamWindow}s) · antilink ${yn(cfg.antilink)} (${cfg.antilinkMode})`,
@@ -2263,7 +2263,7 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
               botId,
               m.channelId,
               [
-                `🛡️ **Antiraid** — ${guildName ?? guildId}`,
+                `🛡️ **Antiraid** · ${guildName ?? guildId}`,
                 list,
                 `antitoken ${cfg.antitokenLock ? '`lock`' : cfg.antitoken ? '`on`' : '`off`'} (${cfg.antitokenCount}/${cfg.antitokenWindow}s) · creation limit ${cfg.creationLimitMs ? `${Math.round(cfg.creationLimitMs / 60000)}min` : 'off'}`,
                 `antiban ${cfg.antibanCount}/${cfg.antibanWindow}s · antieveryone ${cfg.antieveryoneCount}/${cfg.antieveryoneWindow}s · antideco ${cfg.antidecoCount}/${cfg.antidecoWindow}s`,
@@ -2467,7 +2467,7 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
         }
         case 'setboostembed': {
           const txt = argStr.trim()
-          if (!txt) return void (await reply(botId, m.channelId, 'Usage : `set boostembed <texte>` — {user} et {guild} sont remplacés.'))
+          if (!txt) return void (await reply(botId, m.channelId, 'Usage : `set boostembed <texte>` · {user} et {guild} sont remplacés.'))
           patchCfg(botId, guildId, { boostEmbedText: txt.slice(0, 1000), boostEmbed: true })
           await reply(botId, m.channelId, '✅ Texte de l’embed de boost mis à jour.')
           break
@@ -2991,7 +2991,7 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
             return void (await reply(botId, m.channelId, 'Formulaire introuvable.'))
           }
           // list / default
-          const list = guildForms.length ? guildForms.map((f) => `• \`${f.id}\` — ${f.title} (${f.questions.length} question(s), log <#${f.logChannelId}>)`).join('\n') : 'Aucun formulaire.'
+          const list = guildForms.length ? guildForms.map((f) => `• \`${f.id}\` · ${f.title} (${f.questions.length} question(s), log <#${f.logChannelId}>)`).join('\n') : 'Aucun formulaire.'
           await postEmbed(botId, m.channelId, '📋 Formulaires', `${list}\n\n\`formulaire create <#salon-log> | Titre | Q1 | Q2 …\` · \`formulaire panel <id> [salon]\` · \`formulaire del <id>\``, cfg.embedColor)
           break
         }
@@ -3147,7 +3147,7 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
           persist()
           let n = 0
           for (const g of guildsByBot.get(botId) ?? []) {
-            const d = await rest(botId, `/guilds/${g.id}/bans/${uid}`, { method: 'PUT', body: { delete_message_seconds: 0 }, reason: `blacklist${reason ? ` — ${reason}` : ''}` })
+            const d = await rest(botId, `/guilds/${g.id}/bans/${uid}`, { method: 'PUT', body: { delete_message_seconds: 0 }, reason: `blacklist${reason ? ` · ${reason}` : ''}` })
             if (d && d.ok) n++
           }
           await reply(botId, m.channelId, `⛔ <@${uid}> blacklisté et banni de ${n} serveur(s).`)
@@ -3171,7 +3171,7 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
         }
         case 'bllist': {
           const bl = botOf(botId).blacklist ?? []
-          await postEmbed(botId, m.channelId, `⛔ Blacklist (${bl.length})`, bl.slice(0, 40).map((e) => `<@${e.id}>${e.reason ? ` — ${e.reason}` : ''}`).join('\n') || 'Vide.', cfg.embedColor)
+          await postEmbed(botId, m.channelId, `⛔ Blacklist (${bl.length})`, bl.slice(0, 40).map((e) => `<@${e.id}>${e.reason ? ` · ${e.reason}` : ''}`).join('\n') || 'Vide.', cfg.embedColor)
           break
         }
         case 'clearbl': {
@@ -3250,7 +3250,7 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
         }
         case 'reminderlist': {
           const rems = (botOf(botId).reminders ?? []).filter((r) => r.guildId === guildId)
-          await postEmbed(botId, m.channelId, `⏰ Rappels (${rems.length})`, rems.slice(0, 20).map((r) => `• <t:${Math.floor(r.at / 1000)}:R> — ${r.text.slice(0, 80)}`).join('\n') || 'Aucun.', cfg.embedColor)
+          await postEmbed(botId, m.channelId, `⏰ Rappels (${rems.length})`, rems.slice(0, 20).map((r) => `• <t:${Math.floor(r.at / 1000)}:R> · ${r.text.slice(0, 80)}`).join('\n') || 'Aucun.', cfg.embedColor)
           break
         }
         case 'tempvoc': {
@@ -3327,7 +3327,7 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
           if ((rest0[0] || '').toLowerCase() === 'server' || (rest0[0] || '').toLowerCase() === 'serveur') {
             const sbk = botOf(botId).serverBackups ?? {}
             const sn = Object.values(sbk).filter((b) => b.guildId === guildId)
-            await postEmbed(botId, m.channelId, `💾 Backups serveur (${sn.length})`, sn.map((b) => `• ${b.name} — ${b.roles.length} rôle(s), ${b.channels.length} salon(s), ${new Date(b.at).toLocaleDateString('fr-FR')}`).join('\n') || 'Aucune.', cfg.embedColor)
+            await postEmbed(botId, m.channelId, `💾 Backups serveur (${sn.length})`, sn.map((b) => `• ${b.name} · ${b.roles.length} rôle(s), ${b.channels.length} salon(s), ${new Date(b.at).toLocaleDateString('fr-FR')}`).join('\n') || 'Aucune.', cfg.embedColor)
             break
           }
           const bks = botOf(botId).emojiBackups ?? {}
@@ -3649,7 +3649,7 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
         case 'giveaway': {
           const ms = parseDuration(rest0[0] || '')
           if (ms === null || ms < 10_000 || ms > 2_592_000_000) {
-            await reply(botId, m.channelId, 'Usage : `giveaway <durée> [nb gagnants] <lot>` — ex. `giveaway 1h 2 Nitro` (durée 10s à 30j)')
+            await reply(botId, m.channelId, 'Usage : `giveaway <durée> [nb gagnants] <lot>`, ex. `giveaway 1h 2 Nitro` (durée 10s à 30j)')
             break
           }
           let winners = 1
@@ -3851,7 +3851,7 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
               })
               if (!sr.ok) throw new Error('http')
               const sj = (await sr.json()) as { pages?: { title: string; description?: string }[] }
-              const list = (sj.pages ?? []).map((p) => `• ${p.title}${p.description ? ` — ${p.description}` : ''}`).join('\n')
+              const list = (sj.pages ?? []).map((p) => `• ${p.title}${p.description ? ` · ${p.description}` : ''}`).join('\n')
               await reply(botId, m.channelId, list ? `🔎 Résultats Wikipédia :\n${list}` : 'Aucun résultat.')
             } else {
               const r = await fetch(`https://fr.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(q.replace(/\s+/g, '_'))}`, {

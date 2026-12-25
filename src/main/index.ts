@@ -101,6 +101,7 @@ import { setupUpdater } from './updater'
 import { setupSystem } from './system'
 import { setupIdentity } from './modules/identity'
 import { setupTokenLogin } from './token-login'
+import { setIdentityCacheDir } from './discord/clientIdentity'
 
 let stopTracker: (() => void) | null = null
 let stopActivity: (() => void) | null = null
@@ -327,6 +328,7 @@ if (!gotLock) {
 
   app.whenReady().then(() => {
     logStep('app ready')
+    setIdentityCacheDir(app.getPath('userData'))
     guard('ipc', () => registerIpc())
     const rendererUrl = process.env['ELECTRON_RENDERER_URL']
     stopTracker = guard('tracker', () => setupTracker(() => mainWindow, rendererUrl))

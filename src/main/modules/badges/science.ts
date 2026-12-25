@@ -1,8 +1,22 @@
 // Ported from spoof-discord-badges: builds the exact client-shaped events the
 // real Discord desktop app posts to /api/v9/science, plus the super-properties
 // and analytics-token handshake they require.
+//
+// The client tuple (version, build, UA, OS) and the property resolution now live
+// in ../../discord/clientIdentity, the single source of truth. Nothing here
+// declares a version or a build any more.
 import { randomUUID } from 'node:crypto'
 import type { BgGame } from './catalog'
+import {
+  USER_AGENT,
+  LOCALE,
+  TIMEZONE,
+  resolveClientProps,
+  buildSuperProperties
+} from '../../discord/clientIdentity'
+
+// Re-exported for gateway.ts and profile.ts, which import it from here.
+export { USER_AGENT }
 
 const API = 'https://discord.com/api/v9'
 export const ME_URL = `${API}/users/@me?with_analytics_token=true`
@@ -10,16 +24,6 @@ export const ME_PLAIN = `${API}/users/@me`
 export const BADGES_URL = `${API}/users/@me/badges`
 export const STATS_URL = `${API}/users/@me/activities/statistics/applications`
 const SCIENCE_URL = `${API}/science`
-const PROPERTIES_URL = 'https://cordapi.dolfi.es/api/v2/properties/windows'
-
-const CLIENT_VERSION = '1.0.9253'
-const CLIENT_BUILD_NUMBER = 594031
-const NATIVE_BUILD_NUMBER = 88414
-const OS_VERSION = '10.0.26200'
-export const USER_AGENT =
-  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 ' +
-  '(KHTML, like Gecko) discord/1.0.9253 Chrome/148.0.7778.280 ' +
-  'Electron/42.7.1 Safari/537.36'
 
 const RETRY_429_WAIT = 5000
 
@@ -71,28 +75,13 @@ export function snowflakeDate(userId: string): string {
   }
 }
 
-function localProps(): Record<string, unknown> {
-  return {
-    os: 'Windows', browser: 'Discord Client', release_channel: 'stable',
-    client_version: CLIENT_VERSION, os_version: OS_VERSION, os_arch: 'x64', app_arch: 'x64',
-    system_locale: 'en-GB', has_client_mods: false, browser_user_agent: USER_AGENT,
-    browser_version: '42.7.1', os_sdk_version: '26200', client_build_number: CLIENT_BUILD_NUMBER,
-    native_build_number: NATIVE_BUILD_NUMBER, client_event_source: null, client_app_state: 'focused'
-  }
-}
-
-export async function fetchProps(): Promise<Record<string, unknown>> {
-  try {
-    const r = await fetch(PROPERTIES_URL, {
-      method: 'POST',
-      body: '{}',
-      headers: { 'content-type': 'application/json', 'user-agent': USER_AGENT }
-    })
-    const j = (await r.json()) as { properties?: Record<string, unknown> }
-    return j.properties ?? localProps()
-  } catch {
-    return localProps()
-  }
+/**
+ * Full client property set for the REST side. Delegated to the shared resolver,
+ * which caches on disk, refreshes on a 24h TTL and always returns a complete
+ * tuple (never a mix of a fresh build and a stale version).
+ */
+export function fetchProps(): Promise<Record<string, unknown>> {
+  return resolveClientProps()
 }
 
 export function buildSuperProps(
@@ -100,13 +89,7 @@ export function buildSuperProps(
   launchSignature: string,
   heartbeatSession: string
 ): string {
-  const full = {
-    ...props,
-    client_launch_id: randomUUID(),
-    launch_signature: launchSignature,
-    client_heartbeat_session_id: heartbeatSession
-  }
-  return Buffer.from(JSON.stringify(full)).toString('base64')
+  return buildSuperProperties(props, { launchSignature, heartbeatSession })
 }
 
 export async function readAnalyticsToken(token: string, superProps: string): Promise<string> {
@@ -158,7 +141,7 @@ export class ScienceClient {
       voice_channel_bitrate: null, voice_channel_guild_id: null,
       hidden_by_distributor: false, game_metadata: null,
       client_performance_cpu: null, client_performance_memory: null,
-      cpu_core_count: null, accessibility_features: 0, rendered_locale: 'en-GB',
+      cpu_core_count: null, accessibility_features: 0, rendered_locale: LOCALE,
       launch_signature: this.ctx.launchSignature,
       client_rtc_state: null, client_app_state: 'focused', client_send_timestamp: ts
     }
@@ -229,14 +212,15 @@ export class ScienceClient {
   async post(events: Record<string, unknown>[]): Promise<number> {
     const body = JSON.stringify({ token: this.ctx.analyticsToken, events })
     const headers: Record<string, string> = {
-      accept: '*/*', 'accept-language': 'en-GB',
+      accept: '*/*', 'accept-language': LOCALE,
       authorization: this.ctx.token, 'content-type': 'application/json',
-      cookie: this.ctx.cookie, origin: 'https://discord.com',
+      origin: 'https://discord.com',
       referer: 'https://discord.com/channels/@me',
       'user-agent': USER_AGENT, 'x-debug-options': 'bugReporterEnabled',
-      'x-discord-locale': 'en-GB', 'x-discord-timezone': 'Europe/Oslo',
+      'x-discord-locale': LOCALE, 'x-discord-timezone': TIMEZONE,
       'x-super-properties': this.ctx.superProps
     }
+    if (this.ctx.cookie) headers['cookie'] = this.ctx.cookie
     for (let attempt = 0; attempt < 3; attempt++) {
       try {
         const r = await fetch(SCIENCE_URL, { method: 'POST', body, headers })

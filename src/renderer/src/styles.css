@@ -1353,7 +1353,7 @@ button.switch.switch-on .switch-knob {
   transform: translateX(20px);
 }
 
-/* Per-theme ambient sky — a real-time canvas renderer (ThemeAmbient.tsx).
+/* Per-theme ambient sky, a real-time canvas renderer (ThemeAmbient.tsx).
    One full-viewport canvas painted behind the chrome. The #root > * rule
    lifts the whole Shell subtree above the substrate/vignette pseudo-overlays,
    so the canvas reads clearly. Decorative: pointer-events off, aria-hidden. */

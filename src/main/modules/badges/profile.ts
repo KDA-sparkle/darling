@@ -12,6 +12,7 @@ import type {
   BgProfile
 } from '@shared/badges'
 import { ACTIVITY, BADGES_URL, FLAGS, ME_PLAIN, NITRO, STATS_URL, USER_AGENT, snowflakeDate } from './science'
+import { LOCALE } from '../../discord/clientIdentity'
 
 const CDN = 'https://cdn.discordapp.com'
 
@@ -203,7 +204,7 @@ async function fetchFrame(token: string, sku: string, superProps: string): Promi
 async function getJson(url: string, token: string, superProps = ''): Promise<unknown> {
   if (!token) return null
   const headers: Record<string, string> = {
-    authorization: token, 'user-agent': USER_AGENT, accept: '*/*', 'x-discord-locale': 'en-GB'
+    authorization: token, 'user-agent': USER_AGENT, accept: '*/*', 'x-discord-locale': LOCALE
   }
   if (superProps) headers['x-super-properties'] = superProps
   try {

@@ -4,7 +4,7 @@ dist/
 *.log
 *.apk
 .DS_Store
-# Encrypted secrets vault lives in userData, never in the repo — but guard anyway.
+# Encrypted secrets vault lives in userData, never in the repo, but guard anyway.
 vault.json
 config.json
 
@@ -24,12 +24,12 @@ secrets.json
 credentials.json
 
 # Optional local token importer: the "grab from installed Discord" extractor.
-# Deliberately NOT distributed — the app loads it only if present (see
+# Deliberately NOT distributed, the app loads it only if present (see
 # src/main/token-login.ts). Keeping it out of the repo is the real safeguard
 # against handing token-grabber code to others; source obfuscation is not.
 token-local-import.cjs
 
-# Outils Claude Code — ne jamais distribuer / aucune trace dans le dépôt
+# Outils Claude Code : ne jamais distribuer / aucune trace dans le dépôt
 .claude/
 CLAUDE.md
 .claude.json

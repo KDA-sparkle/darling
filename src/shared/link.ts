@@ -15,7 +15,7 @@ import type { SbSettingsSnapshot, SbSettingValue } from './selfbot'
 // the pairing, so a user can point both sides at their own self-hosted relay.
 //
 // Message flow (each side holds ONE long-lived streaming subscription; delivery
-// is push, so there is NO polling and NO blind heartbeat — a public relay caps
+// is push, so there is NO polling and NO blind heartbeat, a public relay caps
 // how many messages you may PUBLISH per day, but an open subscription is free):
 //   host -> phone : the host PUBLISHES a state message to topic+'h' whenever the
 //                   state actually changes (debounced), and once in reply to a

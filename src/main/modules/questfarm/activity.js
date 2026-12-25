@@ -6,7 +6,7 @@
 // Porté depuis le projet d'origine, réadapté au QuestManager de Darling
 // (journalisation par clés i18n, helpers progressOf/isCompleted, events).
 
-import { USER_AGENT } from './net.js';
+import { USER_AGENT } from '../../discord/clientIdentity';
 
 const BEAT_MS = 20000;
 const MAX_SILENT_BEATS = 5;

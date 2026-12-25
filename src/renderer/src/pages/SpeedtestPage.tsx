@@ -61,10 +61,10 @@ export function SpeedtestPage(): ReactNode {
 
         {r && (
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            <Metric label={t('spd.ping')} value={r.pingMs != null ? `${r.pingMs}` : '—'} unit="ms" />
-            <Metric label={t('spd.jitter')} value={r.jitterMs != null ? `${r.jitterMs}` : '—'} unit="ms" />
-            <Metric label={t('spd.download')} value={r.downMbps != null ? `${r.downMbps}` : '—'} unit="Mbps" icon={<Download className="size-3.5" />} accent="emerald" />
-            <Metric label={t('spd.upload')} value={r.upMbps != null ? `${r.upMbps}` : '—'} unit="Mbps" icon={<Upload className="size-3.5" />} accent="sky" />
+            <Metric label={t('spd.ping')} value={r.pingMs != null ? `${r.pingMs}` : '-'} unit="ms" />
+            <Metric label={t('spd.jitter')} value={r.jitterMs != null ? `${r.jitterMs}` : '-'} unit="ms" />
+            <Metric label={t('spd.download')} value={r.downMbps != null ? `${r.downMbps}` : '-'} unit="Mbps" icon={<Download className="size-3.5" />} accent="emerald" />
+            <Metric label={t('spd.upload')} value={r.upMbps != null ? `${r.upMbps}` : '-'} unit="Mbps" icon={<Upload className="size-3.5" />} accent="sky" />
           </div>
         )}
         {r?.server && <p className="text-[12px] text-faint">{t('spd.server')} : {r.server}</p>}

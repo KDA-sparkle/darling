@@ -1,5 +1,6 @@
 import { EventEmitter } from 'node:events'
 import { Client } from 'discord.js-selfbot-v13'
+import { IDENTIFY_PROPERTIES } from '../discord/clientIdentity'
 
 const CONNECT_TIMEOUT_MS = 75000
 
@@ -10,6 +11,10 @@ const CONNECT_TIMEOUT_MS = 75000
  * release(account) closes it. This replaces the old "one new Client() per
  * module" model, which stacked a separate login for every active script on the
  * same token (rate limits, account flags).
+ *
+ * The IDENTIFY properties come from ../discord/clientIdentity and are frozen:
+ * the whole client tuple (version, build, UA, OS) is overwritten there so the
+ * library's own stale defaults never leak into the payload.
  *
  * Emits 'change' (with a snapshot) whenever a connection appears, changes state
  * or goes away, so the Selfbot panel can live-update.
@@ -115,7 +120,10 @@ class SelfbotHub extends EventEmitter {
     c.link = 'connecting'
     c.error = null
     this._emitChange()
-    const client = new Client({ checkUpdate: false })
+    const client = new Client({
+      checkUpdate: false,
+      ws: { capabilities: 161, properties: { ...IDENTIFY_PROPERTIES } }
+    })
     let lastDiag = null
     const onDiag = (e) => {
       lastDiag = e && e.message ? e.message : String(e)

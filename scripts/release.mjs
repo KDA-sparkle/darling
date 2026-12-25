@@ -34,7 +34,7 @@ try {
 
 // 1. working tree propre (sinon on ne sait pas ce qu'on publie)
 const dirty = cap('git status --porcelain')
-if (dirty) die(`Dépôt non propre — commit ou stash d'abord :\n${dirty}`)
+if (dirty) die(`Dépôt non propre : commit ou stash d'abord :\n${dirty}`)
 
 // 2. bump optionnel
 const bump = process.argv[2]

@@ -16,7 +16,7 @@ import { moduleLog } from '../../logging'
 // Vendored, pure-fetch logic from the original "discordquest farm token" project.
 // The module exposes { QuestManager, DiscordAPI, USER_AGENT } as ESM named exports.
 import { QuestManager as QuestManagerRaw, DiscordAPI as DiscordAPIRaw } from './questManager.js'
-import { USER_AGENT as UA_RAW } from './net.js'
+import { USER_AGENT as UA_RAW } from '../../discord/clientIdentity'
 
 // The exact desktop User-Agent the quest requests use, the cf_clearance cookie
 // must be fetched with this same UA to be accepted by Cloudflare.

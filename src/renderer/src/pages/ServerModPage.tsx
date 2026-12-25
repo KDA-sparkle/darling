@@ -46,7 +46,7 @@ function NumIn({ value, min, max, step, onChange, w = 'w-16' }: { value: number;
 // A chip multi-picker over role/channel options.
 function MultiPick({ options, selected, onToggle, kind }: { options: SvmOption[] | null; selected: string[]; onToggle: (id: string) => void; kind: 'role' | 'channel' }): ReactNode {
   if (options === null) return <span className="text-[11px] text-faint">…</span>
-  if (options.length === 0) return <span className="text-[11px] text-faint">—</span>
+  if (options.length === 0) return <span className="text-[11px] text-faint">-</span>
   return (
     <div className="flex flex-wrap gap-1.5">
       {options.map((o) => {
@@ -473,7 +473,7 @@ function GuildCard({ botId, guild, cfg, refresh, running }: { botId: string; gui
             </div>
             <div className="space-y-1.5">
               <div className="text-[11px] text-faint">{L('Paliers : à N avertissements, appliquer…', 'Ladder: at N strikes, apply…')}</div>
-              {cfg.punishments.length === 0 && <div className="text-[11px] text-faint">—</div>}
+              {cfg.punishments.length === 0 && <div className="text-[11px] text-faint">-</div>}
               {cfg.punishments.map((p, i) => (
                 <div key={i} className="flex flex-wrap items-center gap-1.5">
                   <NumIn value={p.strikes} min={1} w="w-14" onChange={(n) => setTier(i, { strikes: n })} />

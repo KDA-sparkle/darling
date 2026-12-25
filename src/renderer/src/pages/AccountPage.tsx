@@ -71,7 +71,7 @@ function fmtDate(ms: number, lang: string): string {
       year: 'numeric'
     })
   } catch {
-    return '—'
+    return '-'
   }
 }
 // -------------------------------------------------------------------------
@@ -292,7 +292,7 @@ function leaderMetric(cat: LeaderCategory, r: LeaderRow, fr: boolean): string {
     case 'quests':
       return `🎯 ${r.questCount}`
     case 'oldest':
-      return r.since ? new Date(r.since).toLocaleDateString(fr ? 'fr-FR' : 'en-US') : '—'
+      return r.since ? new Date(r.since).toLocaleDateString(fr ? 'fr-FR' : 'en-US') : '-'
     default:
       return fmtDuration(r.totalMs, fr)
   }
