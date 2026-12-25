@@ -2,12 +2,10 @@ import { BrowserWindow, ipcMain } from 'electron'
 import { FR, type FrRelation, type FrState, type FrType } from '@shared/friendmgr'
 import { listEntries, revealEntry } from '../../vault'
 import { moduleLog } from '../../logging'
+import { USER_AGENT } from '../../discord/clientIdentity'
 
 const flog = moduleLog('friendmgr')
 
-const USER_AGENT =
-  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 ' +
-  '(KHTML, like Gecko) discord/1.0.9175 Chrome/128.0.6613.186 Electron/32.2.7 Safari/537.36'
 const API = 'https://discord.com/api/v9'
 
 interface RawUser {

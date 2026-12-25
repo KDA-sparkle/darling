@@ -7,19 +7,22 @@ import { randomUUID } from 'node:crypto'
 const API_PROPS = 'https://cordapi.dolfi.es/api/v2/properties/windows'
 const CACHE_TTL_MS = 24 * 60 * 60 * 1000
 
-export const CLIENT_VERSION = '1.0.9253'
-export const CLIENT_BUILD_NUMBER = 594031
-export const NATIVE_BUILD_NUMBER = 88414
-export const OS_VERSION = '10.0.26200'
-export const OS_SDK_VERSION = '26200'
-export const BROWSER_VERSION = '42.7.1'
+// Valeurs du vrai client stable au 2026-12-25 (alignées sur cordapi, que le REST
+// interroge en direct). À rafraîchir quand cordapi avance, pour que la gateway
+// (set figé) et le REST (cordapi live) présentent toujours le même build.
+export const CLIENT_VERSION = '1.0.9275'
+export const CLIENT_BUILD_NUMBER = 700817
+export const NATIVE_BUILD_NUMBER = 101988
+export const OS_VERSION = '10.0.26100'
+export const OS_SDK_VERSION = '26100'
+export const BROWSER_VERSION = '44.13.2'
 export const LOCALE = 'en-US'
 export const TIMEZONE = 'Europe/Paris'
 
 export const USER_AGENT =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 ' +
-  '(KHTML, like Gecko) discord/1.0.9253 Chrome/148.0.7778.280 ' +
-  'Electron/42.7.1 Safari/537.36'
+  '(KHTML, like Gecko) discord/1.0.9275 Chrome/152.0.7977.169 ' +
+  'Electron/44.13.2 Safari/537.36'
 
 // Identité d'IDENTIFY : GELÉE. Rien ici ne dépend du build courant, c'est ce qui
 // garantit que deux lancements présentent exactement la même carte d'identité.

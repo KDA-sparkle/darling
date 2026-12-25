@@ -6,6 +6,7 @@ import { SCH, computeNextRun, type SchedJob, type SchedState } from '@shared/sch
 import type { LinkSchedJob, LinkSchedAccount, LinkSchedDraft } from '@shared/link'
 import { listEntries, revealEntry } from '../../vault'
 import { moduleLog } from '../../logging'
+import { USER_AGENT } from '../../discord/clientIdentity'
 
 const flog = moduleLog('scheduler')
 
@@ -28,10 +29,6 @@ export const schedulerLink = {
   runNow: (id: string): Promise<{ ok: boolean; error?: string }> =>
     schedulerBridge?.runNow(id) ?? Promise.resolve({ ok: false, error: 'offline' })
 }
-
-const USER_AGENT =
-  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 ' +
-  '(KHTML, like Gecko) discord/1.0.9175 Chrome/128.0.6613.186 Electron/32.2.7 Safari/537.36'
 
 const TICK_MS = 30_000
 

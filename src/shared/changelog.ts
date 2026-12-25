@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.112.3',
+    date: '2026-12-25',
+    items: [
+      { kind: 'fix', fr: 'Identité client : la version et le build figés (gateway selfbot, badges) sont alignés sur le client Discord actuel, le même que celui utilisé côté requêtes. Avant, un compte pouvait annoncer deux builds différents en même temps.', en: 'Client identity: the pinned version and build (selfbot gateway, badges) now match the current Discord client, the same one used on the request side. Before, an account could present two different builds at once.' }
+    ]
+  },
+  {
     version: '1.112.2',
     date: '2026-12-25',
     items: [
