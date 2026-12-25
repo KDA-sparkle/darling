@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.112.2',
+    date: '2026-12-25',
+    items: [
+      { kind: 'fix', fr: 'Farm de quêtes : l\'empreinte du client Discord passe par la source unique (comme le hub selfbot et les badges), avec sa version et son build à jour, et le cache va dans un dossier accessible en écriture. Rien ne change dans le fonctionnement des quêtes.', en: 'Quest farm: the Discord client fingerprint now comes from the single source (like the selfbot hub and badges), with its version and build up to date, and the cache goes to a writable folder. Quest behaviour is unchanged.' }
+    ]
+  },
+  {
     version: '1.112.1',
     date: '2026-12-25',
     items: [

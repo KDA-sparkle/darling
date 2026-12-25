@@ -1,16 +1,19 @@
 'use strict';
 
 import EventEmitter from 'node:events';
-import crypto from 'node:crypto';
 import { translate, formatDate } from './i18n.js';
-import { USER_AGENT } from './net.js';
 import { farmActivity, bypassAchievement } from './activity.js';
+import {
+  USER_AGENT,
+  LOCALE,
+  TIMEZONE,
+  resolveClientProps,
+  buildSuperProperties,
+} from '../../discord/clientIdentity';
 
 const API_BASE = 'https://discord.com/api/v9';
-const CLIENT_VERSION = '1.0.9175';
-// Discord filtre /quests/@me selon le build : un build trop vieux renvoie 0 quête.
-// On récupère le build actuel depuis le client web, avec ce fallback si ça échoue.
-const FALLBACK_BUILD_NUMBER = 649389;
+// L'identité du client (version, build, user-agent, super-properties) vient de
+// ../../discord/clientIdentity : source unique, mise en cache dans userData.
 
 const ENROLL_LOCATION = 11; // QUEST_HOME
 const VIDEO_BEAT_MIN = 7000;
@@ -47,48 +50,6 @@ function pick(obj, ...keys) {
 
 function sleep(ms) {
   return new Promise((r) => setTimeout(r, ms));
-}
-
-let buildPromise = null;
-
-function fetchBuildNumber() {
-  if (!buildPromise) {
-    buildPromise = (async () => {
-      const signal = AbortSignal.timeout(15000);
-      const html = await (await fetch('https://discord.com/app', { headers: { 'User-Agent': USER_AGENT }, signal })).text();
-      const scripts = [...html.matchAll(/src="(\/assets\/[^"]+\.js)"/g)].map((m) => m[1]).reverse();
-      for (const src of scripts) {
-        const js = await (await fetch('https://discord.com' + src, { signal })).text();
-        const m = js.match(/build_?[nN]umber["']?\s*[:=]\s*["']?(\d{6,})/);
-        if (m) return Number(m[1]);
-      }
-      return FALLBACK_BUILD_NUMBER;
-    })().catch(() => FALLBACK_BUILD_NUMBER);
-  }
-  return buildPromise;
-}
-
-function superProperties(buildNumber) {
-  const props = {
-    os: 'Windows',
-    browser: 'Discord Client',
-    release_channel: 'stable',
-    client_version: CLIENT_VERSION,
-    os_version: '10.0.22631',
-    os_arch: 'x64',
-    app_arch: 'x64',
-    system_locale: 'en-US',
-    has_client_mods: false,
-    client_launch_id: crypto.randomUUID(),
-    browser_user_agent: USER_AGENT,
-    browser_version: '32.2.7',
-    os_sdk_version: '22631',
-    client_build_number: buildNumber,
-    native_build_number: 55000,
-    client_event_source: null,
-    launch_signature: crypto.randomUUID(),
-  };
-  return Buffer.from(JSON.stringify(props)).toString('base64');
 }
 
 function questTasks(quest) {
@@ -181,8 +142,8 @@ class DiscordAPI {
       Authorization: this.token,
       'User-Agent': USER_AGENT,
       'X-Super-Properties': this.superProps,
-      'X-Discord-Locale': 'en-US',
-      'X-Discord-Timezone': 'Europe/Paris',
+      'X-Discord-Locale': LOCALE,
+      'X-Discord-Timezone': TIMEZONE,
       'X-Debug-Options': 'bugReporterEnabled',
       Origin: 'https://discord.com',
       Referer: 'https://discord.com/channels/@me',
@@ -195,7 +156,7 @@ class DiscordAPI {
 
   async request(method, path, payload) {
     const url = API_BASE + path;
-    if (!this.superProps) this.superProps = superProperties(await fetchBuildNumber());
+    if (!this.superProps) this.superProps = buildSuperProperties(await resolveClientProps());
     const note = this.cookie ? `cookie=${this.cookie.includes('cf_clearance=') ? 'cf_clearance' : 'device'}` : 'sans cookie';
     for (let attempt = 0; attempt < 4; attempt++) {
       try {
