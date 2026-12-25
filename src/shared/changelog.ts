@@ -58,6 +58,14 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.110.0',
+    date: '2026-12-25',
+    items: [
+      { kind: 'feat', fr: 'Modération : les comptes, installations, IP ou appareils bannis n’accèdent plus aux services en ligne. Un identifiant anonyme de l’appareil (un hash, jamais l’identifiant réel) est envoyé à cette seule fin, et c’est indiqué clairement dans Mon profil.', en: 'Moderation: banned accounts, installs, IPs or devices can no longer reach the online services. An anonymous device id (a hash, never the real id) is sent for this only, and it is clearly stated in My profile.' },
+      { kind: 'feat', fr: 'Panneau admin : bannir ou débannir directement depuis l’app (compte, install, IP, appareil), en plus des commandes du bot.', en: 'Admin panel: ban or unban right from the app (account, install, IP, device), on top of the bot commands.' }
+    ]
+  },
+  {
     version: '1.109.0',
     date: '2026-12-25',
     items: [

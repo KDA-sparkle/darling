@@ -90,12 +90,25 @@ export interface AdminUser {
   anonName?: string
 }
 
+export const BAN_KINDS = ['discord', 'install', 'ip', 'hwid'] as const
+export type BanKind = (typeof BAN_KINDS)[number]
+export interface BanEntry {
+  reason: string | null
+  at: number
+}
+export type Banlist = Record<BanKind, Record<string, BanEntry>>
+export function emptyBanlist(): Banlist {
+  return { discord: {}, install: {}, ip: {}, hwid: {} }
+}
+
 export interface IdState {
   enabled: boolean // presence / telemetry on (user-facing switch)
   installId: string | null
   identity: Identity
   pairing: boolean // a login is in progress
   error: string | null
+  banned: boolean // the registry refused this install/account/ip/device
+  banReason: string | null
 }
 
 export const ID = {
@@ -109,6 +122,9 @@ export const ID = {
   adminSearch: 'id:adminSearch',
   adminBadge: 'id:adminBadge',
   adminRole: 'id:adminRole',
+  adminBan: 'id:adminBan',
+  adminUnban: 'id:adminUnban',
+  adminBanlist: 'id:adminBanlist',
   publicStats: 'id:publicStats',
   leaderboard: 'id:leaderboard',
   event: 'id:event'
@@ -125,6 +141,9 @@ export interface IdApi {
   adminSearch(query: string): Promise<AdminUser[]>
   adminBadge(discordId: string, badge: string, action: 'add' | 'remove'): Promise<{ ok: boolean; badges?: string[] }>
   adminRole(discordId: string, role: string, action: 'add' | 'remove'): Promise<{ ok: boolean; roles?: string[] }>
+  adminBan(kind: BanKind, value: string, reason?: string): Promise<{ ok: boolean; error?: string }>
+  adminUnban(kind: BanKind, value: string): Promise<{ ok: boolean; error?: string }>
+  adminBanlist(): Promise<Banlist>
   publicStats(): Promise<PublicStats | null>
   leaderboard(by: LeaderCategory): Promise<LeaderRow[]>
   onEvent(cb: (s: IdState) => void): () => void

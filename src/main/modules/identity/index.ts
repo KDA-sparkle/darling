@@ -1,6 +1,8 @@
 import { ipcMain, shell, app, type BrowserWindow } from 'electron'
-import { randomUUID } from 'node:crypto'
+import { randomUUID, createHash } from 'node:crypto'
+import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
+import { hostname } from 'node:os'
 import { join } from 'node:path'
 import { readSettings, writeSettings } from '../../store'
 import { listEntries } from '../../vault'
@@ -16,6 +18,9 @@ import {
   type PublicStats,
   type LeaderRow,
   type LeaderCategory,
+  type Banlist,
+  BAN_KINDS,
+  emptyBanlist,
   LEADER_CATEGORIES
 } from '../../../shared/identity'
 
@@ -29,7 +34,55 @@ let state: IdState = {
   installId: null,
   identity: emptyIdentity(),
   pairing: false,
-  error: null
+  error: null,
+  banned: false,
+  banReason: null
+}
+
+// Identifiant d'appareil anonyme, pour la moderation (bans HWID).
+// On lit l'id machine stable fourni par l'OS, puis on n'envoie JAMAIS l'id brut :
+// seulement un HASH sale, tronque, impossible a remonter vers la machine. Calcule
+// une seule fois par session. Cette collecte est divulguee a l'utilisateur dans
+// la page "A propos / Mon profil" (mention visible, cf. renderer).
+const HWID_SALT = 'darling-hwid-v1'
+let hwidCache: string | null = null
+
+function rawMachineId(): string {
+  try {
+    if (process.platform === 'win32') {
+      const out = execFileSync(
+        'reg',
+        ['query', 'HKLM\\SOFTWARE\\Microsoft\\Cryptography', '/v', 'MachineGuid'],
+        { encoding: 'utf8', timeout: 4000, windowsHide: true }
+      )
+      const m = /MachineGuid\s+REG_SZ\s+([\w-]+)/i.exec(out)
+      if (m) return m[1]
+    } else if (process.platform === 'darwin') {
+      const out = execFileSync('ioreg', ['-rd1', '-c', 'IOPlatformExpertDevice'], { encoding: 'utf8', timeout: 4000 })
+      const m = /"IOPlatformUUID"\s*=\s*"([^"]+)"/.exec(out)
+      if (m) return m[1]
+    } else {
+      // linux / autres : id machine systemd/dbus
+      for (const p of ['/etc/machine-id', '/var/lib/dbus/machine-id']) {
+        try {
+          const v = readFileSync(p, 'utf8').trim()
+          if (v) return v
+        } catch {
+          /* try next */
+        }
+      }
+    }
+  } catch {
+    /* fall through to hostname fallback */
+  }
+  // Repli stable si l'id OS est illisible (jamais vide).
+  return `fallback:${hostname()}:${process.platform}:${process.arch}`
+}
+
+function machineHwid(): string {
+  if (hwidCache) return hwidCache
+  hwidCache = createHash('sha256').update(HWID_SALT).update(rawMachineId()).digest('hex').slice(0, 24)
+  return hwidCache
 }
 
 let getWin: (() => BrowserWindow | null) | null = null
@@ -97,7 +150,8 @@ async function postJson(path: string, body: unknown, headers?: Record<string, st
       headers: { 'content-type': 'application/json', ...(headers ?? {}) },
       body: JSON.stringify(body)
     })
-    if (!res.ok && res.status !== 400 && res.status !== 404) return null
+    // 403 porte le corps { banned:true, reason } : on le lit au lieu de l'ignorer.
+    if (!res.ok && res.status !== 400 && res.status !== 403 && res.status !== 404) return null
     return (await res.json()) as Record<string, unknown>
   } catch {
     return null
@@ -107,7 +161,7 @@ async function postJson(path: string, body: unknown, headers?: Record<string, st
 async function getJson(path: string, headers?: Record<string, string>): Promise<Record<string, unknown> | null> {
   try {
     const res = await fetch(`${BASE}${path}`, { headers })
-    if (!res.ok && res.status !== 401 && res.status !== 404) return null
+    if (!res.ok && res.status !== 401 && res.status !== 403 && res.status !== 404) return null
     return (await res.json()) as Record<string, unknown>
   } catch {
     return null
@@ -135,6 +189,7 @@ async function ping(): Promise<void> {
     installId,
     version: app.getVersion(),
     os: process.platform,
+    hwid: machineHwid(),
     sbCount: c.sbCount,
     botCount: c.botCount,
     questCount: c.questCount
@@ -143,6 +198,14 @@ async function ping(): Promise<void> {
     // keep last known identity; only note we could not reach the registry
     return
   }
+  if (j.banned === true) {
+    state.banned = true
+    state.banReason = typeof j.reason === 'string' ? j.reason : null
+    emit()
+    return
+  }
+  state.banned = false
+  state.banReason = null
   state.identity = toIdentity(j)
   state.error = null
   emit()
@@ -180,6 +243,13 @@ async function login(): Promise<{ ok: boolean; error?: string }> {
     await new Promise((r) => setTimeout(r, LOGIN_POLL))
     if (!state.pairing) break // cancelled (e.g. logout)
     const j = await getJson(`/me?install=${encodeURIComponent(installId)}`)
+    if (j && j.banned === true) {
+      state.banned = true
+      state.banReason = typeof j.reason === 'string' ? j.reason : null
+      state.pairing = false
+      emit()
+      return { ok: false, error: 'banned' }
+    }
     if (j && j.linked === true) {
       state.identity = toIdentity(j)
       state.pairing = false
@@ -214,7 +284,9 @@ export function setupIdentity(getWindow: () => BrowserWindow | null): () => void
     installId: s.installId || null,
     identity: emptyIdentity(),
     pairing: false,
-    error: null
+    error: null,
+    banned: false,
+    banReason: null
   }
 
   ipcMain.handle(ID.getState, () => state)
@@ -280,6 +352,33 @@ export function setupIdentity(getWindow: () => BrowserWindow | null): () => void
     return { ok: true, roles: Array.isArray(j.roles) ? (j.roles as string[]) : undefined }
   })
 
+  ipcMain.handle(ID.adminBan, async (_e, kind: string, value: string, reason?: string) => {
+    const j = await postJson('/admin/ban', { kind, value, reason: reason || null }, adminHeaders())
+    if (!j) return { ok: false, error: 'network' }
+    if (j.ok !== true) return { ok: false, error: typeof j.error === 'string' ? j.error : 'error' }
+    return { ok: true }
+  })
+
+  ipcMain.handle(ID.adminUnban, async (_e, kind: string, value: string) => {
+    const j = await postJson('/admin/unban', { kind, value }, adminHeaders())
+    if (!j) return { ok: false, error: 'network' }
+    if (j.ok !== true) return { ok: false, error: typeof j.error === 'string' ? j.error : 'error' }
+    return { ok: true }
+  })
+
+  ipcMain.handle(ID.adminBanlist, async (): Promise<Banlist> => {
+    const j = await getJson('/admin/banlist', adminHeaders())
+    const bans = j && typeof j.bans === 'object' && j.bans ? (j.bans as Record<string, unknown>) : null
+    const out = emptyBanlist()
+    if (bans) {
+      for (const k of BAN_KINDS) {
+        const rec = bans[k]
+        if (rec && typeof rec === 'object') out[k] = rec as Banlist[typeof k]
+      }
+    }
+    return out
+  })
+
   // Start the presence heartbeat shortly after launch so startup stays snappy.
   const kickoff = setTimeout(() => {
     if (state.enabled) startLoop()
@@ -300,6 +399,9 @@ export function setupIdentity(getWindow: () => BrowserWindow | null): () => void
       ID.adminSearch,
       ID.adminBadge,
       ID.adminRole,
+      ID.adminBan,
+      ID.adminUnban,
+      ID.adminBanlist,
       ID.publicStats,
       ID.leaderboard
     ]) {

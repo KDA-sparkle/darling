@@ -11,6 +11,7 @@ import {
   Crown,
   Plus,
   X,
+  Ban,
   RefreshCw
 } from 'lucide-react'
 import { useApp } from '../lib/store'
@@ -27,6 +28,10 @@ import {
   type AdminUser,
   type LeaderRow,
   type LeaderCategory,
+  type Banlist,
+  type BanKind,
+  emptyBanlist,
+  BAN_KINDS,
   LEADER_CATEGORIES
 } from '@shared/identity'
 
@@ -278,6 +283,10 @@ function AdminPanel(): ReactNode {
   const [users, setUsers] = useState<AdminUser[] | null>(null)
   const [searching, setSearching] = useState(false)
   const [drafts, setDrafts] = useState<Record<string, string>>({})
+  const [bans, setBans] = useState<Banlist>(emptyBanlist())
+  const [banKind, setBanKind] = useState<BanKind>('discord')
+  const [banValue, setBanValue] = useState('')
+  const [banReason, setBanReason] = useState('')
 
   const loadStats = useCallback(async () => {
     setStatLoading(true)
@@ -299,12 +308,40 @@ function AdminPanel(): ReactNode {
     setSearching(false)
   }, [])
 
+  const loadBans = useCallback(async () => {
+    try {
+      setBans(await window.identity.adminBanlist())
+    } catch {
+      /* ignore */
+    }
+  }, [])
+
   useEffect(() => {
     void loadStats()
-  }, [loadStats])
+    void loadBans()
+  }, [loadStats, loadBans])
 
   const refreshUsers = (): void => {
     if (users !== null) void runSearch(query)
+  }
+
+  const banUser = async (discordId: string): Promise<void> => {
+    const r = await window.identity.adminBan('discord', discordId)
+    if (r.ok) void loadBans()
+  }
+  const doBan = async (): Promise<void> => {
+    const v = banValue.trim()
+    if (!v) return
+    const r = await window.identity.adminBan(banKind, v, banReason.trim() || undefined)
+    if (r.ok) {
+      setBanValue('')
+      setBanReason('')
+      void loadBans()
+    }
+  }
+  const doUnban = async (kind: BanKind, value: string): Promise<void> => {
+    const r = await window.identity.adminUnban(kind, value)
+    if (r.ok) void loadBans()
   }
 
   const addBadge = async (discordId: string): Promise<void> => {
@@ -322,6 +359,9 @@ function AdminPanel(): ReactNode {
   }
 
   const versionRows = stats ? Object.entries(stats.versions).sort((a, b) => b[1] - a[1]) : []
+  const banRows = BAN_KINDS.flatMap((k) =>
+    Object.entries(bans[k]).map(([value, info]) => ({ kind: k, value, reason: info.reason }))
+  )
 
   return (
     <Card className="space-y-4">
@@ -392,6 +432,13 @@ function AdminPanel(): ReactNode {
                       {u.usageMs ? ` · ${fmtDuration(u.usageMs, fr)}` : ''}
                     </p>
                   </div>
+                  <button
+                    onClick={() => void banUser(u.id)}
+                    className="grid size-7 place-items-center rounded-lg bg-red-500/15 text-red-300 transition hover:bg-red-500/25"
+                    title={t('account.ban.user')}
+                  >
+                    <Ban className="size-3.5" />
+                  </button>
                 </div>
                 <div className="mt-2 flex flex-wrap items-center gap-1.5">
                   {u.badges.map((b) => (
@@ -419,6 +466,65 @@ function AdminPanel(): ReactNode {
               </div>
             )
           })}
+        </div>
+      </div>
+
+      {/* Bans: bannir par type + valeur, et lever un ban existant */}
+      <div>
+        <p className="mb-2 text-[10.5px] font-semibold uppercase tracking-wide text-faint">{t('account.ban.title')}</p>
+        <div className="mb-2 flex flex-wrap items-center gap-2">
+          <select
+            value={banKind}
+            onChange={(e) => setBanKind(e.target.value as BanKind)}
+            className="rounded-lg border border-line/15 bg-surface px-2 py-2 text-[12.5px] text-ink outline-none focus:border-accent/40"
+          >
+            {BAN_KINDS.map((k) => (
+              <option key={k} value={k}>
+                {t(`account.ban.kind.${k}`)}
+              </option>
+            ))}
+          </select>
+          <input
+            value={banValue}
+            onChange={(e) => setBanValue(e.target.value)}
+            placeholder={t('account.ban.valuePh')}
+            className="min-w-[8rem] flex-1 rounded-lg border border-line/15 bg-surface px-3 py-2 text-[12.5px] text-ink outline-none focus:border-accent/40"
+          />
+          <input
+            value={banReason}
+            onChange={(e) => setBanReason(e.target.value)}
+            onKeyDown={(e) => e.key === 'Enter' && void doBan()}
+            placeholder={t('account.ban.reasonPh')}
+            className="min-w-[8rem] flex-1 rounded-lg border border-line/15 bg-surface px-3 py-2 text-[12.5px] text-ink outline-none focus:border-accent/40"
+          />
+          <button
+            onClick={() => void doBan()}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-red-500/15 px-3 py-2 text-[12.5px] font-semibold text-red-300 transition hover:bg-red-500/25"
+          >
+            <Ban className="size-3.5" />
+            {t('account.ban.do')}
+          </button>
+        </div>
+        <div className="space-y-1.5">
+          {banRows.length === 0 && <p className="text-[12px] text-faint">{t('account.ban.empty')}</p>}
+          {banRows.map((b) => (
+            <div key={`${b.kind}:${b.value}`} className="flex items-center gap-2 rounded-lg border border-line/[0.07] bg-raised/40 px-2.5 py-1.5">
+              <span className="rounded-md bg-red-500/15 px-1.5 py-0.5 text-[10.5px] font-semibold uppercase tracking-wide text-red-300">
+                {t(`account.ban.kind.${b.kind}`)}
+              </span>
+              <span className="min-w-0 flex-1 truncate text-[12px] text-ink">
+                {b.value}
+                {b.reason ? <span className="text-faint"> · {b.reason}</span> : null}
+              </span>
+              <button
+                onClick={() => void doUnban(b.kind, b.value)}
+                className="grid size-6 place-items-center rounded-md text-faint transition hover:bg-raised hover:text-ink"
+                title={t('account.ban.lift')}
+              >
+                <X className="size-3.5" />
+              </button>
+            </div>
+          ))}
         </div>
       </div>
     </Card>
@@ -454,7 +560,9 @@ export function AccountPage(): ReactNode {
     installId: null,
     identity: emptyIdentity(),
     pairing: false,
-    error: null
+    error: null,
+    banned: false,
+    banReason: null
   })
 
   useEffect(() => {
@@ -484,6 +592,16 @@ export function AccountPage(): ReactNode {
     <div className="mx-auto max-w-3xl space-y-6">
       <PageHeader icon={<UserRound className="size-6" />} title={t('account.title')} subtitle={t('account.subtitle')} />
 
+      {state.banned && (
+        <div className="rounded-xl border border-red-500/40 bg-red-500/10 px-4 py-3">
+          <p className="text-[14px] font-semibold text-red-300">{t('account.banned.title')}</p>
+          <p className="mt-1 text-[12.5px] text-red-200/80">{t('account.banned.body')}</p>
+          {state.banReason && (
+            <p className="mt-1 text-[12px] text-red-200/60">{t('account.banned.reason')} {state.banReason}</p>
+          )}
+        </div>
+      )}
+
       <ProfileCard id={state.identity} onLogin={login} onLogout={logout} pairing={state.pairing} />
 
       {/* Presence / telemetry switch */}
@@ -495,6 +613,7 @@ export function AccountPage(): ReactNode {
           label={t('account.presence.toggle')}
         />
         <p className="text-[11.5px] text-faint">{t('account.presence.note')}</p>
+        <p className="mt-1 text-[11px] text-faint/80">{t('account.device.note')}</p>
       </Card>
 
       <LeaderboardCard selfAnon={state.identity.anonName} />
