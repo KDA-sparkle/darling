@@ -133,6 +133,11 @@ bridge; the suite owns the title bar, sidebar, theme, accent and language.
 
 ### 📄 License & disclaimer
 
+Source-available, but **not open source**: the code is public so you can read and audit it,
+yet **all rights are reserved**. You may read it and run it for personal, non-commercial use;
+you may **not** copy, modify, redistribute, resell or reuse it in another project without written
+permission. The **"Darling"** name, logo and branding are reserved. See [`LICENSE`](LICENSE).
+
 Personal project, provided **as is**, with no warranty. Not affiliated with, endorsed by,
 or connected to Discord Inc. You are solely responsible for how you use it.
 
@@ -237,6 +242,12 @@ leur propre namespace IPC + pont preload ; la suite possède la barre de titre, 
 latérale, le thème, l'accent et la langue.
 
 ### 📄 Licence & avertissement
+
+Code **visible mais pas open source** : le code est public pour que tu puisses le lire et
+l'auditer, mais **tous droits réservés**. Tu peux le lire et l'utiliser pour un usage personnel
+non commercial ; tu ne peux **pas** le copier, le modifier, le redistribuer, le revendre ni le
+réutiliser dans un autre projet sans autorisation écrite. Le nom **« Darling »**, le logo et
+l'identité visuelle sont réservés. Voir [`LICENSE`](LICENSE).
 
 Projet personnel, fourni **tel quel**, sans aucune garantie. Non affilié à Discord Inc., ni
 approuvé ou soutenu par eux. Tu es seul responsable de l'usage que tu en fais.

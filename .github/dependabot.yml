@@ -1,0 +1,27 @@
+# Keeps dependencies and the SHA-pinned GitHub Actions up to date.
+# Dependabot opens PRs that bump the pinned commit SHAs (and the # vX comment),
+# so pinning stays safe instead of going stale and missing security fixes.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: ci
+
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: deps
+
+  - package-ecosystem: npm
+    directory: /mobile
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: deps
