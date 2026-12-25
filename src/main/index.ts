@@ -303,30 +303,11 @@ function createWindow(): void {
   wc.on('will-navigate', pinnedNav)
   wc.on('will-redirect', pinnedNav)
 
-  // Content-Security-Policy, production only (the dev server needs eval + inline
-  // scripts). Every script is bundled locally, so script-src 'self' blocks any
-  // injected remote script, the main XSS vector. Styles stay inline (React /
-  // Tailwind). Outbound calls reach many HTTPS hosts (Discord, the registry,
-  // Twitch...), so connect-src stays broad; images/media come from HTTPS CDNs.
-  if (!process.env['ELECTRON_RENDERER_URL']) {
-    const csp =
-      "default-src 'self'; " +
-      "script-src 'self'; " +
-      "style-src 'self' 'unsafe-inline'; " +
-      "img-src 'self' data: blob: https:; " +
-      "media-src 'self' data: blob: https:; " +
-      "font-src 'self' data:; " +
-      "connect-src 'self' https: wss: ws:; " +
-      "frame-src 'none'; object-src 'none'; base-uri 'self'; form-action 'none'"
-    wc.session.webRequest.onHeadersReceived((details, cb) => {
-      cb({
-        responseHeaders: {
-          ...details.responseHeaders,
-          'Content-Security-Policy': [csp]
-        }
-      })
-    })
-  }
+  // NB: the renderer already ships a Content-Security-Policy via a <meta> tag in
+  // index.html (script-src 'self', object-src 'none', a tight connect-src since
+  // all network calls run in the main process...). We deliberately do not add a
+  // second header-level CSP here: it intersects with the meta one and would, for
+  // example, block the Google Fonts stylesheet the themes load.
 
   const devUrl = process.env['ELECTRON_RENDERER_URL']
   if (devUrl) {
