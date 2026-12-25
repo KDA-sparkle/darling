@@ -1,6 +1,6 @@
 import { EventEmitter } from 'node:events'
 import { Client } from 'discord.js-selfbot-v13'
-import { IDENTIFY_PROPERTIES } from '../discord/clientIdentity'
+import { resolveIdentifyProperties } from '../discord/clientIdentity'
 
 const CONNECT_TIMEOUT_MS = 75000
 
@@ -12,8 +12,8 @@ const CONNECT_TIMEOUT_MS = 75000
  * module" model, which stacked a separate login for every active script on the
  * same token (rate limits, account flags).
  *
- * The IDENTIFY properties come from ../discord/clientIdentity and are frozen:
- * the whole client tuple (version, build, UA, OS) is overwritten there so the
+ * The IDENTIFY properties come from ../discord/clientIdentity, resolved live so
+ * the whole client tuple (version, build, UA, OS) matches the REST side; the
  * library's own stale defaults never leak into the payload.
  *
  * Emits 'change' (with a snapshot) whenever a connection appears, changes state
@@ -120,9 +120,12 @@ class SelfbotHub extends EventEmitter {
     c.link = 'connecting'
     c.error = null
     this._emitChange()
+    // Live client card (cordapi), same build as the REST side. resolveIdentify-
+    // Properties never rejects: it falls back to the frozen set on its own.
+    const properties = await resolveIdentifyProperties()
     const client = new Client({
       checkUpdate: false,
-      ws: { capabilities: 161, properties: { ...IDENTIFY_PROPERTIES } }
+      ws: { capabilities: 161, properties }
     })
     let lastDiag = null
     const onDiag = (e) => {

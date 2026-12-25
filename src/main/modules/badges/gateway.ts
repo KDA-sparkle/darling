@@ -6,7 +6,7 @@
 import WebSocket from 'ws'
 import type { BgPresence, BgStatus } from '@shared/badges'
 import { USER_AGENT, userIdFromToken } from './science'
-import { IDENTIFY_PROPERTIES } from '../../discord/clientIdentity'
+import { IDENTIFY_PROPERTIES, resolveIdentifyProperties } from '../../discord/clientIdentity'
 
 const GATEWAY_URL = 'wss://gateway.discord.gg/?v=9&encoding=json'
 
@@ -82,6 +82,15 @@ export function startPresenceGateway(
   let attempt = 0
   // Activities we broadcast as our own presence (Live Idle "Playing <game>").
   let currentActivities: GatewayActivity[] = []
+  // IDENTIFY card + socket User-Agent, resolved live (cordapi) so the gateway
+  // always presents the same build as REST. Start on the frozen set and update
+  // once resolved; by the time a socket opens it is usually already cached.
+  let identifyProps: Record<string, unknown> = { ...IDENTIFY_PROPERTIES }
+  let gwUserAgent = USER_AGENT
+  void resolveIdentifyProperties().then((p) => {
+    identifyProps = p
+    if (typeof p.browser_user_agent === 'string') gwUserAgent = p.browser_user_agent
+  })
 
   const emit = (p: Omit<BgPresence, 'link'>): void => onPresence({ ...p, link: 'live' })
 
@@ -108,7 +117,7 @@ export function startPresenceGateway(
       d: {
         token,
         capabilities: 161,
-        properties: { ...IDENTIFY_PROPERTIES },
+        properties: { ...identifyProps },
         os_arch: 'x64',
         app_arch: 'x64',
         release_channel: 'stable',
@@ -209,7 +218,7 @@ export function startPresenceGateway(
   function connect(): void {
     if (stopped) return
     try {
-      ws = new WebSocket(GATEWAY_URL, { headers: { 'user-agent': USER_AGENT } })
+      ws = new WebSocket(GATEWAY_URL, { headers: { 'user-agent': gwUserAgent } })
     } catch {
       scheduleReconnect()
       return

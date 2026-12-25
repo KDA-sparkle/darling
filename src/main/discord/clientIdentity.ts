@@ -140,3 +140,26 @@ export function buildSuperProperties(
 
   return Buffer.from(JSON.stringify(out), 'utf8').toString('base64')
 }
+
+/**
+ * Carte d'IDENTIFY pour la gateway, tirée des props live (cordapi) comme le REST,
+ * pour que gateway et REST présentent TOUJOURS le même build sans entretien.
+ *
+ * Forme identique au set figé : on garde exactement ses clés et, pour chacune,
+ * on prend la valeur live si elle existe, sinon celle du set figé. Aucune clé
+ * n'est ajoutée ni retirée, donc le payload reste celui qui fonctionne
+ * aujourd'hui, avec seulement la version et le build mis à jour. En cas d'échec
+ * du résolveur, on retombe sur le set figé.
+ */
+export async function resolveIdentifyProperties(): Promise<Record<string, unknown>> {
+  try {
+    const live = await resolveClientProps()
+    const out: Record<string, unknown> = {}
+    for (const [k, frozen] of Object.entries(IDENTIFY_PROPERTIES)) {
+      out[k] = live[k] !== undefined && live[k] !== null ? live[k] : frozen
+    }
+    return out
+  } catch {
+    return { ...IDENTIFY_PROPERTIES }
+  }
+}

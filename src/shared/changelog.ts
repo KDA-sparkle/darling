@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.112.4',
+    date: '2026-12-25',
+    items: [
+      { kind: 'fix', fr: 'Identité client : la gateway (selfbot, badges) lit maintenant le build en direct, à la même source que les requêtes, donc les deux restent toujours synchronisés sans mise à jour manuelle du code.', en: 'Client identity: the gateway (selfbot, badges) now reads the build live, from the same source as requests, so the two always stay in sync with no manual code update.' }
+    ]
+  },
+  {
     version: '1.112.3',
     date: '2026-12-25',
     items: [
