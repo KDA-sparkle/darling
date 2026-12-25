@@ -12,7 +12,8 @@ import {
   removeEntry,
   revealEntry,
   revealEntrySecret,
-  setEntrySecret
+  setEntrySecret,
+  setEntryToken
 } from './vault'
 
 // Swap the running app icon to match the chosen secret skin, live, so switching
@@ -57,6 +58,7 @@ export function registerIpc(): void {
   )
   ipcMain.handle(IPC.vaultReveal, (_e, id: string) => revealEntry(id))
   ipcMain.handle(IPC.vaultRemove, (_e, id: string) => removeEntry(id))
+  ipcMain.handle(IPC.vaultSetToken, (_e, id: string, token: string) => setEntryToken(id, token))
   ipcMain.handle(IPC.vaultSetCookie, (_e, id: string, cookie: string) =>
     setEntrySecret(id, 'cookie', cookie)
   )

@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { useEffect, useState } from 'react'
-import { Eye, EyeOff, KeyRound, Plus, Trash2, ShieldAlert, FolderOpen, Copy, RefreshCw, FileText, Cookie, HelpCircle, Check, Sparkles, Download, CheckCircle2, AlertTriangle, Rocket } from 'lucide-react'
+import { Eye, EyeOff, KeyRound, Plus, Pencil, Trash2, ShieldAlert, FolderOpen, Copy, RefreshCw, FileText, Cookie, HelpCircle, Check, Sparkles, Download, CheckCircle2, AlertTriangle, Rocket } from 'lucide-react'
 import { useApp } from '../lib/store'
 import { cx } from '../lib/format'
 import { Card, Row, SectionTitle, Segmented, Toggle } from '../components/ui'
@@ -100,6 +100,39 @@ function CookieEditor({ id, onSaved }: { id: string; onSaved: () => void }): Rea
   )
 }
 
+function TokenEditor({ id, onSaved }: { id: string; onSaved: () => void }): ReactNode {
+  const { t } = useApp()
+  const [value, setValue] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  const save = async (): Promise<void> => {
+    if (!value.trim()) return
+    setBusy(true)
+    try {
+      await window.api.vault.setToken(id, value.trim())
+      onSaved()
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="mt-2 space-y-2 rounded-lg border border-line/10 bg-base/40 p-2.5">
+      <input
+        className="input font-mono text-[11px]"
+        type="password"
+        placeholder={t('set.vault.tokenNew')}
+        value={value}
+        onChange={(e) => setValue(e.target.value)}
+        autoFocus
+      />
+      <button className="btn-quiet w-full !py-1.5 text-[12px]" disabled={busy || !value.trim()} onClick={save}>
+        <Check className="size-3.5" /> {t('set.vault.tokenSave')}
+      </button>
+    </div>
+  )
+}
+
 function Vault(): ReactNode {
   const { t, info, vault, refreshVault } = useApp()
   const [adding, setAdding] = useState(false)
@@ -109,6 +142,7 @@ function Vault(): ReactNode {
   const [cookie, setCookie] = useState('')
   const [busy, setBusy] = useState(false)
   const [revealed, setRevealed] = useState<Record<string, string>>({})
+  const [editingToken, setEditingToken] = useState<string | null>(null)
   const [editingCookie, setEditingCookie] = useState<string | null>(null)
   const [showGuide, setShowGuide] = useState(false)
 
@@ -196,9 +230,22 @@ function Vault(): ReactNode {
                     {revealed[e.id] ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
                   </button>
                   <button
+                    className={cx('btn-ghost !px-2 !py-1.5', editingToken === e.id && '!text-accent')}
+                    title={t('set.vault.tokenEdit')}
+                    onClick={() => {
+                      setEditingCookie(null)
+                      setEditingToken((c) => (c === e.id ? null : e.id))
+                    }}
+                  >
+                    <Pencil className="size-4" />
+                  </button>
+                  <button
                     className={cx('btn-ghost !px-2 !py-1.5', editingCookie === e.id && '!text-accent')}
                     title={t('set.vault.cookieEdit')}
-                    onClick={() => setEditingCookie((c) => (c === e.id ? null : e.id))}
+                    onClick={() => {
+                      setEditingToken(null)
+                      setEditingCookie((c) => (c === e.id ? null : e.id))
+                    }}
                   >
                     <Cookie className="size-4" />
                   </button>
@@ -213,6 +260,20 @@ function Vault(): ReactNode {
                     <Trash2 className="size-4" />
                   </button>
                 </div>
+                {editingToken === e.id && (
+                  <TokenEditor
+                    id={e.id}
+                    onSaved={async () => {
+                      setEditingToken(null)
+                      setRevealed((r) => {
+                        const next = { ...r }
+                        delete next[e.id]
+                        return next
+                      })
+                      await refreshVault()
+                    }}
+                  />
+                )}
                 {editingCookie === e.id && (
                   <CookieEditor
                     id={e.id}

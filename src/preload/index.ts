@@ -118,6 +118,7 @@ const api: SuiteApi = {
       ipcRenderer.invoke(IPC.vaultAdd, label, token, username, cookie),
     reveal: (id) => ipcRenderer.invoke(IPC.vaultReveal, id),
     remove: (id) => ipcRenderer.invoke(IPC.vaultRemove, id),
+    setToken: (id, token) => ipcRenderer.invoke(IPC.vaultSetToken, id, token),
     setCookie: (id, cookie) => ipcRenderer.invoke(IPC.vaultSetCookie, id, cookie),
     revealCookie: (id) => ipcRenderer.invoke(IPC.vaultRevealCookie, id)
   },

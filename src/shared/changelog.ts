@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.108.0',
+    date: '2026-12-25',
+    items: [
+      { kind: 'feat', fr: 'Coffre : on peut maintenant modifier le token d’un compte existant (bouton crayon) sans le supprimer et le recréer. Le pseudo, le cookie et les réglages sont conservés.', en: 'Vault: you can now edit an existing account\'s token (pencil button) without deleting and re-adding it. The username, cookie and settings are kept.' }
+    ]
+  },
+  {
     version: '1.107.0',
     date: '2026-12-25',
     items: [

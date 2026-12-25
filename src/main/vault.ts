@@ -114,6 +114,20 @@ export function setEntrySecret(id: string, kind: VaultSecret, value: string): Va
   return entries.map(meta)
 }
 
+/** Replace an entry's token, re-encrypting it. Keeps label, username and
+ *  the device secrets (cookie / fingerprint) untouched. */
+export function setEntryToken(id: string, token: string): VaultEntryMeta[] {
+  if (!encryptionAvailable()) throw new Error('encryption-unavailable')
+  const clean = token.trim()
+  if (!clean) throw new Error('empty-token')
+  const entries = load()
+  const entry = entries.find((e) => e.id === id)
+  if (!entry) return entries.map(meta)
+  entry.enc = safeStorage.encryptString(clean).toString('base64')
+  persist(entries)
+  return entries.map(meta)
+}
+
 export function revealEntry(id: string): string | null {
   const entry = load().find((e) => e.id === id)
   if (!entry) return null
