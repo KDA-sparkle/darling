@@ -19,6 +19,7 @@ import {
   type LeaderRow,
   type LeaderCategory,
   type Banlist,
+  type ProfileReview,
   BAN_KINDS,
   emptyBanlist,
   LEADER_CATEGORIES
@@ -111,7 +112,9 @@ function toIdentity(j: Record<string, unknown>): Identity {
     totalMs: num(j.totalMs),
     anonName: str(j.anonName),
     sbCount: num(j.sbCount),
-    botCount: num(j.botCount)
+    botCount: num(j.botCount),
+    bio: str(j.bio),
+    bioAt: typeof j.bioAt === 'number' ? j.bioAt : null
   }
 }
 
@@ -180,16 +183,24 @@ function ensureInstallId(): string {
   return id
 }
 
+// The first ping after launch carries fresh:true so the registry marks this
+// install online right away despite its hourly presence-flush (which exists to
+// stay well under the KV free-tier write cap). Reset only at process start.
+let firstPing = true
+
 /** Presence heartbeat: registers the install and refreshes the identity. */
 async function ping(): Promise<void> {
   if (!state.enabled) return
   const installId = ensureInstallId()
   const c = counts()
+  const fresh = firstPing
+  firstPing = false
   const j = await postJson('/ping', {
     installId,
     version: app.getVersion(),
     os: process.platform,
     hwid: machineHwid(),
+    fresh,
     sbCount: c.sbCount,
     botCount: c.botCount,
     questCount: c.questCount
@@ -366,6 +377,28 @@ export function setupIdentity(getWindow: () => BrowserWindow | null): () => void
     return { ok: true }
   })
 
+  ipcMain.handle(ID.setProfile, async (_e, bio: string) => {
+    const j = await postJson('/profile', { installId: ensureInstallId(), bio })
+    if (!j) return { ok: false, error: 'network' }
+    if (j.banned === true) {
+      state.banned = true
+      state.banReason = typeof j.reason === 'string' ? j.reason : null
+      emit()
+      return { ok: false, error: 'banned' }
+    }
+    if (j.ok !== true) return { ok: false, error: typeof j.error === 'string' ? j.error : 'error' }
+    // Reflect the new bio in the live identity right away.
+    state.identity = { ...state.identity, bio: typeof j.bio === 'string' ? j.bio : null, bioAt: typeof j.bioAt === 'number' ? j.bioAt : Date.now() }
+    emit()
+    return { ok: true, bio: state.identity.bio }
+  })
+
+  ipcMain.handle(ID.adminProfiles, async (): Promise<ProfileReview[]> => {
+    const j = await getJson('/admin/profiles', adminHeaders())
+    if (!j || !Array.isArray(j.profiles)) return []
+    return j.profiles as ProfileReview[]
+  })
+
   ipcMain.handle(ID.adminBanlist, async (): Promise<Banlist> => {
     const j = await getJson('/admin/banlist', adminHeaders())
     const bans = j && typeof j.bans === 'object' && j.bans ? (j.bans as Record<string, unknown>) : null
@@ -402,6 +435,8 @@ export function setupIdentity(getWindow: () => BrowserWindow | null): () => void
       ID.adminBan,
       ID.adminUnban,
       ID.adminBanlist,
+      ID.adminProfiles,
+      ID.setProfile,
       ID.publicStats,
       ID.leaderboard
     ]) {

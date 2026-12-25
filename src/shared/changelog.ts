@@ -58,6 +58,14 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.111.0',
+    date: '2026-12-25',
+    items: [
+      { kind: 'feat', fr: 'Profil : tu peux maintenant écrire une petite bio sur ta page Mon profil (filtrée, sans lien). L’avatar et la bannière restent ceux de ton Discord.', en: 'Profile: you can now write a short bio on your My profile page (filtered, no links). Avatar and banner still come from your Discord.' },
+      { kind: 'fix', fr: 'Présence allégée côté serveur pour rester bien sous les quotas (l’app signale son ouverture pour apparaître en ligne tout de suite).', en: 'Lighter server-side presence to stay well under quota (the app flags its launch so you appear online right away).' }
+    ]
+  },
+  {
     version: '1.110.0',
     date: '2026-12-25',
     items: [

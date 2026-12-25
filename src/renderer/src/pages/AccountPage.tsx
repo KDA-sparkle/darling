@@ -30,8 +30,10 @@ import {
   type LeaderCategory,
   type Banlist,
   type BanKind,
+  type ProfileReview,
   emptyBanlist,
   BAN_KINDS,
+  BIO_MAX,
   LEADER_CATEGORIES
 } from '@shared/identity'
 
@@ -84,6 +86,98 @@ function Chip({ children, onRemove }: { children: ReactNode; onRemove?: () => vo
         </button>
       )}
     </span>
+  )
+}
+
+function bioError(code: string | undefined, t: (k: string) => string): string {
+  switch (code) {
+    case 'too_long':
+      return t('account.bio.err.tooLong')
+    case 'no_links':
+      return t('account.bio.err.noLinks')
+    case 'blocked':
+      return t('account.bio.err.blocked')
+    case 'banned':
+      return t('account.bio.err.banned')
+    default:
+      return t('account.bio.err.generic')
+  }
+}
+
+function BioEditor({ bio }: { bio: string | null }): ReactNode {
+  const { t } = useApp()
+  const [editing, setEditing] = useState(false)
+  const [draft, setDraft] = useState(bio ?? '')
+  const [error, setError] = useState<string | null>(null)
+  const [saving, setSaving] = useState(false)
+
+  const open = (): void => {
+    setDraft(bio ?? '')
+    setError(null)
+    setEditing(true)
+  }
+  const save = async (): Promise<void> => {
+    setSaving(true)
+    setError(null)
+    const r = await window.identity.setProfile(draft.trim())
+    setSaving(false)
+    if (r.ok) setEditing(false)
+    else setError(bioError(r.error, t))
+  }
+
+  if (!editing) {
+    return (
+      <div className="mt-3 rounded-xl border border-line/[0.07] bg-raised/40 p-3">
+        <div className="flex items-start justify-between gap-2">
+          <p className={cx('text-[12.5px]', bio ? 'text-ink' : 'text-faint italic')}>
+            {bio || t('account.bio.empty')}
+          </p>
+          <button
+            onClick={open}
+            className="shrink-0 rounded-lg border border-line/15 px-2 py-1 text-[11.5px] text-faint transition hover:text-ink"
+          >
+            {t('account.bio.edit')}
+          </button>
+        </div>
+      </div>
+    )
+  }
+
+  return (
+    <div className="mt-3 rounded-xl border border-line/[0.07] bg-raised/40 p-3">
+      <textarea
+        value={draft}
+        onChange={(e) => setDraft(e.target.value.slice(0, BIO_MAX))}
+        maxLength={BIO_MAX}
+        rows={3}
+        placeholder={t('account.bio.ph')}
+        className="w-full resize-none rounded-lg border border-line/15 bg-surface px-3 py-2 text-[12.5px] text-ink outline-none focus:border-accent/40"
+      />
+      <div className="mt-2 flex items-center justify-between">
+        <span className="text-[11px] text-faint">
+          {draft.length}/{BIO_MAX}
+        </span>
+        <div className="flex items-center gap-2">
+          <button
+            onClick={() => setEditing(false)}
+            className="rounded-lg px-2.5 py-1.5 text-[12px] text-faint transition hover:text-ink"
+          >
+            {t('account.bio.cancel')}
+          </button>
+          <button
+            onClick={() => void save()}
+            disabled={saving}
+            className={cx(
+              'rounded-lg bg-accent/15 px-3 py-1.5 text-[12px] font-semibold text-accent transition',
+              saving ? 'opacity-70' : 'hover:bg-accent/25'
+            )}
+          >
+            {t('account.bio.save')}
+          </button>
+        </div>
+      </div>
+      {error && <p className="mt-1.5 text-[11.5px] text-red-300">{error}</p>}
+    </div>
   )
 }
 
@@ -166,13 +260,15 @@ function ProfileCard({ id, onLogin, onLogout, pairing }: { id: Identity; onLogin
           </div>
         )}
 
+        <BioEditor bio={id.bio} />
+
         <div className="mt-4 grid grid-cols-2 gap-3">
           <div className="rounded-xl border border-line/[0.07] bg-raised/40 p-3">
             <div className="flex items-center gap-1.5 text-faint">
               <CalendarDays className="size-3.5" />
               <span className="text-[10.5px] font-semibold uppercase tracking-wide">{t('account.since')}</span>
             </div>
-            <p className="mt-1 text-[13.5px] font-semibold text-ink">{id.since ? fmtDate(id.since, settings.lang) : '—'}</p>
+            <p className="mt-1 text-[13.5px] font-semibold text-ink">{id.since ? fmtDate(id.since, settings.lang) : '-'}</p>
           </div>
           <div className="rounded-xl border border-line/[0.07] bg-raised/40 p-3">
             <div className="flex items-center gap-1.5 text-faint">
@@ -287,6 +383,7 @@ function AdminPanel(): ReactNode {
   const [banKind, setBanKind] = useState<BanKind>('discord')
   const [banValue, setBanValue] = useState('')
   const [banReason, setBanReason] = useState('')
+  const [profiles, setProfiles] = useState<ProfileReview[] | null>(null)
 
   const loadStats = useCallback(async () => {
     setStatLoading(true)
@@ -316,10 +413,19 @@ function AdminPanel(): ReactNode {
     }
   }, [])
 
+  const loadProfiles = useCallback(async () => {
+    try {
+      setProfiles(await window.identity.adminProfiles())
+    } catch {
+      setProfiles([])
+    }
+  }, [])
+
   useEffect(() => {
     void loadStats()
     void loadBans()
-  }, [loadStats, loadBans])
+    void loadProfiles()
+  }, [loadStats, loadBans, loadProfiles])
 
   const refreshUsers = (): void => {
     if (users !== null) void runSearch(query)
@@ -525,6 +631,59 @@ function AdminPanel(): ReactNode {
               </button>
             </div>
           ))}
+        </div>
+      </div>
+
+      {/* Modération : bios récentes à relire, avec l'historique et un ban rapide */}
+      <div>
+        <div className="mb-2 flex items-center justify-between">
+          <p className="text-[10.5px] font-semibold uppercase tracking-wide text-faint">{t('account.profiles.title')}</p>
+          <button
+            onClick={() => void loadProfiles()}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-line/15 px-2 py-1 text-[11.5px] text-faint transition hover:text-ink"
+          >
+            <RefreshCw className="size-3" />
+            {t('account.refresh')}
+          </button>
+        </div>
+        <div className="space-y-2">
+          {(profiles === null || profiles.length === 0) && (
+            <p className="text-[12px] text-faint">{t('account.profiles.empty')}</p>
+          )}
+          {(profiles ?? []).map((p) => {
+            const avatar = avatarUrl(p.id, p.avatar, 64) ?? defaultAvatarUrl(p.id)
+            const name = p.globalName || p.username || p.id
+            return (
+              <div key={p.id} className="rounded-xl border border-line/[0.07] bg-raised/40 p-3">
+                <div className="flex items-center gap-3">
+                  <img src={avatar} alt="" className="size-8 rounded-lg object-cover" />
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-[12.5px] font-semibold text-ink">{name}</p>
+                    <p className="truncate text-[10.5px] text-faint">{p.id}</p>
+                  </div>
+                  <button
+                    onClick={async () => {
+                      await banUser(p.id)
+                      void loadProfiles()
+                    }}
+                    className="grid size-7 place-items-center rounded-lg bg-red-500/15 text-red-300 transition hover:bg-red-500/25"
+                    title={t('account.ban.user')}
+                  >
+                    <Ban className="size-3.5" />
+                  </button>
+                </div>
+                <p className="mt-2 whitespace-pre-wrap text-[12.5px] text-ink">{p.bio}</p>
+                {p.bioLog.length > 0 && (
+                  <div className="mt-1.5 border-t border-line/[0.07] pt-1.5">
+                    <p className="text-[10px] font-semibold uppercase tracking-wide text-faint">{t('account.profiles.history')}</p>
+                    {p.bioLog.map((h, i) => (
+                      <p key={i} className="mt-0.5 truncate text-[11px] text-faint">{h.bio}</p>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )
+          })}
         </div>
       </div>
     </Card>

@@ -25,6 +25,8 @@ export interface Identity {
   anonName: string | null // random public name used in the leaderboard
   sbCount: number // number of selfbot accounts in the vault
   botCount: number // number of real bots in the vault
+  bio: string | null // user-set short bio (moderated server-side)
+  bioAt: number | null // when the bio was last changed (ms epoch)
 }
 
 export function emptyIdentity(): Identity {
@@ -42,9 +44,14 @@ export function emptyIdentity(): Identity {
     totalMs: 0,
     anonName: null,
     sbCount: 0,
-    botCount: 0
+    botCount: 0,
+    bio: null,
+    bioAt: null
   }
 }
+
+/** Max bio length, mirrored from the registry's own limit. */
+export const BIO_MAX = 160
 
 /** The five public leaderboards the app can ask for. */
 export const LEADER_CATEGORIES = ['time', 'bots', 'selfbots', 'quests', 'oldest'] as const
@@ -88,6 +95,25 @@ export interface AdminUser {
   lastSeen?: number
   usageMs?: number
   anonName?: string
+  bio?: string | null
+  bioAt?: number | null
+}
+
+/** One past bio value kept for moderation review. */
+export interface BioLogEntry {
+  bio: string
+  at: number | null
+}
+
+/** A profile shown in the owner's moderation review feed. */
+export interface ProfileReview {
+  id: string
+  username: string | null
+  globalName: string | null
+  avatar: string | null
+  bio: string
+  bioAt: number | null
+  bioLog: BioLogEntry[]
 }
 
 export const BAN_KINDS = ['discord', 'install', 'ip', 'hwid'] as const
@@ -125,6 +151,8 @@ export const ID = {
   adminBan: 'id:adminBan',
   adminUnban: 'id:adminUnban',
   adminBanlist: 'id:adminBanlist',
+  adminProfiles: 'id:adminProfiles',
+  setProfile: 'id:setProfile',
   publicStats: 'id:publicStats',
   leaderboard: 'id:leaderboard',
   event: 'id:event'
@@ -144,6 +172,8 @@ export interface IdApi {
   adminBan(kind: BanKind, value: string, reason?: string): Promise<{ ok: boolean; error?: string }>
   adminUnban(kind: BanKind, value: string): Promise<{ ok: boolean; error?: string }>
   adminBanlist(): Promise<Banlist>
+  adminProfiles(): Promise<ProfileReview[]>
+  setProfile(bio: string): Promise<{ ok: boolean; error?: string; bio?: string | null }>
   publicStats(): Promise<PublicStats | null>
   leaderboard(by: LeaderCategory): Promise<LeaderRow[]>
   onEvent(cb: (s: IdState) => void): () => void
