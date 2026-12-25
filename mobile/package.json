@@ -1,7 +1,7 @@
 {
   "name": "darling-remote",
   "private": true,
-  "version": "1.111.1",
+  "version": "1.111.2",
   "type": "module",
   "description": "Android remote for Darling: pairs with the desktop app, shows its state and flips its toggles.",
   "scripts": {
@@ -31,7 +31,7 @@
     "@types/react-dom": "^18.3.7",
     "@vitejs/plugin-react": "^6.3.1",
     "typescript": "^5.9.3",
-    "vite": "^7.3.8",
+    "vite": "^8.4.5",
     "vitest": "^4.1.12",
     "zod": "^4.6.7"
   },
