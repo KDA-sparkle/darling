@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { useEffect, useState } from 'react'
-import { Eye, EyeOff, KeyRound, Plus, Pencil, Trash2, ShieldAlert, FolderOpen, Copy, RefreshCw, FileText, Cookie, HelpCircle, Check, Sparkles, Download, CheckCircle2, AlertTriangle, Rocket } from 'lucide-react'
+import { Eye, EyeOff, KeyRound, Plus, Pencil, Trash2, ShieldAlert, FolderOpen, Copy, RefreshCw, FileText, Cookie, HelpCircle, Check, Sparkles, Download, CheckCircle2, AlertTriangle, Rocket, LogIn, Loader2 } from 'lucide-react'
 import { useApp } from '../lib/store'
 import { cx } from '../lib/format'
 import { Card, Row, SectionTitle, Segmented, Toggle } from '../components/ui'
@@ -141,6 +141,8 @@ function Vault(): ReactNode {
   const [username, setUsername] = useState('')
   const [cookie, setCookie] = useState('')
   const [busy, setBusy] = useState(false)
+  const [logging, setLogging] = useState(false)
+  const [reconnecting, setReconnecting] = useState<string | null>(null)
   const [revealed, setRevealed] = useState<Record<string, string>>({})
   const [editingToken, setEditingToken] = useState<string | null>(null)
   const [editingCookie, setEditingCookie] = useState<string | null>(null)
@@ -159,6 +161,40 @@ function Vault(): ReactNode {
       await refreshVault()
     } finally {
       setBusy(false)
+    }
+  }
+
+  // Add an account straight from the vault via the Discord login window: no
+  // token to paste, and it creates the persistent session that lets the token
+  // be refreshed silently later.
+  const addViaLogin = async (): Promise<void> => {
+    setLogging(true)
+    try {
+      const r = await window.api.token.loginCapture()
+      if (r.ok) {
+        const u = r.user
+        await window.api.vault.add(
+          u.origin || u.username || 'Discord',
+          u.token,
+          u.username,
+          u.cookie ?? null,
+          u.partition ?? null
+        )
+        await refreshVault()
+      }
+    } finally {
+      setLogging(false)
+    }
+  }
+
+  // Silent reconnect from an account's persistent session (no password).
+  const reconnect = async (id: string): Promise<void> => {
+    setReconnecting(id)
+    try {
+      await window.api.vault.refresh(id)
+      await refreshVault()
+    } finally {
+      setReconnecting(null)
     }
   }
 
@@ -217,11 +253,26 @@ function Vault(): ReactNode {
                       >
                         {e.hasCookie ? t('set.vault.cookieSet') : t('set.vault.cookieNone')}
                       </span>
+                      {e.hasSession && (
+                        <span className="shrink-0 rounded-full bg-ok/15 px-2 py-0.5 text-[10px] font-medium text-ok" title={t('tok.sessionLinked')}>
+                          {t('set.vault.session')}
+                        </span>
+                      )}
                     </div>
                     <div className="truncate font-mono text-[11px] text-faint">
                       {revealed[e.id] ?? '••••••••••••••••••••••••••••'}
                     </div>
                   </div>
+                  {e.hasSession && (
+                    <button
+                      className="btn-ghost !px-2 !py-1.5 hover:!text-accent"
+                      title={t('tok.reconnect')}
+                      disabled={reconnecting === e.id}
+                      onClick={() => reconnect(e.id)}
+                    >
+                      <RefreshCw className={cx('size-4', reconnecting === e.id && 'animate-spin')} />
+                    </button>
+                  )}
                   <button
                     className="btn-ghost !px-2 !py-1.5"
                     title={revealed[e.id] ? t('set.vault.hide') : t('set.vault.reveal')}
@@ -314,9 +365,15 @@ function Vault(): ReactNode {
               </div>
             </div>
           ) : (
-            <button className="btn-quiet mt-3" disabled={!info.encryptionAvailable} onClick={() => setAdding(true)}>
-              <Plus className="size-4" /> {t('set.vault.add')}
-            </button>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <button className="btn-primary" disabled={!info.encryptionAvailable || logging} onClick={addViaLogin} title={t('tok.loginHint')}>
+                {logging ? <Loader2 className="size-4 animate-spin" /> : <LogIn className="size-4" />}
+                {t('tok.login')}
+              </button>
+              <button className="btn-quiet" disabled={!info.encryptionAvailable} onClick={() => setAdding(true)}>
+                <Plus className="size-4" /> {t('set.vault.add')}
+              </button>
+            </div>
           )}
         </div>
 

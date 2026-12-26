@@ -58,6 +58,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.113.1',
+    date: '2026-12-26',
+    items: [
+      { kind: 'feat', fr: 'Coffre (Réglages) : on peut désormais ajouter un compte directement par « Connexion Discord » (plus besoin de coller un token), ce qui crée aussi la session durable. Chaque compte y affiche son état de session et un bouton « Reconnecter ».', en: 'Vault (Settings): you can now add an account straight via "Discord login" (no token to paste), which also creates the durable session. Each account there shows its session state and a "Reconnect" button.' }
+    ]
+  },
+  {
     version: '1.113.0',
     date: '2026-12-26',
     items: [
