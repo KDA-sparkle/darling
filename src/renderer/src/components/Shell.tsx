@@ -265,7 +265,6 @@ export function Shell(): ReactNode {
       <BillionFX />
       <Secret500kFX />
       <ThemeAmbient />
-      <FestiveFX />
       <SecretEvents />
       <CommandPalette />
       <UpdateBanner />
@@ -275,19 +274,22 @@ export function Shell(): ReactNode {
       <TitleBar collapsed={collapsed} onToggle={toggle} />
       <div className="relative z-10 flex min-h-0 flex-1">
         <Sidebar collapsed={collapsed} />
-        <main className="min-w-0 flex-1 overflow-y-auto overflow-x-hidden">
-          <div key={route} className={bare ? 'animate-rise px-9 py-8' : 'mx-auto max-w-[1240px] animate-rise px-9 py-8'}>
-            {showHubBack && (
-              <button
-                onClick={() => navigate('selfbot')}
-                className="btn-ghost mb-4 inline-flex items-center gap-1.5 !px-2.5 !py-1 text-[12px] text-faint hover:text-ink"
-              >
-                <ArrowLeft className="size-4" /> {t('sb.backToHub')}
-              </button>
-            )}
-            {page}
-          </div>
-        </main>
+        <div className="relative flex min-w-0 flex-1">
+          <FestiveFX />
+          <main className="relative z-10 min-w-0 flex-1 overflow-y-auto overflow-x-hidden">
+            <div key={route} className={bare ? 'animate-rise px-9 py-8' : 'mx-auto max-w-[1240px] animate-rise px-9 py-8'}>
+              {showHubBack && (
+                <button
+                  onClick={() => navigate('selfbot')}
+                  className="btn-ghost mb-4 inline-flex items-center gap-1.5 !px-2.5 !py-1 text-[12px] text-faint hover:text-ink"
+                >
+                  <ArrowLeft className="size-4" /> {t('sb.backToHub')}
+                </button>
+              )}
+              {page}
+            </div>
+          </main>
+        </div>
       </div>
     </div>
   )
