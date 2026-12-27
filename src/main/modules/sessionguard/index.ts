@@ -15,7 +15,7 @@ import {
 import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
 import { makeMultiConsumer } from '../../selfbot/multiConsumer'
-import { createPerAccountStore } from '../../selfbot/perAccountStore'
+import { createPerAccountStore, flatFile } from '../../selfbot/perAccountStore'
 import { registerRemoteSettings } from '../../selfbot/remoteSettings'
 import SessionGuardDriver from './sessionguard.js'
 
@@ -83,41 +83,17 @@ export function setupSessionGuard(getWindow: () => BrowserWindow | null): () => 
   const dir = join(app.getPath('userData'), 'sessionguard')
   const file = join(dir, 'config.json')
 
-  // Legacy flat file { accountId, enabled, config, trusted, history }: read it
-  // before the store (whose own migration only knows `config`) and seed it.
-  let legacy: { id: string; enabled: boolean; stored: Stored } | null = null
-  try {
-    if (existsSync(file)) {
-      const raw = JSON.parse(readFileSync(file, 'utf8'))
-      if (raw && !raw.accounts && typeof raw.accountId === 'string') {
-        legacy = {
-          id: raw.accountId,
-          enabled: raw.enabled === true,
-          stored: sanitizeStored({
-            config: raw.config,
-            trusted: raw.trusted,
-            history: raw.history,
-            guardOn: raw.enabled === true
-          })
-        }
-      }
-    }
-  } catch (err) {
-    flog.warn(`config illisible : ${(err as Error).message}`)
-  }
-
   // Per-account config + enabled (hub rework, Option B): each account keeps its
   // own guard settings, trusted sessions and history.
   const store = createPerAccountStore<Stored>({
     module: 'sessionguard',
     defaults: STORED_DEFAULT(),
-    sanitize: sanitizeStored
+    sanitize: sanitizeStored,
+    migrate: (raw) =>
+      flatFile(raw, ['config', 'trusted', 'history'], (r) =>
+        sanitizeStored({ config: r.config, trusted: r.trusted, history: r.history, guardOn: r.enabled === true } as Parameters<typeof sanitizeStored>[0])
+      )
   })
-  if (legacy) {
-    store.setConfig(legacy.id, legacy.stored)
-    store.setEnabled(legacy.id, legacy.enabled)
-    flog.info('ancienne config reprise sur son compte')
-  }
 
   const currentId = (): string | null => store.getCurrentAccountId()
   const cur = (): Stored => store.getConfig(currentId())

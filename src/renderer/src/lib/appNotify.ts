@@ -16,6 +16,10 @@ export interface AppNotification {
   moduleId?: string
   /** Auto-dismiss delay in ms for the toast (0 = sticky). Default 6000. */
   ttl?: number
+  /** A new toast replaces the one of the same group. */
+  group?: string
+  /** When the stack is full, the lowest priority leaves first. Default 0. */
+  priority?: number
   at: number
 }
 

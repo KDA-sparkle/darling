@@ -34,6 +34,7 @@ import {
   SK_CH
 } from '@shared/serverkit'
 import { moduleLog } from '../../logging'
+import { documentFile, isEntry, parseArray, parseList } from '../../vaultFile'
 
 const API = 'https://discord.com/api/v10'
 const ADMIN = 1n << 3n
@@ -74,23 +75,18 @@ export function setupServerStudio(getWindow: () => BrowserWindow | null): () => 
   const skDir = join(app.getPath('userData'), 'serverstudio')
   const tokensFile = join(skDir, 'tokens.json')
   let savedRecs: SavedRec[] = []
+  const disk = documentFile<SavedRec[]>(tokensFile, {
+    name: 'serverstudio',
+    parse: (text) => parseList<SavedRec>(text),
+    empty: () => [],
+    salvage: (text) => (parseArray(text) ?? []).filter(isEntry) as SavedRec[],
+    serialize: (recs) => JSON.stringify(recs)
+  })
   const loadSaved = (): void => {
-    try {
-      if (existsSync(tokensFile)) {
-        const raw = JSON.parse(readFileSync(tokensFile, 'utf8'))
-        if (Array.isArray(raw)) savedRecs = raw.filter((r) => r && r.id && r.enc)
-      }
-    } catch {
-      savedRecs = []
-    }
+    savedRecs = disk.load()
   }
   const persistSaved = (): void => {
-    try {
-      if (!existsSync(skDir)) mkdirSync(skDir, { recursive: true })
-      writeFileSync(tokensFile, JSON.stringify(savedRecs), 'utf8')
-    } catch (err) {
-      flog.write('error', `sauvegarde tokens échouée : ${(err as Error).message}`)
-    }
+    disk.save(savedRecs)
   }
   const decryptRec = (r: SavedRec): string | null => {
     try {

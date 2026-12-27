@@ -19,7 +19,15 @@ export function ToastHub(): ReactNode {
 
   useEffect(() => {
     return onAppNotify((n) => {
-      setToasts((list) => [...list, n].slice(-5)) // keep at most 5 on screen
+      setToasts((list) => {
+        const next = [...list.filter((t) => !n.group || t.group !== n.group), n]
+        // keep at most 5 on screen, the oldest of the lowest priority leaving first
+        while (next.length > 5) {
+          const low = Math.min(...next.map((t) => t.priority ?? 0))
+          next.splice(next.findIndex((t) => (t.priority ?? 0) === low), 1)
+        }
+        return next
+      })
       if (n.ttl && n.ttl > 0) {
         window.setTimeout(() => {
           setToasts((list) => list.filter((t) => t.id !== n.id))
@@ -46,7 +54,7 @@ export function ToastHub(): ReactNode {
             </div>
             <div className="min-w-0 flex-1">
               <div className="truncate text-[13px] font-semibold text-ink">{t.title}</div>
-              {t.message && <div className="mt-0.5 text-[11.5px] leading-snug text-muted">{t.message}</div>}
+              {t.message && <div className="mt-0.5 whitespace-pre-line text-[11.5px] leading-snug text-muted">{t.message}</div>}
             </div>
             <button
               className="btn-ghost -mr-1 -mt-1 grid h-6 w-6 shrink-0 place-items-center !px-0"

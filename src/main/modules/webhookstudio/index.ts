@@ -1,5 +1,4 @@
 import { app, BrowserWindow, ipcMain } from 'electron'
-import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import {
@@ -12,6 +11,8 @@ import {
   type WhState
 } from '@shared/webhookstudio'
 import { moduleLog } from '../../logging'
+import { documentFile, parseObject, reportProblem } from '../../vaultFile'
+import { canSeal, hasClearUrl, openUrl, redactUrls, sealUrl, type Secret } from '../../sealedUrl'
 
 const flog = moduleLog('webhookstudio')
 const MAX_LOG = 50
@@ -23,23 +24,40 @@ export function setupWebhookStudio(getWindow: () => BrowserWindow | null): () =>
   let hooks: WhHook[] = []
   const log: WhLogEntry[] = []
 
-  try {
-    mkdirSync(dir, { recursive: true })
-    if (existsSync(storePath)) {
-      const raw = JSON.parse(readFileSync(storePath, 'utf8')) as { hooks?: WhHook[] }
-      if (raw && Array.isArray(raw.hooks)) hooks = raw.hooks
-    }
-  } catch {
-    /* start empty */
-  }
+  // The hooks are URLs that let anyone post: never replaced when unreadable.
+  const disk = documentFile<{ hooks?: WhHook[] }>(storePath, {
+    name: 'webhookstudio',
+    parse: (text) => parseObject(text, (o) => o.hooks === undefined || Array.isArray(o.hooks)),
+    empty: () => ({}),
+    bakOf: (text) => (hasClearUrl(text, 'url') ? null : text),
+    redact: redactUrls('url')
+  })
+  // On disk the URLs are encrypted (`urlEnc`), in memory they are clear.
+  const secrets = new Map<string, Secret>()
+  let clear = false
+  let lost = false
+  hooks = (disk.load().hooks ?? []).map((stored) => {
+    const hook = { ...stored } as WhHook & Record<string, unknown>
+    const secret = openUrl(hook, 'url')
+    secrets.set(hook.id, secret)
+    if (!secret.enc && secret.plain) clear = true
+    if (secret.enc && secret.plain === undefined) lost = true
+    return hook
+  })
 
-  const persist = (): void => {
-    try {
-      writeFileSync(storePath, JSON.stringify({ hooks }, null, 2), 'utf8')
-    } catch {
-      /* best-effort */
-    }
+  const persist = (quiet?: boolean): void => {
+    const stored = hooks.map((h) => {
+      const hook = { ...h } as WhHook & Record<string, unknown>
+      let secret = secrets.get(h.id)
+      if (!secret) secrets.set(h.id, (secret = {}))
+      sealUrl(hook, 'url', secret)
+      return hook
+    })
+    disk.save({ hooks: stored }, quiet)
   }
+  // URLs saved in clear by an older version are encrypted at launch.
+  if (clear && canSeal()) persist(true)
+  if (lost) reportProblem('webhookstudio', 'reenter', storePath)
   const state = (): WhState => ({ hooks, log })
   const push = (): WhState => {
     const s = state()
@@ -62,6 +80,8 @@ export function setupWebhookStudio(getWindow: () => BrowserWindow | null): () =>
   }
 
   const post = async (hook: WhHook, body: Record<string, unknown>, snippet: string): Promise<{ ok: boolean; error?: string }> => {
+    // encrypted on another PC: nothing to send to until it is typed again
+    if (!hook.url) return { ok: false, error: 'url-a-ressaisir' }
     try {
       const r = await fetch(hook.url, {
         method: 'POST',
@@ -98,6 +118,11 @@ export function setupWebhookStudio(getWindow: () => BrowserWindow | null): () =>
       // keep state unchanged; renderer validates too, this is a safety net
       return state()
     }
+    // no new URL while it cannot be encrypted
+    if (!canSeal() && hooks.find((h) => h.id === id)?.url !== trimmed) {
+      reportProblem('webhookstudio', 'noKey', storePath)
+      return state()
+    }
     if (id) {
       hooks = hooks.map((h) => (h.id === id ? { ...h, name: label, url: trimmed } : h))
     } else {
@@ -110,6 +135,7 @@ export function setupWebhookStudio(getWindow: () => BrowserWindow | null): () =>
 
   ipcMain.handle(WH.remove, (_e, id: string): WhState => {
     hooks = hooks.filter((h) => h.id !== id)
+    secrets.delete(id)
     persist()
     return push()
   })

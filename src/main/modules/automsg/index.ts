@@ -6,7 +6,7 @@ import { AM, type AmAccountRef, type AmLink, type AmNewTask, type AmState, type 
 import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
 import { makeMultiConsumer } from '../../selfbot/multiConsumer'
-import { createPerAccountStore } from '../../selfbot/perAccountStore'
+import { createPerAccountStore, flatFile } from '../../selfbot/perAccountStore'
 import AutoMsgDriver from './send.js'
 
 const flog = moduleLog('automsg')
@@ -58,32 +58,13 @@ function cleanTasks(arr: unknown): SavedTask[] {
 }
 
 export function setupAutoMsg(getWindow: () => BrowserWindow | null): () => void {
-  const file = join(app.getPath('userData'), 'automsg', 'config.json')
-
-  // Read the legacy flat file BEFORE the store rewrites it: it kept `tasks`
-  // at the top level, which the store's own migration does not know about.
-  let legacy: { id: string | null; tasks: SavedTask[] } | null = null
-  try {
-    if (existsSync(file)) {
-      const raw = JSON.parse(readFileSync(file, 'utf8'))
-      if (raw && typeof raw === 'object' && !raw.accounts && Array.isArray(raw.tasks)) {
-        legacy = { id: typeof raw.accountId === 'string' ? raw.accountId : null, tasks: cleanTasks(raw.tasks) }
-      }
-    }
-  } catch {
-    /* the store logs unreadable configs itself */
-  }
-
   // Per-account tasks (hub rework, Option B): each account has its own list.
   const store = createPerAccountStore<Stored>({
     module: 'automsg',
     defaults: { tasks: [] },
-    sanitize: (c) => ({ tasks: cleanTasks(c.tasks) })
+    sanitize: (c) => ({ tasks: cleanTasks(c.tasks) }),
+    migrate: (raw) => flatFile(raw, ['tasks'], (r) => ({ tasks: cleanTasks(r.tasks) }), NO_ACCOUNT)
   })
-  if (legacy && legacy.tasks.length) {
-    store.setConfig(legacy.id || NO_ACCOUNT, { tasks: legacy.tasks })
-    flog.info('tâches migrées vers le format par compte')
-  }
 
   const currentId = (): string | null => store.getCurrentAccountId()
   const keyOf = (id: string | null): string => id || NO_ACCOUNT

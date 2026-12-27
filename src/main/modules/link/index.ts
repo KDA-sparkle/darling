@@ -384,9 +384,17 @@ async function applyCmd(cmd: LinkCommand): Promise<{ ok: boolean; error?: string
     }
     if (cmd.kind === 'setBotEnabled') {
       if (!listBots().some((b) => b.id === cmd.botId)) return { ok: false, error: 'unknown bot' }
-      if (cmd.on && !applyKeep(cmd.botId, true)) return { ok: false, error: 'no token' }
-      if (!cmd.on) applyKeep(cmd.botId, false)
-      setBotKept(cmd.botId, cmd.on)
+      const was = getKeptBots().includes(cmd.botId)
+      if (cmd.on) {
+        if (!applyKeep(cmd.botId, true)) return { ok: false, error: 'no token' }
+        if (setBotKept(cmd.botId, true)) return { ok: true }
+        // not saved: put the bot back as it was, and tell the phone
+        applyKeep(cmd.botId, was)
+        return { ok: false, error: 'not saved' }
+      }
+      // saved first: a refusal must not disconnect the bot
+      if (!setBotKept(cmd.botId, false)) return { ok: false, error: 'not saved' }
+      applyKeep(cmd.botId, false)
       return { ok: true }
     }
     if (cmd.kind === 'schSave') {

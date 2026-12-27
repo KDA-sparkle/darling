@@ -1,11 +1,12 @@
 import { app, BrowserWindow, ipcMain, shell } from 'electron'
 import { join } from 'node:path'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { CLIB, CLIB_DEFAULT_CONFIG, type ClibAccountRef, type ClibAddInput, type ClibCommand, type ClibConfig, type ClibLink, type ClibLog, type ClibState } from '@shared/cmdlib'
 import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
 import { makeMultiConsumer } from '../../selfbot/multiConsumer'
-import { createPerAccountStore } from '../../selfbot/perAccountStore'
+import { documentFile, parseObject } from '../../vaultFile'
+import { createPerAccountStore, flatFile } from '../../selfbot/perAccountStore'
 import { sbSettings } from '../../selfbot/settings'
 import CmdLibDriver from './cmdlib.js'
 
@@ -78,63 +79,47 @@ export function setupCmdLib(getWindow: () => BrowserWindow | null): () => void {
   const libFile = join(dir, 'library.json')
   const exportDir = join(app.getPath('downloads'), 'Darling Dumps', 'commands')
 
-  // Read the legacy flat config BEFORE the store rewrites the file: it used to
-  // carry `collecting`, `commands` and `lastExport`, which the store does not keep.
-  let legacy: { id: string | null; collecting: boolean; lib: Library } | null = null
-  try {
-    if (existsSync(file)) {
-      const raw = JSON.parse(readFileSync(file, 'utf8'))
-      if (raw && typeof raw === 'object' && !raw.accounts) {
-        legacy = {
-          id: typeof raw.accountId === 'string' ? raw.accountId : null,
-          collecting: raw.collecting === true,
-          lib: {
-            commands: cleanCommands(raw.commands),
-            lastExport: typeof raw.lastExport === 'string' ? raw.lastExport : null
-          }
-        }
-      }
-    }
-  } catch {
-    /* the store logs unreadable configs itself */
-  }
-
-  // Per-account config + collecting flag (hub rework, Option B).
+  // Per-account config + collecting flag (hub rework, Option B). The old flat
+  // file also held `commands` and `lastExport`, which go to library.json.
   const store = createPerAccountStore<ClibConfig>({
     module: 'cmdlib',
     defaults: { ...CLIB_DEFAULT_CONFIG },
-    sanitize: sanitizeConfig
+    sanitize: sanitizeConfig,
+    keepLegacy: true,
+    migrate: (raw) => {
+      const old = flatFile(raw, ['config', 'collecting', 'commands', 'lastExport'], (r) => r.config, NO_ACCOUNT)
+      return old && { ...old, enabled: raw.collecting === true }
+    }
   })
-  if (legacy?.id && legacy.collecting) store.setEnabled(legacy.id, true)
+  const old = store.legacy()
+  const legacy = old && {
+    id: typeof old.accountId === 'string' ? old.accountId : null,
+    lib: {
+      commands: cleanCommands(old.commands),
+      lastExport: typeof old.lastExport === 'string' ? old.lastExport : null
+    }
+  }
 
   // Command library, per account. library.json = { accounts: { <id>: Library } }.
   const libs = new Map<string, Library>()
-  try {
-    if (existsSync(libFile)) {
-      const raw = JSON.parse(readFileSync(libFile, 'utf8'))
-      if (raw && typeof raw === 'object' && raw.accounts && typeof raw.accounts === 'object') {
-        for (const [id, l] of Object.entries(raw.accounts as Record<string, Partial<Library>>)) {
-          libs.set(id, { commands: cleanCommands(l?.commands), lastExport: typeof l?.lastExport === 'string' ? l.lastExport : null })
-        }
-      }
-    }
-  } catch (err) {
-    flog.warn(`bibliothèque illisible : ${(err as Error).message}`)
+  // Never rewritten while it cannot be read: the library on disk is kept.
+  const libDisk = documentFile<{ accounts?: Record<string, Partial<Library>> }>(libFile, {
+    name: 'cmdlib',
+    parse: (text) => parseObject(text, (o) => !!o.accounts && typeof o.accounts === 'object'),
+    empty: () => ({})
+  })
+  for (const [id, l] of Object.entries(libDisk.load().accounts ?? {})) {
+    libs.set(id, { commands: cleanCommands(l?.commands), lastExport: typeof l?.lastExport === 'string' ? l.lastExport : null })
   }
-  const saveLibs = (): void => {
-    try {
-      if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
-      writeFileSync(libFile, JSON.stringify({ accounts: Object.fromEntries(libs) }, null, 2), 'utf8')
-    } catch (err) {
-      flog.error(`sauvegarde échouée : ${(err as Error).message}`)
-    }
-  }
+  const saveLibs = (): boolean => libDisk.save({ accounts: Object.fromEntries(libs) })
   if (legacy && (legacy.lib.commands.length || legacy.lib.lastExport)) {
     const k = legacy.id || NO_ACCOUNT
     if (!libs.has(k)) libs.set(k, legacy.lib)
-    saveLibs()
-    flog.info('bibliothèque migrée vers le format par compte')
-  }
+    if (saveLibs()) {
+      store.dropLegacy()
+      flog.info('bibliothèque migrée vers le format par compte')
+    }
+  } else if (legacy) store.dropLegacy()
 
   const currentId = (): string | null => store.getCurrentAccountId()
   const libFor = (id: string | null): Library => {

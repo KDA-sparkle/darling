@@ -17,6 +17,7 @@ import { botHub, type BotGuildInfo, type BotLink, type BotMemberAdd } from '../.
 import { botRegistry } from '../../bots/registry'
 import { addBotValidated, importLegacyBots, listBots, revealBot, removeBot as vaultRemoveBot } from '../../bots/vault'
 import { moduleLog } from '../../logging'
+import { documentFile, parseObject } from '../../vaultFile'
 
 const DISCORD_API = 'https://discord.com/api/v10'
 
@@ -63,22 +64,18 @@ export function setupGreeter(getWindow: () => BrowserWindow | null): () => void 
   const dir = join(app.getPath('userData'), 'greeter')
   const storePath = join(dir, 'store.json')
 
-  const load = (): Store => {
-    try {
-      return { ...emptyStore(), ...(JSON.parse(readFileSync(storePath, 'utf8')) as Store) }
-    } catch {
-      return emptyStore()
-    }
-  }
+  // Holds old bot tokens: never replaced when unreadable.
+  const isList = (v: unknown): boolean => v === undefined || Array.isArray(v)
+  const disk = documentFile<Store>(storePath, {
+    name: 'greeter',
+    parse: (text) => parseObject(text, (o) => isList(o.welcomes) && isList(o.bots)),
+    empty: emptyStore
+  })
+  const load = (): Store => ({ ...emptyStore(), ...disk.load() })
   let store = load()
 
-  const persist = (): void => {
-    try {
-      mkdirSync(dir, { recursive: true })
-      writeFileSync(storePath, JSON.stringify(store, null, 2), 'utf8')
-    } catch {
-      /* best-effort */
-    }
+  const persist = (quiet?: boolean): void => {
+    disk.save(store, quiet)
   }
 
   // One-time import of any bot stored by the old Greeter into the shared vault,
@@ -90,7 +87,7 @@ export function setupGreeter(getWindow: () => BrowserWindow | null): () => void 
     if (left.length) store.bots = left
     else delete store.bots
     store.botsMigrated = !left.length
-    persist()
+    persist(true) // automatic: the user changed nothing
   }
 
   let logs: GrLog[] = []

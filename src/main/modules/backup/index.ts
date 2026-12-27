@@ -12,6 +12,7 @@ import {
 } from '@shared/backup'
 import { moduleLog } from '../../logging'
 import { writeFileAtomic } from '../../vaultFile'
+import { linkSettingsOnly } from '../link/store'
 
 const flog = moduleLog('backup')
 
@@ -66,8 +67,8 @@ function walk(root: string): string[] {
       } else if (e.isFile()) {
         const full = join(dir, e.name)
         if (/\.(log|ldb|blob)$/i.test(e.name)) continue
-        // damaged vault copies may hold removed tokens; temp files are leftovers
-        if (/^vault\.json\.corrupt-|\.tmp$/i.test(e.name)) continue
+        // damaged copies may hold removed secrets; temp files are leftovers
+        if (/\.json\.corrupt-|\.tmp$/i.test(e.name)) continue
         try {
           if (statSync(full).size <= MAX_FILE) out.push(full)
         } catch {
@@ -171,9 +172,10 @@ export function setupBackup(getWindow: () => BrowserWindow | null): () => void {
       if (dest !== base && !dest.startsWith(base + sep)) continue
       try {
         mkdirSync(dirname(dest), { recursive: true })
-        const data = Buffer.from(f.data, 'base64')
-        if (basename(dest).startsWith('vault.json')) writeFileAtomic(dest, data)
-        else writeFileSync(dest, data)
+        let data: string | Buffer = Buffer.from(f.data, 'base64')
+        // An older phone link would replay old commands: pair again instead.
+        if (dest === resolve(userData, 'link', 'store.json')) data = linkSettingsOnly(data.toString('utf8')) ?? data
+        writeFileAtomic(dest, data)
         restored++
       } catch {
         /* skip one bad file */

@@ -17,7 +17,7 @@ import {
 import { listEntries, revealEntry } from '../../vault'
 import { moduleLog } from '../../logging'
 import { makeMultiConsumer } from '../../selfbot/multiConsumer'
-import { createPerAccountStore } from '../../selfbot/perAccountStore'
+import { createPerAccountStore, flatFile } from '../../selfbot/perAccountStore'
 import { registerRemoteSettings } from '../../selfbot/remoteSettings'
 import VoiceDriver from './voice.js'
 
@@ -114,32 +114,17 @@ export function setupVoiceManager(getWindow: () => BrowserWindow | null): () => 
   const file = join(dir, 'config.json')
   const teleFile = join(dir, 'telemetry.json')
 
-  // Legacy flat file { accountId, automation, secondaryIds } has no `config`
-  // key, so the store's own migration would drop it: read it first and seed it
-  // onto that account once the store exists.
-  let legacy: { id: string; stored: Stored } | null = null
-  try {
-    if (existsSync(file)) {
-      const raw = JSON.parse(readFileSync(file, 'utf8'))
-      if (raw && !raw.accounts && typeof raw.accountId === 'string') {
-        legacy = { id: raw.accountId, stored: sanitizeStored({ automation: raw.automation, secondaryIds: raw.secondaryIds }) }
-      }
-    }
-  } catch (err) {
-    flog.warn(`config illisible : ${(err as Error).message}`)
-  }
-
   // Per-account config (hub rework, Option B): each account keeps its own
   // automation settings and its own 24/7 secondary pool.
   const store = createPerAccountStore<Stored>({
     module: 'voicemanager',
     defaults: STORED_DEFAULT,
-    sanitize: sanitizeStored
+    sanitize: sanitizeStored,
+    migrate: (raw) =>
+      flatFile(raw, ['automation', 'secondaryIds'], (r) =>
+        sanitizeStored({ automation: r.automation, secondaryIds: r.secondaryIds } as Stored)
+      )
   })
-  if (legacy) {
-    store.setConfig(legacy.id, legacy.stored)
-    flog.info('ancienne config vocale reprise sur son compte')
-  }
 
   // Voice time + session history, per account, in telemetry.json as
   // { accounts: { <id>: { totalSeconds, sessions } } }. The legacy flat
@@ -151,7 +136,7 @@ export function setupVoiceManager(getWindow: () => BrowserWindow | null): () => 
       if (raw && raw.accounts && typeof raw.accounts === 'object') {
         for (const [id, t] of Object.entries(raw.accounts as Record<string, unknown>)) telemetry[id] = cleanTelemetry(t)
       } else if (raw && typeof raw === 'object') {
-        const owner = legacy?.id ?? store.getCurrentAccountId()
+        const owner = store.getCurrentAccountId()
         if (owner) telemetry[owner] = cleanTelemetry(raw)
       }
     }

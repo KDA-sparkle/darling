@@ -5,7 +5,7 @@ import { AF, type AfAccountRef, type AfLink, type AfLog, type AfState } from '@s
 import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
 import { makeMultiConsumer } from '../../selfbot/multiConsumer'
-import { createPerAccountStore } from '../../selfbot/perAccountStore'
+import { createPerAccountStore, flatFile } from '../../selfbot/perAccountStore'
 import { sbSettings } from '../../selfbot/settings'
 import AutoFriendDriver from './friend.js'
 
@@ -23,30 +23,6 @@ const DEFAULTS: Stored = { message: DEFAULT_MESSAGE }
 
 function sanitize(s: Stored): Stored {
   return { message: typeof s.message === 'string' ? s.message.slice(0, 2000) : DEFAULT_MESSAGE }
-}
-
-// Convert the old flat file `{ accountId, enabled, message }` into the
-// per-account store shape before the store loads it.
-function premigrate(): void {
-  const dir = join(app.getPath('userData'), 'autofriend')
-  const file = join(dir, 'config.json')
-  try {
-    if (!existsSync(file)) return
-    const raw = JSON.parse(readFileSync(file, 'utf8'))
-    if (!raw || typeof raw !== 'object') return
-    if (raw.accounts && typeof raw.accounts === 'object') return // already new shape
-    const id = typeof raw.accountId === 'string' ? raw.accountId : null
-    const stored = sanitize({ message: typeof raw.message === 'string' ? raw.message : DEFAULT_MESSAGE })
-    const next = {
-      accountId: id,
-      accounts: id ? { [id]: { enabled: raw.enabled === true, config: stored } } : {}
-    }
-    if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
-    writeFileSync(file, JSON.stringify(next, null, 2), 'utf8')
-    flog.info('config migrée vers le format par compte')
-  } catch (err) {
-    flog.warn(`pré-migration config : ${(err as Error).message}`)
-  }
 }
 
 interface StatusEvent {
@@ -71,11 +47,11 @@ interface DriverLike {
 }
 
 export function setupAutoFriend(getWindow: () => BrowserWindow | null): () => void {
-  premigrate()
   const store = createPerAccountStore<Stored>({
     module: 'autofriend',
     defaults: { ...DEFAULTS },
-    sanitize
+    sanitize,
+    migrate: (raw) => flatFile(raw, ['message'], (r) => ({ message: typeof r.message === 'string' ? r.message : DEFAULT_MESSAGE }))
   })
 
   // Live counter + logs, per account in memory (reset on restart).

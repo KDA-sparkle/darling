@@ -19,12 +19,15 @@ export interface VaultEntryMeta {
 
 export type VaultName = 'accounts' | 'bots'
 
-/** A token vault file that could not be used as is. Carries no secret. */
+/** A token vault or secret-bearing file that could not be used as is. Carries no secret. */
 export interface VaultProblem {
   /** Unique per incident since launch. */
   id: number
-  vault: VaultName
-  kind: 'restored' | 'corrupt' | 'unreadable' | 'write' | 'backup' | 'restore'
+  /** A vault, or the id of the module owning the file. */
+  vault: string
+  /** File name, to tell the user what to rename. */
+  base: string
+  kind: 'restored' | 'corrupt' | 'unreadable' | 'write' | 'backup' | 'restore' | 'reenter' | 'noKey'
   /** File name of the copy kept aside, next to the vault. */
   copy?: string
 }

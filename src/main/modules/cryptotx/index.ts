@@ -1,11 +1,16 @@
-import { app, BrowserWindow, ipcMain } from 'electron'
+import { app, BrowserWindow, ipcMain, safeStorage } from 'electron'
 import { join } from 'node:path'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { CX, type CxResult, type CxState } from '@shared/cryptotx'
 import { moduleLog } from '../../logging'
+import { documentFile, parseObject } from '../../vaultFile'
 
 const flog = moduleLog('cryptotx')
 const MAX_LOGS = 60
+interface CxFile {
+  token?: string
+  tokenEnc?: string
+}
+
 const BC_COINS = [
   { key: 'btc', name: 'BTC', unit: 1e8 },
   { key: 'eth', name: 'ETH', unit: 1e18 },
@@ -19,22 +24,37 @@ export function setupCryptoTx(getWindow: () => BrowserWindow | null): () => void
   const dir = join(app.getPath('userData'), 'cryptotx')
   const file = join(dir, 'config.json')
 
-  let token = ''
-  try {
-    if (existsSync(file)) {
-      const raw = JSON.parse(readFileSync(file, 'utf8'))
-      if (typeof raw.token === 'string') token = raw.token
-    }
-  } catch (err) {
-    flog.warn(`config illisible : ${(err as Error).message}`)
-  }
-  const save = (): void => {
+  // { tokenEnc } on disk. Older versions wrote { token } in clear: it is encrypted
+  // at the first launch, and never copied to a .bak or a .corrupt-* file.
+  const disk = documentFile<CxFile>(file, {
+    name: 'cryptotx',
+    parse: (text) => parseObject(text),
+    empty: () => ({}),
+    bakOf: (text) => (parseObject<CxFile>(text)?.token ? null : text),
+    redact: (bytes) => Buffer.from(bytes.toString('utf8').replace(/("token"\s*:\s*")(?:\\.|[^"\\])*/g, '$1***'))
+  })
+  const encOk = (): boolean => {
     try {
-      if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
-      writeFileSync(file, JSON.stringify({ token }, null, 2), 'utf8')
-    } catch (err) {
-      flog.error(`sauvegarde échouée : ${(err as Error).message}`)
+      return safeStorage.isEncryptionAvailable()
+    } catch {
+      return false
     }
+  }
+  const seal = (t: string): CxFile => (t ? { tokenEnc: safeStorage.encryptString(t).toString('base64') } : {})
+
+  // What the file holds, kept as is until the user sets another token.
+  let saved = disk.load()
+  let token = typeof saved.token === 'string' ? saved.token : ''
+  if (!token && saved.tokenEnc) {
+    try {
+      token = safeStorage.decryptString(Buffer.from(saved.tokenEnc, 'base64'))
+    } catch {
+      flog.warn('token illisible sur ce compte Windows, gardé tel quel')
+    }
+  }
+  if (saved.token && encOk()) {
+    const next = seal(saved.token)
+    if (disk.save(next, true)) saved = next
   }
 
   let result: CxResult | null = null
@@ -162,8 +182,14 @@ export function setupCryptoTx(getWindow: () => BrowserWindow | null): () => void
 
   ipcMain.handle(CX.getState, (): CxState => state())
   ipcMain.handle(CX.setToken, (_e, t: string): CxState => {
-    token = String(t ?? '').trim()
-    save()
+    const next = String(t ?? '').trim()
+    // Same rule as the vaults: no new secret without encryption.
+    if (next && !encOk()) {
+      addLog('error', 'chiffrement indisponible : token non enregistré')
+      return state()
+    }
+    token = next
+    disk.save(seal(next))
     return state()
   })
   ipcMain.handle(CX.check, (_e, txid: string) => check(String(txid)))

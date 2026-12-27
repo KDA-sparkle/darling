@@ -13,7 +13,7 @@ import {
 import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
 import { makeMultiConsumer } from '../../selfbot/multiConsumer'
-import { createPerAccountStore } from '../../selfbot/perAccountStore'
+import { createPerAccountStore, flatFile } from '../../selfbot/perAccountStore'
 import { registerRemoteSettings } from '../../selfbot/remoteSettings'
 import { dynValues } from '../../dynvalues/engine'
 import PresenceDriver from './presence.js'
@@ -53,33 +53,16 @@ export function setupRichPresence(getWindow: () => BrowserWindow | null): () => 
   const dir = join(app.getPath('userData'), 'richpresence')
   const file = join(dir, 'config.json')
 
-  // Legacy file was the PrConfig itself ({ accountId, enabled, name, ... }), so
-  // the store's own migration (which looks for a `config` key) would drop it:
-  // read it first and seed it onto its account.
-  let legacy: { id: string; enabled: boolean; config: PrConfig } | null = null
-  try {
-    if (existsSync(file)) {
-      const raw = JSON.parse(readFileSync(file, 'utf8'))
-      if (raw && typeof raw === 'object' && !raw.accounts && typeof raw.accountId === 'string') {
-        legacy = { id: raw.accountId, enabled: raw.enabled === true, config: { ...PR_DEFAULT_CONFIG, ...raw } }
-      }
-    }
-  } catch (err) {
-    flog.warn(`config illisible, valeurs par défaut : ${(err as Error).message}`)
-  }
-
   // Per-account config + enabled (hub rework, Option B): each account keeps its
   // own presence (name, type, url, images...) and its own on/off flag. Inside
   // the stored config, accountId/enabled are ignored: the store owns those.
+  // The old file was the PrConfig itself.
   const store = createPerAccountStore<PrConfig>({
     module: 'richpresence',
-    defaults: { ...PR_DEFAULT_CONFIG }
+    defaults: { ...PR_DEFAULT_CONFIG },
+    migrate: (raw) =>
+      flatFile(raw, Object.keys(PR_DEFAULT_CONFIG).filter((k) => k !== 'accountId' && k !== 'enabled'), (r) => ({ ...PR_DEFAULT_CONFIG, ...r }))
   })
-  if (legacy) {
-    store.setConfig(legacy.id, legacy.config)
-    store.setEnabled(legacy.id, legacy.enabled)
-    flog.info('ancienne présence reprise sur son compte')
-  }
 
   const currentId = (): string | null => store.getCurrentAccountId()
   // The current account's config, with accountId/enabled filled from the store.

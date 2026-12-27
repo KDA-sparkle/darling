@@ -5,7 +5,7 @@ import { DC, type DcAccountRef, type DcAction, type DcEntry, type DcLink, type D
 import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
 import { makeMultiConsumer } from '../../selfbot/multiConsumer'
-import { createPerAccountStore } from '../../selfbot/perAccountStore'
+import { createPerAccountStore, flatFile } from '../../selfbot/perAccountStore'
 import { sbSettings } from '../../selfbot/settings'
 import DmCloserDriver from './closer.js'
 
@@ -39,31 +39,6 @@ function sanitize(s: Stored): Stored {
   return { action: s.action === 'block' ? 'block' : 'close', entries: cleanEntries(s.entries) }
 }
 
-// Convert the old flat file `{ accountId, enabled, action, entries }` into the
-// per-account store shape before the store loads it (the generic migration only
-// understands `{ accountId, enabled, config }` and would drop action/entries).
-function premigrate(): void {
-  const dir = join(app.getPath('userData'), 'dmcloser')
-  const file = join(dir, 'config.json')
-  try {
-    if (!existsSync(file)) return
-    const raw = JSON.parse(readFileSync(file, 'utf8'))
-    if (!raw || typeof raw !== 'object') return
-    if (raw.accounts && typeof raw.accounts === 'object') return // already new shape
-    const id = typeof raw.accountId === 'string' ? raw.accountId : null
-    const stored = sanitize({ action: raw.action, entries: raw.entries })
-    const next = {
-      accountId: id,
-      accounts: id ? { [id]: { enabled: raw.enabled === true, config: stored } } : {}
-    }
-    if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
-    writeFileSync(file, JSON.stringify(next, null, 2), 'utf8')
-    flog.info('config migrée vers le format par compte')
-  } catch (err) {
-    flog.warn(`pré-migration config : ${(err as Error).message}`)
-  }
-}
-
 interface StatusEvent {
   link: DcLink
   tag: string | null
@@ -90,11 +65,11 @@ interface DriverLike {
 }
 
 export function setupDmCloser(getWindow: () => BrowserWindow | null): () => void {
-  premigrate()
   const store = createPerAccountStore<Stored>({
     module: 'dmcloser',
     defaults: { ...DEFAULTS },
-    sanitize
+    sanitize,
+    migrate: (raw) => flatFile(raw, ['action', 'entries'], (r) => ({ action: r.action, entries: r.entries }))
   })
 
   // Live counter + logs, per account in memory (reset on restart).

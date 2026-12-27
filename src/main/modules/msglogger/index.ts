@@ -1,14 +1,15 @@
 import { app, BrowserWindow, ipcMain } from 'electron'
 import { join } from 'node:path'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { ML, type MlAccountRef, type MlConfig, type MlLink, type MlServer, type MlState } from '@shared/msglogger'
 import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
 import { makeMultiConsumer } from '../../selfbot/multiConsumer'
-import { createPerAccountStore } from '../../selfbot/perAccountStore'
+import { createPerAccountStore, flatFile } from '../../selfbot/perAccountStore'
 import { registerRemoteSettings } from '../../selfbot/remoteSettings'
 import { cleanIdList } from '../../selfbot/idList'
 import MsgLoggerDriver from './srvlog.js'
+import { writeFileAtomic } from '../../vaultFile'
 
 const flog = moduleLog('msglogger')
 const MAX_LOGS = 60
@@ -62,34 +63,6 @@ function sanitize(s: Stored): Stored {
   }
 }
 
-// Convert the old flat file `{ accountId, config, servers }` into the per-account
-// store shape before the store loads it (the generic migration only knows the
-// `{ accountId, enabled, config }` layout, which would drop `servers`).
-function premigrate(): void {
-  const dir = join(app.getPath('userData'), 'msglogger')
-  const file = join(dir, 'config.json')
-  try {
-    if (!existsSync(file)) return
-    const raw = JSON.parse(readFileSync(file, 'utf8'))
-    if (!raw || typeof raw !== 'object') return
-    if (raw.accounts && typeof raw.accounts === 'object') return // already new shape
-    const id = typeof raw.accountId === 'string' ? raw.accountId : null
-    const stored: Stored = sanitize({
-      config: { ...DEFAULT_CONFIG, ...(raw.config && typeof raw.config === 'object' ? raw.config : {}) },
-      servers: Array.isArray(raw.servers) ? raw.servers : []
-    })
-    const next = {
-      accountId: id,
-      accounts: id ? { [id]: { enabled: false, config: stored } } : {}
-    }
-    if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
-    writeFileSync(file, JSON.stringify(next, null, 2), 'utf8')
-    flog.info('config migrée vers le format par compte')
-  } catch (err) {
-    flog.warn(`pré-migration config : ${(err as Error).message}`)
-  }
-}
-
 interface LogEvent {
   level: string
   text: string
@@ -107,11 +80,15 @@ interface DriverLike {
 }
 
 export function setupMsgLogger(getWindow: () => BrowserWindow | null): () => void {
-  premigrate()
   const store = createPerAccountStore<Stored>({
     module: 'msglogger',
     defaults: { ...DEFAULTS },
-    sanitize
+    sanitize,
+    migrate: (raw) =>
+      flatFile(raw, ['config', 'servers'], (r) => ({
+        config: { ...DEFAULT_CONFIG, ...(r.config && typeof r.config === 'object' ? r.config : {}) },
+        servers: Array.isArray(r.servers) ? r.servers : []
+      }))
   })
 
   // Live counters + logs, kept per account in memory (reset on restart).

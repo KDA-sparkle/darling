@@ -1,11 +1,12 @@
 import { app, BrowserWindow, ipcMain, shell } from 'electron'
 import { join } from 'node:path'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { IDC, IDC_DEFAULT_CONFIG, type IdcAccountRef, type IdcConfig, type IdcCounts, type IdcLink, type IdcLog, type IdcStat, type IdcState } from '@shared/idcollector'
 import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
 import { makeMultiConsumer } from '../../selfbot/multiConsumer'
-import { createPerAccountStore } from '../../selfbot/perAccountStore'
+import { documentFile, parseObject } from '../../vaultFile'
+import { createPerAccountStore, flatFile } from '../../selfbot/perAccountStore'
 import { registerRemoteSettings } from '../../selfbot/remoteSettings'
 import IdCollectorDriver from './idcollector.js'
 
@@ -61,51 +62,46 @@ export function setupIdCollector(getWindow: () => BrowserWindow | null): () => v
   const idsFile = join(dir, 'ids.json')
   const exportDir = join(app.getPath('downloads'), 'Darling Dumps', 'ids')
 
-  // Read the legacy flat config BEFORE the store rewrites the file: it used to
-  // carry `lastExport` next to the config, which the store does not keep.
-  let legacyId: string | null = null
-  let legacyExport: string | null = null
-  try {
-    if (existsSync(file)) {
-      const raw = JSON.parse(readFileSync(file, 'utf8'))
-      if (raw && typeof raw === 'object' && !raw.accounts) {
-        if (typeof raw.accountId === 'string') legacyId = raw.accountId
-        if (typeof raw.lastExport === 'string') legacyExport = raw.lastExport
-      }
-    }
-  } catch {
-    /* the store logs unreadable configs itself */
-  }
-
-  // Per-account config + enabled (hub rework, Option B).
+  // Per-account config + enabled (hub rework, Option B). The old flat file also
+  // held `lastExport`, which goes to ids.json.
   const store = createPerAccountStore<IdcConfig>({
     module: 'idcollector',
     defaults: { ...IDC_DEFAULT_CONFIG },
-    sanitize: sanitizeConfig
+    sanitize: sanitizeConfig,
+    keepLegacy: true,
+    migrate: (raw) => flatFile(raw, ['config', 'lastExport'], (r) => r.config, NO_ACCOUNT)
   })
+  const old = store.legacy()
+  const legacyId = typeof old?.accountId === 'string' ? old.accountId : null
+  const legacyExport = typeof old?.lastExport === 'string' ? old.lastExport : null
 
   // Collected ids, per account. ids.json = { accounts: { <id>: Bucket } }.
   // The legacy format was a flat array: it goes to the legacy account.
   const buckets = new Map<string, Bucket>()
-  try {
-    if (existsSync(idsFile)) {
-      const raw = JSON.parse(readFileSync(idsFile, 'utf8'))
-      if (Array.isArray(raw)) {
-        buckets.set(legacyId || NO_ACCOUNT, { records: cleanRecords(raw), lastExport: legacyExport })
-        flog.info('ids migrés vers le format par compte')
-      } else if (raw && typeof raw === 'object' && raw.accounts && typeof raw.accounts === 'object') {
-        for (const [id, b] of Object.entries(raw.accounts as Record<string, Partial<Bucket>>)) {
-          buckets.set(id, {
-            records: cleanRecords(b?.records),
-            lastExport: typeof b?.lastExport === 'string' ? b.lastExport : null
-          })
-        }
+  // Never rewritten while it cannot be read: the ids on disk are kept.
+  const idsDisk = documentFile<unknown>(idsFile, {
+    name: 'idcollector',
+    parse: (text) => {
+      try {
+        const v: unknown = JSON.parse(text)
+        return Array.isArray(v) || (v && typeof v === 'object' && 'accounts' in v) ? v : null
+      } catch {
+        return null
       }
-    } else if (legacyExport) {
-      buckets.set(legacyId || NO_ACCOUNT, { records: [], lastExport: legacyExport })
+    },
+    empty: () => null,
+    serialize: (doc) => JSON.stringify(doc)
+  })
+  const saved = idsDisk.load() as unknown[] | { accounts?: Record<string, Partial<Bucket>> } | null
+  if (Array.isArray(saved)) {
+    buckets.set(legacyId || NO_ACCOUNT, { records: cleanRecords(saved), lastExport: legacyExport })
+    flog.info('ids migrés vers le format par compte')
+  } else if (saved) {
+    for (const [id, b] of Object.entries(saved.accounts ?? {})) {
+      buckets.set(id, { records: cleanRecords(b?.records), lastExport: typeof b?.lastExport === 'string' ? b.lastExport : null })
     }
-  } catch (err) {
-    flog.warn(`ids illisibles : ${(err as Error).message}`)
+  } else if (legacyExport) {
+    buckets.set(legacyId || NO_ACCOUNT, { records: [], lastExport: legacyExport })
   }
 
   const currentId = (): string | null => store.getCurrentAccountId()
@@ -119,20 +115,14 @@ export function setupIdCollector(getWindow: () => BrowserWindow | null): () => v
     return b
   }
 
-  const writeIds = (): void => {
-    if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
-    writeFileSync(idsFile, JSON.stringify({ accounts: Object.fromEntries(buckets) }), 'utf8')
-  }
+  const writeIds = (): boolean => idsDisk.save({ accounts: Object.fromEntries(buckets) })
+  if (old && writeIds()) store.dropLegacy()
   let saveTimer: ReturnType<typeof setTimeout> | null = null
   const saveIds = (): void => {
     if (saveTimer) return
     saveTimer = setTimeout(() => {
       saveTimer = null
-      try {
-        writeIds()
-      } catch (err) {
-        flog.error(`sauvegarde ids échouée : ${(err as Error).message}`)
-      }
+      writeIds()
     }, 1500)
   }
 
@@ -333,11 +323,7 @@ export function setupIdCollector(getWindow: () => BrowserWindow | null): () => v
     if (saveTimer) {
       clearTimeout(saveTimer)
       saveTimer = null
-      try {
-        writeIds()
-        } catch (err) {
-          flog.error(`sauvegarde ids échouée : ${(err as Error).message}`)
-        }
+      writeIds()
     }
     ipcMain.removeHandler(IDC.getState)
     ipcMain.removeHandler(IDC.setAccount)

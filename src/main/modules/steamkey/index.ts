@@ -5,7 +5,7 @@ import { SKR, SKR_DEFAULT_CONFIG, type SkrAccountRef, type SkrConfig, type SkrLi
 import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
 import { makeMultiConsumer } from '../../selfbot/multiConsumer'
-import { createPerAccountStore } from '../../selfbot/perAccountStore'
+import { createPerAccountStore, flatFile } from '../../selfbot/perAccountStore'
 import { registerRemoteSettings } from '../../selfbot/remoteSettings'
 import { cleanIdList } from '../../selfbot/idList'
 import SteamKeyDriver from './steamkey.js'
@@ -61,35 +61,14 @@ export function setupSteamKey(getWindow: () => BrowserWindow | null): () => void
   const dir = join(app.getPath('userData'), 'steamkey')
   const file = join(dir, 'config.json')
 
-  // Legacy flat file { accountId, enabled, config, seen, cookieEnc }: read it
-  // before the store (whose own migration only knows `config`) and seed it.
-  let legacy: { id: string; enabled: boolean; stored: Stored } | null = null
-  try {
-    if (existsSync(file)) {
-      const raw = JSON.parse(readFileSync(file, 'utf8'))
-      if (raw && !raw.accounts && typeof raw.accountId === 'string') {
-        legacy = {
-          id: raw.accountId,
-          enabled: raw.enabled === true,
-          stored: sanitizeStored({ config: raw.config, seen: raw.seen, cookieEnc: raw.cookieEnc })
-        }
-      }
-    }
-  } catch (err) {
-    flog.warn(`config illisible : ${(err as Error).message}`)
-  }
-
   // Per-account config + enabled (hub rework, Option B).
   const store = createPerAccountStore<Stored>({
     module: 'steamkey',
     defaults: STORED_DEFAULT(),
-    sanitize: sanitizeStored
+    sanitize: sanitizeStored,
+    migrate: (raw) =>
+      flatFile(raw, ['config', 'seen', 'cookieEnc'], (r) => sanitizeStored({ config: r.config, seen: r.seen, cookieEnc: r.cookieEnc } as Stored))
   })
-  if (legacy) {
-    store.setConfig(legacy.id, legacy.stored)
-    store.setEnabled(legacy.id, legacy.enabled)
-    flog.info('ancienne config reprise sur son compte')
-  }
 
   const currentId = (): string | null => store.getCurrentAccountId()
   const cur = (): Stored => store.getConfig(currentId())

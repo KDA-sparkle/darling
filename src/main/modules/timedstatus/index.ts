@@ -6,7 +6,7 @@ import { TST, type TstAccountRef, type TstConfig, type TstLink, type TstRule, ty
 import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
 import { makeMultiConsumer } from '../../selfbot/multiConsumer'
-import { createPerAccountStore } from '../../selfbot/perAccountStore'
+import { createPerAccountStore, flatFile } from '../../selfbot/perAccountStore'
 import { registerRemoteSettings } from '../../selfbot/remoteSettings'
 import TimedStatusDriver from './rotate.js'
 
@@ -49,36 +49,16 @@ function sanitize(c: TstConfig): TstConfig {
 export function setupTimedStatus(getWindow: () => BrowserWindow | null): () => void {
   const file = join(app.getPath('userData'), 'timedstatus', 'config.json')
 
-  // Legacy flat file { accountId, config }: read it before the store (whose own
-  // migration only knows a top-level `config`) and seed it onto its account.
-  let legacy: { id: string | null; config: TstConfig } | null = null
-  try {
-    if (existsSync(file)) {
-      const raw = JSON.parse(readFileSync(file, 'utf8'))
-      if (raw && typeof raw === 'object' && !raw.accounts && (typeof raw.accountId === 'string' || raw.config)) {
-        legacy = {
-          id: typeof raw.accountId === 'string' ? raw.accountId : null,
-          config: sanitize({ ...DEFAULT_CONFIG, ...(raw.config && typeof raw.config === 'object' ? raw.config : {}) })
-        }
-      }
-    }
-  } catch (err) {
-    flog.warn(`config illisible : ${(err as Error).message}`)
-  }
-
   // Per-account config (hub rework, Option B): each account keeps its own rules,
   // fallback and on/off flag. config.enabled is the source of truth; the store's
   // per-account enabled flag mirrors it.
   const store = createPerAccountStore<TstConfig>({
     module: 'timedstatus',
     defaults: { ...DEFAULT_CONFIG },
-    sanitize
+    sanitize,
+    migrate: (raw) =>
+      flatFile(raw, ['config'], (r) => sanitize({ ...DEFAULT_CONFIG, ...(r.config && typeof r.config === 'object' ? r.config : {}) } as TstConfig))
   })
-  if (legacy && legacy.id) {
-    store.setConfig(legacy.id, legacy.config)
-    store.setEnabled(legacy.id, legacy.config.enabled !== false)
-    flog.info('ancienne config reprise sur son compte')
-  }
   // Mirror config.enabled into the store's per-account enabled flag once.
   for (const id of store.accountIds()) {
     const on = store.getConfig(id).enabled !== false

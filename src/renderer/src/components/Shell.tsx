@@ -115,6 +115,8 @@ import { BotHubPage } from '../pages/BotHubPage'
 
 // Vault problems already shown, so a remount does not repeat them.
 const shownVaultProblems = new Set<number>()
+// Modules with a file problem: they share one toast, one line each.
+const moduleProblems = new Map<string, Set<string>>()
 
 export function Shell(): ReactNode {
   const { route, prevRoute, navigate, t, settings, updateSettings } = useApp()
@@ -123,11 +125,25 @@ export function Shell(): ReactNode {
     const show = (p: VaultProblem): void => {
       if (shownVaultProblems.has(p.id)) return
       shownVaultProblems.add(p.id)
-      const text = p.kind === 'restored' && !p.copy ? 'restoredMissing' : p.kind
+      const isVault = p.vault === 'accounts' || p.vault === 'bots'
+      // the phone link never takes its pairing or counters back from a backup
+      const text = p.kind !== 'restored' ? p.kind : p.vault === 'link' ? 'restoredLink' : p.copy ? 'restored' : 'restoredMissing'
+      const name = t(isVault ? `vault.name.${p.vault}` : `mod.${p.vault}.name`)
+      const message = t(`vault.problem.${text}`, { vault: name, file: p.copy ?? '', base: p.base })
+      if (!isVault) {
+        const lines = moduleProblems.get(name) ?? new Set<string>()
+        moduleProblems.set(name, lines.add(t(`file.line.${text}`, { file: p.copy ?? '', base: p.base })))
+      }
+      const several = [...moduleProblems.values()].reduce((n, lines) => n + lines.size, 0) > 1
       appNotify({
         level: p.kind === 'restored' ? 'warn' : 'error',
-        title: t('vault.problem.title'),
-        message: t(`vault.problem.${text}`, { vault: t(`vault.name.${p.vault}`), file: p.copy ?? '' }),
+        title: t(isVault ? 'vault.problem.title' : 'file.problem.title'),
+        message:
+          isVault || !several
+            ? message
+            : [...moduleProblems].map(([mod, lines]) => `${mod} : ${[...lines].join(' · ')}`).join('\n'),
+        group: isVault ? undefined : 'file-problems',
+        priority: isVault ? 2 : 1,
         ttl: 0
       })
     }

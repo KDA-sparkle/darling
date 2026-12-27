@@ -7,9 +7,9 @@
 // persisted so a restart cannot accept an old command again).
 
 import { app, safeStorage } from 'electron'
-import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import type { LinkPairing } from '@shared/link'
+import { guardedFile, parseObject } from '../../vaultFile'
 
 const dir = join(app.getPath('userData'), 'link')
 const file = join(dir, 'store.json')
@@ -31,19 +31,47 @@ interface RawStore {
 
 const EMPTY: RawStore = { enabled: false, botId: null, pairingEnc: null, outSeq: 1, lastRemoteSeq: 0, keptBots: [] }
 
-function load(): RawStore {
+// The .bak keeps the settings only. An older copy of the counters would let old
+// commands be replayed and reuse sent numbers, so a store without counters (a
+// restored one) has no pairing: the phone is paired again, with a new key.
+export function parseLinkStore(text: string): RawStore | null {
+  const raw = parseObject<Partial<RawStore>>(text)
+  if (!raw) return null
+  const counters = typeof raw.outSeq === 'number' && typeof raw.lastRemoteSeq === 'number'
+  return {
+    enabled: raw.enabled === true,
+    botId: typeof raw.botId === 'string' ? raw.botId : null,
+    pairingEnc: counters && typeof raw.pairingEnc === 'string' ? raw.pairingEnc : null,
+    outSeq: counters && raw.outSeq! >= 1 ? raw.outSeq! : 1,
+    lastRemoteSeq: counters && raw.lastRemoteSeq! >= 0 ? raw.lastRemoteSeq! : 0,
+    keptBots: Array.isArray(raw.keptBots) ? raw.keptBots.filter((x): x is string => typeof x === 'string') : []
+  }
+}
+
+export function linkSettingsOnly(text: string): string | null {
+  const s = parseLinkStore(text)
+  return s && JSON.stringify({ enabled: s.enabled, botId: s.botId, keptBots: s.keptBots }, null, 2)
+}
+
+const disk = guardedFile<RawStore>(file, {
+  name: 'link',
+  parse: parseLinkStore,
+  empty: () => ({ ...EMPTY }),
+  bakOf: linkSettingsOnly,
+  // counters are saved per message: never stall the app on a lock
+  retryMs: 30
+})
+const load = (): RawStore => disk.read()
+
+/** Read, change, save. False when nothing could be saved (the user is told). */
+function update(change: (s: RawStore) => boolean | void): boolean {
   try {
-    const raw = JSON.parse(readFileSync(file, 'utf8')) as Partial<RawStore>
-    return {
-      enabled: raw.enabled === true,
-      botId: typeof raw.botId === 'string' ? raw.botId : null,
-      pairingEnc: typeof raw.pairingEnc === 'string' ? raw.pairingEnc : null,
-      outSeq: typeof raw.outSeq === 'number' && raw.outSeq >= 1 ? raw.outSeq : 1,
-      lastRemoteSeq: typeof raw.lastRemoteSeq === 'number' && raw.lastRemoteSeq >= 0 ? raw.lastRemoteSeq : 0,
-      keptBots: Array.isArray(raw.keptBots) ? raw.keptBots.filter((x): x is string => typeof x === 'string') : []
-    }
+    const s = disk.open()
+    if (change(s) === false) return false
+    disk.write(s)
+    return true
   } catch {
-    return { ...EMPTY }
+    return false
   }
 }
 
@@ -52,31 +80,23 @@ export function getEnabled(): boolean {
 }
 
 export function setEnabled(on: boolean): void {
-  const s = load()
-  s.enabled = on
-  persist(s)
+  update((s) => {
+    s.enabled = on
+  })
 }
 
 export function getKeptBots(): string[] {
   return load().keptBots
 }
 
-export function setBotKept(botId: string, on: boolean): void {
-  const s = load()
-  const set = new Set(s.keptBots)
-  if (on) set.add(botId)
-  else set.delete(botId)
-  s.keptBots = [...set]
-  persist(s)
-}
-
-function persist(s: RawStore): void {
-  try {
-    mkdirSync(dir, { recursive: true })
-  } catch {
-    /* already exists */
-  }
-  writeFileSync(file, JSON.stringify(s, null, 2), 'utf8')
+/** False when the choice could not be saved. */
+export function setBotKept(botId: string, on: boolean): boolean {
+  return update((s) => {
+    const set = new Set(s.keptBots)
+    if (on) set.add(botId)
+    else set.delete(botId)
+    s.keptBots = [...set]
+  })
 }
 
 export function encryptionAvailable(): boolean {
@@ -96,9 +116,9 @@ export function getBotId(): string | null {
 }
 
 export function setBotId(id: string | null): void {
-  const s = load()
-  s.botId = id
-  persist(s)
+  update((s) => {
+    s.botId = id
+  })
 }
 
 /** Decrypt and return the current pairing, or null when unpaired / undecryptable / an older incompatible version. */
@@ -119,30 +139,38 @@ export function getPairing(): LinkPairing | null {
 /** Store a new pairing (encrypted). Refuses when encryption is unavailable, like the vault. */
 export function setPairing(p: LinkPairing): boolean {
   if (!encryptionAvailable()) return false
-  const s = load()
-  s.pairingEnc = safeStorage.encryptString(JSON.stringify(p)).toString('base64')
-  // a fresh pairing resets the sequence windows on this side
-  s.outSeq = 1
-  s.lastRemoteSeq = 0
-  persist(s)
-  return true
+  const sealed = safeStorage.encryptString(JSON.stringify(p)).toString('base64')
+  return update((s) => {
+    issued = 0
+    s.pairingEnc = sealed
+    // a fresh pairing resets the sequence windows on this side
+    s.outSeq = 1
+    s.lastRemoteSeq = 0
+  })
 }
 
 /** Drop the pairing (on unpair). Nothing to delete on the relay (topics are implicit). */
 export function clearPairing(): void {
-  const s = load()
-  s.pairingEnc = null
-  s.outSeq = 1
-  s.lastRemoteSeq = 0
-  persist(s)
+  issued = 0
+  update((s) => {
+    s.pairingEnc = null
+    s.outSeq = 1
+    s.lastRemoteSeq = 0
+  })
 }
+
+// Highest seq handed out since launch: not reused even if it could not be saved.
+let issued = 0
 
 /** Reserve and persist the next outgoing seq for a host-sent envelope. */
 export function nextOutSeq(): number {
-  const s = load()
-  const seq = s.outSeq
-  s.outSeq = seq + 1
-  persist(s)
+  let seq = 0
+  const saved = update((s) => {
+    seq = Math.max(s.outSeq, issued + 1)
+    s.outSeq = seq + 1
+  })
+  if (!saved && !seq) seq = Math.max(load().outSeq, issued + 1)
+  issued = seq
   return seq
 }
 
@@ -152,12 +180,13 @@ export function getLastRemoteSeq(): number {
 
 /**
  * Accept a remote seq if and only if it is strictly greater than the last one
- * seen; persists the new high-water mark. Returns false for stale/replayed seqs.
+ * seen; persists the new high-water mark. Returns false for stale/replayed seqs,
+ * and when the mark cannot be saved (the command could be replayed after a restart).
  */
 export function acceptRemoteSeq(seq: number): boolean {
-  const s = load()
-  if (!(seq > s.lastRemoteSeq)) return false
-  s.lastRemoteSeq = seq
-  persist(s)
-  return true
+  return update((s) => {
+    if (!(seq > s.lastRemoteSeq)) return false
+    s.lastRemoteSeq = seq
+    return true
+  })
 }

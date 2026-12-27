@@ -1,6 +1,5 @@
 import { app, BrowserWindow, ipcMain } from 'electron'
 import { join } from 'node:path'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import {
   ARP,
   ARP_DEFAULT_CONFIG,
@@ -16,7 +15,8 @@ import {
 import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
 import { makeMultiConsumer } from '../../selfbot/multiConsumer'
-import { createPerAccountStore } from '../../selfbot/perAccountStore'
+import { documentFile, parseObject } from '../../vaultFile'
+import { createPerAccountStore, flatFile } from '../../selfbot/perAccountStore'
 import { sbSettings } from '../../selfbot/settings'
 import AutoResponderDriver from './autoresponder.js'
 
@@ -79,31 +79,16 @@ export function setupAutoResponder(getWindow: () => BrowserWindow | null): () =>
   // store only keeps enabled + config). Seeded from the legacy flat config
   // file, which kept a single `stats` block for its one account.
   const stats: Record<string, ArpStats> = {}
-  try {
-    if (existsSync(statsFile)) {
-      const raw = JSON.parse(readFileSync(statsFile, 'utf8'))
-      if (raw && typeof raw === 'object') {
-        for (const [id, st] of Object.entries(raw as Record<string, unknown>)) {
-          if (st && typeof st === 'object') stats[id] = { ...EMPTY_STATS(), ...(st as Partial<ArpStats>) }
-        }
-      }
-    } else if (existsSync(file)) {
-      const raw = JSON.parse(readFileSync(file, 'utf8'))
-      if (raw && !raw.accounts && typeof raw.accountId === 'string' && raw.stats && typeof raw.stats === 'object') {
-        stats[raw.accountId] = { ...EMPTY_STATS(), ...raw.stats }
-      }
-    }
-  } catch (err) {
-    flog.warn(`stats illisibles : ${(err as Error).message}`)
+  // Never rewritten while it cannot be read: the counters on disk are kept.
+  const statsDisk = documentFile<Record<string, unknown>>(statsFile, {
+    name: 'autoresponder',
+    parse: (text) => parseObject(text),
+    empty: () => ({})
+  })
+  for (const [id, st] of Object.entries(statsDisk.load())) {
+    if (st && typeof st === 'object') stats[id] = { ...EMPTY_STATS(), ...(st as Partial<ArpStats>) }
   }
-  const saveStats = (): void => {
-    try {
-      if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
-      writeFileSync(statsFile, JSON.stringify(stats, null, 2), 'utf8')
-    } catch (err) {
-      flog.error(`sauvegarde des stats échouée : ${(err as Error).message}`)
-    }
-  }
+  const saveStats = (): boolean => statsDisk.save(stats)
   const statsFor = (id: string | null): ArpStats => {
     if (!id) return EMPTY_STATS()
     if (!stats[id]) stats[id] = EMPTY_STATS()
@@ -115,9 +100,21 @@ export function setupAutoResponder(getWindow: () => BrowserWindow | null): () =>
   const store = createPerAccountStore<ArpConfig>({
     module: 'autoresponder',
     defaults: { ...ARP_DEFAULT_CONFIG, rules: [] },
-    sanitize: sanitizeConfig
+    sanitize: sanitizeConfig,
+    keepLegacy: true,
+    migrate: (raw) => flatFile(raw, ['config', 'stats'], (r) => r.config),
+    adopt: (old, id) => {
+      if (!old.stats || typeof old.stats !== 'object') return true
+      stats[id] = { ...EMPTY_STATS(), ...(old.stats as Partial<ArpStats>) }
+      return saveStats()
+    }
   })
-  saveStats()
+  // The old flat file kept one `stats` block for its one account.
+  const old = store.legacy()
+  if (typeof old?.accountId === 'string' && old.stats && typeof old.stats === 'object') {
+    stats[old.accountId] ??= { ...EMPTY_STATS(), ...(old.stats as Partial<ArpStats>) }
+  }
+  if (saveStats()) store.dropLegacy()
 
   const currentId = (): string | null => store.getCurrentAccountId()
   const accounts = (): ArpAccountRef[] =>

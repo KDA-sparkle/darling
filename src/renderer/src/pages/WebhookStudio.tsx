@@ -222,7 +222,7 @@ function Library({
             >
               <button className="min-w-0 flex-1 text-left" onClick={() => onSelect(h.id)}>
                 <div className="truncate text-[13px] font-medium text-ink">{h.name}</div>
-                <div className="truncate font-mono text-[10.5px] text-faint">{maskUrl(h.url)}</div>
+                <div className="truncate font-mono text-[10.5px] text-faint">{h.url ? maskUrl(h.url) : t('wh.reenter')}</div>
               </button>
               <button className="btn-ghost grid size-7 place-items-center !px-0 opacity-0 group-hover:opacity-100" onClick={() => openEdit(h)} title={t('wh.edit')}>
                 <Pencil className="size-3.5" />
@@ -362,7 +362,7 @@ function Composer({ hook }: { hook: WhHook }): ReactNode {
         {result && (
           <span className={cx('mr-auto inline-flex items-center gap-1.5 text-[12.5px]', result.ok ? 'text-ok' : 'text-danger')}>
             {result.ok ? <CircleCheck className="size-4" /> : <CircleX className="size-4" />}
-            {result.ok ? t('wh.sent') : result.error}
+            {result.ok ? t('wh.sent') : result.error === 'url-a-ressaisir' ? t('wh.reenter') : result.error}
           </span>
         )}
         {!result && <span className="mr-auto" />}

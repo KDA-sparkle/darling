@@ -12,6 +12,7 @@ import {
 } from '@shared/onliner'
 import Onliner from './onliner.js'
 import { moduleLog } from '../../logging'
+import { documentFile, isEntry, parseObject } from '../../vaultFile'
 
 // Shape of the js driver instance (it is untyped JS; mirror what we call).
 interface DriverProfile {
@@ -70,23 +71,19 @@ export function setupOnliner(getWindow: () => BrowserWindow | null): () => void 
   const storePath = join(dir, 'store.json')
 
   const empty = (): Store => ({ accounts: [], profile: { ...ON_DEFAULT_PROFILE } })
+  const disk = documentFile<Store>(storePath, {
+    name: 'onliner',
+    parse: (text) => parseObject(text, (o) => o.accounts === undefined || (Array.isArray(o.accounts) && o.accounts.every(isEntry))),
+    empty
+  })
   const load = (): Store => {
-    try {
-      const raw = JSON.parse(readFileSync(storePath, 'utf8')) as Store
-      return { accounts: raw.accounts ?? [], profile: { ...ON_DEFAULT_PROFILE, ...raw.profile } }
-    } catch {
-      return empty()
-    }
+    const raw = disk.load()
+    return { accounts: raw.accounts ?? [], profile: { ...ON_DEFAULT_PROFILE, ...raw.profile } }
   }
   let store = load()
 
   const persist = (): void => {
-    try {
-      mkdirSync(dir, { recursive: true })
-      writeFileSync(storePath, JSON.stringify(store, null, 2), 'utf8')
-    } catch {
-      /* best-effort */
-    }
+    disk.save(store)
   }
 
   const driver = new Onliner() as unknown as OnlinerInstance
