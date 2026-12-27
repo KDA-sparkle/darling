@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events'
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import { closeSync, existsSync, fstatSync, mkdirSync, openSync, readdirSync, readSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { Client } from 'discord.js-selfbot-v13'
 
@@ -20,6 +20,154 @@ function esc(s) {
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
+}
+
+// Stands for the message list when the HTML page is split around it.
+const BODY = '\u0000body\u0000'
+
+// The side file is a run of records: mark, byte length, message count, bytes.
+// The first one describes the export, so that it can be finished after a crash.
+const MARK = Buffer.from('DPG1')
+const HEAD = 12
+const SIDE = /^(.+ \(\d+\) \d{4}-\d\d-\d\dT\d\d-\d\d-\d\d-\d{3}Z)\.(txt|html)\.pages\.part$/
+
+function readAt(fd, position, length) {
+  const bytes = Buffer.alloc(length)
+  for (let read = 0; read < length; ) {
+    const n = readSync(fd, bytes, read, length - read, position + read)
+    if (!n) throw new Error('fichier temporaire tronqué')
+    read += n
+  }
+  return bytes
+}
+
+/** One output file being built: formatted pages go to a side file as they come. */
+class PageSpool {
+  constructor(path, separator, format, fd) {
+    this.path = path
+    this.separator = separator
+    this.format = format
+    this.pages = [] // [position, length] of each record's bytes
+    this.size = 0
+    this.side = `${path}.pages.part`
+    this.fd = fd ?? openSync(this.side, 'w+')
+    this.part = null
+  }
+
+  record(bytes, count) {
+    const head = Buffer.alloc(HEAD)
+    MARK.copy(head)
+    head.writeUInt32LE(bytes.length, 4)
+    head.writeUInt32LE(count, 8)
+    writeFileSync(this.fd, Buffer.concat([head, bytes]))
+    const position = this.size + HEAD
+    this.size = position + bytes.length
+    return [position, bytes.length]
+  }
+
+  describe(info) {
+    this.record(Buffer.from(JSON.stringify(info), 'utf8'), 0)
+  }
+
+  add(messages) {
+    if (!messages.length) return
+    this.pages.push(this.record(Buffer.from(messages.map(this.format).join(this.separator), 'utf8'), messages.length))
+  }
+
+  /** Writes head, the pages from last to first, then tail; named `path` only when whole. */
+  assemble(path, head, tail) {
+    this.part = `${path}.part`
+    const out = openSync(this.part, 'w')
+    try {
+      writeFileSync(out, head)
+      for (let i = this.pages.length - 1; i >= 0; i--) {
+        if (i < this.pages.length - 1) writeFileSync(out, this.separator)
+        writeFileSync(out, readAt(this.fd, ...this.pages[i]))
+      }
+      writeFileSync(out, tail)
+    } finally {
+      closeSync(out)
+    }
+    renameSync(this.part, path)
+  }
+
+  release() {
+    // once only: the number may already belong to another file
+    if (this.fd === null) return
+    try {
+      closeSync(this.fd)
+    } catch {
+      /* already closed */
+    }
+    this.fd = null
+  }
+
+  close() {
+    this.release()
+    for (const f of [this.side, this.part]) {
+      try {
+        if (f) rmSync(f, { force: true })
+      } catch {
+        /* left as a .part file, never mistaken for an export */
+      }
+    }
+  }
+}
+
+function headerOf({ label, guildName, channelId }, count) {
+  return `Export : ${label}\nServeur : ${guildName}\nSalon ID : ${channelId}\nMessages : ${count}\nDate : ${new Date().toISOString()}\n${'='.repeat(50)}\n\n`
+}
+
+/** Finishes the exports a closed app left behind, as "(incomplet)". Only side
+ *  files carrying our name pattern and our mark are touched. */
+export function recoverExports(outDir) {
+  const done = []
+  if (!existsSync(outDir)) return done
+  for (const dir of readdirSync(outDir, { withFileTypes: true })) {
+    if (!dir.isDirectory()) continue
+    const folder = join(outDir, dir.name)
+    for (const name of readdirSync(folder)) {
+      const m = SIDE.exec(name)
+      if (!m) continue
+      let spool = null
+      let fd = null
+      try {
+        const side = join(folder, name)
+        fd = openSync(side, 'r')
+        const size = fstatSync(fd).size
+        const records = []
+        for (let at = 0; at + HEAD <= size; ) {
+          const head = readAt(fd, at, HEAD)
+          const length = head.readUInt32LE(4)
+          if (!head.subarray(0, 4).equals(MARK) || at + HEAD + length > size) break // cut off mid-write
+          records.push({ position: at + HEAD, length, count: head.readUInt32LE(8) })
+          at += HEAD + length
+        }
+        if (!records.length) continue
+        const [first, ...pages] = records
+        const info = JSON.parse(readAt(fd, first.position, first.length).toString('utf8'))
+        const html = m[2] === 'html'
+        const path = join(folder, `${m[1]} (incomplet).${m[2]}`)
+        spool = new PageSpool(join(folder, `${m[1]}.${m[2]}`), html ? '' : '\n', null, fd)
+        fd = null
+        // a finished file under either name means only the side file was left
+        if (pages.length && !existsSync(path) && !existsSync(spool.path)) {
+          spool.pages = pages.map((r) => [r.position, r.length])
+          const count = pages.reduce((n, r) => n + r.count, 0)
+          const [head, tail] = DumpDriver.prototype.htmlDoc(`${info.label} · ${info.guildName}`, BODY).split(BODY)
+          spool.assemble(path, html ? head : headerOf(info, count), html ? tail : '')
+          done.push(path)
+        }
+        spool.close()
+      } catch {
+        /* unreadable for now: left in place, tried again at the next launch */
+        spool?.release()
+      } finally {
+        if (fd !== null) closeSync(fd)
+      }
+    }
+  }
+  return done
 }
 
 /**
@@ -44,6 +192,8 @@ class DumpDriver extends EventEmitter {
 
   dropClient() {
     this.cancel = true
+    // closing the app: the loop will not get to run again, so finish the files now
+    this.flush?.()
     this.client = null
   }
 
@@ -180,63 +330,104 @@ h1{font-size:20px;margin:0 0 18px}
     this.cancel = false
     this.emit('running', true)
 
-    const collected = []
-    let before
-    this.log('info', limit ? `récupération (max ${limit})...` : 'récupération de tout l’historique...')
-    this.progress(0, null)
-
-    try {
-      while (!this.cancel) {
-        const batch = await channel.messages.fetch({ limit: PAGE, ...(before ? { before } : {}) })
-        if (!batch || batch.size === 0) break
-        const arr = [...batch.values()]
-        before = arr[arr.length - 1].id
-        for (const msg of arr) {
-          collected.push(msg)
-          if (limit && collected.length >= limit) break
-        }
-        this.progress(collected.length, null)
-        if (limit && collected.length >= limit) break
-        await this.wait(FETCH_DELAY_MS)
-      }
-    } catch (err) {
-      this.log('error', `récupération : ${err && err.message ? err.message : err}`)
-    }
-
-    // Oldest first.
-    collected.reverse()
-
+    let count = 0
+    let complete = false
+    let failed = false
+    let written = false
+    let spools = []
+    let finish = () => {}
     try {
       const guildName = channel.guild ? channel.guild.name : 'Messages privés'
       const label = this.channelLabel(channel)
       const folder = join(this.outDir, fixName(guildName))
       if (!existsSync(folder)) mkdirSync(folder, { recursive: true })
       const stamp = new Date().toISOString().replace(/[:.]/g, '-')
-      const base = `${fixName(label)} (${channel.id}) ${stamp}`
+      const base = join(folder, `${fixName(label)} (${channel.id}) ${stamp}`)
 
-      const txtPath = join(folder, `${base}.txt`)
-      const header = `Export : ${label}\nServeur : ${guildName}\nSalon ID : ${channel.id}\nMessages : ${collected.length}\nDate : ${new Date().toISOString()}\n${'='.repeat(50)}\n\n`
-      writeFileSync(txtPath, header + collected.map((m) => this.formatText(m)).join('\n'), 'utf8')
-      this.log('ok', `texte : ${txtPath}`)
-      let lastPath = txtPath
+      // Pages arrive newest first: each one goes to disk at once, and the file is
+      // assembled from the last page back. Only the page positions stay in memory.
+      spools.push(new PageSpool(`${base}.txt`, '\n', (m) => this.formatText(m)))
+      if (c.html) spools.push(new PageSpool(`${base}.html`, '', (m) => this.formatHtml(m)))
+      const info = { label, guildName, channelId: channel.id }
+      for (const spool of spools) spool.describe(info)
 
-      if (c.html) {
-        const htmlPath = join(folder, `${base}.html`)
-        writeFileSync(htmlPath, this.htmlDoc(`${label} · ${guildName}`, collected.map((m) => this.formatHtml(m)).join('')), 'utf8')
-        this.log('ok', `html : ${htmlPath}`)
-        lastPath = htmlPath
+      // Assembles the files once, whether the loop ends or the client is dropped.
+      finish = () => {
+        if (written) return
+        written = true
+        // A stopped or interrupted export is kept, and says so in its name.
+        const mark = complete ? '' : ' (incomplet)'
+        const header = headerOf(info, count)
+        const [head, tail] = this.htmlDoc(`${label} · ${guildName}`, BODY).split(BODY)
+        let lastPath = null
+        for (const spool of spools) {
+          const html = spool.path.endsWith('.html')
+          const path = spool.path.replace(/\.(txt|html)$/, `${mark}.$1`)
+          spool.assemble(path, html ? head : header, html ? tail : '')
+          spool.close()
+          this.log(complete ? 'ok' : 'warn', `${html ? 'html' : 'texte'} : ${path}`)
+          lastPath = path
+        }
+        this.lastFolder = folder
+        this.progress(count, lastPath)
+      }
+      this.flush = () => {
+        try {
+          finish()
+        } catch (err) {
+          // the side files stay: finished at the next launch
+          failed = true
+          this.log('error', `écriture : ${err && err.message ? err.message : err}`)
+          for (const spool of spools) spool.release()
+          spools = []
+        }
       }
 
-      this.lastFolder = folder
-      this.progress(collected.length, lastPath)
+      let before
+      this.log('info', limit ? `récupération (max ${limit})...` : 'récupération de tout l’historique...')
+      this.progress(0, null)
+      while (!this.cancel) {
+        let batch
+        try {
+          // not cached by the client, or memory would grow with the history
+          batch = await channel.messages.fetch({ limit: PAGE, ...(before ? { before } : {}) }, { cache: false })
+          if (written || !spools.length) break // already finished by dropClient
+        } catch (err) {
+          this.log('error', `récupération : ${err && err.message ? err.message : err}`)
+          break
+        }
+        if (!batch || batch.size === 0) {
+          complete = true
+          break
+        }
+        const arr = [...batch.values()]
+        before = arr[arr.length - 1].id
+        const page = limit ? arr.slice(0, limit - count) : arr
+        count += page.length
+        page.reverse() // oldest first
+        for (const spool of spools) spool.add(page)
+        this.progress(count, null)
+        if (limit && count >= limit) {
+          complete = true
+          break
+        }
+        await this.wait(FETCH_DELAY_MS)
+      }
+
+      if (spools.length) finish()
     } catch (err) {
+      failed = true
       this.log('error', `écriture : ${err && err.message ? err.message : err}`)
+    } finally {
+      this.flush = null
+      for (const spool of spools) spool.close()
     }
 
     this.running = false
     this.emit('running', false)
-    const stopped = this.cancel ? ' (arrêté)' : ''
-    this.log('done', `export terminé${stopped} : ${collected.length} message(s).`)
+    if (failed) this.log('error', 'export échoué : aucun fichier incomplet n’est présenté comme terminé.')
+    else if (complete) this.log('done', `export terminé : ${count} message(s).`)
+    else this.log('done', `export incomplet${this.cancel ? ' (arrêté)' : ''} : ${count} message(s).`)
     this.cancel = false
   }
 

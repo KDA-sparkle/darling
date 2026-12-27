@@ -155,8 +155,17 @@ export function setupMsgWiper(getWindow: () => BrowserWindow | null): () => void
     push()
     return state()
   })
-  ipcMain.handle(MW.run, async (): Promise<MwState> => {
-    void (multi.driverFor(currentId()) as DriverLike | null)?.run()
+  ipcMain.handle(MW.run, async (_e, confirmed?: { accountId: string | null; config: MwConfig }): Promise<MwState> => {
+    const id = currentId()
+    const driver = multi.driverFor(id) as DriverLike | null
+    if (!id || !driver) return state()
+    // the phone may have changed the settings while the dialog was open
+    if (confirmed?.accountId !== id || JSON.stringify(confirmed.config) !== JSON.stringify(store.getConfig(id))) {
+      logsByAcct.set(id, [{ level: 'error' as const, text: 'réglages différents de ceux confirmés : rien n’a été supprimé, relance.', at: Date.now() }, ...logsFor(id)].slice(0, MAX_LOGS))
+      push()
+      return state()
+    }
+    void driver.run()
     return state()
   })
   ipcMain.handle(MW.stop, (): MwState => {

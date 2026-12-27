@@ -1,7 +1,6 @@
 import { app, BrowserWindow, ipcMain } from 'electron'
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import {
   SVM,
   SVM_DEFAULT_CONFIG,
@@ -40,6 +39,7 @@ import {
 import { botRegistry } from '../../bots/registry'
 import { addBotValidated, listBots, revealBot, removeBot as vaultRemoveBot } from '../../bots/vault'
 import { moduleLog } from '../../logging'
+import { documentFile, parseObject } from '../../vaultFile'
 import {
   LINK_SVM_BADWORD_MAX,
   LINK_SVM_BADWORDS_MAX,
@@ -153,7 +153,14 @@ interface BlacklistEntry {
   id: string
   reason: string | null
 }
-interface SvmReminder {
+/** Where a send that has not succeeded yet stands; absent once it has. */
+interface SvmDelivery {
+  tries?: number
+  /** refusals by Discord (403): given up after a few */
+  refused?: number
+  retryAt?: number
+}
+interface SvmReminder extends SvmDelivery {
   id: string
   guildId: string
   channelId: string
@@ -161,7 +168,7 @@ interface SvmReminder {
   at: number
   repeatMs: number | null
 }
-interface SvmGiveaway {
+interface SvmGiveaway extends SvmDelivery {
   id: string // the giveaway message id
   guildId: string
   channelId: string
@@ -170,6 +177,21 @@ interface SvmGiveaway {
   at: number // end time
   ended: boolean
   wonBy?: string[] // last drawn winner ids, for reroll
+  // a draw still to be announced (never set on draws made before this existed)
+  announce?: SvmDelivery & { posted?: boolean }
+  /** number of rerolls, to tell their announcements apart */
+  round?: number
+}
+/** The participants of a giveaway could not all be read. */
+class EntrantsError extends Error {
+  constructor(
+    message: string,
+    /** the message or its channel no longer exists */
+    readonly status = 0,
+    readonly waitMs = 0
+  ) {
+    super(message)
+  }
 }
 interface PersistBot {
   guilds: Record<string, SvmGuildConfig>
@@ -368,23 +390,19 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
   const dir = join(app.getPath('userData'), 'servermod')
   const storePath = join(dir, 'store.json')
 
+  // Holds the sanction deadlines: written atomically, and never replaced while
+  // it cannot be read.
+  const disk = documentFile<Partial<Store>>(storePath, {
+    name: 'servermod',
+    parse: (text) => parseObject(text, (o) => o.bots === undefined || (!!o.bots && typeof o.bots === 'object')),
+    empty: () => ({})
+  })
   const load = (): Store => {
-    try {
-      const raw = JSON.parse(readFileSync(storePath, 'utf8')) as Partial<Store>
-      return { running: !!raw.running, bots: raw.bots && typeof raw.bots === 'object' ? (raw.bots as Record<string, PersistBot>) : {} }
-    } catch {
-      return { running: false, bots: {} }
-    }
+    const raw = disk.load()
+    return { running: !!raw.running, bots: (raw.bots ?? {}) as Record<string, PersistBot> }
   }
   let store = load()
-  const persist = (): void => {
-    try {
-      mkdirSync(dir, { recursive: true })
-      writeFileSync(storePath, JSON.stringify(store, null, 2), 'utf8')
-    } catch {
-      /* best-effort */
-    }
-  }
+  const persist = (): boolean => disk.save(store)
 
   // ---- runtime caches (not persisted) --------------------------------------
   const connected = new Set<string>()
@@ -444,6 +462,8 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
 
   // A bot runs only when the subsystem is on AND this bot is individually enabled.
   const botEnabled = (botId: string): boolean => store.bots[botId]?.enabled !== false
+  /** Nothing scheduled goes out for a bot that is switched off. */
+  const botLive = (botId: string): boolean => store.running && botEnabled(botId)
 
   // ---- public state ---------------------------------------------------------
   const publicBot = (b: { id: string; label: string; botName: string | null; botAvatar: string | null }): SvmBot => {
@@ -1343,30 +1363,74 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
     return true
   }
 
+  // ---- reliable sends ----
+  /** A send or a read is done only once Discord said so. Returns the wait before
+   *  the next try (kept on `d`), or null when there is no point in trying again. */
+  const MAX_REFUSALS = 5
+  const retryIn = (d: SvmDelivery, status: number, waitMs: number): number | null => {
+    if (status === 404) return null
+    let delay: number
+    if (status >= 400 && status < 500 && status !== 401 && status !== 429) {
+      // refused: 15 min, 1 h, 4 h, 12 h, then given up
+      d.refused = (d.refused ?? 0) + 1
+      if (d.refused >= MAX_REFUSALS) return null
+      delay = Math.min(900_000 * 4 ** (d.refused - 1), 43_200_000)
+    } else {
+      // rate limit, server or network trouble, no token: 1 min, doubling up to 1 h
+      d.tries = (d.tries ?? 0) + 1
+      delay = Math.max(waitMs, Math.min(60_000 * 2 ** (d.tries - 1), 3_600_000))
+    }
+    d.retryAt = Date.now() + delay
+    return delay
+  }
+  const settled = (d: SvmDelivery): void => {
+    delete d.tries
+    delete d.refused
+    delete d.retryAt
+  }
+  const retryAfter = (r: Response): number => Number(r.headers.get('retry-after')) * 1000 || 0
+  /** status 0: nothing came back (network or token). */
+  const send = async (botId: string, path: string, method: string, body: unknown): Promise<{ ok: boolean; status: number; waitMs: number }> => {
+    try {
+      const r = await rest(botId, path, { method, body })
+      return r ? { ok: r.ok, status: r.status, waitMs: retryAfter(r) } : { ok: false, status: 0, waitMs: 0 }
+    } catch {
+      return { ok: false, status: 0, waitMs: 0 }
+    }
+  }
+  /** Same nonce for every try of one message, so Discord does not post it twice. */
+  const once = (key: string): { nonce: string; enforce_nonce: true } => ({ nonce: createHash('sha1').update(key).digest('hex').slice(0, 25), enforce_nonce: true })
+
   // ---- reminders ----
   const reminderTimers = new Map<string, ReturnType<typeof setTimeout>>()
+  const sendingReminders = new Set<string>()
+  const hasReminder = (botId: string, rem: SvmReminder): boolean => !!store.bots[botId]?.reminders?.includes(rem)
   const fireReminder = async (botId: string, rem: SvmReminder): Promise<void> => {
-    try {
-      await rest(botId, `/channels/${rem.channelId}/messages`, { method: 'POST', body: { content: `⏰ ${rem.text}`.slice(0, 1900) } })
-    } catch {
-      // Network error: keep the reminder and try again, unless stopped meanwhile.
-      if (reminderTimers.has(rem.id)) reminderTimers.set(rem.id, setTimeout(() => void fireReminder(botId, rem), 60_000))
-      return
-    }
+    // gone, switched off, or already on its way: nothing to send
+    if (!botLive(botId) || !hasReminder(botId, rem) || sendingReminders.has(rem.id)) return
+    sendingReminders.add(rem.id)
+    const res = await send(botId, `/channels/${rem.channelId}/messages`, 'POST', {
+      content: `⏰ ${rem.text}`.slice(0, 1900),
+      ...once(`r:${rem.id}:${rem.at}`)
+    })
+    sendingReminders.delete(rem.id)
+    if (!hasReminder(botId, rem)) return
     const b = botOf(botId)
-    if (rem.repeatMs) {
+    const delay = res.ok ? 0 : retryIn(rem, res.status, res.waitMs)
+    if (delay === null) log('warn', `rappel abandonné (HTTP ${res.status}) : ${rem.text.slice(0, 60)}`)
+    if (res.ok && rem.repeatMs) {
+      settled(rem)
       rem.at = Date.now() + rem.repeatMs
-      persist()
-      if (reminderTimers.has(rem.id)) scheduleReminder(botId, rem)
-    } else {
-      b.reminders = (b.reminders ?? []).filter((r) => r.id !== rem.id)
-      persist()
-    }
+    } else if (res.ok || delay === null) b.reminders = (b.reminders ?? []).filter((r) => r.id !== rem.id)
+    else log('warn', `rappel non envoyé (${res.status || 'réseau ou token'}), nouvel essai dans ${Math.ceil(delay / 60_000)} min`)
+    persist()
+    // no timer left in the map: stopped or switched off meanwhile
+    if (hasReminder(botId, rem) && reminderTimers.has(rem.id)) scheduleReminder(botId, rem)
   }
   function scheduleReminder(botId: string, rem: SvmReminder): void {
     const existing = reminderTimers.get(rem.id)
     if (existing) clearTimeout(existing)
-    const delay = Math.max(0, rem.at - Date.now())
+    const delay = Math.max(0, Math.max(rem.at, rem.retryAt ?? 0) - Date.now())
     // setTimeout caps around 24.8 days; re-arm beyond that.
     if (delay > 2_000_000_000) {
       reminderTimers.set(rem.id, setTimeout(() => scheduleReminder(botId, rem), 2_000_000_000))
@@ -1378,12 +1442,31 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
   // ---- giveaways ----
   const GIVEAWAY_EMOJI = '🎉'
   const giveawayTimers = new Map<string, ReturnType<typeof setTimeout>>()
-  // Pull the entrants who reacted with the giveaway emoji (up to 100), minus bots.
+  // Everyone who reacted with the giveaway emoji, minus bots. Every page must be
+  // read: a partial or failed read throws, it never means "nobody took part".
+  // A short rate limit is waited out on the same page.
+  const PAGE_WAITS = 5
   const giveawayEntrants = async (botId: string, g: SvmGiveaway): Promise<string[]> => {
-    const r = await rest(botId, `/channels/${g.channelId}/messages/${g.id}/reactions/${encodeURIComponent(GIVEAWAY_EMOJI)}?limit=100`)
-    if (!r || !r.ok) return []
-    const users = (await r.json()) as { id: string; bot?: boolean }[]
-    return users.filter((u) => !u.bot).map((u) => u.id)
+    const path = `/channels/${g.channelId}/messages/${g.id}/reactions/${encodeURIComponent(GIVEAWAY_EMOJI)}?limit=100`
+    const ids: string[] = []
+    let after = ''
+    let waits = 0
+    for (;;) {
+      const r = await rest(botId, after ? `${path}&after=${after}` : path)
+      if (!r) throw new EntrantsError('token indisponible')
+      if (r.status === 429 && waits < PAGE_WAITS && retryAfter(r) <= 60_000) {
+        waits += 1
+        await new Promise((done) => setTimeout(done, retryAfter(r) || 1000))
+        if (!botLive(botId) || !store.bots[botId]?.giveaways?.includes(g)) throw new EntrantsError('interrompu')
+        continue
+      }
+      if (!r.ok) throw new EntrantsError(`HTTP ${r.status}`, r.status, retryAfter(r))
+      const users = (await r.json()) as { id: string; bot?: boolean }[]
+      for (const u of users) if (!u.bot) ids.push(u.id)
+      if (users.length < 100) return ids
+      after = users[users.length - 1].id
+      waits = 0
+    }
   }
   const pickWinners = (ids: string[], n: number): string[] => {
     const pool = [...ids]
@@ -1391,51 +1474,121 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
     while (pool.length && out.length < n) out.push(pool.splice(Math.floor(Math.random() * pool.length), 1)[0])
     return out
   }
-  const endGiveaway = async (botId: string, g: SvmGiveaway): Promise<void> => {
-    let entrants: string[]
+  const endingGiveaways = new Set<string>()
+  type Ending = 'drawn' | 'closed' | 'retry' | 'unsaved' | 'busy' | 'off'
+  const hasGiveaway = (botId: string, g: SvmGiveaway): boolean => !!store.bots[botId]?.giveaways?.includes(g)
+  const endGiveaway = async (botId: string, g: SvmGiveaway): Promise<Ending> => {
+    if (g.ended || !botLive(botId) || !hasGiveaway(botId, g)) return 'off'
+    if (endingGiveaways.has(g.id)) return 'busy'
+    endingGiveaways.add(g.id)
     try {
-      entrants = await giveawayEntrants(botId, g)
-    } catch (e) {
-      // Network error: not ended yet, retry (unless stopped meanwhile).
-      const prev = giveawayTimers.get(g.id)
-      if (prev) {
-        clearTimeout(prev)
-        giveawayTimers.set(g.id, setTimeout(() => void endGiveaway(botId, g), 60_000))
+      let entrants: string[] = []
+      let dropped = ''
+      try {
+        entrants = await giveawayEntrants(botId, g)
+      } catch (e) {
+        // removed or switched off meanwhile: nothing to retry
+        if (!botLive(botId) || !hasGiveaway(botId, g)) return 'off'
+        const status = e instanceof EntrantsError ? e.status : 0
+        const delay = retryIn(g, status, e instanceof EntrantsError ? e.waitMs : 0)
+        if (delay === null) dropped = status === 404 ? 'message ou salon supprimé' : `accès refusé (HTTP ${status})`
+        else {
+          persist()
+          log('warn', `giveaway ${g.prize} : participants illisibles (${(e as Error).message}), nouvel essai dans ${Math.ceil(delay / 60_000)} min`)
+          scheduleGiveaway(botId, g)
+          return 'retry'
+        }
       }
-      log('warn', `giveaway ${g.prize} : ${(e as Error).message}`)
-      return
-    }
-    const won = pickWinners(entrants, Math.max(1, g.winners))
-    g.ended = true
-    g.wonBy = won
-    persist()
-    const tmr = giveawayTimers.get(g.id)
-    if (tmr) {
-      clearTimeout(tmr)
+      // switched off or removed while reading: left as is for later
+      if (!botLive(botId) || !hasGiveaway(botId, g)) return 'off'
+      const before = { tries: g.tries, refused: g.refused, retryAt: g.retryAt }
+      settled(g)
+      g.ended = true
+      g.wonBy = dropped ? [] : pickWinners(entrants, Math.max(1, g.winners))
+      if (!dropped) g.announce = {}
+      // a draw that is not saved would be drawn again after a restart
+      if (!persist()) {
+        Object.assign(g, before, { ended: false })
+        delete g.wonBy
+        delete g.announce
+        retryIn(g, 0, 0)
+        log('warn', `giveaway ${g.prize} : enregistrement impossible, tirage reporté`)
+        scheduleGiveaway(botId, g)
+        return 'unsaved'
+      }
+      clearTimeout(giveawayTimers.get(g.id))
       giveawayTimers.delete(g.id)
+      if (dropped) {
+        log('warn', `giveaway ${g.prize} : ${dropped}, clos sans tirage`)
+        return 'closed'
+      }
+      await announceGiveaway(botId, g)
+      return 'drawn'
+    } finally {
+      endingGiveaways.delete(g.id)
     }
-    const announce = won.length
-      ? `🎉 **Giveaway terminé !**\nLot : **${g.prize}**\nGagnant(s) : ${won.map((id) => `<@${id}>`).join(', ')}`
-      : `🎉 **Giveaway terminé !**\nLot : **${g.prize}**\nAucune participation, pas de gagnant.`
-    await rest(botId, `/channels/${g.channelId}/messages`, {
-      method: 'POST',
-      body: { content: announce, allowed_mentions: { users: won } }
-    }).catch(() => log('warn', `giveaway ${g.prize} : annonce non envoyée`))
-    await rest(botId, `/channels/${g.channelId}/messages/${g.id}`, {
-      method: 'PATCH',
-      body: { content: `🎉 **GIVEAWAY TERMINÉ** · ${g.prize}\n${won.length ? `Gagnant(s) : ${won.map((id) => `<@${id}>`).join(', ')}` : 'Aucun gagnant.'}` }
-    }).catch(() => {})
+  }
+  /** Posts the saved winners, then marks the first message; kept until both worked. */
+  const announcing = new Set<string>()
+  const announceGiveaway = async (botId: string, g: SvmGiveaway): Promise<void> => {
+    const state = g.announce
+    if (!state || !botLive(botId) || !hasGiveaway(botId, g) || announcing.has(g.id)) return
+    announcing.add(g.id)
+    try {
+      const won = g.wonBy ?? []
+      const names = won.map((id) => `<@${id}>`).join(', ')
+      let res = { ok: true, status: 200, waitMs: 0 }
+      if (!state.posted) {
+        const content = g.round
+          ? won.length
+            ? `🎉 Nouveau tirage pour **${g.prize}** : ${names}`
+            : 'Aucune participation à rejouer.'
+          : won.length
+            ? `🎉 **Giveaway terminé !**\nLot : **${g.prize}**\nGagnant(s) : ${names}`
+            : `🎉 **Giveaway terminé !**\nLot : **${g.prize}**\nAucune participation, pas de gagnant.`
+        res = await send(botId, `/channels/${g.channelId}/messages`, 'POST', {
+          content,
+          allowed_mentions: { users: won },
+          ...once(`g:${g.id}:${g.round ?? 0}`)
+        })
+        if (res.ok) {
+          settled(state)
+          state.posted = true
+          persist()
+        }
+      }
+      if (res.ok && !g.round) {
+        res = await send(botId, `/channels/${g.channelId}/messages/${g.id}`, 'PATCH', {
+          content: `🎉 **GIVEAWAY TERMINÉ** · ${g.prize}\n${won.length ? `Gagnant(s) : ${names}` : 'Aucun gagnant.'}`
+        })
+      }
+      if (g.announce !== state || !hasGiveaway(botId, g)) return
+      const delay = res.ok ? null : retryIn(state, res.status, res.waitMs)
+      if (delay === null) {
+        if (!res.ok)
+          log('warn', `giveaway ${g.prize} : ${state.posted ? 'annonce publiée, message d’origine laissé tel quel' : 'annonce abandonnée'} (HTTP ${res.status})`)
+        delete g.announce
+        clearTimeout(giveawayTimers.get(g.id))
+        giveawayTimers.delete(g.id)
+      } else
+        log('warn', `giveaway ${g.prize} : ${state.posted ? 'annonce publiée, message d’origine non modifié' : 'annonce non envoyée'} (${res.status || 'réseau ou token'}), nouvel essai dans ${Math.ceil(delay / 60_000)} min`)
+      persist()
+      if (delay !== null && botLive(botId)) scheduleGiveaway(botId, g)
+    } finally {
+      announcing.delete(g.id)
+    }
   }
   const scheduleGiveaway = (botId: string, g: SvmGiveaway): void => {
-    if (g.ended) return
+    if (g.ended && !g.announce) return
     const existing = giveawayTimers.get(g.id)
     if (existing) clearTimeout(existing)
-    const delay = Math.max(0, g.at - Date.now())
+    const due = g.announce ? (g.announce.retryAt ?? 0) : Math.max(g.at, g.retryAt ?? 0)
+    const delay = Math.max(0, due - Date.now())
     if (delay > 2_000_000_000) {
       giveawayTimers.set(g.id, setTimeout(() => scheduleGiveaway(botId, g), 2_000_000_000))
       return
     }
-    giveawayTimers.set(g.id, setTimeout(() => void endGiveaway(botId, g), delay))
+    giveawayTimers.set(g.id, setTimeout(() => void (g.ended ? announceGiveaway(botId, g) : endGiveaway(botId, g)), delay))
   }
 
   // ---- component interactions (role menus, suggestion votes) ----
@@ -3795,7 +3948,19 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
             await reply(botId, m.channelId, 'Giveaway introuvable (donne l’ID du message du giveaway en cours).')
             break
           }
-          await endGiveaway(botId, g)
+          // ended by hand: due now, so a retry does not wait for the planned end
+          g.at = Math.min(g.at, Date.now())
+          delete g.retryAt
+          const outcome = await endGiveaway(botId, g)
+          const answer = {
+            drawn: '',
+            off: '',
+            closed: '⚠️ Giveaway clos sans tirage : message ou salon inaccessible.',
+            retry: '⏳ Impossible de lire les participants pour le moment : nouvel essai automatique.',
+            unsaved: '⏳ Enregistrement impossible : tirage reporté, nouvel essai automatique.',
+            busy: '⏳ Le tirage est déjà en cours.'
+          }[outcome]
+          if (answer) await reply(botId, m.channelId, answer)
           break
         }
 
@@ -3808,14 +3973,29 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
             await reply(botId, m.channelId, 'Aucun giveaway terminé à rejouer.')
             break
           }
-          const entrants = await giveawayEntrants(botId, g)
-          const won = pickWinners(entrants, Math.max(1, g.winners))
-          g.wonBy = won
-          persist()
-          await rest(botId, `/channels/${g.channelId}/messages`, {
-            method: 'POST',
-            body: won.length ? { content: `🎉 Nouveau tirage pour **${g.prize}** : ${won.map((x) => `<@${x}>`).join(', ')}`, allowed_mentions: { users: won } } : { content: 'Aucune participation à rejouer.', allowed_mentions: { parse: [] } }
-          })
+          if (g.announce) {
+            const why = g.announce.posted
+              ? '⏳ L’annonce du dernier tirage est publiée, mais le message d’origine n’est pas encore modifié, réessaie ensuite.'
+              : '⏳ L’annonce du dernier tirage n’est pas encore partie, réessaie ensuite.'
+            await reply(botId, m.channelId, why)
+            break
+          }
+          const entrants = await giveawayEntrants(botId, g).catch(() => null)
+          if (!entrants) {
+            await reply(botId, m.channelId, '❌ Impossible de lire les participants, rien n’a été tiré. Réessaie plus tard.')
+            break
+          }
+          // another reroll got there first while reading
+          if (g.announce) break
+          g.wonBy = pickWinners(entrants, Math.max(1, g.winners))
+          g.round = (g.round ?? 0) + 1
+          g.announce = {}
+          if (!persist()) {
+            delete g.announce
+            await reply(botId, m.channelId, '❌ Enregistrement impossible, rien n’a été annoncé.')
+            break
+          }
+          await announceGiveaway(botId, g)
           break
         }
 
@@ -4028,13 +4208,30 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
     })
   }
 
+  const armScheduled = (botId: string): void => {
+    for (const rem of store.bots[botId]?.reminders ?? []) scheduleReminder(botId, rem)
+    for (const g of store.bots[botId]?.giveaways ?? []) scheduleGiveaway(botId, g)
+    for (const x of store.bots[botId]?.expiries ?? []) armExpiry(botId, x)
+  }
+  /** Stops the timers only: everything stays saved and is re-armed later. What fell
+   *  due meanwhile then runs at once, as after a restart. */
+  const disarmScheduled = (botId: string): void => {
+    for (const rem of store.bots[botId]?.reminders ?? []) {
+      clearTimeout(reminderTimers.get(rem.id))
+      reminderTimers.delete(rem.id)
+    }
+    for (const g of store.bots[botId]?.giveaways ?? []) {
+      clearTimeout(giveawayTimers.get(g.id))
+      giveawayTimers.delete(g.id)
+    }
+    for (const x of store.bots[botId]?.expiries ?? []) disarmExpiry(botId, x.path)
+  }
+
   const startAll = (): void => {
     for (const b of listBots()) {
       if (!botEnabled(b.id)) continue
       acquire(b.id)
-      for (const rem of store.bots[b.id]?.reminders ?? []) scheduleReminder(b.id, rem)
-      for (const g of store.bots[b.id]?.giveaways ?? []) if (!g.ended) scheduleGiveaway(b.id, g)
-      for (const x of store.bots[b.id]?.expiries ?? []) armExpiry(b.id, x)
+      armScheduled(b.id)
     }
   }
   const stopAll = (): void => {
@@ -4112,7 +4309,7 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
     }
     linkByBot.delete(id)
     guildsByBot.delete(id)
-    for (const x of store.bots[id]?.expiries ?? []) disarmExpiry(id, x.path)
+    disarmScheduled(id)
     delete store.bots[id]
     persist()
     if (currentBotId === id) currentBotId = listBots()[0]?.id ?? null
@@ -4141,11 +4338,11 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
         persist()
       }
       acquire(id)
-      for (const rem of store.bots[id]?.reminders ?? []) scheduleReminder(id, rem)
-      for (const g of store.bots[id]?.giveaways ?? []) if (!g.ended) scheduleGiveaway(id, g)
-      for (const x of store.bots[id]?.expiries ?? []) armExpiry(id, x)
-    } else if (connected.has(id)) {
-      for (const x of store.bots[id]?.expiries ?? []) disarmExpiry(id, x.path)
+      armScheduled(id)
+    } else {
+      disarmScheduled(id)
+    }
+    if (!enabled && connected.has(id)) {
       botHub.release(id, 'servermod')
       connected.delete(id)
       linkByBot.delete(id)

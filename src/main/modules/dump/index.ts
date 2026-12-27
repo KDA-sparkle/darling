@@ -7,7 +7,7 @@ import { moduleLog } from '../../logging'
 import { makeMultiConsumer } from '../../selfbot/multiConsumer'
 import { createPerAccountStore } from '../../selfbot/perAccountStore'
 import { sbSettings } from '../../selfbot/settings'
-import DumpDriver from './dump.js'
+import DumpDriver, { recoverExports } from './dump.js'
 
 const flog = moduleLog('dump')
 const MAX_LOGS = 120
@@ -43,6 +43,11 @@ function sanitizeConfig(c: DuConfig): DuConfig {
 
 export function setupDump(getWindow: () => BrowserWindow | null): () => void {
   const outDir = join(app.getPath('downloads'), 'Darling Dumps')
+  try {
+    for (const path of recoverExports(outDir) as string[]) flog.warn(`export interrompu récupéré : ${path}`)
+  } catch (err) {
+    flog.warn(`exports interrompus non repris : ${(err as Error).message}`)
+  }
   // Per-account config (hub rework, Option B): each account keeps its own settings.
   const store = createPerAccountStore<DuConfig>({
     module: 'dump',

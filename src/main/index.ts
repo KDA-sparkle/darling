@@ -254,6 +254,13 @@ function createWindow(): void {
     }
   })
 
+  // Once destroyed (closed with the cross), modules get null instead of a window
+  // that throws: some still report while they shut down.
+  const created = mainWindow
+  created.on('closed', () => {
+    if (mainWindow === created) mainWindow = null
+  })
+
   if (winState.maximized) mainWindow.maximize()
   trackWindow(mainWindow)
 

@@ -52,6 +52,26 @@ export function MsgWiperPage(): ReactNode {
   const needsTarget = c.scope === 'channel' || c.scope === 'server'
   const canRun = online && !p.running && (!needsTarget || !!c.targetId)
 
+  // Deleting cannot be undone: nothing is sent until the user has confirmed, and
+  // the main process only runs exactly what was confirmed.
+  const run = (): void => {
+    const account = state.accounts.find((a) => a.id === state.accountId)
+    const who = [account?.label, state.tag ?? account?.username].filter(Boolean).join(' · ')
+    const lines = [
+      t('mw.confirm.account', { account: who }),
+      t(`mw.confirm.scope.${c.scope}`, { id: c.targetId }),
+      t('mw.confirm.max', { max: c.maxDeletes }),
+      c.afterDate ? t('mw.confirm.after', { date: c.afterDate }) : '',
+      c.beforeDate ? t('mw.confirm.before', { date: c.beforeDate }) : '',
+      !c.afterDate && !c.beforeDate ? t('mw.confirm.anyDate') : '',
+      c.whitelist.length ? t('mw.confirm.spared', { ids: c.whitelist.join(', ') }) : '',
+      '',
+      t('mw.confirm.final')
+    ]
+    if (!window.confirm(lines.filter((l, i) => l || i === lines.length - 2).join('\n'))) return
+    void window.msgwiper.run({ accountId: state.accountId, config: c }).then(setState)
+  }
+
   const addWl = (): void => {
     const id = wl.replace(/\D/g, '')
     if (!/^\d{5,}$/.test(id) || c.whitelist.includes(id)) return
@@ -170,7 +190,7 @@ export function MsgWiperPage(): ReactNode {
               <Square className="size-4" /> {t('mw.stop')}
             </button>
           ) : (
-            <button className="btn-primary inline-flex items-center gap-2" disabled={!canRun} onClick={() => void window.msgwiper.run().then(setState)}>
+            <button className="btn-primary inline-flex items-center gap-2" disabled={!canRun} onClick={run}>
               <Play className="size-4" /> {t('mw.run')}
             </button>
           )}

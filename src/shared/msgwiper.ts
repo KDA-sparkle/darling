@@ -88,7 +88,8 @@ export interface MwApi {
   connect(): Promise<MwState>
   disconnect(): Promise<MwState>
   setConfig(patch: Partial<MwConfig>): Promise<MwState>
-  run(): Promise<MwState>
+  /** `confirmed` is what the user agreed to: a different account or config is refused. */
+  run(confirmed: { accountId: string | null; config: MwConfig }): Promise<MwState>
   stop(): Promise<MwState>
   clearLog(): Promise<MwState>
   onEvent(cb: (s: MwState) => void): () => void
