@@ -20,6 +20,8 @@ window.addEventListener('error', (e) => {
 window.addEventListener('unhandledrejection', (e) => {
   const r = e.reason
   console.error('[renderer:unhandledrejection]', r?.stack ?? r?.message ?? String(r))
+  // a vault failure already raises its own toast from the shell
+  if (String(r?.message ?? r).includes('vault-')) return
   appNotify({ level: 'error', title: 'Erreur (promesse)', message: r?.message ?? String(r), ttl: 10000 })
 })
 

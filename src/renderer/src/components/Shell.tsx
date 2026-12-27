@@ -1,6 +1,8 @@
 import type { ReactNode } from 'react'
-import { useCallback } from 'react'
+import { useCallback, useEffect } from 'react'
 import { ArrowLeft } from 'lucide-react'
+import type { VaultProblem } from '@shared/ipc'
+import { appNotify } from '../lib/appNotify'
 import { useApp } from '../lib/store'
 import { TitleBar } from './TitleBar'
 import { Sidebar } from './Sidebar'
@@ -111,9 +113,28 @@ import { MsgWiperPage } from '../pages/MsgWiperPage'
 import { SelfbotPage } from '../pages/SelfbotPage'
 import { BotHubPage } from '../pages/BotHubPage'
 
+// Vault problems already shown, so a remount does not repeat them.
+const shownVaultProblems = new Set<number>()
+
 export function Shell(): ReactNode {
   const { route, prevRoute, navigate, t, settings, updateSettings } = useApp()
   const collapsed = settings.sidebarCollapsed
+  useEffect(() => {
+    const show = (p: VaultProblem): void => {
+      if (shownVaultProblems.has(p.id)) return
+      shownVaultProblems.add(p.id)
+      const text = p.kind === 'restored' && !p.copy ? 'restoredMissing' : p.kind
+      appNotify({
+        level: p.kind === 'restored' ? 'warn' : 'error',
+        title: t('vault.problem.title'),
+        message: t(`vault.problem.${text}`, { vault: t(`vault.name.${p.vault}`), file: p.copy ?? '' }),
+        ttl: 0
+      })
+    }
+    const off = window.api.vault.onProblem(show)
+    void window.api.vault.problems().then((list) => list.forEach(show))
+    return off
+  }, [t])
   const toggle = useCallback(
     () => updateSettings({ sidebarCollapsed: !collapsed }),
     [collapsed, updateSettings]

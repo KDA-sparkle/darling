@@ -17,6 +17,18 @@ export interface VaultEntryMeta {
   hasSession: boolean
 }
 
+export type VaultName = 'accounts' | 'bots'
+
+/** A token vault file that could not be used as is. Carries no secret. */
+export interface VaultProblem {
+  /** Unique per incident since launch. */
+  id: number
+  vault: VaultName
+  kind: 'restored' | 'corrupt' | 'unreadable' | 'write' | 'backup' | 'restore'
+  /** File name of the copy kept aside, next to the vault. */
+  copy?: string
+}
+
 export interface AppInfo {
   version: string
   platform: string
@@ -37,6 +49,8 @@ export const IPC = {
   vaultRevealCookie: 'vault:revealCookie',
   vaultSetToken: 'vault:setToken',
   vaultRefresh: 'vault:refresh',
+  vaultProblems: 'vault:problems',
+  vaultProblem: 'vault:problem',
   winMinimize: 'win:minimize',
   winMaximizeToggle: 'win:maximizeToggle',
   winClose: 'win:close',
@@ -69,6 +83,9 @@ export interface SuiteApi {
     /** Refresh a dead token silently from the account's persistent web session
      *  (no password re-entry). Updates the stored token/cookie on success. */
     refresh(id: string): Promise<{ ok: boolean; error?: string }>
+    /** Vault file problems met since launch, then each new one as it happens. */
+    problems(): Promise<VaultProblem[]>
+    onProblem(cb: (problem: VaultProblem) => void): () => void
   }
   token: TokenApi
   window: {

@@ -20,7 +20,7 @@ import { botHub, type BotLink, type BotPresence } from '../../bots/hub'
 import { botRegistry } from '../../bots/registry'
 import {
   addBotValidated,
-  importBot,
+  importLegacyBots,
   listBots,
   revealBot,
   removeBot as vaultRemoveBot,
@@ -153,36 +153,25 @@ export function setupTwitch(getWindow: () => BrowserWindow | null): () => void {
   // One-time import of any bot stored by the old Twitch module into the shared
   // vault, keeping the SAME id so watches keep pointing at it; its presence
   // preferences move into botPrefs.
-  if (!store.botsMigrated && Array.isArray(store.bots)) {
+  // What did not reach the vault stays here and is retried at the next launch. The
+  // old list itself is the marker: old stores had no `botsMigrated` flag.
+  if (Array.isArray(store.bots)) {
+    const left = importLegacyBots(store.bots)
     for (const b of store.bots) {
-      let token: string | null = null
-      try {
-        token = safeStorage.decryptString(Buffer.from(b.enc, 'base64'))
-      } catch {
-        token = null
-      }
-      if (token) {
-        importBot({
-          id: b.id,
-          label: b.label,
-          token,
-          botName: b.botName,
-          botAvatar: b.botAvatar,
-          botUserId: null
-        })
-        store.botPrefs[b.id] = {
-          botBanner: b.botBanner ?? null,
-          status: b.status ?? 'online',
-          activityType: b.activityType ?? 'WATCHING',
-          activityText: b.activityText ?? '',
-          activityUrl: b.activityUrl ?? ''
-        }
+      if (left.includes(b)) continue
+      store.botPrefs[b.id] ??= {
+        botBanner: b.botBanner ?? null,
+        status: b.status ?? 'online',
+        activityType: b.activityType ?? 'WATCHING',
+        activityText: b.activityText ?? '',
+        activityUrl: b.activityUrl ?? ''
       }
     }
+    if (left.length) store.bots = left
+    else delete store.bots
+    store.botsMigrated = !left.length
+    persist()
   }
-  store.botsMigrated = true
-  delete store.bots
-  persist()
 
   let logs: TwLog[] = []
   let timer: NodeJS.Timeout | null = null
@@ -337,7 +326,8 @@ export function setupTwitch(getWindow: () => BrowserWindow | null): () => void {
         Authorization: `Bot ${botToken}`,
         'Content-Type': 'application/json'
       },
-      body: init?.body ? JSON.stringify(init.body) : undefined
+      body: init?.body ? JSON.stringify(init.body) : undefined,
+      signal: AbortSignal.timeout(15_000)
     })
 
   const botTokenOf = (botId: string): string | null => revealBot(botId)
@@ -351,7 +341,7 @@ export function setupTwitch(getWindow: () => BrowserWindow | null): () => void {
     url.searchParams.set('client_id', store.twitch.clientId)
     url.searchParams.set('client_secret', secret)
     url.searchParams.set('grant_type', 'client_credentials')
-    const r = await fetch(url, { method: 'POST' })
+    const r = await fetch(url, { method: 'POST', signal: AbortSignal.timeout(15_000) })
     if (!r.ok) throw new Error(`twitch-auth-${r.status}`)
     const data = (await r.json()) as { access_token: string; expires_in: number }
     twToken = data.access_token
@@ -363,7 +353,8 @@ export function setupTwitch(getWindow: () => BrowserWindow | null): () => void {
     for (let attempt = 0; attempt < 2; attempt++) {
       const token = await twitchAppToken()
       const r = await fetch(`${TWITCH_HELIX}${path}`, {
-        headers: { 'Client-ID': store.twitch.clientId, Authorization: `Bearer ${token}` }
+        headers: { 'Client-ID': store.twitch.clientId, Authorization: `Bearer ${token}` },
+        signal: AbortSignal.timeout(15_000)
       })
       if (r.status === 401) {
         twToken = null
@@ -578,11 +569,11 @@ export function setupTwitch(getWindow: () => BrowserWindow | null): () => void {
 
   ipcMain.handle(TW.removeBot, (_e, id: string) => {
     const botId = String(id)
+    vaultRemoveBot(botId) // first: if the vault refuses, nothing else changes
     releaseBot(botId)
     delete store.botPrefs[botId]
     // Disable watches that referenced it.
     for (const w of store.watches) if (w.botId === botId) w.enabled = false
-    vaultRemoveBot(botId)
     persist()
     startLoop()
     emit()

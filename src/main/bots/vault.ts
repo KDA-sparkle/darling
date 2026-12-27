@@ -1,7 +1,8 @@
 import { app, safeStorage } from 'electron'
-import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
+import { vaultFile, writeFileAtomic } from '../vaultFile'
 import type { BhBotRef } from '@shared/bots'
 
 // Shared vault of real Discord *bot* tokens, used by the Bot Hub and by every
@@ -25,22 +26,28 @@ interface StoredBot {
 const dir = join(app.getPath('userData'), 'bots')
 const file = join(dir, 'vault.json')
 
-function load(): StoredBot[] {
+const disk = vaultFile<StoredBot>(file, 'bots')
+const load = (): StoredBot[] => disk.read()
+
+// Ids the user removed, kept beside the vault: an old module store that could not
+// be rewritten after its import must not bring them back. Ids are never reused.
+const removedFile = join(dir, 'removed.json')
+
+/** Throws on a read error, so that nothing is decided without the list. */
+function removedIds(): string[] {
+  let text: string
   try {
-    const raw = JSON.parse(readFileSync(file, 'utf8'))
-    return Array.isArray(raw) ? (raw as StoredBot[]) : []
+    text = readFileSync(removedFile, 'utf8')
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return []
+    throw e
+  }
+  try {
+    const raw: unknown = JSON.parse(text)
+    return Array.isArray(raw) ? raw.filter((x): x is string => typeof x === 'string') : []
   } catch {
     return []
   }
-}
-
-function persist(bots: StoredBot[]): void {
-  try {
-    mkdirSync(dir, { recursive: true })
-  } catch {
-    /* already exists */
-  }
-  writeFileSync(file, JSON.stringify(bots, null, 2), 'utf8')
 }
 
 const meta = (b: StoredBot): BhBotRef => ({
@@ -81,8 +88,15 @@ export function revealBot(id: string): string | null {
 }
 
 export function removeBot(id: string): BhBotRef[] {
-  const bots = load().filter((b) => b.id !== id)
-  persist(bots)
+  const bots = disk.open().filter((b) => b.id !== id)
+  // Recorded before the vault changes, so closing in between loses nothing.
+  try {
+    writeFileAtomic(removedFile, JSON.stringify([...new Set([...removedIds(), id])]))
+  } catch (e) {
+    disk.failed()
+    throw new Error(`vault-write-failed (${(e as NodeJS.ErrnoException).code ?? 'ERR'})`)
+  }
+  disk.write(bots)
   return bots.map(meta)
 }
 
@@ -95,13 +109,13 @@ export function updateBotProfile(
   id: string,
   patch: { label?: string; botName?: string | null; botAvatar?: string | null }
 ): BhBotRef | null {
-  const bots = load()
+  const bots = disk.open()
   const b = bots.find((x) => x.id === id)
   if (!b) return null
   if (patch.label !== undefined) b.label = patch.label
   if (patch.botName !== undefined) b.botName = patch.botName
   if (patch.botAvatar !== undefined) b.botAvatar = patch.botAvatar
-  persist(bots)
+  disk.write(bots)
   return meta(b)
 }
 
@@ -131,9 +145,9 @@ export async function addBotValidated(
       createdAt: Date.now(),
       enc: safeStorage.encryptString(clean).toString('base64')
     }
-    const bots = load()
+    const bots = disk.open()
     bots.push(stored)
-    persist(bots)
+    disk.write(bots)
     return { ok: true, bot: meta(stored) }
   } catch (e) {
     return { ok: false, error: (e as Error).message }
@@ -146,18 +160,21 @@ export async function addBotValidated(
  * its saved rules already reference). No REST call: metadata is passed in.
  * Skips the import when that id is already present.
  */
-export function importBot(input: {
-  id: string
-  label: string
-  token: string
-  botName: string | null
-  botAvatar: string | null
-  botUserId: string | null
-}): boolean {
+export function importBot(
+  input: {
+    id: string
+    label: string
+    token: string
+    botName: string | null
+    botAvatar: string | null
+    botUserId: string | null
+  },
+  quiet = false
+): boolean {
   if (!encryptionAvailable()) return false
   const clean = (input.token ?? '').trim()
   if (!clean) return false
-  const bots = load()
+  const bots = disk.open(quiet)
   if (bots.some((b) => b.id === input.id)) return false
   bots.push({
     id: input.id,
@@ -168,6 +185,33 @@ export function importBot(input: {
     createdAt: Date.now(),
     enc: safeStorage.encryptString(clean).toString('base64')
   })
-  persist(bots)
+  disk.write(bots, quiet)
   return true
+}
+
+/**
+ * Moves the bots of a module's old private store into the shared vault, keeping
+ * their ids. Returns those still to import (unreadable vault or token, no
+ * encryption): the caller keeps them and retries at the next launch. A bot the
+ * user removed since is done with.
+ */
+export function importLegacyBots<
+  T extends { id: string; label: string; enc: string; botName: string | null; botAvatar: string | null }
+>(legacy: T[]): T[] {
+  let done: Set<string>
+  try {
+    done = new Set([...disk.open(true).map((b) => b.id), ...removedIds()])
+  } catch {
+    return legacy
+  }
+  return legacy.filter((b) => {
+    if (done.has(b.id)) return false
+    try {
+      const token = safeStorage.decryptString(Buffer.from(b.enc, 'base64'))
+      const input = { id: b.id, label: b.label, token, botName: b.botName, botAvatar: b.botAvatar, botUserId: null }
+      return !importBot(input, true)
+    } catch {
+      return true
+    }
+  })
 }

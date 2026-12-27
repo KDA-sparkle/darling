@@ -21,7 +21,7 @@ import {
   type BotLink
 } from '../../bots/hub'
 import { botRegistry } from '../../bots/registry'
-import { addBotValidated, importBot, listBots, revealBot, removeBot as vaultRemoveBot } from '../../bots/vault'
+import { addBotValidated, importLegacyBots, listBots, revealBot, removeBot as vaultRemoveBot } from '../../bots/vault'
 import { moduleLog } from '../../logging'
 
 const DISCORD_API = 'https://discord.com/api/v10'
@@ -94,29 +94,15 @@ export function setupTickets(getWindow: () => BrowserWindow | null): () => void 
 
   // One-time import of any bot stored by the old Ticket module into the shared
   // vault, keeping the SAME id so existing panels keep pointing at it.
-  if (!store.botsMigrated && Array.isArray(store.bots)) {
-    for (const b of store.bots) {
-      let token: string | null = null
-      try {
-        token = safeStorage.decryptString(Buffer.from(b.enc, 'base64'))
-      } catch {
-        token = null
-      }
-      if (token) {
-        importBot({
-          id: b.id,
-          label: b.label,
-          token,
-          botName: b.botName,
-          botAvatar: b.botAvatar,
-          botUserId: null
-        })
-      }
-    }
+  // What did not reach the vault stays here and is retried at the next launch. The
+  // old list itself is the marker: old stores had no `botsMigrated` flag.
+  if (Array.isArray(store.bots)) {
+    const left = importLegacyBots(store.bots)
+    if (left.length) store.bots = left
+    else delete store.bots
+    store.botsMigrated = !left.length
+    persist()
   }
-  store.botsMigrated = true
-  delete store.bots
-  persist()
 
   let logs: TkLog[] = []
   // botId → live link + detail, fed by the shared gateway hub's handlers.
@@ -197,6 +183,7 @@ export function setupTickets(getWindow: () => BrowserWindow | null): () => void 
   })
 
   // --------------------------------------------------------------- interactions
+  const opening = new Set<string>()
   const onOpen = async (i: BotInteraction, panelId: string): Promise<void> => {
     const panel = store.panels.find((p) => p.id === panelId)
     if (!panel || !panel.enabled) {
@@ -217,6 +204,13 @@ export function setupTickets(getWindow: () => BrowserWindow | null): () => void 
       })
       return
     }
+    // the channel creation is awaited: block a second click in the meantime
+    const key = `${panel.id} ${i.userId}`
+    if (opening.has(key)) {
+      await respond(i, { type: 4, data: { content: 'Ticket en cours de création…', flags: 64 } })
+      return
+    }
+    opening.add(key)
     const selfId = botSelfId.get(panel.botId)
     const overwrites: Record<string, unknown>[] = [
       { id: i.guildId, type: 0, deny: VIEW.toString() },
@@ -281,6 +275,8 @@ export function setupTickets(getWindow: () => BrowserWindow | null): () => void 
     } catch (e) {
       log('error', `ouverture : ${(e as Error).message}`, panel.guildName)
       await respond(i, { type: 4, data: { content: 'Erreur lors de la création.', flags: 64 } })
+    } finally {
+      opening.delete(key)
     }
   }
 
@@ -404,6 +400,7 @@ export function setupTickets(getWindow: () => BrowserWindow | null): () => void 
 
   ipcMain.handle(TK.removeBot, (_e, id: string) => {
     const botId = String(id)
+    vaultRemoveBot(botId) // first: if the vault refuses, nothing else changes
     store.panels = store.panels.filter((p) => p.botId !== botId)
     if (connected.has(botId)) {
       botHub.release(botId, 'tickets')
@@ -412,7 +409,6 @@ export function setupTickets(getWindow: () => BrowserWindow | null): () => void 
     linkState.delete(botId)
     botGuilds.delete(botId)
     botSelfId.delete(botId)
-    vaultRemoveBot(botId)
     persist()
     if (store.running) startGateways()
     emit()

@@ -121,7 +121,13 @@ const api: SuiteApi = {
     setToken: (id, token) => ipcRenderer.invoke(IPC.vaultSetToken, id, token),
     setCookie: (id, cookie) => ipcRenderer.invoke(IPC.vaultSetCookie, id, cookie),
     revealCookie: (id) => ipcRenderer.invoke(IPC.vaultRevealCookie, id),
-    refresh: (id) => ipcRenderer.invoke(IPC.vaultRefresh, id)
+    refresh: (id) => ipcRenderer.invoke(IPC.vaultRefresh, id),
+    problems: () => ipcRenderer.invoke(IPC.vaultProblems),
+    onProblem: (cb) => {
+      const handler = (_e: unknown, p: Parameters<typeof cb>[0]): void => cb(p)
+      ipcRenderer.on(IPC.vaultProblem, handler)
+      return () => ipcRenderer.removeListener(IPC.vaultProblem, handler)
+    }
   },
   token: {
     loginCapture: () => ipcRenderer.invoke(TOKEN.loginCapture),

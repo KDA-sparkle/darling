@@ -4,6 +4,7 @@ import { useApp } from '../lib/store'
 import { cx } from '../lib/format'
 import type { CapturedUser } from '@shared/token'
 import type { VaultEntryMeta } from '@shared/ipc'
+import { appNotify } from '../lib/appNotify'
 
 /**
  * Lets a token module connect by (a) one of the automatic capture flows, an
@@ -75,8 +76,12 @@ export function TokenPicker({
           onConnect({ vaultId: added.id })
           return
         }
-      } catch {
-        /* saving is best-effort; connection still proceeds */
+      } catch (e) {
+        // the connection still proceeds, but say the account was not saved; a vault
+        // failure already raises its own toast from the shell
+        setAutoErr(t('tok.err.notSaved'))
+        if (!(e as Error).message.includes('vault-'))
+          appNotify({ level: 'error', title: t('vault.problem.title'), message: t('tok.err.notSaved'), ttl: 0 })
       }
     }
     setCandidates(null)

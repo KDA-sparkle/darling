@@ -15,7 +15,7 @@ import {
 import type { BhLink } from '@shared/bots'
 import { botHub, type BotGuildInfo, type BotLink, type BotMemberAdd } from '../../bots/hub'
 import { botRegistry } from '../../bots/registry'
-import { addBotValidated, importBot, listBots, revealBot, removeBot as vaultRemoveBot } from '../../bots/vault'
+import { addBotValidated, importLegacyBots, listBots, revealBot, removeBot as vaultRemoveBot } from '../../bots/vault'
 import { moduleLog } from '../../logging'
 
 const DISCORD_API = 'https://discord.com/api/v10'
@@ -83,29 +83,15 @@ export function setupGreeter(getWindow: () => BrowserWindow | null): () => void 
 
   // One-time import of any bot stored by the old Greeter into the shared vault,
   // keeping the SAME id so existing welcome rules keep pointing at it.
-  if (!store.botsMigrated && Array.isArray(store.bots)) {
-    for (const b of store.bots) {
-      let token: string | null = null
-      try {
-        token = safeStorage.decryptString(Buffer.from(b.enc, 'base64'))
-      } catch {
-        token = null
-      }
-      if (token) {
-        importBot({
-          id: b.id,
-          label: b.label,
-          token,
-          botName: b.botName,
-          botAvatar: b.botAvatar,
-          botUserId: null
-        })
-      }
-    }
+  // What did not reach the vault stays here and is retried at the next launch. The
+  // old list itself is the marker: old stores had no `botsMigrated` flag.
+  if (Array.isArray(store.bots)) {
+    const left = importLegacyBots(store.bots)
+    if (left.length) store.bots = left
+    else delete store.bots
+    store.botsMigrated = !left.length
+    persist()
   }
-  store.botsMigrated = true
-  delete store.bots
-  persist()
 
   let logs: GrLog[] = []
   // botId → live link + detail, fed by the shared gateway hub's handlers.
@@ -324,6 +310,7 @@ export function setupGreeter(getWindow: () => BrowserWindow | null): () => void 
 
   ipcMain.handle(GR.removeBot, (_e, id: string) => {
     const botId = String(id)
+    vaultRemoveBot(botId) // first: if the vault refuses, nothing else changes
     store.welcomes = store.welcomes.filter((w) => w.botId !== botId)
     if (connected.has(botId)) {
       botHub.release(botId, 'greeter')
@@ -331,7 +318,6 @@ export function setupGreeter(getWindow: () => BrowserWindow | null): () => void 
     }
     linkState.delete(botId)
     botGuilds.delete(botId)
-    vaultRemoveBot(botId)
     persist()
     if (store.running) startGateways()
     emit()

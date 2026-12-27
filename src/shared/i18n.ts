@@ -7,6 +7,17 @@ type Dict = Record<string, string>
 export const N_ = (s: string): string => s
 
 const fr: Dict = {
+  'vault.problem.title': 'Coffre des tokens',
+  'vault.name.accounts': 'Comptes',
+  'vault.name.bots': 'Bots',
+  'vault.problem.restored': '{vault} : fichier abîmé, la dernière sauvegarde valide a été reprise. Le fichier abîmé est gardé sous {file}. Vérifie ta liste.',
+  'vault.problem.corrupt': '{vault} : fichier abîmé et aucune sauvegarde utilisable. Rien n’a été écrasé, une copie est gardée sous {file}. Pour repartir de zéro, renomme vault.json et vault.json.bak.',
+  'vault.problem.restoredMissing': '{vault} : fichier manquant, la dernière sauvegarde valide a été reprise. Vérifie ta liste.',
+  'vault.problem.backup': '{vault} : la copie de sécurité n’a pas pu être mise à jour. Un nouvel essai aura lieu.',
+  'vault.problem.restore': '{vault} : impossible de rétablir le fichier. La sauvegarde est affichée en lecture seule, rien n’est enregistré pour le moment. Ferme ce qui bloque puis relance.',
+  'tok.err.notSaved': 'Compte connecté mais pas enregistré dans le coffre.',
+  'vault.problem.unreadable': '{vault} : impossible de lire le fichier (verrouillé ou accès refusé). Rien n’a été modifié. Ferme ce qui le bloque puis relance.',
+  'vault.problem.write': '{vault} : enregistrement impossible. L’ancien fichier est intact, mais le dernier changement n’est pas sauvegardé.',
   'app.name': 'Darling',
   'app.tagline': 'tout tes outils, une seule fenêtre',
   'app.tagline.yandere': 'tes outils ne te quittent plus ♡',
@@ -3291,6 +3302,17 @@ const fr: Dict = {
 }
 
 const en: Dict = {
+  'vault.problem.title': 'Token vault',
+  'vault.name.accounts': 'Accounts',
+  'vault.name.bots': 'Bots',
+  'vault.problem.restored': '{vault}: damaged file, the last valid backup was restored. The damaged file is kept as {file}. Check your list.',
+  'vault.problem.corrupt': '{vault}: damaged file and no usable backup. Nothing was overwritten, a copy is kept as {file}. To start over, rename vault.json and vault.json.bak.',
+  'vault.problem.restoredMissing': '{vault}: file missing, the last valid backup was restored. Check your list.',
+  'vault.problem.backup': '{vault}: the safety copy could not be updated. It will be retried.',
+  'vault.problem.restore': '{vault}: the file could not be restored. The backup is shown read-only and nothing is saved for now. Close whatever blocks it, then restart.',
+  'tok.err.notSaved': 'Account connected but not saved to the vault.',
+  'vault.problem.unreadable': '{vault}: the file cannot be read (locked or access denied). Nothing was changed. Close whatever holds it, then restart.',
+  'vault.problem.write': '{vault}: could not save. The previous file is intact, but the last change is not saved.',
   'app.name': 'Darling',
   'app.tagline': 'all your tools, one window',
   'app.tagline.yandere': 'your tools will never leave you ♡',

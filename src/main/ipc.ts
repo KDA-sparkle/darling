@@ -16,6 +16,7 @@ import {
   setEntrySecret,
   setEntryToken
 } from './vault'
+import { onVaultProblem, vaultProblems } from './vaultFile'
 import { refreshViaSession } from './token-login'
 
 // Swap the running app icon to match the chosen secret skin, live, so switching
@@ -54,6 +55,10 @@ export function registerIpc(): void {
     return next
   })
 
+  ipcMain.handle(IPC.vaultProblems, () => vaultProblems())
+  onVaultProblem((p) => {
+    for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.webContents.send(IPC.vaultProblem, p)
+  })
   ipcMain.handle(IPC.vaultList, () => listEntries())
   ipcMain.handle(
     IPC.vaultAdd,

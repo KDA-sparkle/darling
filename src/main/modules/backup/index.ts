@@ -1,6 +1,6 @@
 import { app, BrowserWindow, dialog, ipcMain } from 'electron'
 import { readdirSync, readFileSync, writeFileSync, mkdirSync, statSync } from 'node:fs'
-import { join, relative, resolve, sep, dirname } from 'node:path'
+import { basename, join, relative, resolve, sep, dirname } from 'node:path'
 import {
   BK,
   BACKUP_VERSION,
@@ -11,6 +11,7 @@ import {
   type BkItem
 } from '@shared/backup'
 import { moduleLog } from '../../logging'
+import { writeFileAtomic } from '../../vaultFile'
 
 const flog = moduleLog('backup')
 
@@ -65,6 +66,8 @@ function walk(root: string): string[] {
       } else if (e.isFile()) {
         const full = join(dir, e.name)
         if (/\.(log|ldb|blob)$/i.test(e.name)) continue
+        // damaged vault copies may hold removed tokens; temp files are leftovers
+        if (/^vault\.json\.corrupt-|\.tmp$/i.test(e.name)) continue
         try {
           if (statSync(full).size <= MAX_FILE) out.push(full)
         } catch {
@@ -168,7 +171,9 @@ export function setupBackup(getWindow: () => BrowserWindow | null): () => void {
       if (dest !== base && !dest.startsWith(base + sep)) continue
       try {
         mkdirSync(dirname(dest), { recursive: true })
-        writeFileSync(dest, Buffer.from(f.data, 'base64'))
+        const data = Buffer.from(f.data, 'base64')
+        if (basename(dest).startsWith('vault.json')) writeFileAtomic(dest, data)
+        else writeFileSync(dest, data)
         restored++
       } catch {
         /* skip one bad file */
