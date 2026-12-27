@@ -361,7 +361,7 @@ class BotHub extends EventEmitter {
   private setStatus(c: Conn, link: BotLink, detail: string | null): void {
     c.link = link
     c.detail = detail
-    for (const cons of c.consumers.values()) cons.handlers.onStatus?.(link, detail)
+    this.fan(c, (h) => h.onStatus?.(link, detail))
     this.emitChange()
   }
 
@@ -442,7 +442,8 @@ class BotHub extends EventEmitter {
           username: String(u['username'] ?? 'bot'),
           avatar: typeof u['avatar'] === 'string' ? (u['avatar'] as string) : null
         }
-        for (const cons of c.consumers.values()) cons.handlers.onReady?.(c.self)
+        const self = c.self
+        this.fan(c, (h) => h.onReady?.(self))
       }
       this.setStatus(c, 'live', null)
     } else if (name === 'GUILD_CREATE') {
@@ -457,7 +458,7 @@ class BotHub extends EventEmitter {
         memberCount: count
       })
       const list = Array.from(c.guilds.values())
-      for (const cons of c.consumers.values()) cons.handlers.onGuilds?.(list)
+      this.fan(c, (h) => h.onGuilds?.(list))
       this.emitChange()
     } else if (name === 'GUILD_DELETE') {
       const id = typeof d['id'] === 'string' ? (d['id'] as string) : null
@@ -465,7 +466,7 @@ class BotHub extends EventEmitter {
         c.guilds.delete(id)
         c.counts.delete(id)
         const list = Array.from(c.guilds.values())
-        for (const cons of c.consumers.values()) cons.handlers.onGuilds?.(list)
+        this.fan(c, (h) => h.onGuilds?.(list))
         this.emitChange()
       }
     } else if (name === 'GUILD_MEMBER_ADD') {
@@ -486,7 +487,7 @@ class BotHub extends EventEmitter {
         globalName: typeof user['global_name'] === 'string' ? (user['global_name'] as string) : null,
         memberCount: next
       }
-      for (const cons of c.consumers.values()) cons.handlers.onMemberAdd?.(m)
+      this.fan(c, (h) => h.onMemberAdd?.(m))
     } else if (name === 'INTERACTION_CREATE') {
       // Message-component (type 3 = buttons/selects) and modal-submit (type 5)
       // interactions; neither is gated by a privileged intent.
@@ -522,7 +523,7 @@ class BotHub extends EventEmitter {
         isModalSubmit: itype === 5,
         fields
       }
-      for (const cons of c.consumers.values()) cons.handlers.onInteraction?.(inter)
+      this.fan(c, (h) => h.onInteraction?.(inter))
     } else if (name === 'MESSAGE_CREATE') {
       const author = d['author'] as Json | undefined
       if (!author || typeof author['id'] !== 'string') return
@@ -543,7 +544,7 @@ class BotHub extends EventEmitter {
         referenceMessageId: ref && typeof ref['message_id'] === 'string' ? (ref['message_id'] as string) : null,
         attachments: Array.isArray(d['attachments']) ? (d['attachments'] as unknown[]).length : 0
       }
-      for (const cons of c.consumers.values()) cons.handlers.onMessage?.(msg)
+      this.fan(c, (h) => h.onMessage?.(msg))
     } else if (name === 'GUILD_AUDIT_LOG_ENTRY_CREATE') {
       const guildId = typeof d['guild_id'] === 'string' ? (d['guild_id'] as string) : null
       if (!guildId || typeof d['action_type'] !== 'number') return
@@ -555,7 +556,7 @@ class BotHub extends EventEmitter {
         targetId: typeof d['target_id'] === 'string' ? (d['target_id'] as string) : null,
         reason: typeof d['reason'] === 'string' ? (d['reason'] as string) : null
       }
-      for (const cons of c.consumers.values()) cons.handlers.onAuditLog?.(entry)
+      this.fan(c, (h) => h.onAuditLog?.(entry))
     } else if (name === 'MESSAGE_DELETE') {
       if (typeof d['id'] !== 'string' || typeof d['channel_id'] !== 'string') return
       const del: BotMessageDelete = {
@@ -563,7 +564,7 @@ class BotHub extends EventEmitter {
         channelId: d['channel_id'] as string,
         guildId: typeof d['guild_id'] === 'string' ? (d['guild_id'] as string) : null
       }
-      for (const cons of c.consumers.values()) cons.handlers.onMessageDelete?.(del)
+      this.fan(c, (h) => h.onMessageDelete?.(del))
     } else if (name === 'MESSAGE_UPDATE') {
       if (typeof d['id'] !== 'string' || typeof d['channel_id'] !== 'string') return
       const author = d['author'] as Json | undefined
@@ -575,7 +576,7 @@ class BotHub extends EventEmitter {
         authorBot: !!(author && author['bot'] === true),
         content: typeof d['content'] === 'string' ? (d['content'] as string) : ''
       }
-      for (const cons of c.consumers.values()) cons.handlers.onMessageUpdate?.(upd)
+      this.fan(c, (h) => h.onMessageUpdate?.(upd))
     } else if (name === 'VOICE_STATE_UPDATE') {
       const user = d['user_id']
       if (typeof user !== 'string') return
@@ -584,7 +585,7 @@ class BotHub extends EventEmitter {
         userId: user,
         channelId: typeof d['channel_id'] === 'string' ? (d['channel_id'] as string) : null
       }
-      for (const cons of c.consumers.values()) cons.handlers.onVoiceState?.(vs)
+      this.fan(c, (h) => h.onVoiceState?.(vs))
     } else if (name === 'GUILD_MEMBER_UPDATE') {
       const guildId = typeof d['guild_id'] === 'string' ? (d['guild_id'] as string) : null
       const user = d['user'] as Json | undefined
@@ -597,7 +598,7 @@ class BotHub extends EventEmitter {
         roles: Array.isArray(d['roles']) ? (d['roles'] as string[]) : [],
         premiumSince: typeof d['premium_since'] === 'string' ? (d['premium_since'] as string) : null
       }
-      for (const cons of c.consumers.values()) cons.handlers.onMemberUpdate?.(upd)
+      this.fan(c, (h) => h.onMemberUpdate?.(upd))
     } else if (name === 'GUILD_MEMBER_REMOVE') {
       const guildId = typeof d['guild_id'] === 'string' ? (d['guild_id'] as string) : null
       const user = d['user'] as Json | undefined
@@ -609,7 +610,7 @@ class BotHub extends EventEmitter {
         if (g) g.memberCount = Math.max(0, prev - 1)
       }
       const rem: BotMemberRemove = { guildId, userId: user['id'] as string, username: String(user['username'] ?? 'membre') }
-      for (const cons of c.consumers.values()) cons.handlers.onMemberRemove?.(rem)
+      this.fan(c, (h) => h.onMemberRemove?.(rem))
     }
   }
 
@@ -637,6 +638,7 @@ class BotHub extends EventEmitter {
     c.ws = ws
 
     ws.on('message', (raw: WebSocket.RawData) => {
+      if (c.ws !== ws) return // stale socket after reconnect/teardown
       let msg: Json
       try {
         msg = JSON.parse(raw.toString()) as Json
@@ -689,6 +691,17 @@ class BotHub extends EventEmitter {
 
   disconnectAll(): void {
     for (const botId of Array.from(this.conns.keys())) this.teardown(botId)
+  }
+
+  /** Fan out to every consumer; one throwing handler must not starve the others. */
+  private fan(c: Conn, call: (h: BotHandlers) => void): void {
+    for (const [id, cons] of c.consumers) {
+      try {
+        call(cons.handlers)
+      } catch (e) {
+        console.error(`[bot-hub] handler ${id}`, e)
+      }
+    }
   }
 }
 

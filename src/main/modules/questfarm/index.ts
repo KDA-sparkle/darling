@@ -180,6 +180,8 @@ export function setupQuestFarm(getWindow: () => BrowserWindow | null): () => voi
       /* progress is reflected on the next quests emit */
     })
     m.on('stopped', () => {
+      // a replaced instance (forget then start) must not clear the current one
+      if (active !== m) return
       active = null
       emit({ kind: 'state', running: false })
     })
@@ -268,6 +270,7 @@ export function setupQuestFarm(getWindow: () => BrowserWindow | null): () => voi
     active = m
     emit({ kind: 'state', running: true })
     m.loop(opts?.intervalMs || 900_000).catch(() => {
+        if (active !== m) return
       active = null
       emit({ kind: 'state', running: false })
     })

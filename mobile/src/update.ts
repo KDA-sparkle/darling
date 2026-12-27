@@ -52,10 +52,14 @@ export async function checkForUpdate(force = false): Promise<UpdateInfo | null> 
   lastCheck = Date.now()
   try {
     const [r, info] = await Promise.all([http('GET', MANIFEST), CapApp.getInfo()])
-    if (r.status !== 200) return null
+    if (r.status !== 200) {
+      lastCheck = 0 // failed check: try again next time
+      return null
+    }
     const m = parseManifest(r.text)
     return m && compareVersions(m.version, info.version) > 0 ? m : null
   } catch {
+    lastCheck = 0
     return null
   }
 }

@@ -335,9 +335,9 @@ export function setupIdCollector(getWindow: () => BrowserWindow | null): () => v
       saveTimer = null
       try {
         writeIds()
-      } catch {
-        /* noop */
-      }
+        } catch (err) {
+          flog.error(`sauvegarde ids échouée : ${(err as Error).message}`)
+        }
     }
     ipcMain.removeHandler(IDC.getState)
     ipcMain.removeHandler(IDC.setAccount)

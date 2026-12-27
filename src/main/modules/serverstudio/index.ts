@@ -60,6 +60,7 @@ export function setupServerStudio(getWindow: () => BrowserWindow | null): () => 
   let guildId: string | null = null
   let structure: SkStructure | null = null
   let busy = false
+  let applying = false
   let log: string[] = []
 
   // ---- saved tokens (OS-encrypted on disk) --------------------------------
@@ -285,7 +286,7 @@ export function setupServerStudio(getWindow: () => BrowserWindow | null): () => 
       pushLog(`structure : ${roles.length} rôles, ${channels.length} salons`)
       return { ok: true }
     } finally {
-      busy = false
+      busy = applying // still busy when called from applyBlueprint
       emit()
     }
   }
@@ -509,6 +510,11 @@ export function setupServerStudio(getWindow: () => BrowserWindow | null): () => 
       result.errors.push('Aucun serveur sélectionné')
       return result
     }
+    if (applying) {
+      result.errors.push('Un blueprint est déjà en cours d’application')
+      return result
+    }
+    applying = true
     busy = true
     emit()
     try {
@@ -634,6 +640,7 @@ export function setupServerStudio(getWindow: () => BrowserWindow | null): () => 
       await loadStructure()
       return result
     } finally {
+      applying = false
       busy = false
       emit()
     }

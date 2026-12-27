@@ -86,7 +86,8 @@ export function FakeGames(): ReactNode {
   const [questId, setQuestId] = useState('')
   const [questMin, setQuestMin] = useState(15)
   const searchSeq = useRef(0)
-  const now = useTick(true)
+  // Tick only while a game runs: it only feeds the elapsed / quest countdown.
+  const now = useTick(!!state?.running.length)
 
   useEffect(() => {
     window.fakegames.getState().then(setState)

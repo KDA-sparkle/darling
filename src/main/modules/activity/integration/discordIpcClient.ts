@@ -85,7 +85,8 @@ export class DiscordIpcClient extends EventEmitter<{ close: [CloseInfo] }> {
       };
       const timer = setTimeout(() => {
         settle(() => reject(new RpcError(null, "Discord did not answer the handshake in time")));
-        this.destroy();
+        // A newer connect() may own the client by now: only tear down our own socket.
+        if (this.socket === socket) this.destroy();
       }, timeoutMs);
 
       const socket = net.connect(path);

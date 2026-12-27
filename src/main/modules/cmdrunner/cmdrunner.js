@@ -68,6 +68,7 @@ class CmdRunnerDriver extends EventEmitter {
     const live = ((this.config && this.config.commands) || []).find((c) => c.id === cmd.id)
     if (!live || !live.enabled || !live.channelId || !live.text) return
 
+    const client = this.client
     try {
       let channel = this.client.channels.cache.get(live.channelId)
       if (!channel) channel = await this.client.channels.fetch(live.channelId)
@@ -82,6 +83,8 @@ class CmdRunnerDriver extends EventEmitter {
             /* noop */
           }
         }
+        // Disabled, disconnected or account switched while typing: send nothing.
+        if (!this.enabled || !this.isOnline() || this.client !== client) return
         await channel.send(live.text)
         this.emit('sent', { id: live.id, at: Date.now() })
         this.log('ok', `envoyé : ${live.label || live.text}`)
@@ -90,7 +93,8 @@ class CmdRunnerDriver extends EventEmitter {
       this.log('warn', `${live.label || live.text} : ${err && err.message ? err.message : err}`)
     }
 
-    if (this.enabled && this.isOnline()) this.schedule(live)
+    // A restart() during the send already re-armed this command: don't double it.
+    if (this.enabled && this.isOnline() && !this.timers.has(cmd.id)) this.schedule(live)
   }
 
   useClient(client) {

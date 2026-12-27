@@ -91,6 +91,7 @@ export function setupOnliner(getWindow: () => BrowserWindow | null): () => void 
 
   const driver = new Onliner() as unknown as OnlinerInstance
   let running = false
+  let runId = 0 // bumped by stop, so a pending start loop gives up
   let logs: OnLog[] = []
   // Live account states keyed by id, fed by the driver's `accounts` event.
   let liveAccounts: OnAccount[] = []
@@ -197,11 +198,14 @@ export function setupOnliner(getWindow: () => BrowserWindow | null): () => void 
   ipcMain.handle(ON.start, async () => {
     if (running) return state()
     running = true
+    const run = ++runId
     emit()
     const profile = toDriverProfile(store.profile)
     // Connect sequentially with a small gap so a burst of logins is less
     // likely to trip Discord's rate limiting.
     for (const a of store.accounts) {
+      if (run !== runId) break
+      if (!store.accounts.includes(a)) continue // removed meanwhile
       const token = decStr(a.enc)
       if (!token) continue
       await driver.connect(a.id, token, profile)
@@ -211,6 +215,7 @@ export function setupOnliner(getWindow: () => BrowserWindow | null): () => void 
   })
 
   ipcMain.handle(ON.stop, async () => {
+    runId++
     await driver.stopAll()
     running = false
     liveAccounts = []
@@ -230,6 +235,7 @@ export function setupOnliner(getWindow: () => BrowserWindow | null): () => void 
   })
 
   return () => {
+    runId++
     void driver.stopAll()
     ipcMain.removeHandler(ON.getState)
     ipcMain.removeHandler(ON.addTokens)

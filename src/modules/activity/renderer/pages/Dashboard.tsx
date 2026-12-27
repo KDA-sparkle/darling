@@ -87,6 +87,7 @@ function RotationCard() {
   const s = useSnapshot();
   const t = useT();
   const now = useNow(1000);
+  const { run } = useAction();
   const r = s.rotation;
   const presets = s.presets.presets;
   const [sel, setSel] = useState<string[]>(() => r.presetIds);
@@ -95,8 +96,10 @@ function RotationCard() {
   const toggle = (id: string) =>
     setSel(prev => (prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]));
   const start = () =>
-    void call("rotation:start", { presetIds: sel, intervalSeconds: Math.max(15, Math.round(mins * 60)) });
-  const stop = () => void call("rotation:stop");
+    void run("rotation", () =>
+      call("rotation:start", { presetIds: sel, intervalSeconds: Math.max(15, Math.round(mins * 60)) })
+    );
+  const stop = () => void run("rotation", () => call("rotation:stop"));
 
   const currentId = r.active ? r.presetIds[r.currentIndex] : null;
   const currentName = presets.find(p => p.id === currentId)?.name ?? "-";

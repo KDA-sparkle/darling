@@ -81,14 +81,17 @@ function writeCache(props: Record<string, unknown>): void {
   }
 }
 
+const RETRY_MS = 5 * 60 * 1000
 let inflight: Promise<Record<string, unknown>> | null = null
+let expiresAt = 0
 
 /**
  * Tuple complet pour le REST. Toujours atomique : distant, sinon dernier connu
  * (même expiré), sinon fallback. Jamais un mélange frais/périmé.
  */
 export function resolveClientProps(): Promise<Record<string, unknown>> {
-  if (!inflight) {
+  if (!inflight || Date.now() >= expiresAt) {
+    expiresAt = Date.now() + CACHE_TTL_MS
     inflight = (async () => {
       const cached = readCache()
       if (cached && Date.now() - cached.at < CACHE_TTL_MS) return cached.props
@@ -109,7 +112,9 @@ export function resolveClientProps(): Promise<Record<string, unknown>> {
         /* on retombe sur le cache */
       }
 
-      // distant KO : on garde le dernier connu même expiré, sinon le fallback
+      // distant KO : on garde le dernier connu même expiré, sinon le fallback,
+      // et on retente dans quelques minutes
+      expiresAt = Date.now() + RETRY_MS
       return cached?.props ?? { ...FALLBACK_PROPS }
     })()
   }

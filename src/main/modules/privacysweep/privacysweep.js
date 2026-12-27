@@ -217,7 +217,10 @@ class PrivacySweepDriver extends EventEmitter {
     this.log('info', `suppression de ${findings.length} message(s)...`)
     let done = 0
     let failed = 0
+    const client = this.client
     for (const f of findings) {
+      // disconnected or switched account: stop instead of failing one by one
+      if (this.client !== client) break
       const r = await this.deleteOne(f.channelId, f.messageId)
       if (r.ok) done += 1
       else failed += 1

@@ -272,12 +272,14 @@ export function Modal({
 }) {
   const ref = useRef<HTMLDivElement>(null)
   const titleId = useId()
+  const closeRef = useRef(onClose)
+  closeRef.current = onClose
   useEffect(() => {
     const prev = document.activeElement as HTMLElement | null
     const first = ref.current?.querySelector<HTMLElement>('input, textarea, select, button')
     first?.focus()
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose()
+      if (e.key === 'Escape') closeRef.current()
       if (e.key === 'Tab' && ref.current) {
         const items = [...ref.current.querySelectorAll<HTMLElement>('input, textarea, select, button, [tabindex="0"]')].filter((x) => !x.hasAttribute('disabled'))
         if (!items.length) return
@@ -296,7 +298,8 @@ export function Modal({
       window.removeEventListener('keydown', onKey)
       prev?.focus()
     }
-  }, [onClose])
+    // once per opening: a new onClose identity must not steal focus again
+  }, [])
   return createPortal(
     <div className="fixed inset-0 z-40 grid place-items-center bg-black/60 p-6 backdrop-blur-sm" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div

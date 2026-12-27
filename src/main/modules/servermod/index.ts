@@ -203,6 +203,14 @@ interface PersistBot {
   openModmail?: Record<string, { guildId: string; userId: string }>
   // backup name -> full server snapshot
   serverBackups?: Record<string, ServerBackup>
+  // pending lifts of temporary bans/mutes
+  expiries?: SvmExpiry[]
+}
+
+interface SvmExpiry {
+  path: string // the DELETE that lifts the sanction
+  at: number
+  reason: string
 }
 
 interface ServerBackup {
@@ -484,11 +492,91 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
     if (!token) return null
     const headers: Record<string, string> = { Authorization: `Bot ${token}`, 'Content-Type': 'application/json' }
     if (init?.reason) headers['X-Audit-Log-Reason'] = encodeURIComponent(init.reason.slice(0, 400))
+    const method = init?.method ?? 'GET'
     return fetch(`${DISCORD_API}${path}`, {
-      method: init?.method ?? 'GET',
+      method,
       headers,
       body: init?.body !== undefined ? JSON.stringify(init.body) : undefined
     })
+  }
+
+  // ---- temporary sanctions --------------------------------------------------
+  // The deadline is persisted (the DELETE to run when it passes) so it survives a
+  // restart; the timers only exist while the bot's moderation is running.
+  const expiryTimers = new Map<string, ReturnType<typeof setTimeout>>() // `${botId} ${path}`
+  // Short-lived timers (progress bar, delayed command deletion), dropped on stop.
+  const oneShots = new Set<ReturnType<typeof setTimeout>>()
+  const later = (fn: () => void, ms: number): void => {
+    const t = setTimeout(() => {
+      oneShots.delete(t)
+      fn()
+    }, ms)
+    oneShots.add(t)
+  }
+  const disarmExpiry = (botId: string, path: string): void => {
+    const key = `${botId} ${path}`
+    clearTimeout(expiryTimers.get(key))
+    expiryTimers.delete(key)
+  }
+  const findExpiry = (botId: string, path: string): SvmExpiry | undefined => store.bots[botId]?.expiries?.find((e) => e.path === path)
+  // Removes that very record only: a late response never touches a newer deadline.
+  const dropExpiry = (botId: string, x: SvmExpiry | undefined): void => {
+    const b = store.bots[botId]
+    if (!x || !b?.expiries?.includes(x)) return
+    disarmExpiry(botId, x.path)
+    b.expiries = b.expiries.filter((e) => e !== x)
+    persist()
+  }
+  // For an explicit lift or a sanction: once Discord has applied it, it decides the
+  // deadline (`temp` sets one, otherwise none holds). Commands on one target can
+  // answer out of order, so the newest one sent and applied wins.
+  let sentSeq = 0
+  const appliedSeq = new Map<string, number>() // `${botId} ${path}`
+  async function settle(
+    botId: string,
+    path: string,
+    init: { method: string; body?: unknown; reason?: string },
+    temp?: { durationMs: number; reason: string }
+  ): Promise<Response | null> {
+    const seq = ++sentSeq
+    const r = await rest(botId, path, init)
+    if (!r || !(r.ok || (init.method === 'DELETE' && r.status === 404))) return r
+    const key = `${botId} ${path}`
+    if ((appliedSeq.get(key) ?? 0) > seq) return r
+    appliedSeq.set(key, seq)
+    if (temp) addExpiry(botId, path, temp.durationMs, temp.reason)
+    else dropExpiry(botId, findExpiry(botId, path))
+    return r
+  }
+  const fireExpiry = async (botId: string, x: SvmExpiry): Promise<void> => {
+    if (findExpiry(botId, x.path) !== x) return
+    const res = await rest(botId, x.path, { method: 'DELETE', reason: x.reason }).catch(() => null)
+    if (findExpiry(botId, x.path) !== x) return // lifted or renewed meanwhile
+    if (res && (res.ok || res.status === 404)) return dropExpiry(botId, x)
+    // Keep the record: retry soon on network trouble, later on a refusal (token or permission).
+    const transient = !res || res.status === 429 || res.status >= 500
+    if (!transient) log('warn', `${x.reason} : levée refusée (${res.status}), nouvel essai dans 15 min`)
+    const key = `${botId} ${x.path}`
+    if (!expiryTimers.has(key)) return // moderation stopped meanwhile
+    clearTimeout(expiryTimers.get(key))
+    expiryTimers.set(key, setTimeout(() => void fireExpiry(botId, x), transient ? 60_000 : 15 * 60_000))
+  }
+  function armExpiry(botId: string, x: SvmExpiry): void {
+    disarmExpiry(botId, x.path)
+    if (!store.running || !botEnabled(botId)) return
+    const delay = Math.max(0, x.at - Date.now())
+    // setTimeout caps around 24.8 days; re-arm beyond that.
+    expiryTimers.set(
+      `${botId} ${x.path}`,
+      delay > 2_000_000_000 ? setTimeout(() => armExpiry(botId, x), 2_000_000_000) : setTimeout(() => void fireExpiry(botId, x), delay)
+    )
+  }
+  const addExpiry = (botId: string, path: string, durationMs: number, reason: string): void => {
+    const b = botOf(botId)
+    const x: SvmExpiry = { path, at: Date.now() + durationMs, reason }
+    b.expiries = [...(b.expiries ?? []).filter((e) => e.path !== path), x]
+    persist()
+    armExpiry(botId, x)
   }
 
   // Command feedback is wrapped in a tidy branded embed, colour-coded from the
@@ -644,10 +732,9 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
       const r = await rest(botId, `/guilds/${guildId}/members/${userId}`, { method: 'DELETE', reason })
       if (r && r.ok) await autoLog(botId, guildId, guildName, cfg, 'kick', userId, reason)
     } else if (action === 'ban') {
-      const r = await rest(botId, `/guilds/${guildId}/bans/${userId}`, { method: 'PUT', body: { delete_message_seconds: 0 }, reason })
+      const r = await settle(botId, `/guilds/${guildId}/bans/${userId}`, { method: 'PUT', body: { delete_message_seconds: 0 }, reason }, durationMs ? { durationMs, reason: 'ban auto expiré' } : undefined)
       if (r && r.ok) {
         await autoLog(botId, guildId, guildName, cfg, 'ban', userId, reason)
-        if (durationMs) setTimeout(() => void rest(botId, `/guilds/${guildId}/bans/${userId}`, { method: 'DELETE', reason: 'ban auto expiré' }), durationMs)
       }
     } else {
       const ms = Math.min(durationMs ?? MAX_TIMEOUT_MS, MAX_TIMEOUT_MS)
@@ -655,8 +742,7 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
         const until = new Date(Date.now() + ms).toISOString()
         await rest(botId, `/guilds/${guildId}/members/${userId}`, { method: 'PATCH', body: { communication_disabled_until: until }, reason })
       } else {
-        await rest(botId, `/guilds/${guildId}/members/${userId}/roles/${cfg.muteRoleId}`, { method: 'PUT', reason })
-        if (durationMs) setTimeout(() => void rest(botId, `/guilds/${guildId}/members/${userId}/roles/${cfg.muteRoleId}`, { method: 'DELETE', reason: 'mute auto expiré' }), durationMs)
+        const r = await settle(botId, `/guilds/${guildId}/members/${userId}/roles/${cfg.muteRoleId}`, { method: 'PUT', reason }, durationMs ? { durationMs, reason: 'mute auto expiré' } : undefined)
       }
       await autoLog(botId, guildId, guildName, cfg, 'mute', userId, reason)
     }
@@ -713,7 +799,7 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
       if (arr.length > cfg.antispamCount) violated = { kind: 'spam', weight: cfg.strikeWeights.spam, label: 'spam' }
     }
     if (!violated) return
-    await rest(botId, `/channels/${m.channelId}/messages/${m.id}`, { method: 'DELETE', reason: `automod ${violated.kind}` })
+    await rest(botId, `/channels/${m.channelId}/messages/${m.id}`, { method: 'DELETE', reason: `automod ${violated.kind}` }).catch(() => null)
     const count = addStrikes(keyU(botId, guildId, m.authorId), violated.weight, cfg.strikeWindow * 1000)
     log('warn', `AutoMod ${violated.label} de ${m.authorName} (${count} strikes)`, guildName)
     await evalPunish(botId, guildId, guildName, cfg, m.authorId, count)
@@ -811,7 +897,7 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
   const raidPunishMember = async (botId: string, guildId: string, guildName: string | null, userId: string, action: SvmRaidAction): Promise<void> => {
     try {
       if (action === 'ban') {
-        await rest(botId, `/guilds/${guildId}/bans/${userId}`, { method: 'PUT', body: { delete_message_seconds: 0 }, reason: 'antiraid' })
+        await settle(botId, `/guilds/${guildId}/bans/${userId}`, { method: 'PUT', body: { delete_message_seconds: 0 }, reason: 'antiraid' })
       } else if (action === 'kick') {
         await rest(botId, `/guilds/${guildId}/members/${userId}`, { method: 'DELETE', reason: 'antiraid' })
       } else {
@@ -1100,7 +1186,7 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
       occ.delete(vs.userId)
       if (occ.size === 0) {
         tempChannels.delete(prev)
-        await rest(botId, `/channels/${prev}`, { method: 'DELETE', reason: 'tempvoc vide' })
+        await rest(botId, `/channels/${prev}`, { method: 'DELETE', reason: 'tempvoc vide' }).catch(() => null)
       }
     }
     if (cfg.tempvocHubId && vs.channelId === cfg.tempvocHubId) {
@@ -1253,19 +1339,25 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
   const enforceBlacklistJoin = async (botId: string, guildId: string, userId: string): Promise<boolean> => {
     const bl = botOf(botId).blacklist ?? []
     if (!bl.some((e) => e.id === userId)) return false
-    await rest(botId, `/guilds/${guildId}/bans/${userId}`, { method: 'PUT', body: { delete_message_seconds: 0 }, reason: 'blacklist du bot' })
+    await settle(botId, `/guilds/${guildId}/bans/${userId}`, { method: 'PUT', body: { delete_message_seconds: 0 }, reason: 'blacklist du bot' })
     return true
   }
 
   // ---- reminders ----
   const reminderTimers = new Map<string, ReturnType<typeof setTimeout>>()
   const fireReminder = async (botId: string, rem: SvmReminder): Promise<void> => {
-    await rest(botId, `/channels/${rem.channelId}/messages`, { method: 'POST', body: { content: `⏰ ${rem.text}`.slice(0, 1900) } })
+    try {
+      await rest(botId, `/channels/${rem.channelId}/messages`, { method: 'POST', body: { content: `⏰ ${rem.text}`.slice(0, 1900) } })
+    } catch {
+      // Network error: keep the reminder and try again, unless stopped meanwhile.
+      if (reminderTimers.has(rem.id)) reminderTimers.set(rem.id, setTimeout(() => void fireReminder(botId, rem), 60_000))
+      return
+    }
     const b = botOf(botId)
     if (rem.repeatMs) {
       rem.at = Date.now() + rem.repeatMs
       persist()
-      scheduleReminder(botId, rem)
+      if (reminderTimers.has(rem.id)) scheduleReminder(botId, rem)
     } else {
       b.reminders = (b.reminders ?? []).filter((r) => r.id !== rem.id)
       persist()
@@ -1300,7 +1392,19 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
     return out
   }
   const endGiveaway = async (botId: string, g: SvmGiveaway): Promise<void> => {
-    const entrants = await giveawayEntrants(botId, g)
+    let entrants: string[]
+    try {
+      entrants = await giveawayEntrants(botId, g)
+    } catch (e) {
+      // Network error: not ended yet, retry (unless stopped meanwhile).
+      const prev = giveawayTimers.get(g.id)
+      if (prev) {
+        clearTimeout(prev)
+        giveawayTimers.set(g.id, setTimeout(() => void endGiveaway(botId, g), 60_000))
+      }
+      log('warn', `giveaway ${g.prize} : ${(e as Error).message}`)
+      return
+    }
     const won = pickWinners(entrants, Math.max(1, g.winners))
     g.ended = true
     g.wonBy = won
@@ -1316,7 +1420,7 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
     await rest(botId, `/channels/${g.channelId}/messages`, {
       method: 'POST',
       body: { content: announce, allowed_mentions: { users: won } }
-    })
+    }).catch(() => log('warn', `giveaway ${g.prize} : annonce non envoyée`))
     await rest(botId, `/channels/${g.channelId}/messages/${g.id}`, {
       method: 'PATCH',
       body: { content: `🎉 **GIVEAWAY TERMINÉ** · ${g.prize}\n${won.length ? `Gagnant(s) : ${won.map((id) => `<@${id}>`).join(', ')}` : 'Aucun gagnant.'}` }
@@ -1831,13 +1935,12 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
               if (r && r.ok) await logSanction(botId, guildId, guildName, cfg, 'kick', uid, modId, modName, reason)
               else log('warn', `kick ${uid} échoué (${r?.status ?? '?'})`, guildName)
             } else if (cmd === 'ban' || cmd === 'tempban') {
-              const r = await rest(botId, `/guilds/${guildId}/bans/${uid}`, { method: 'PUT', body: { delete_message_seconds: 0 }, reason: reason ?? undefined })
+              const r = await settle(botId, `/guilds/${guildId}/bans/${uid}`, { method: 'PUT', body: { delete_message_seconds: 0 }, reason: reason ?? undefined }, cmd === 'tempban' && dur ? { durationMs: dur, reason: 'tempban expiré' } : undefined)
               if (r && r.ok) {
                 await logSanction(botId, guildId, guildName, cfg, 'ban', uid, modId, modName, reason)
-                if (cmd === 'tempban' && dur) setTimeout(() => void rest(botId, `/guilds/${guildId}/bans/${uid}`, { method: 'DELETE', reason: 'tempban expiré' }), dur)
               } else log('warn', `ban ${uid} échoué (${r?.status ?? '?'})`, guildName)
             } else if (cmd === 'unban') {
-              const r = await rest(botId, `/guilds/${guildId}/bans/${uid}`, { method: 'DELETE', reason: reason ?? undefined })
+              const r = await settle(botId, `/guilds/${guildId}/bans/${uid}`, { method: 'DELETE', reason: reason ?? undefined })
               if (r && r.ok) await logSanction(botId, guildId, guildName, cfg, 'unban', uid, modId, modName, reason)
             } else if (cmd === 'mute' || cmd === 'tempmute') {
               const ms = cmd === 'tempmute' && dur ? Math.min(dur, MAX_TIMEOUT_MS) : MAX_TIMEOUT_MS
@@ -1847,15 +1950,14 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
                 if (r && r.ok) await logSanction(botId, guildId, guildName, cfg, 'mute', uid, modId, modName, reason)
                 else log('warn', `mute ${uid} échoué (${r?.status ?? '?'})`, guildName)
               } else {
-                const r = await rest(botId, `/guilds/${guildId}/members/${uid}/roles/${cfg.muteRoleId}`, { method: 'PUT', reason: reason ?? undefined })
+                const r = await settle(botId, `/guilds/${guildId}/members/${uid}/roles/${cfg.muteRoleId}`, { method: 'PUT', reason: reason ?? undefined }, cmd === 'tempmute' && dur ? { durationMs: dur, reason: 'tempmute expiré' } : undefined)
                 if (r && r.ok) {
                   await logSanction(botId, guildId, guildName, cfg, 'mute', uid, modId, modName, reason)
-                  if (cmd === 'tempmute' && dur) setTimeout(() => void rest(botId, `/guilds/${guildId}/members/${uid}/roles/${cfg.muteRoleId}`, { method: 'DELETE', reason: 'tempmute expiré' }), dur)
                 }
               }
             } else if (cmd === 'unmute') {
               if (cfg.useTimeout || !cfg.muteRoleId) await rest(botId, `/guilds/${guildId}/members/${uid}`, { method: 'PATCH', body: { communication_disabled_until: null }, reason: reason ?? undefined })
-              else await rest(botId, `/guilds/${guildId}/members/${uid}/roles/${cfg.muteRoleId}`, { method: 'DELETE', reason: reason ?? undefined })
+              else await settle(botId, `/guilds/${guildId}/members/${uid}/roles/${cfg.muteRoleId}`, { method: 'DELETE', reason: reason ?? undefined })
               await logSanction(botId, guildId, guildName, cfg, 'unmute', uid, modId, modName, reason)
             }
           }
@@ -1868,7 +1970,7 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
           const roleTok = rest0[rest0.length - 1]
           const role = resolveRole(botId, guildId, roleTok || '')
           if (!t.length || !role) return void (await reply(botId, m.channelId, `Usage : \`${cmd} <membre> <rôle>\``))
-          for (const uid of t) await rest(botId, `/guilds/${guildId}/members/${uid}/roles/${role.id}`, { method: cmd === 'addrole' ? 'PUT' : 'DELETE', reason: `${cmd} par ${modName}` })
+          for (const uid of t) await settle(botId, `/guilds/${guildId}/members/${uid}/roles/${role.id}`, { method: cmd === 'addrole' ? 'PUT' : 'DELETE', reason: `${cmd} par ${modName}` })
           log('ok', `${cmd} ${role.name} → ${t.length} membre(s)`, guildName)
           await reply(botId, m.channelId, `✅ ${cmd === 'addrole' ? 'Rôle ajouté' : 'Rôle retiré'}.`)
           break
@@ -2129,7 +2231,7 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
           const bans = (await r.json()) as { user: { id: string } }[]
           let n = 0
           for (const b of bans.slice(0, 200)) {
-            const d = await rest(botId, `/guilds/${guildId}/bans/${b.user.id}`, { method: 'DELETE', reason: `unbanall par ${modName}` })
+            const d = await settle(botId, `/guilds/${guildId}/bans/${b.user.id}`, { method: 'DELETE', reason: `unbanall par ${modName}` })
             if (d && d.ok) n++
           }
           log('ok', `unbanall : ${n} débannis`, guildName)
@@ -2167,12 +2269,11 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
             const dur = dtok ? parseDuration(dtok) : null
             if (!dur) return void (await reply(botId, m.channelId, 'Durée invalide (ex: 10m, 2h, 1d).'))
             for (const uid of t) {
-              await rest(botId, `/guilds/${guildId}/members/${uid}/roles/${role.id}`, { method: 'PUT', reason: `temprole par ${modName}` })
-              setTimeout(() => void rest(botId, `/guilds/${guildId}/members/${uid}/roles/${role.id}`, { method: 'DELETE', reason: 'temprole expiré' }), dur)
+              await settle(botId, `/guilds/${guildId}/members/${uid}/roles/${role.id}`, { method: 'PUT', reason: `temprole par ${modName}` }, { durationMs: dur, reason: 'temprole expiré' })
             }
             await reply(botId, m.channelId, `✅ Rôle temporaire ajouté à ${t.length} membre(s).`)
           } else {
-            for (const uid of t) await rest(botId, `/guilds/${guildId}/members/${uid}/roles/${role.id}`, { method: 'DELETE', reason: `untemprole par ${modName}` })
+            for (const uid of t) await settle(botId, `/guilds/${guildId}/members/${uid}/roles/${role.id}`, { method: 'DELETE', reason: `untemprole par ${modName}` })
             await reply(botId, m.channelId, `✅ Rôle retiré.`)
           }
           break
@@ -2634,10 +2735,9 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
           const ADD_REACTIONS = 1n << 6n
           for (const uid of t) {
             if (cmd === 'uncmute') {
-              await rest(botId, `/channels/${m.channelId}/permissions/${uid}`, { method: 'DELETE', reason: `uncmute par ${modName}` })
+              await settle(botId, `/channels/${m.channelId}/permissions/${uid}`, { method: 'DELETE', reason: `uncmute par ${modName}` })
             } else {
-              await rest(botId, `/channels/${m.channelId}/permissions/${uid}`, { method: 'PUT', body: { type: 1, deny: (SEND_MESSAGES | ADD_REACTIONS).toString(), allow: '0' }, reason: `cmute par ${modName}` })
-              if (cmd === 'tempcmute' && dur) setTimeout(() => void rest(botId, `/channels/${m.channelId}/permissions/${uid}`, { method: 'DELETE', reason: 'cmute expiré' }), dur)
+              await settle(botId, `/channels/${m.channelId}/permissions/${uid}`, { method: 'PUT', body: { type: 1, deny: (SEND_MESSAGES | ADD_REACTIONS).toString(), allow: '0' }, reason: `cmute par ${modName}` }, cmd === 'tempcmute' && dur ? { durationMs: dur, reason: 'cmute expiré' } : undefined)
             }
           }
           await reply(botId, m.channelId, cmd === 'uncmute' ? '✅ Cmute levé.' : '🔇 Cmute appliqué sur ce salon.')
@@ -2655,7 +2755,7 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
           const members = await allMembers(botId, guildId)
           let n = 0
           for (const mm of members.filter((x) => x.roles.includes(cfg.muteRoleId as string))) {
-            const d = await rest(botId, `/guilds/${guildId}/members/${mm.user.id}/roles/${cfg.muteRoleId}`, { method: 'DELETE', reason: `unmuteall par ${modName}` })
+            const d = await settle(botId, `/guilds/${guildId}/members/${mm.user.id}/roles/${cfg.muteRoleId}`, { method: 'DELETE', reason: `unmuteall par ${modName}` })
             if (d && d.ok) n++
           }
           await reply(botId, m.channelId, `✅ ${n} membre(s) démuté(s).`)
@@ -2680,7 +2780,14 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
           const list = members.filter((mm) => !mm.user.bot && (!filterRole || mm.roles.includes(filterRole)))
           let n = 0
           for (const mm of list.slice(0, 500)) {
-            const d = await rest(botId, `/guilds/${guildId}/members/${mm.user.id}/roles/${target}`, { method: cmd === 'massiverole' ? 'PUT' : 'DELETE', reason: `${cmd} par ${modName}` })
+            if (!store.running || !botEnabled(botId)) break
+            const give = (): Promise<Response | null> => settle(botId, `/guilds/${guildId}/members/${mm.user.id}/roles/${target}`, { method: cmd === 'massiverole' ? 'PUT' : 'DELETE', reason: `${cmd} par ${modName}` })
+            let d = await give()
+            if (d?.status === 429) {
+              const wait = Number(d.headers.get('retry-after')) || 1
+              await new Promise((done) => setTimeout(done, wait * 1000))
+              d = await give()
+            }
             if (d && d.ok) n++
           }
           log('ok', `${cmd} : ${n} membre(s)`, guildName)
@@ -3147,7 +3254,7 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
           persist()
           let n = 0
           for (const g of guildsByBot.get(botId) ?? []) {
-            const d = await rest(botId, `/guilds/${g.id}/bans/${uid}`, { method: 'PUT', body: { delete_message_seconds: 0 }, reason: `blacklist${reason ? ` · ${reason}` : ''}` })
+            const d = await settle(botId, `/guilds/${g.id}/bans/${uid}`, { method: 'PUT', body: { delete_message_seconds: 0 }, reason: `blacklist${reason ? ` · ${reason}` : ''}` })
             if (d && d.ok) n++
           }
           await reply(botId, m.channelId, `⛔ <@${uid}> blacklisté et banni de ${n} serveur(s).`)
@@ -3159,7 +3266,7 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
           const b = botOf(botId)
           b.blacklist = (b.blacklist ?? []).filter((e) => e.id !== uid)
           persist()
-          for (const g of guildsByBot.get(botId) ?? []) await rest(botId, `/guilds/${g.id}/bans/${uid}`, { method: 'DELETE', reason: 'retrait blacklist' })
+          for (const g of guildsByBot.get(botId) ?? []) await settle(botId, `/guilds/${g.id}/bans/${uid}`, { method: 'DELETE', reason: 'retrait blacklist' })
           await reply(botId, m.channelId, `✅ <@${uid}> retiré de la blacklist et débanni partout.`)
           break
         }
@@ -3745,12 +3852,12 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
           if (!post || !post.ok) break
           const msg = (await post.json()) as { id: string }
           for (let k = 1; k <= steps; k++) {
-            setTimeout(
+            later(
               () => {
                 void rest(botId, `/channels/${m.channelId}/messages/${msg.id}`, {
                   method: 'PATCH',
                   body: { content: `${text}\n\`${bar(k)}\` ${k * 10}%${k === steps ? ' ✅' : ''}` }
-                })
+                }).catch(() => {})
               },
               Math.round((ms * k) / steps)
             )
@@ -3884,7 +3991,7 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
       const delMs = Math.max(0, cfg.autodeleteCmdSec) * 1000
       const del = (): void => void rest(botId, `/channels/${m.channelId}/messages/${m.id}`, { method: 'DELETE', reason: 'autodelete' }).catch(() => {})
       if (delMs === 0) del()
-      else setTimeout(del, delMs)
+      else later(del, delMs)
     }
   }
 
@@ -3894,6 +4001,7 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
     if (!token) return
     if (!linkByBot.has(botId)) linkByBot.set(botId, { link: 'connecting', detail: null })
     connected.add(botId)
+    const safe = (p: Promise<void>): void => void p.catch((e) => log('error', `événement : ${(e as Error).message}`))
     botHub.acquire(botId, 'servermod', token, INTENTS, {
       onReady: (self) => {
         log('ok', `bot connecté : ${self.username}`)
@@ -3903,15 +4011,15 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
         guildsByBot.set(botId, guilds)
         emit()
       },
-      onMessage: (msg) => void handleMessage(botId, msg),
-      onMessageDelete: (del) => void handleMessageDelete(botId, del),
-      onMessageUpdate: (upd) => void handleMessageUpdate(botId, upd),
-      onVoiceState: (vs) => void handleVoiceState(botId, vs),
-      onMemberUpdate: (mu) => void handleMemberUpdate(botId, mu),
-      onMemberAdd: (mem) => void handleMemberAdd(botId, mem),
-      onMemberRemove: (mem) => void handleMemberRemove(botId, mem),
-      onInteraction: (i) => void handleInteraction(botId, i),
-      onAuditLog: (entry) => void handleAudit(botId, entry),
+      onMessage: (msg) => safe(handleMessage(botId, msg)),
+      onMessageDelete: (del) => safe(handleMessageDelete(botId, del)),
+      onMessageUpdate: (upd) => safe(handleMessageUpdate(botId, upd)),
+      onVoiceState: (vs) => safe(handleVoiceState(botId, vs)),
+      onMemberUpdate: (mu) => safe(handleMemberUpdate(botId, mu)),
+      onMemberAdd: (mem) => safe(handleMemberAdd(botId, mem)),
+      onMemberRemove: (mem) => safe(handleMemberRemove(botId, mem)),
+      onInteraction: (i) => safe(handleInteraction(botId, i)),
+      onAuditLog: (entry) => safe(handleAudit(botId, entry)),
       onStatus: (link, detail) => {
         linkByBot.set(botId, { link: bhLink(link), detail: detail ?? null })
         if (detail === 'intents-privilegies-desactives') log('error', 'Active les intents « Message Content » et « Server Members » dans le portail développeur Discord', null)
@@ -3926,6 +4034,7 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
       acquire(b.id)
       for (const rem of store.bots[b.id]?.reminders ?? []) scheduleReminder(b.id, rem)
       for (const g of store.bots[b.id]?.giveaways ?? []) if (!g.ended) scheduleGiveaway(b.id, g)
+      for (const x of store.bots[b.id]?.expiries ?? []) armExpiry(b.id, x)
     }
   }
   const stopAll = (): void => {
@@ -3938,6 +4047,10 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
     reminderTimers.clear()
     for (const tmr of giveawayTimers.values()) clearTimeout(tmr)
     giveawayTimers.clear()
+    for (const tmr of expiryTimers.values()) clearTimeout(tmr)
+    expiryTimers.clear()
+    for (const tmr of oneShots) clearTimeout(tmr)
+    oneShots.clear()
   }
 
   const startRunning = (): void => {
@@ -3992,15 +4105,16 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
 
   ipcMain.handle(SVM.removeBot, (_e, botId: string) => {
     const id = String(botId)
+    vaultRemoveBot(id) // first: if the vault refuses, nothing else changes
     if (connected.has(id)) {
       botHub.release(id, 'servermod')
       connected.delete(id)
     }
     linkByBot.delete(id)
     guildsByBot.delete(id)
+    for (const x of store.bots[id]?.expiries ?? []) disarmExpiry(id, x.path)
     delete store.bots[id]
     persist()
-    vaultRemoveBot(id)
     if (currentBotId === id) currentBotId = listBots()[0]?.id ?? null
     emit()
     return state()
@@ -4029,7 +4143,9 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
       acquire(id)
       for (const rem of store.bots[id]?.reminders ?? []) scheduleReminder(id, rem)
       for (const g of store.bots[id]?.giveaways ?? []) if (!g.ended) scheduleGiveaway(id, g)
+      for (const x of store.bots[id]?.expiries ?? []) armExpiry(id, x)
     } else if (connected.has(id)) {
+      for (const x of store.bots[id]?.expiries ?? []) disarmExpiry(id, x.path)
       botHub.release(id, 'servermod')
       connected.delete(id)
       linkByBot.delete(id)

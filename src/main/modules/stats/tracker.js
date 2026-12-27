@@ -50,7 +50,8 @@ class StatsTracker extends EventEmitter {
 
     // Stopped while connecting: don't attach to a ghost.
     if (this.clients.get(id) !== entry) {
-      if (r.ok) {
+      // A newer connect() for this account owns the hold: releasing would drop it.
+      if (r.ok && !this.clients.has(id)) {
         try {
           hub.release(id, CONSUMER)
         } catch {

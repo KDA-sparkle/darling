@@ -36,6 +36,7 @@ import {
   BIO_MAX,
   LEADER_CATEGORIES
 } from '@shared/identity'
+import { appNotify } from '../lib/appNotify'
 
 // -------------------------------------------------------------------------
 const BADGE_META: Record<string, { emoji: string; fr: string; en: string }> = {
@@ -431,9 +432,15 @@ function AdminPanel(): ReactNode {
     if (users !== null) void runSearch(query)
   }
 
+  // The admin IPC calls resolve with ok:false instead of throwing: say so.
+  const failed = (error?: string): void => {
+    appNotify({ level: 'error', title: fr ? 'Action admin échouée' : 'Admin action failed', message: error, ttl: 8000 })
+  }
+
   const banUser = async (discordId: string): Promise<void> => {
     const r = await window.identity.adminBan('discord', discordId)
     if (r.ok) void loadBans()
+    else failed(r.error)
   }
   const doBan = async (): Promise<void> => {
     const v = banValue.trim()
@@ -443,11 +450,12 @@ function AdminPanel(): ReactNode {
       setBanValue('')
       setBanReason('')
       void loadBans()
-    }
+    } else failed(r.error)
   }
   const doUnban = async (kind: BanKind, value: string): Promise<void> => {
     const r = await window.identity.adminUnban(kind, value)
     if (r.ok) void loadBans()
+    else failed(r.error)
   }
 
   const addBadge = async (discordId: string): Promise<void> => {
@@ -457,11 +465,12 @@ function AdminPanel(): ReactNode {
     if (r.ok) {
       setDrafts((d) => ({ ...d, [discordId]: '' }))
       refreshUsers()
-    }
+    } else failed()
   }
   const removeBadge = async (discordId: string, badge: string): Promise<void> => {
     const r = await window.identity.adminBadge(discordId, badge, 'remove')
     if (r.ok) refreshUsers()
+    else failed()
   }
 
   const versionRows = stats ? Object.entries(stats.versions).sort((a, b) => b[1] - a[1]) : []

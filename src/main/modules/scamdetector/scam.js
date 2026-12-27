@@ -59,7 +59,10 @@ class ScamDetectorDriver extends EventEmitter {
   }
 
   async handleRaid(userId, guildId, records, author, guild) {
+    const client = this.client
     await new Promise((r) => setTimeout(r, 2500))
+    // disconnected or switched account during the delay: drop the raid
+    if (!client || this.client !== client) return
     const actions = []
     const me = guild ? guild.members && (guild.members.me || guild.members.cache.get(this.client.user.id)) : null
 

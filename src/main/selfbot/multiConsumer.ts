@@ -107,7 +107,8 @@ export function makeMultiConsumer<C>(opts: MultiConsumerOpts<C>): MultiConsumer 
     const cur = live.get(id)
     // Torn down (disabled) while connecting: don't attach a ghost.
     if (!cur || cur !== L) {
-      if (r.ok) hub.release(id, opts.id)
+      // A newer start() owns the hold when an entry exists: releasing would drop it.
+      if (r.ok && !cur) hub.release(id, opts.id)
       return
     }
     if (r.ok && r.client) {

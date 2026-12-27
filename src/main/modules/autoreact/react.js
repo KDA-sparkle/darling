@@ -58,9 +58,12 @@ class AutoReactDriver extends EventEmitter {
   }
 
   async reactWith(message, emojis) {
+    const client = this.client
     const delay = Math.max(0, Number(this.config.delaySeconds) || 0)
     if (delay > 0) await new Promise((r) => setTimeout(r, delay * 1000))
     for (const raw of emojis) {
+      // Detached or account switched while waiting: stop reacting.
+      if (this.client !== client) return
       const emoji = normalizeEmoji(raw)
       if (!emoji) continue
       try {

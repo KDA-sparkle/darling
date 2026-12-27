@@ -172,6 +172,7 @@ class VoiceDriver extends EventEmitter {
     this.lastChannel = null // { guildId, channelId } for auto-reconnect
     this.intentionalLeave = false
     this.disconnectTimer = null
+    this.reconnectTimer = null
     this.secondaries = new Map()
     this._vsu = null
   }
@@ -239,6 +240,11 @@ class VoiceDriver extends EventEmitter {
   }
 
   // ---- timers --------------------------------------------------------------
+  clearReconnectTimer() {
+    clearTimeout(this.reconnectTimer)
+    this.reconnectTimer = null
+  }
+
   clearDisconnectTimer() {
     if (this.disconnectTimer) {
       clearTimeout(this.disconnectTimer)
@@ -334,8 +340,9 @@ class VoiceDriver extends EventEmitter {
 
     if (!this.intentionalLeave && this.automation.autoReconnect && last) {
       this.log('warn', 'drop inattendu, reconnexion dans 3s')
-      setTimeout(() => {
-        if (!this.inVoice() && this.isOnline()) {
+      this.clearReconnectTimer()
+      this.reconnectTimer = setTimeout(() => {
+        if (this.automation.autoReconnect && !this.inVoice() && this.isOnline()) {
           this.join(last.channelId).catch((err) => this.log('error', err && err.message ? err.message : String(err)))
         }
       }, 3000)
@@ -433,6 +440,7 @@ class VoiceDriver extends EventEmitter {
   }
 
   dropClient() {
+    this.clearReconnectTimer()
     this.detach()
     for (const sec of this.secondaries.values()) sec.destroy()
     this.secondaries.clear()
@@ -529,6 +537,7 @@ class VoiceDriver extends EventEmitter {
   }
 
   async join(channelId) {
+    this.clearReconnectTimer()
     if (!this.isOnline()) throw new Error('Connecte d’abord le compte')
     const ch = await this.client.channels.fetch(String(channelId)).catch(() => null)
     if (!ch || !ch.guild || !isVoiceChannel(ch)) throw new Error('Salon vocal introuvable')
@@ -549,6 +558,7 @@ class VoiceDriver extends EventEmitter {
   }
 
   leave() {
+    this.clearReconnectTimer()
     if (!this.isOnline()) return
     this.intentionalLeave = true
     this.sendStream(false)
@@ -649,6 +659,7 @@ class VoiceDriver extends EventEmitter {
   }
 
   disconnect() {
+    this.clearReconnectTimer()
     for (const sec of this.secondaries.values()) sec.destroy()
     this.secondaries.clear()
     this.endSession()

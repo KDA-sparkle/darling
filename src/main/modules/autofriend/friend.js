@@ -73,8 +73,10 @@ class AutoFriendDriver extends EventEmitter {
         const user = await this.client.users.fetch(id)
         name = user.username || name
         if (this.message.trim()) {
+          const client = this.client
           await new Promise((r) => setTimeout(r, 1500))
-          await user.send(this.message)
+          // Disabled, disconnected or account switched meanwhile: no DM.
+          if (this.enabled && this.client === client) await user.send(this.message)
         }
       } catch {
         /* DM may be closed; accepting still worked */

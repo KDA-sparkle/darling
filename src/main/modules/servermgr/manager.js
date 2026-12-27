@@ -35,7 +35,8 @@ class ServerManager extends EventEmitter {
     const r = await hub.acquire(id, CONSUMER, token)
 
     if (this.clients.get(id) !== entry) {
-      if (r.ok) {
+      // A newer connect() for this account owns the hold: releasing would drop it.
+      if (r.ok && !this.clients.has(id)) {
         try {
           hub.release(id, CONSUMER)
         } catch {

@@ -150,15 +150,19 @@ class SelfbotHub extends EventEmitter {
           reject(new Error(lastDiag && !/invalide/i.test(base) ? `${base}, ${lastDiag}` : base))
         })
       })
-      // everyone released while we were still logging in: don't keep a ghost login
-      if (c.users.size === 0) {
+      // Released while still logging in, possibly re-acquired since under a new
+      // entry: destroy this login and leave the newer entry alone.
+      const stale = this.conns.get(accountId) !== c
+      if (stale || c.users.size === 0) {
         try {
           client.destroy()
         } catch {
           /* noop */
         }
-        this.conns.delete(accountId)
-        this._emitChange()
+        if (!stale) {
+          this.conns.delete(accountId)
+          this._emitChange()
+        }
         return { ok: false, error: 'aborted' }
       }
       c.client = client
@@ -174,6 +178,7 @@ class SelfbotHub extends EventEmitter {
       } catch {
         /* noop */
       }
+      if (this.conns.get(accountId) !== c) return { ok: false, error: 'aborted' }
       c.client = null
       c.link = 'error'
       c.tag = null

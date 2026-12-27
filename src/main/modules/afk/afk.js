@@ -134,6 +134,8 @@ class AfkDriver extends EventEmitter {
       const body = this.pick() + (c.subtext ? `\n-# ${c.subtext}` : '')
       // small human-like delay
       await new Promise((r) => setTimeout(r, 1500 + Math.floor(Math.random() * 2500)))
+      // Turned off or disconnected during the delay: send nothing.
+      if (!this.enabled || !this.isOnline()) return
       let sent = null
       try {
         sent = await msg.channel.send(body)

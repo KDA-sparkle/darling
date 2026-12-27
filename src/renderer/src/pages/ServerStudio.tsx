@@ -527,8 +527,12 @@ function PermsTab({ s }: { s: SkState }): ReactNode {
       else if (v === 'deny') deny = permToggle(deny, p.bit, true)
     }
     setBusy(true)
-    await window.serverstudio.setOverwrite({ channelId, targetId: roleId, allow, deny })
-    setBusy(false)
+    try {
+      const r = await window.serverstudio.setOverwrite({ channelId, targetId: roleId, allow, deny })
+      if (!r.ok) return
+    } finally {
+      setBusy(false)
+    }
     setDone(true)
     window.setTimeout(() => setDone(false), 1800)
   }
@@ -626,24 +630,24 @@ function MatrixTab({ s }: { s: SkState }): ReactNode {
 
     setPending((p) => ({ ...p, [cellKey]: next }))
     setBusyCell(cellKey)
-    const r = await window.serverstudio.setOverwrite({ channelId: ch.id, targetId: roleId, allow, deny })
-    setBusyCell(null)
-    if (!r.ok) {
-      // revert optimistic state on failure
+    // release this cell only: another one may have become busy since
+    const release = (): void => setBusyCell((c) => (c === cellKey ? null : c))
+    let released = false
+    try {
+      const r = await window.serverstudio.setOverwrite({ channelId: ch.id, targetId: roleId, allow, deny })
+      release()
+      released = true
+      // reconcile real overwrites from Discord (nothing to reconcile on failure)
+      if (r.ok) await window.serverstudio.refresh()
+    } finally {
+      if (!released) release()
+      // drop the optimistic entry, which also reverts it on failure
       setPending((p) => {
         const n = { ...p }
         delete n[cellKey]
         return n
       })
-      return
     }
-    // reconcile real overwrites from Discord, then drop the optimistic entry
-    await window.serverstudio.refresh()
-    setPending((p) => {
-      const n = { ...p }
-      delete n[cellKey]
-      return n
-    })
   }
 
   if (!perm) return <EmptyState text="Aucune permission de salon disponible." />
@@ -745,15 +749,20 @@ function ChannelsTab({ s }: { s: SkState }): ReactNode {
   const create = async (): Promise<void> => {
     if (!name.trim()) return
     setBusy(true)
-    await window.serverstudio.createChannel({
-      type,
-      name: name.trim(),
-      parentId: type === SK_CH.category ? null : parentId || null,
-      topic: topic.trim() || undefined
-    })
-    setBusy(false)
-    setName('')
-    setTopic('')
+    try {
+      const r = await window.serverstudio.createChannel({
+        type,
+        name: name.trim(),
+        parentId: type === SK_CH.category ? null : parentId || null,
+        topic: topic.trim() || undefined
+      })
+      // keep the input on failure so it can be retried (the reason is in the log)
+      if (!r.ok) return
+      setName('')
+      setTopic('')
+    } finally {
+      setBusy(false)
+    }
   }
 
   return (
@@ -998,26 +1007,29 @@ function MembersList({ s }: { s: SkState }): ReactNode {
       if (!confirm(`${BULK_LABEL[bulk]} ${targets.length} membre(s) ?`)) return
     }
     const errors: string[] = []
-    for (let i = 0; i < targets.length; i++) {
-      const m = targets[i]
-      setProgress(`${i + 1}/${targets.length}`)
-      const why = reason || undefined
-      const r =
-        bulk === 'timeout'
-          ? await window.serverstudio.timeoutMember(m.id, to > 0 ? to : 60, why)
-          : bulk === 'untimeout'
-            ? await window.serverstudio.timeoutMember(m.id, 0, why)
-            : bulk === 'kick'
-              ? await window.serverstudio.kickMember(m.id, why)
-              : bulk === 'ban'
-                ? await window.serverstudio.banMember(m.id, purge, why)
-                : bulk === 'addRole'
-                  ? await window.serverstudio.addMemberRole(m.id, bulkRole)
-                  : await window.serverstudio.removeMemberRole(m.id, bulkRole)
-      if (!r.ok) errors.push(`${nameOf(m)} : ${r.error ?? 'échec'}`)
-      if (i < targets.length - 1) await new Promise((res) => setTimeout(res, 800))
+    try {
+      for (let i = 0; i < targets.length; i++) {
+        const m = targets[i]
+        setProgress(`${i + 1}/${targets.length}`)
+        const why = reason || undefined
+        const r =
+          bulk === 'timeout'
+            ? await window.serverstudio.timeoutMember(m.id, to > 0 ? to : 60, why)
+            : bulk === 'untimeout'
+              ? await window.serverstudio.timeoutMember(m.id, 0, why)
+              : bulk === 'kick'
+                ? await window.serverstudio.kickMember(m.id, why)
+                : bulk === 'ban'
+                  ? await window.serverstudio.banMember(m.id, purge, why)
+                  : bulk === 'addRole'
+                    ? await window.serverstudio.addMemberRole(m.id, bulkRole)
+                    : await window.serverstudio.removeMemberRole(m.id, bulkRole)
+        if (!r.ok) errors.push(`${nameOf(m)} : ${r.error ?? 'échec'}`)
+        if (i < targets.length - 1) await new Promise((res) => setTimeout(res, 800))
+      }
+    } finally {
+      setProgress(null)
     }
-    setProgress(null)
     setMsg(
       errors.length
         ? `${targets.length - errors.length}/${targets.length} réussi(s). ${errors.slice(0, 5).join(' · ')}${errors.length > 5 ? ' …' : ''}`

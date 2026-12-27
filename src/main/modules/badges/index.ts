@@ -501,6 +501,7 @@ export function setupBadges(getWindow: () => BrowserWindow | null): () => void {
       se = newBlankSession(id, opts.vaultId ?? null)
       sessions.set(id, se)
     }
+    const prevToken = se.token
     se.token = t
     se.ctx.token = t
     // Bind this session to the account's own cookie + fingerprint.
@@ -521,8 +522,9 @@ export function setupBadges(getWindow: () => BrowserWindow | null): () => void {
       emit()
       return { ok: true, user: se.user ?? undefined }
     } catch (e) {
-      se.token = ''
-      se.ctx.token = ''
+      // Keep a previously working token: running loops still use it.
+      se.token = prevToken
+      se.ctx.token = prevToken
       // A brand-new session that never got off the ground: drop it so it does
       // not linger as a dead tab.
       if (fresh && !se.analyticsToken && !se.streamLive && se.running == null && !se.liveIdle.active) {
@@ -674,6 +676,7 @@ export function setupBadges(getWindow: () => BrowserWindow | null): () => void {
       const c = opts.channelId || '0'
       const totalMs = Math.floor(totalH * 3_600_000)
       try {
+        se.streamAbort = false // before any await: a Stop during the join must stick
         await ensureAuth(se)
         await newSession(se)
         se.running = 'stream'
@@ -687,7 +690,6 @@ export function setupBadges(getWindow: () => BrowserWindow | null): () => void {
             return { ok: false, error: `join [${st}]` }
           }
           log(se, 'info', 'stream', 'live · 1 heartbeat/min')
-          se.streamAbort = false
           let elapsed = 0
           let fails = 0
           while (elapsed < totalMs && !se.streamAbort) {
@@ -740,10 +742,16 @@ export function setupBadges(getWindow: () => BrowserWindow | null): () => void {
         events.push(se.client!.buildStreamEnd(totalMs, now, g, c))
         let okCount = 0
         for (const grp of chunk(events, BATCH_SIZE)) {
-          const st = await se.client!.post(grp)
+          let st = await se.client!.post(grp)
+          if ((st === 401 || st === 403) && se.token) {
+            await ensureAuth(se, true)
+            st = await se.client!.post(grp)
+          }
           if (st === 200 || st === 204) okCount += grp.length
+          else log(se, 'warn', 'stream', `lot [${st}]`)
           await sleep(BATCH_DELAY)
         }
+        if (!okCount) throw new Error('aucun événement accepté')
         recOf(se.id).totalStreamHours += totalH
         persist()
         log(se, 'ok', 'stream', `~${totalH}h (backdated, ${okCount} events)`)
@@ -800,7 +808,16 @@ export function setupBadges(getWindow: () => BrowserWindow | null): () => void {
       log(se, 'info', 'live_idle', `démarré · ${se.idleGames.map((g) => g.name).join(', ')}`)
       emit()
       // initial launch + heartbeat, then a genuine beat every 5 minutes.
+      const startedAt = se.idleStartedAt
       await beatIdle(se, { initial: true })
+      // Restarted during the first beat: the newer start owns the state and timer.
+      if (se.running === 'live_idle' && se.idleStartedAt !== startedAt) return { ok: true }
+      // Stopped or forgotten during the first beat: don't arm an orphan timer.
+      if (sessions.get(se.id) !== se || se.running !== 'live_idle') {
+        se.liveIdle = { active: false, games: [], startedAt: null, accruedHours: 0, beats: 0 }
+        emit()
+        return { ok: true }
+      }
       se.idleTimer = setInterval(() => {
         void (async () => {
           const now = Date.now()
@@ -825,6 +842,8 @@ export function setupBadges(getWindow: () => BrowserWindow | null): () => void {
       return { ok: true }
     } catch (e) {
       se.running = null
+      se.gateway?.setActivities([])
+      se.idleGames = []
       se.liveIdle = { active: false, games: [], startedAt: null, accruedHours: 0, beats: 0 }
       log(se, 'error', 'live_idle', (e as Error).message)
       return { ok: false, error: (e as Error).message }

@@ -5,6 +5,7 @@ import { cx } from '../lib/format'
 import { Card, Field, PageHeader, SectionTitle } from '../components/ui'
 import { applyThemeVars, hexToTriplet, readCurrentVars, tripletToHex } from '../lib/theme'
 import type { ThState, ThTheme, ThVars } from '@shared/themes'
+import { appNotify } from '../lib/appNotify'
 
 const FIELDS: { key: keyof ThVars; labelKey: string }[] = [
   { key: 'bg', labelKey: 'th.f.bg' },
@@ -106,10 +107,21 @@ export function ThemeWorkshop(): ReactNode {
     try {
       const data = JSON.parse(await file.text())
       const list = Array.isArray(data) ? data : [data]
-      const clean = list.filter((x) => x && x.vars)
+      // a missing or non-triplet var would crash the editor: fall back to the current one
+      const base = readCurrentVars()
+      const clean = list
+        .filter((x) => x && x.vars)
+        .map((x) => {
+          const vars = { ...base }
+          for (const { key } of FIELDS) {
+            const v: unknown = x.vars[key]
+            if (typeof v === 'string' && /^\d{1,3}\s+\d{1,3}\s+\d{1,3}$/.test(v.trim())) vars[key] = v.trim()
+          }
+          return { name: String(x.name ?? ''), vars }
+        })
       if (clean.length) await window.themes.importThemes(clean)
-    } catch {
-      /* ignore */
+    } catch (e) {
+      appNotify({ level: 'error', title: t('mod.themes.name'), message: (e as Error).message })
     }
   }
 

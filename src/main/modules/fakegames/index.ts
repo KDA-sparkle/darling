@@ -155,11 +155,18 @@ export function setupFakeGames(getWindow: () => BrowserWindow | null): () => voi
     let questTimer: NodeJS.Timeout | null = null
     if (questEndsAt) questTimer = setTimeout(() => stop(game.exePath), minutes! * 60_000)
 
-    proc.on('exit', () => {
+    const release = (): void => {
       const r = running.get(game.exePath)
-      if (r?.questTimer) clearTimeout(r.questTimer)
+      if (r?.proc !== proc) return // already relaunched: leave the new session alone
+      if (r.questTimer) clearTimeout(r.questTimer)
       running.delete(game.exePath)
       push()
+    }
+    proc.on('exit', release)
+    // Spawn failures (ENOENT/EPERM) emit 'error', not 'exit'; unhandled it would crash main.
+    proc.on('error', (err) => {
+      console.warn(`[fakegames] ${game.name}: ${err.message}`)
+      release()
     })
     running.set(game.exePath, { proc, meta, questTimer })
     push()

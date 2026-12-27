@@ -30,7 +30,8 @@ function emptyDraft(accountId: string): Draft {
 }
 
 function toLocalInput(ts: number): string {
-  const d = new Date(ts - new Date().getTimezoneOffset() * 60000)
+  // offset of the target date, not of today (DST)
+  const d = new Date(ts - new Date(ts).getTimezoneOffset() * 60000)
   return d.toISOString().slice(0, 16)
 }
 
