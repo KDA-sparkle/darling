@@ -412,7 +412,8 @@ export function guardedFile<D>(path: string, rules: FileRules<D>): GuardedFile<D
     write(doc, quiet) {
       const text = serialize(doc)
       // open() just read the file: saving the same content again is wasted work.
-      if (!rules.every && text === lastGood) return
+      // already on disk: nothing is left unsaved
+      if (!rules.every && text === lastGood) return settle('write')
       try {
         writeFileAtomic(path, text, budget)
       } catch (e) {

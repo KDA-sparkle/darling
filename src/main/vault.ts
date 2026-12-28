@@ -2,7 +2,7 @@ import { app, safeStorage, session } from 'electron'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { vaultFile } from './vaultFile'
-import { sealedWatch } from './sealedUrl'
+import { sealedWatch, secretsSaved } from './sealedUrl'
 import type { VaultEntryMeta } from '@shared/ipc'
 
 // On-disk shape: the token is stored as an OS-encrypted blob (DPAPI on Windows,
@@ -31,9 +31,15 @@ const vaultPath = join(dataDir, 'vault.json')
 
 const disk = vaultFile<StoredEntry>(vaultPath, 'accounts')
 const watch = sealedWatch('accounts', vaultPath)
+const check = (entries: StoredEntry[]): void =>
+  watch(
+    entries.map((e) => e.enc),
+    entries.map((e) => e.cookieEnc),
+    entries.map((e) => e.fpEnc)
+  )
 const load = (): StoredEntry[] => {
   const entries = disk.read()
-  watch(entries.flatMap((e) => [e.enc, e.cookieEnc, e.fpEnc]))
+  check(entries)
   return entries
 }
 
@@ -109,6 +115,7 @@ export function setEntrySecret(id: string, kind: VaultSecret, value: string): Va
   if (kind === 'cookie') entry.cookieEnc = enc
   else entry.fpEnc = enc
   disk.write(entries)
+  check(entries)
   return entries.map(meta)
 }
 
@@ -123,6 +130,7 @@ export function setEntryToken(id: string, token: string): VaultEntryMeta[] {
   if (!entry) return entries.map(meta)
   entry.enc = safeStorage.encryptString(clean).toString('base64')
   disk.write(entries)
+  check(entries)
   return entries.map(meta)
 }
 
@@ -148,6 +156,9 @@ export function removeEntry(id: string): VaultEntryMeta[] {
   const gone = all.find((e) => e.id === id)
   const entries = all.filter((e) => e.id !== id)
   disk.write(entries)
+  check(entries)
+  // the watch ignores an empty list: here it is a real one
+  if (!entries.length) secretsSaved(vaultPath)
   // Wipe the account's persistent web session from disk too, so a removed
   // account leaves no live login behind. Best-effort, never blocks removal.
   if (gone?.partition) {

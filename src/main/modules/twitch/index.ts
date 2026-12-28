@@ -29,6 +29,7 @@ import {
 import { moduleLog } from '../../logging'
 import type { LinkTwBot } from '@shared/link'
 import { documentFile, parseObject } from '../../vaultFile'
+import { sealedList, isUnreadable } from '../../sealedUrl'
 
 const flog = moduleLog('twitch')
 
@@ -143,8 +144,10 @@ export function setupTwitch(getWindow: () => BrowserWindow | null): () => void {
   let store = load()
   if (!store.botPrefs) store.botPrefs = {}
 
+  const watchSecret = sealedList('twitch', storePath)
+  watchSecret([store.twitch.secretEnc])
   const persist = (quiet?: boolean): void => {
-    disk.save(store, quiet)
+    if (disk.save(store, quiet)) watchSecret([store.twitch.secretEnc])
   }
 
   // One-time import of any bot stored by the old Twitch module into the shared
@@ -291,7 +294,7 @@ export function setupTwitch(getWindow: () => BrowserWindow | null): () => void {
   const state = (): TwState => ({
     encryptionOk: encOk(),
     bots: listBots().map(publicBot),
-    twitch: { clientId: store.twitch.clientId, hasSecret: !!store.twitch.secretEnc },
+    twitch: { clientId: store.twitch.clientId, hasSecret: !!store.twitch.secretEnc && !isUnreadable(store.twitch.secretEnc) },
     watches: store.watches,
     running: !!timer,
     checkIntervalSec: store.checkIntervalSec,
@@ -580,7 +583,8 @@ export function setupTwitch(getWindow: () => BrowserWindow | null): () => void {
   ipcMain.handle(TW.setTwitchApp, async (_e, clientId: string, clientSecret: string | null) => {
     if (!encOk()) return { ok: false, error: 'encryption-unavailable' }
     store.twitch.clientId = (clientId ?? '').trim()
-    if (clientSecret !== null) {
+    // a blank field never wipes a secret this PC cannot read: it may be readable where it was sealed
+    if (clientSecret !== null && (clientSecret.trim() || !isUnreadable(store.twitch.secretEnc))) {
       const s = clientSecret.trim()
       store.twitch.secretEnc = s ? encStr(s) : null
     }

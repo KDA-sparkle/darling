@@ -13,6 +13,7 @@ import {
 import Onliner from './onliner.js'
 import { moduleLog } from '../../logging'
 import { documentFile, isEntry, parseObject } from '../../vaultFile'
+import { isUnreadable, sealedList } from '../../sealedUrl'
 
 // Shape of the js driver instance (it is untyped JS; mirror what we call).
 interface DriverProfile {
@@ -82,8 +83,10 @@ export function setupOnliner(getWindow: () => BrowserWindow | null): () => void 
   }
   let store = load()
 
+  const watchSecrets = sealedList('onliner', storePath)
+  watchSecrets(store.accounts.map((a) => a.enc))
   const persist = (): void => {
-    disk.save(store)
+    if (disk.save(store)) watchSecrets(store.accounts.map((a) => a.enc))
   }
 
   const driver = new Onliner() as unknown as OnlinerInstance
@@ -103,13 +106,22 @@ export function setupOnliner(getWindow: () => BrowserWindow | null): () => void 
     avatarPaths: p.avatarPaths
   })
 
+  // Remembered once readable: the state is rebuilt at every log line.
+  const readable = new Set<string>()
+  const unreadable = (enc: string): boolean => {
+    if (readable.has(enc)) return false
+    if (isUnreadable(enc)) return true
+    readable.add(enc)
+    return false
+  }
+
   // Merge persisted accounts (offline placeholders) with live driver states.
   const accountsView = (): OnAccount[] => {
     const byId = new Map(liveAccounts.map((a) => [a.id, a]))
-    return store.accounts.map(
-      (a) =>
-        byId.get(a.id) ?? { id: a.id, tag: null, avatar: null, link: 'offline', error: null }
-    )
+    return store.accounts.map((a) => ({
+      ...(byId.get(a.id) ?? { id: a.id, tag: null, avatar: null, link: 'offline' as const, error: null }),
+      unreadable: unreadable(a.enc)
+    }))
   }
 
   const state = (): OnState => ({

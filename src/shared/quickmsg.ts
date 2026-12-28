@@ -64,3 +64,31 @@ export const QM_SEED: Omit<QmMessage, 'id' | 'createdAt' | 'uses'>[] = [
     body: 'Petit rappel amical : merci de rester respectueux dans le chat. On garde une bonne ambiance pour tout le monde 🙏'
   }
 ]
+
+export const QM_SEED_EN: typeof QM_SEED = [
+  {
+    category: 'Welcome',
+    title: 'Simple greeting',
+    body: 'Welcome to the server! 🎉 Remember to read the rules and introduce yourself, we are glad to have you with us.'
+  },
+  {
+    category: 'Recruitment',
+    title: 'Staff announcement',
+    body: '📢 **We are recruiting!** We are looking for active, motivated moderators. If you are interested, open a ticket in #support with a few words about yourself.'
+  },
+  {
+    category: 'Support',
+    title: 'Ask for details',
+    body: 'Thanks for your message! Could you give us a few more details (screenshots, steps, what you expected) so we can help you best?'
+  },
+  {
+    category: 'Support',
+    title: 'Solved',
+    body: 'Great, glad it is sorted! ✅ I am closing the ticket, feel free to open a new one if needed.'
+  },
+  {
+    category: 'Moderation',
+    title: 'Calm warning',
+    body: 'A friendly reminder: please stay respectful in the chat. Let us keep a good mood for everyone 🙏'
+  }
+]

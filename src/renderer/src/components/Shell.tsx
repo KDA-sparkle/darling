@@ -117,6 +117,7 @@ import { BotHubPage } from '../pages/BotHubPage'
 export function Shell(): ReactNode {
   const { route, prevRoute, navigate, t, settings, updateSettings } = useApp()
   const collapsed = settings.sidebarCollapsed
+
   useEffect(() => {
     const show = (p: VaultProblem): void => {
       showProblem(p, { t, notify: appNotify })

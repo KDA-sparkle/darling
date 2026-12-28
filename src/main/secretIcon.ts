@@ -18,6 +18,13 @@ export function secretIconPath(file = 'secret.ico'): string | null {
   return existsSync(p) ? p : null
 }
 
+/** Where the shortcuts took their icon from before a skin: the installed exe. */
+export function normalIconPath(): string | null {
+  if (app.isPackaged) return process.execPath
+  const p = join(app.getAppPath(), 'build', 'icon.ico')
+  return existsSync(p) ? p : null
+}
+
 /** Points the app's Windows shortcuts at the given .ico. Best-effort, silent. */
 export function applySecretShortcuts(ico: string | null): void {
   if (process.platform !== 'win32') return

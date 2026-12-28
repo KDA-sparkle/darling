@@ -20,7 +20,9 @@ export function ToastHub(): ReactNode {
   useEffect(() => {
     return onAppNotify((n) => {
       setToasts((list) => {
-        const next = [...list.filter((t) => !n.group || t.group !== n.group), n]
+        const next = list.filter((t) => !n.group || t.group !== n.group)
+        if (n.closed) return next
+        next.push(n)
         // keep at most 5 on screen, the oldest of the lowest priority leaving first
         while (next.length > 5) {
           const low = Math.min(...next.map((t) => t.priority ?? 0))

@@ -91,6 +91,8 @@ export const WG_DEFAULT_CONFIG: WgConfig = {
   alertChannelId: ''
 }
 
+export const WG_EXAMPLE_MESSAGE_EN = 'Welcome {user} to {server}! You are member #{count}.'
+
 export interface WgApi {
   getState(): Promise<WgState>
   /** Pick which vault account to drive (null = none). */

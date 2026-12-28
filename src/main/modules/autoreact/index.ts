@@ -115,6 +115,10 @@ export function setupAutoReact(getWindow: () => BrowserWindow | null): () => voi
     createDriver,
     // config.enabled is the driver's source of truth: keep it true while running.
     onAttach: (id, driver) => (driver as DriverLike).setConfig({ ...store.getConfig(id), enabled: true }),
+    // stored at the click: a login that fails must not undo it at the next launch
+    onChoice: (id, on) => {
+      if (on) store.patchConfig(id, { enabled: true })
+    },
     onActiveChange: (id, driver, on) => {
       // stopping (quit included) is not stored: the account flag alone decides the resume
       if (on) store.patchConfig(id, { enabled: true })

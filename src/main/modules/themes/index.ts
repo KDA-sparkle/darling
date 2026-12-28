@@ -1,8 +1,10 @@
 import { app, BrowserWindow, ipcMain } from 'electron'
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
-import { TH, TH_SEED, type ThState, type ThTheme, type ThVars } from '@shared/themes'
+import { TH, TH_SEED, TH_SEED_NAMES_EN, type ThState, type ThTheme, type ThVars } from '@shared/themes'
+
+import { readSettings } from '../../store'
 
 interface Store {
   themes: ThTheme[]
@@ -25,9 +27,13 @@ export function setupThemes(getWindow: () => BrowserWindow | null): () => void {
       return { themes: seed(), activeId: null, seeded: true }
     }
   }
+  // Until the user changes something, nothing is saved and the examples follow
+  // the language. A file already there is never translated.
+  let untouched = !existsSync(storePath)
   let store = load()
 
   const persist = (): void => {
+    untouched = false
     try {
       mkdirSync(dir, { recursive: true })
       writeFileSync(storePath, JSON.stringify(store, null, 2), 'utf8')
@@ -35,9 +41,15 @@ export function setupThemes(getWindow: () => BrowserWindow | null): () => void {
       /* best-effort */
     }
   }
-  persist()
+  if (!untouched) persist()
 
-  const state = (): ThState => ({ themes: store.themes, activeId: store.activeId })
+  const state = (): ThState => {
+    if (untouched) {
+      const en = readSettings().lang === 'en'
+      store.themes = store.themes.map((t, i) => ({ ...t, name: en ? TH_SEED_NAMES_EN[i] : TH_SEED[i].name }))
+    }
+    return { themes: store.themes, activeId: store.activeId }
+  }
 
   const emit = (): void => {
     const win = getWindow()

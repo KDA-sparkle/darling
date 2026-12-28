@@ -27,7 +27,7 @@ export interface VaultProblem {
   vault: string
   /** File name, to tell the user what to rename. */
   base: string
-  kind: 'restored' | 'corrupt' | 'unreadable' | 'write' | 'backup' | 'restore' | 'reenter' | 'noKey'
+  kind: 'restored' | 'corrupt' | 'unreadable' | 'write' | 'backup' | 'restore' | 'reenter' | 'reenterCookie' | 'reenterFingerprint' | 'noKey'
   /** File name of the copy kept aside, next to the vault. */
   copy?: string
   /** Sent again with the same id once solved. */

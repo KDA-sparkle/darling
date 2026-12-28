@@ -1,7 +1,7 @@
 import { app } from 'electron'
 import { join } from 'node:path'
 import { DEFAULT_SETTINGS, SettingsSchema, type Settings } from '@shared/settings'
-import { guardedFile, parseObject } from './vaultFile'
+import { guardedFile, parseObject, reportProblem } from './vaultFile'
 
 const dataDir = join(app.getPath('userData'), 'data')
 const settingsPath = join(dataDir, 'settings.json')
@@ -19,25 +19,38 @@ const disk = guardedFile<Settings>(settingsPath, {
   empty: () => ({ ...DEFAULT_SETTINGS })
 })
 
+// Changes the file could not take: they hold until the app closes, or until a
+// later save carries them.
+let unsaved: Partial<Settings> = {}
+
 export function readSettings(): Settings {
-  return { ...disk.read() }
+  return { ...disk.read(), ...unsaved }
+}
+
+/** False while the file is there but cannot be used (a first install is readable). */
+export function settingsReadable(): boolean {
+  try {
+    disk.open(true)
+    return true
+  } catch {
+    return false
+  }
 }
 
 export function writeSettings(patch: Partial<Settings>): Settings {
-  let current: Settings
+  const changes = { ...unsaved, ...patch }
   try {
-    current = disk.open()
+    const next = SettingsSchema.parse({ ...disk.open(true), ...changes })
+    disk.write(next, true)
+    unsaved = {}
+    return next
   } catch {
-    // damaged without a backup: the change lasts this session, the file stays
-    return SettingsSchema.parse({ ...disk.read(), ...patch })
+    const next = SettingsSchema.parse({ ...disk.read(), ...changes })
+    unsaved = changes
+    // told at every change, so a closed alert does not hide the next loss
+    reportProblem('settings', 'write', settingsPath)
+    return next
   }
-  const next = SettingsSchema.parse({ ...current, ...patch })
-  try {
-    disk.write(next)
-  } catch {
-    /* reported by the guard; the previous file is intact */
-  }
-  return next
 }
 
 export function dataDirectory(): string {

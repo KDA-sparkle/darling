@@ -286,6 +286,8 @@ export interface SkSavedToken {
   mode: SkAuthMode
   /** Identity name captured when saved, for display. Never the token itself. */
   name: string | null
+  /** Its token cannot be decrypted on this PC. */
+  unreadable?: boolean
 }
 
 export interface SkState {

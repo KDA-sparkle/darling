@@ -2,7 +2,7 @@ import { app } from 'electron'
 import { join } from 'node:path'
 import { moduleLog } from '../logging'
 import { documentFile, parseObject, reportProblem } from '../vaultFile'
-import { canSeal, hasClearUrl, openUrl, redactUrls, sealUrl, secretsSaved, type Secret } from '../sealedUrl'
+import { canSeal, hasClearUrl, openUrl, redactUrls, sealUrl, isUnreadable, reportReenter, secretsSaved, type Secret } from '../sealedUrl'
 
 /**
  * Per-account config store for selfbot modules (hub rework, Option B).
@@ -118,6 +118,8 @@ export function createPerAccountStore<C>(opts: {
   keepLegacy?: boolean
   /** With keepLegacy: an account was chosen for the old file; true once the rest is saved. */
   adopt?: (legacy: Record<string, unknown>, accountId: string) => boolean
+  /** The config's own sealed blob, besides URLs: alerted while unreadable. */
+  sealed?: (config: C, accountId: string) => string | null
 }): PerAccountStore<C> {
   const flog = moduleLog(opts.module)
   const dir = join(app.getPath('userData'), opts.module)
@@ -199,6 +201,8 @@ export function createPerAccountStore<C>(opts: {
     }
   }
 
+  const deadBlob = (): boolean => !!opts.sealed && Object.entries(data.accounts).some(([id, s]) => isUnreadable(opts.sealed!(s.config, id)))
+
   const save = (quiet?: boolean): void => {
     const doc = copyOf(data)
     for (const [id, slice] of Object.entries(doc.accounts)) {
@@ -212,11 +216,13 @@ export function createPerAccountStore<C>(opts: {
     if (!disk.save(doc as unknown as Record<string, unknown>, quiet)) return
     if (entered) secretsSaved(file, ['noKey'])
     entered = false
-    if (![...secrets.values()].some((s) => s.enc && s.plain === undefined)) secretsSaved(file)
+    // only a file that had such a secret may declare them all readable
+    if ((lost || opts.sealed) && !deadBlob() && ![...secrets.values()].some((s) => s.enc && s.plain === undefined)) secretsSaved(file, ['reenter'])
   }
   // an URL still clear on disk is encrypted as soon as it can be
   if (migrated || ((clear || (data.legacy && hasClearUrl(JSON.stringify(data.legacy), URL_KEY))) && canSeal())) save(true)
   if (lost) reportProblem(opts.module, 'reenter', file)
+  else if (deadBlob()) reportReenter(opts.module, file)
 
   const ensure = (id: string): AccountSlice<C> => {
     if (!data.accounts[id]) data.accounts[id] = { enabled: false, config: clean(undefined) }
@@ -235,6 +241,7 @@ export function createPerAccountStore<C>(opts: {
         if (!opts.keepLegacy || opts.adopt?.(data.legacy!, id)) delete data.legacy
         else data.legacy = { ...data.legacy, accountId: id }
         if (lost) reportProblem(opts.module, 'reenter', file)
+          else if (deadBlob()) reportReenter(opts.module, file)
       }
       save()
     },

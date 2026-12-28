@@ -18,6 +18,8 @@ export interface AppNotification {
   ttl?: number
   /** A new toast replaces the one of the same group. */
   group?: string
+  /** Closes the toast of this group instead of showing one. */
+  closed?: boolean
   /** When the stack is full, the lowest priority leaves first. Default 0. */
   priority?: number
   /** Called when the user closes the toast. */

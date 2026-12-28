@@ -17,6 +17,8 @@ export interface OnAccount {
   avatar: string | null
   link: OnLink
   error: string | null
+  /** Its saved token cannot be decrypted on this PC. */
+  unreadable?: boolean
 }
 
 export interface OnProfile {

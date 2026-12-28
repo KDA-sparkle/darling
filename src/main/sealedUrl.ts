@@ -3,35 +3,61 @@ import { reportProblem, settleProblems } from "./vaultFile";
 
 const told = new Set<string>()
 
+type ReenterKind = 'reenter' | 'reenterCookie' | 'reenterFingerprint'
+/** In the order of the blob groups given to a watch: tokens, cookies, fingerprints. */
+const REENTER: ReenterKind[] = ['reenter', 'reenterCookie', 'reenterFingerprint']
+
 /** Once per file and launch: a secret in it has to be typed again on this PC. */
-export function reportReenter(name: string, path: string): void {
-  if (told.has(path)) return
-  told.add(path)
-  reportProblem(name, 'reenter', path)
+export function reportReenter(name: string, path: string, kind: ReenterKind = 'reenter'): void {
+  if (told.has(kind + path)) return
+  told.add(kind + path)
+  reportProblem(name, kind, path)
 }
 
 /** The secrets of this file are saved and readable here again. */
-export function secretsSaved(path: string, kinds: ('reenter' | 'noKey')[] = ['reenter']): void {
-  if (kinds.includes('reenter')) told.delete(path)
+export function secretsSaved(path: string, kinds: (ReenterKind | 'noKey')[] = REENTER): void {
+  for (const kind of kinds) told.delete(kind + path)
   settleProblems(path, kinds)
 }
 
-/** Watches a vault for blobs sealed on another PC or account. They are kept. */
-export function sealedWatch(name: string, path: string): (blobs: (string | undefined)[]) => void {
+/** A blob this PC and Windows account cannot decrypt. */
+export function isUnreadable(blob: string | null | undefined): boolean {
+  if (!blob || !canSeal()) return false
+  try {
+    safeStorage.decryptString(Buffer.from(blob, 'base64'))
+    return false
+  } catch {
+    return true
+  }
+}
+
+/** Watches a vault for blobs sealed on another PC or account. They are kept.
+ *  The alert names the first group with one: tokens, then cookies, then fingerprints. */
+export function sealedWatch(name: string, path: string): (...groups: (string | undefined)[][]) => void {
   const fine = new Set<string>()
-  return (blobs) => {
-    if (!canSeal()) return
-    for (const blob of blobs) {
-      if (!blob || fine.has(blob)) continue
-      try {
-        safeStorage.decryptString(Buffer.from(blob, 'base64'))
-        fine.add(blob)
-      } catch {
-        return reportReenter(name, path)
-      }
-    }
+  const dead = (blob: string | undefined): boolean => {
+    if (!blob || fine.has(blob)) return false
+    if (isUnreadable(blob)) return true
+    fine.add(blob)
+    return false
+  }
+  return (...groups) => {
     // an empty list may only be a failed read
-    if (told.has(path) && blobs.some(Boolean)) secretsSaved(path)
+    if (!canSeal() || !groups.some((g) => g.some(Boolean))) return
+    const first = groups.findIndex((g) => g.some(dead))
+    const solved = REENTER.filter((kind, i) => i !== first && told.has(kind + path))
+    if (solved.length) secretsSaved(path, solved)
+    if (first >= 0) reportReenter(name, path, REENTER[first])
+  }
+}
+
+/** For a list of sealed values (or one): alerted while any of them is unreadable.
+ *  A value typed again as a new entry does not say which old one it replaces, so
+ *  only replacing or deleting the unreadable ones closes the alert. */
+export function sealedList(name: string, path: string): (blobs: (string | null | undefined)[]) => void {
+  return (blobs) => {
+    if (blobs.some(isUnreadable)) reportReenter(name, path)
+    else secretsSaved(path, ['reenter'])
   }
 }
 

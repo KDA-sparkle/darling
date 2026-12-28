@@ -35,6 +35,7 @@ import {
 } from '@shared/serverkit'
 import { moduleLog } from '../../logging'
 import { documentFile, isEntry, parseArray, parseList } from '../../vaultFile'
+import { isUnreadable, sealedList } from '../../sealedUrl'
 
 const API = 'https://discord.com/api/v10'
 const ADMIN = 1n << 3n
@@ -82,11 +83,13 @@ export function setupServerStudio(getWindow: () => BrowserWindow | null): () => 
     salvage: (text) => (parseArray(text) ?? []).filter(isEntry) as SavedRec[],
     serialize: (recs) => JSON.stringify(recs)
   })
+  const watchSecrets = sealedList('serverstudio', tokensFile)
   const loadSaved = (): void => {
     savedRecs = disk.load()
+    watchSecrets(savedRecs.map((r) => r.enc))
   }
   const persistSaved = (): void => {
-    disk.save(savedRecs)
+    if (disk.save(savedRecs)) watchSecrets(savedRecs.map((r) => r.enc))
   }
   const decryptRec = (r: SavedRec): string | null => {
     try {
@@ -113,7 +116,7 @@ export function setupServerStudio(getWindow: () => BrowserWindow | null): () => 
     structure,
     busy,
     log: log.slice(-120),
-    saved: savedRecs.map((r): SkSavedToken => ({ id: r.id, label: r.label, mode: r.mode, name: r.name }))
+    saved: savedRecs.map((r): SkSavedToken => ({ id: r.id, label: r.label, mode: r.mode, name: r.name, unreadable: isUnreadable(r.enc) }))
   })
 
   const emit = (): void => {

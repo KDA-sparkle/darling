@@ -1,7 +1,8 @@
 import { BrowserWindow, ipcMain } from 'electron'
-import { AFK, AFK_DEFAULT_CONFIG, type AfkAccountRef, type AfkConfig, type AfkLink, type AfkLog, type AfkState } from '@shared/afk'
+import { AFK, AFK_DEFAULT_CONFIG, AFK_EXAMPLES_EN, type AfkAccountRef, type AfkConfig, type AfkLink, type AfkLog, type AfkState } from '@shared/afk'
 import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
+import { readSettings } from '../../store'
 import { makeMultiConsumer } from '../../selfbot/multiConsumer'
 import { createPerAccountStore } from '../../selfbot/perAccountStore'
 import { sbSettings } from '../../selfbot/settings'
@@ -47,7 +48,16 @@ export function setupAfk(getWindow: () => BrowserWindow | null): () => void {
   // own AFK settings and reply history.
   const store = createPerAccountStore<AfkConfig>({
     module: 'afk',
-    defaults: { ...AFK_DEFAULT_CONFIG }
+    // getters: the example texts follow the language until the user saves some
+    defaults: {
+      ...AFK_DEFAULT_CONFIG,
+      get responses(): string[] {
+        return [...(readSettings().lang === 'en' ? AFK_EXAMPLES_EN : AFK_DEFAULT_CONFIG).responses]
+      },
+      get subtext(): string {
+        return (readSettings().lang === 'en' ? AFK_EXAMPLES_EN : AFK_DEFAULT_CONFIG).subtext
+      }
+    }
   })
 
   // Reply activity, kept per account in memory (reset on restart).

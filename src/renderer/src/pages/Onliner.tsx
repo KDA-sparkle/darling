@@ -61,6 +61,7 @@ function AccountsCard({ s, refresh }: { s: OnState; refresh: () => void }): Reac
                   {a.tag ?? t('on.accounts.pending')}
                 </div>
                 {a.error && <div className="truncate text-[11px] text-danger">{a.error}</div>}
+                {a.unreadable && <div className="text-[11px] text-danger">{t('secret.reenterEntry')}</div>}
               </div>
               <span className={cx('size-2.5 shrink-0 rounded-full', LINK_COLOR[a.link])} title={a.link} />
               <button

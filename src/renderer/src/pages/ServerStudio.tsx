@@ -139,6 +139,7 @@ function ConnectCard({ mode: initMode, saved }: { mode: SkAuthMode; saved: SkSav
                     {sv.mode === 'bot' ? 'Bot' : 'Selfbot'}
                     {sv.name ? ` · ${sv.name}` : ''}
                   </div>
+                  {sv.unreadable && <div className="text-[11px] text-danger">{t('secret.reenterEntry')}</div>}
                 </div>
                 <button
                   className="btn-primary !py-1.5 shrink-0"

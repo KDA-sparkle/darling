@@ -48,6 +48,9 @@ export interface ThApi {
   onEvent(cb: (s: ThState) => void): () => void
 }
 
+/** English names of the seeded themes, in the same order. */
+export const TH_SEED_NAMES_EN = ['Ocean night', 'Forest']
+
 export const TH_SEED: Omit<ThTheme, 'id' | 'createdAt'>[] = [
   {
     name: 'Nuit océan',

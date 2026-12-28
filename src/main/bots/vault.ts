@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { vaultFile, writeFileAtomic } from '../vaultFile'
-import { sealedWatch } from '../sealedUrl'
+import { sealedWatch, secretsSaved } from '../sealedUrl'
 import type { BhBotRef } from '@shared/bots'
 
 // Shared vault of real Discord *bot* tokens, used by the Bot Hub and by every
@@ -103,6 +103,7 @@ export function removeBot(id: string): BhBotRef[] {
     throw new Error(`vault-write-failed (${(e as NodeJS.ErrnoException).code ?? 'ERR'})`)
   }
   disk.write(bots)
+  if (!bots.length) secretsSaved(file)
   return bots.map(meta)
 }
 

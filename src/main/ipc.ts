@@ -4,7 +4,7 @@ import type { Settings, SecretSkin } from '@shared/settings'
 import appIcon from '../../resources/icon.png?asset'
 import { readSettings, writeSettings } from './store'
 import { applyDesktopSettings } from './desktop'
-import { secretIconPath, applySecretShortcuts } from './secretIcon'
+import { secretIconPath, normalIconPath, applySecretShortcuts } from './secretIcon'
 import {
   addEntry,
   encryptionAvailable,
@@ -36,7 +36,8 @@ function applySkinIcon(skin: SecretSkin): void {
       /* a window may be closing */
     }
   }
-  if (ico) applySecretShortcuts(ico)
+  // back to "Normal", the shortcuts get the app's own icon again
+  applySecretShortcuts(ico ?? normalIconPath())
 }
 
 export function registerIpc(): void {

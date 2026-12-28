@@ -66,6 +66,8 @@ export function setupSteamKey(getWindow: () => BrowserWindow | null): () => void
     module: 'steamkey',
     defaults: STORED_DEFAULT(),
     sanitize: sanitizeStored,
+    // a removed account's cookie cannot be typed again (an empty list may be a failed read)
+    sealed: (c, id) => (listEntries().every((e) => e.id !== id) && listEntries().length ? null : c.cookieEnc),
     migrate: (raw) =>
       flatFile(raw, ['config', 'seen', 'cookieEnc'], (r) => sanitizeStored({ config: r.config, seen: r.seen, cookieEnc: r.cookieEnc } as Stored))
   })

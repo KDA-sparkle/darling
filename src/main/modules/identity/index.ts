@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { hostname } from 'node:os'
 import { join } from 'node:path'
-import { readSettings, writeSettings } from '../../store'
+import { readSettings, settingsReadable, writeSettings } from '../../store'
 import { listEntries } from '../../vault'
 import { listBots } from '../../bots/vault'
 import {
@@ -172,11 +172,13 @@ async function getJson(path: string, headers?: Record<string, string>): Promise<
   }
 }
 
-function ensureInstallId(): string {
+/** Null while the settings file cannot be read: the real id may be in it. */
+function ensureInstallId(): string | null {
   if (state.installId) return state.installId
   const s = readSettings()
   let id = s.installId
   if (!id) {
+    if (!settingsReadable()) return null
     id = randomUUID()
     writeSettings({ installId: id })
   }
@@ -212,6 +214,7 @@ let session = 0
 async function ping(): Promise<void> {
   if (!state.enabled) return
   const installId = ensureInstallId()
+  if (!installId) return
   const c = counts()
   const fresh = firstPing
   firstPing = false
@@ -261,6 +264,12 @@ function stopLoop(): void {
 /** Opens Discord OAuth in the browser, then polls until the account is linked. */
 async function login(): Promise<{ ok: boolean; error?: string }> {
   const installId = ensureInstallId()
+  if (!installId) {
+    state.error = 'settings'
+    writeSettings({}) // shows the settings alert again
+    emit()
+    return { ok: false, error: 'settings' }
+  }
   state.pairing = true
   state.error = null
   emit()
@@ -309,13 +318,13 @@ async function logout(): Promise<void> {
     emit()
   }
   forget()
-  await postJson('/unlink', { installId })
+  if (installId) await postJson('/unlink', { installId })
   forget()
 }
 
 /** Admin calls authenticate with the install id (allowed only if owner). */
 function adminHeaders(): Record<string, string> {
-  return { 'x-install-id': ensureInstallId() }
+  return { 'x-install-id': ensureInstallId() ?? '' }
 }
 
 export function setupIdentity(getWindow: () => BrowserWindow | null): () => void {
@@ -410,7 +419,9 @@ export function setupIdentity(getWindow: () => BrowserWindow | null): () => void
   })
 
   ipcMain.handle(ID.setProfile, async (_e, bio: string) => {
-    const j = await postJson('/profile', { installId: ensureInstallId(), bio })
+    const installId = ensureInstallId()
+    if (!installId) return { ok: false, error: 'settings' }
+    const j = await postJson('/profile', { installId, bio })
     if (!j) return { ok: false, error: 'network' }
     if (j.banned === true) {
       setOwnerKnown(false)

@@ -1,7 +1,7 @@
 import { BrowserWindow, ipcMain } from 'electron'
 import {
   WG,
-  WG_DEFAULT_CONFIG,
+  WG_DEFAULT_CONFIG, WG_EXAMPLE_MESSAGE_EN,
   type WgAccountRef,
   type WgConfig,
   type WgLink,
@@ -10,6 +10,7 @@ import {
 } from '@shared/welcome'
 import { listEntries } from '../../vault'
 import { moduleLog } from '../../logging'
+import { readSettings } from '../../store'
 import { makeMultiConsumer } from '../../selfbot/multiConsumer'
 import { createPerAccountStore } from '../../selfbot/perAccountStore'
 import { registerRemoteSettings } from '../../selfbot/remoteSettings'
@@ -61,7 +62,13 @@ export function setupWelcome(getWindow: () => BrowserWindow | null): () => void 
   // Per-account config + live stats (hub rework, Option B).
   const store = createPerAccountStore<WgConfig>({
     module: 'welcome',
-    defaults: { ...WG_DEFAULT_CONFIG }
+    // a getter: the example message follows the language until the user saves one
+    defaults: {
+      ...WG_DEFAULT_CONFIG,
+      get welcomeMessage(): string {
+        return readSettings().lang === 'en' ? WG_EXAMPLE_MESSAGE_EN : WG_DEFAULT_CONFIG.welcomeMessage
+      }
+    }
   })
 
   const statsMap = new Map<string, Stats>()

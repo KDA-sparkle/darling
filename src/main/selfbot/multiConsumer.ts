@@ -23,6 +23,8 @@ interface MultiConsumerOpts<C> {
    * driver and its own counters. Called once each time an account turns on.
    */
   createDriver: (accountId: string) => ClientDriver
+  /** The user turned the account on or off, whether or not the login then works. */
+  onChoice?: (accountId: string, on: boolean) => void
   /**
    * Right after this account's driver receives its shared client: a good place
    * to push the account's saved config into the driver.
@@ -201,6 +203,7 @@ export function makeMultiConsumer<C>(opts: MultiConsumerOpts<C>): MultiConsumer 
   async function setEnabledFor(accountId: string | null, on: boolean): Promise<void> {
     if (!accountId) return
     opts.store.setEnabled(accountId, on)
+    opts.onChoice?.(accountId, on)
     if (on) await start(accountId)
     else stop(accountId)
   }

@@ -71,6 +71,12 @@ export const AFK_DEFAULT_CONFIG: AfkConfig = {
   webhookUrl: ''
 }
 
+/** The example texts in the English app (the default ones above are French). */
+export const AFK_EXAMPLES_EN: Pick<AfkConfig, 'responses' | 'subtext'> = {
+  responses: ['I am AFK right now, back soon!', 'Not around at the moment, later 💤'],
+  subtext: 'automatic message'
+}
+
 export interface AfkApi {
   getState(): Promise<AfkState>
   setAccount(id: string | null): Promise<AfkState>

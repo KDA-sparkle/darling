@@ -218,10 +218,6 @@ function createWindow(): void {
     launchPatch.secretIcon = true
     launchPatch.secretSkin = 's1b' // the rarest tier takes precedence on drop
   }
-  // Migrate installs that unlocked the billion tier before skins existed.
-  if (settings.secretIcon && settings.secretSkin === 'none' && launchPatch.secretSkin === undefined) {
-    launchPatch.secretSkin = 's1b'
-  }
   writeSettings(launchPatch)
   const skin: SecretSkin = launchPatch.secretSkin ?? settings.secretSkin
   const skinIco = skin === 's1b' ? secretIconPath('secret.ico') : skin === 's500k' ? secretIconPath('secret500k.ico') : null

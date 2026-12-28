@@ -1,8 +1,10 @@
 import { app, BrowserWindow, dialog, ipcMain } from 'electron'
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
-import { QM, QM_SEED, type QmMessage, type QmState } from '@shared/quickmsg'
+import { QM, QM_SEED, QM_SEED_EN, type QmMessage, type QmState } from '@shared/quickmsg'
+
+import { readSettings } from '../../store'
 
 interface Store {
   messages: QmMessage[]
@@ -24,9 +26,13 @@ export function setupQuickMsg(getWindow: () => BrowserWindow | null): () => void
       return { messages: seed(), seeded: true }
     }
   }
+  // Until the user changes something, nothing is saved and the examples follow
+  // the language. A file already there is never translated.
+  let untouched = !existsSync(storePath)
   let store = load()
 
   const persist = (): void => {
+    untouched = false
     try {
       mkdirSync(dir, { recursive: true })
       writeFileSync(storePath, JSON.stringify(store, null, 2), 'utf8')
@@ -34,10 +40,15 @@ export function setupQuickMsg(getWindow: () => BrowserWindow | null): () => void
       /* best-effort */
     }
   }
-  // Persist the initial seed so a fresh install keeps it.
-  persist()
+  if (!untouched) persist()
 
-  const state = (): QmState => ({ messages: store.messages })
+  const state = (): QmState => {
+    if (untouched) {
+      const examples = readSettings().lang === 'en' ? QM_SEED_EN : QM_SEED
+      store.messages = store.messages.map((m, i) => ({ ...m, ...examples[i] }))
+    }
+    return { messages: store.messages }
+  }
 
   const emit = (): void => {
     const win = getWindow()
