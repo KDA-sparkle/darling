@@ -12,7 +12,7 @@ import {
 } from '@shared/webhookstudio'
 import { moduleLog } from '../../logging'
 import { documentFile, parseObject, reportProblem } from '../../vaultFile'
-import { canSeal, hasClearUrl, openUrl, redactUrls, sealUrl, type Secret } from '../../sealedUrl'
+import { canSeal, hasClearUrl, openUrl, redactUrls, sealUrl, secretsSaved, type Secret } from '../../sealedUrl'
 
 const flog = moduleLog('webhookstudio')
 const MAX_LOG = 50
@@ -45,7 +45,7 @@ export function setupWebhookStudio(getWindow: () => BrowserWindow | null): () =>
     return hook
   })
 
-  const persist = (quiet?: boolean): void => {
+  const persist = (quiet?: boolean): boolean => {
     const stored = hooks.map((h) => {
       const hook = { ...h } as WhHook & Record<string, unknown>
       let secret = secrets.get(h.id)
@@ -53,7 +53,9 @@ export function setupWebhookStudio(getWindow: () => BrowserWindow | null): () =>
       sealUrl(hook, 'url', secret)
       return hook
     })
-    disk.save({ hooks: stored }, quiet)
+    if (!disk.save({ hooks: stored }, quiet)) return false
+    if (!hooks.some((h) => secrets.get(h.id)?.enc && !h.url)) secretsSaved(storePath)
+    return true
   }
   // URLs saved in clear by an older version are encrypted at launch.
   if (clear && canSeal()) persist(true)
@@ -128,7 +130,7 @@ export function setupWebhookStudio(getWindow: () => BrowserWindow | null): () =>
     } else {
       hooks = [{ id: randomUUID(), name: label, url: trimmed, createdAt: Date.now() }, ...hooks]
     }
-    persist()
+    if (persist() && canSeal()) secretsSaved(storePath, ['noKey'])
     flog.info(`webhook enregistré : ${label}`)
     return push()
   })

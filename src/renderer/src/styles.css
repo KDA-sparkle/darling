@@ -81,6 +81,51 @@
   --substrate-mask: radial-gradient(120% 100% at 50% 0%, #000 0%, transparent 78%);
 }
 
+/* Log consoles are darkened for the dark themes; on white they need a pale
+   ground and deeper inks. */
+[data-theme='light'] .console-box {
+  --muted: 51 65 85;
+  --faint: 82 96 117;
+  --ok: 21 128 61;
+  --warn: 146 84 8;
+  --danger: 185 28 28;
+  --info: 29 78 216;
+  background-color: rgb(var(--bg));
+}
+
+/* Log lines also use fixed Tailwind shades, made for a dark ground. */
+[data-theme='light'] .console-box :is(.text-amber-200, .text-amber-200\/90, .text-amber-300, .text-amber-300\/80, .text-amber-400, .text-amber-400\/80, .text-orange-400, .hover\:text-amber-300:hover) {
+  color: rgb(var(--warn));
+}
+[data-theme='light'] .console-box :is(.text-rose-200, .text-rose-200\/90, .text-rose-300, .text-rose-400, .text-rose-500, .hover\:text-rose-400:hover) {
+  color: rgb(var(--danger));
+}
+[data-theme='light'] .console-box :is(.text-emerald-300, .text-emerald-400) {
+  color: rgb(var(--ok));
+}
+[data-theme='light'] .console-box :is(.text-sky-300, .text-sky-400) {
+  color: rgb(var(--info));
+}
+[data-theme='light'] .console-box :is(.text-zinc-300, .text-zinc-400, .text-zinc-500, .text-zinc-600) {
+  color: rgb(var(--muted));
+}
+[data-theme='light'] .console-box :is(.text-white, .text-white\/70) {
+  color: rgb(var(--ink));
+}
+[data-theme='light'] .console-box :is(.text-indigo-300, .text-violet-300, .hover\:text-violet-200:hover) {
+  color: rgb(67 56 202);
+}
+[data-theme='light'] .console-box :is(.text-pink-300, .text-fuchsia-300, .text-fuchsia-400) {
+  color: rgb(162 28 110);
+}
+/* the accent is the user's choice: darkened rather than replaced */
+[data-theme='light'] .console-box :is(.text-accent, .text-accent\/70) {
+  color: color-mix(in srgb, rgb(var(--accent)) 55%, black);
+}
+[data-theme='light'] .console-box .opacity-70 {
+  opacity: 1;
+}
+
 /* accent-soft follows the chosen accent (a translucent tint used for fills). */
 [data-accent='indigo'] { --accent-soft: rgb(129 140 248 / 0.15); }
 [data-accent='violet'] { --accent-soft: rgb(168 112 255 / 0.15); }

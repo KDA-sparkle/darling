@@ -2,6 +2,7 @@ import { app, safeStorage, session } from 'electron'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { vaultFile } from './vaultFile'
+import { sealedWatch } from './sealedUrl'
 import type { VaultEntryMeta } from '@shared/ipc'
 
 // On-disk shape: the token is stored as an OS-encrypted blob (DPAPI on Windows,
@@ -29,7 +30,12 @@ const dataDir = join(app.getPath('userData'), 'data')
 const vaultPath = join(dataDir, 'vault.json')
 
 const disk = vaultFile<StoredEntry>(vaultPath, 'accounts')
-const load = (): StoredEntry[] => disk.read()
+const watch = sealedWatch('accounts', vaultPath)
+const load = (): StoredEntry[] => {
+  const entries = disk.read()
+  watch(entries.flatMap((e) => [e.enc, e.cookieEnc, e.fpEnc]))
+  return entries
+}
 
 const meta = (e: StoredEntry): VaultEntryMeta => ({
   id: e.id,

@@ -49,7 +49,7 @@ export function ComingSoon(): ReactNode {
   return (
     <div className="pointer-events-none fixed bottom-4 right-4 z-[60] flex justify-end">
       <div
-        className={`pointer-events-auto w-[330px] overflow-hidden rounded-2xl border border-white/10 bg-[var(--card)] shadow-2xl backdrop-blur${
+        className={`pointer-events-auto w-[330px] overflow-hidden rounded-2xl border border-line/10 bg-surface shadow-2xl${
           settings.reduceMotion ? '' : ' animate-rise'
         }`}
       >

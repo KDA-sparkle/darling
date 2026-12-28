@@ -1,4 +1,40 @@
 import { safeStorage } from 'electron'
+import { reportProblem, settleProblems } from "./vaultFile";
+
+const told = new Set<string>()
+
+/** Once per file and launch: a secret in it has to be typed again on this PC. */
+export function reportReenter(name: string, path: string): void {
+  if (told.has(path)) return
+  told.add(path)
+  reportProblem(name, 'reenter', path)
+}
+
+/** The secrets of this file are saved and readable here again. */
+export function secretsSaved(path: string, kinds: ('reenter' | 'noKey')[] = ['reenter']): void {
+  if (kinds.includes('reenter')) told.delete(path)
+  settleProblems(path, kinds)
+}
+
+/** Watches a vault for blobs sealed on another PC or account. They are kept. */
+export function sealedWatch(name: string, path: string): (blobs: (string | undefined)[]) => void {
+  const fine = new Set<string>()
+  return (blobs) => {
+    if (!canSeal()) return
+    for (const blob of blobs) {
+      if (!blob || fine.has(blob)) continue
+      try {
+        safeStorage.decryptString(Buffer.from(blob, 'base64'))
+        fine.add(blob)
+      } catch {
+        return reportReenter(name, path)
+      }
+    }
+    // an empty list may only be a failed read
+    if (told.has(path) && blobs.some(Boolean)) secretsSaved(path)
+  }
+}
+
 
 // Webhook URLs are secrets (anyone holding one can post): on disk they are a
 // safeStorage blob in `<key>Enc`, the `<key>` field itself left empty.

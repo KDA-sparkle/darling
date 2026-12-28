@@ -30,6 +30,8 @@ export interface VaultProblem {
   kind: 'restored' | 'corrupt' | 'unreadable' | 'write' | 'backup' | 'restore' | 'reenter' | 'noKey'
   /** File name of the copy kept aside, next to the vault. */
   copy?: string
+  /** Sent again with the same id once solved. */
+  settled?: boolean
 }
 
 export interface AppInfo {

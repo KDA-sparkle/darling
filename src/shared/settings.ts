@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { DECORS, FESTIVE_MODES } from './festive'
 
 export const LANGS = ['fr', 'en'] as const
 export type Lang = (typeof LANGS)[number]
@@ -23,10 +24,12 @@ export const SettingsSchema = z.object({
   accent: z.enum(ACCENTS).default('indigo'),
   compact: z.boolean().default(false),
   reduceMotion: z.boolean().default(false),
-  // Seasonal festive overlay (snow, a top garland and a bottom chalet/moon
-  // scene). 'auto' shows it only during the Christmas period, 'on' always,
-  // 'off' never. Purely decorative, drawn over the current theme.
-  festive: z.enum(['auto', 'on', 'off']).default('auto'),
+  // Holiday decor behind the pages. 'auto' follows the calendar, 'off' never,
+  // 'on' shows the admin's `decor` (see shared/festive). Purely decorative.
+  festive: z.enum(FESTIVE_MODES).default('auto'),
+  decor: z.enum(DECORS).catch('noel').default('noel'),
+  // Last admin status the server confirmed, so it holds on an offline start.
+  ownerKnown: z.boolean().default(false),
   sidebarCollapsed: z.boolean().default(false),
   // Legacy: never had any effect, kept because saved workspaces contain it. It
   // defaulted to true, so closeToTray is a separate key that people opt into.

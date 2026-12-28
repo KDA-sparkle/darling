@@ -57,7 +57,10 @@ const loadSettings = (): NtSettings => {
 }
 
 export function Notifications(): ReactNode {
-  const { t } = useApp()
+  const {
+    t,
+    settings: { lang }
+  } = useApp()
   const [byModule, setByModule] = useState<Record<string, FeedItem[]>>({})
   const [settings, setSettings] = useState<NtSettings>(loadSettings)
   const [seenAt, setSeenAt] = useState<number>(() => Number(localStorage.getItem(SEEN_KEY) || 0))
@@ -188,18 +191,18 @@ export function Notifications(): ReactNode {
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-[320px_minmax(0,1fr)]">
         <Card className="space-y-4">
-          <SectionTitle title="Réglages" />
+          <SectionTitle title={t('nt.settings')} />
           <div className="flex items-center justify-between">
             <div>
-              <div className="text-[13px] text-ink">Notifications bureau</div>
-              <div className="text-[11px] text-faint">Alertes système (hors app)</div>
+              <div className="text-[13px] text-ink">{t('nt.desktop')}</div>
+              <div className="text-[11px] text-faint">{t('nt.desktopHint')}</div>
             </div>
             <Toggle on={settings.desktop} onChange={(v) => void enableDesktop(v)} />
           </div>
           <div className="flex items-center justify-between">
             <div>
-              <div className="text-[13px] text-ink">Seulement erreurs / alertes</div>
-              <div className="text-[11px] text-faint">Pour les notifs bureau</div>
+              <div className="text-[13px] text-ink">{t('nt.errorsOnly')}</div>
+              <div className="text-[11px] text-faint">{t('nt.errorsOnlyHint')}</div>
             </div>
             <Toggle
               on={settings.errorsOnlyDesktop}
@@ -207,7 +210,7 @@ export function Notifications(): ReactNode {
             />
           </div>
 
-          <Field label="Modules suivis">
+          <Field label={t('nt.modules')}>
             <div className="space-y-1">
               {tappable.map((id) => (
                 <label key={id} className="flex cursor-pointer items-center gap-2 rounded px-1.5 py-1 text-[12.5px] hover:bg-raised">
@@ -222,15 +225,15 @@ export function Notifications(): ReactNode {
 
         <Card className="space-y-3">
           <div className="flex items-center justify-between">
-            <SectionTitle title={unread > 0 ? `Activité · ${unread} non lu(s)` : 'Activité'} />
+            <SectionTitle title={unread > 0 ? t('nt.unread', { n: unread }) : t('nt.activity')} />
             <button className="btn-quiet" onClick={markSeen} disabled={unread === 0}>
-              <BellRing className="size-4" /> Tout marquer lu
+              <BellRing className="size-4" /> {t('nt.markRead')}
             </button>
           </div>
           {visible.length === 0 ? (
             <p className="flex flex-col items-center gap-2 py-10 text-center text-[13px] text-faint">
               <Bell className="size-6 opacity-40" />
-              Aucune activité pour l&apos;instant. Les événements des modules suivis apparaîtront ici.
+              {t('nt.empty')}
             </p>
           ) : (
             <div className="max-h-[64vh] space-y-1 overflow-y-auto">
@@ -247,7 +250,7 @@ export function Notifications(): ReactNode {
                   <div className="min-w-0 flex-1">
                     <div className="text-[12.5px] text-ink">{f.text}</div>
                     <div className="text-[10.5px] text-faint">
-                      {t(MODULE_BY_ID[f.module]?.nameKey ?? f.module)} · {new Date(f.at).toLocaleTimeString('fr-FR')}
+                      {t(MODULE_BY_ID[f.module]?.nameKey ?? f.module)} · {new Date(f.at).toLocaleTimeString(lang)}
                     </div>
                   </div>
                 </div>
@@ -257,7 +260,7 @@ export function Notifications(): ReactNode {
           {feed.length > 0 && (
             <div className="flex justify-end">
               <button className="btn-ghost" onClick={() => setByModule({})}>
-                <Trash2 className="size-4" /> Vider l&apos;affichage
+                <Trash2 className="size-4" /> {t('nt.clear')}
               </button>
             </div>
           )}

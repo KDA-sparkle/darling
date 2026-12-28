@@ -57,10 +57,10 @@ export function setupAutoReact(getWindow: () => BrowserWindow | null): () => voi
     defaults: { ...DEFAULT_CONFIG },
     sanitize: sanitizeConfig
   })
-  // Legacy files kept `enabled` inside the config only: mirror it once.
+  // config.enabled may only switch an account off: it is kept from old files, so
+  // turning an account on stays a user action.
   for (const id of store.accountIds()) {
-    const on = store.getConfig(id).enabled
-    if (store.getEnabled(id) !== on) store.setEnabled(id, on)
+    if (!store.getConfig(id).enabled) store.setEnabled(id, false)
   }
 
   // Reaction counters + logs, kept per account in memory (reset on restart).
@@ -81,7 +81,7 @@ export function setupAutoReact(getWindow: () => BrowserWindow | null): () => voi
       error: st.error,
       accountId: id,
       accounts: accounts(),
-      config: store.getConfig(id),
+      config: { ...store.getConfig(id), enabled: store.getEnabled(id) },
       reactions: id ? (reactions.get(id) ?? 0) : 0,
       logs: logsFor(id)
     }
@@ -116,8 +116,9 @@ export function setupAutoReact(getWindow: () => BrowserWindow | null): () => voi
     // config.enabled is the driver's source of truth: keep it true while running.
     onAttach: (id, driver) => (driver as DriverLike).setConfig({ ...store.getConfig(id), enabled: true }),
     onActiveChange: (id, driver, on) => {
-      store.patchConfig(id, { enabled: on })
-      ;(driver as DriverLike).setConfig(store.getConfig(id))
+      // stopping (quit included) is not stored: the account flag alone decides the resume
+      if (on) store.patchConfig(id, { enabled: true })
+      ;(driver as DriverLike).setConfig({ ...store.getConfig(id), enabled: on })
     },
     onStatus: (id, l, tg, err) => {
       if (l === 'online') flog.info(`compte connecté : ${tg ?? '?'}`)

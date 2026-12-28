@@ -2,7 +2,7 @@ import { app } from 'electron'
 import { join } from 'node:path'
 import { moduleLog } from '../logging'
 import { documentFile, parseObject, reportProblem } from '../vaultFile'
-import { canSeal, hasClearUrl, openUrl, redactUrls, sealUrl, type Secret } from '../sealedUrl'
+import { canSeal, hasClearUrl, openUrl, redactUrls, sealUrl, secretsSaved, type Secret } from '../sealedUrl'
 
 /**
  * Per-account config store for selfbot modules (hub rework, Option B).
@@ -134,6 +134,8 @@ export function createPerAccountStore<C>(opts: {
   const secrets = new Map<string, Secret>()
   let lost = false
   let clear = false
+  /** A new URL was taken since the launch. */
+  let entered = false
   /** A config read from disk, its URL decrypted. */
   const read = (id: string, stored: unknown): C => {
     const config = copyOf(stored)
@@ -152,8 +154,9 @@ export function createPerAccountStore<C>(opts: {
     const before = urlHolder(previous)?.[URL_KEY] ?? ''
     if (holder && holder[URL_KEY] && holder[URL_KEY] !== before && !canSeal()) {
       holder[URL_KEY] = before
+      entered = false
       reportProblem(opts.module, 'noKey', file)
-    }
+    } else if (holder && holder[URL_KEY] && holder[URL_KEY] !== before) entered = true
     return next
   }
 
@@ -206,7 +209,10 @@ export function createPerAccountStore<C>(opts: {
       sealUrl(holder, URL_KEY, secret)
     }
     sealAll(doc.legacy)
-    disk.save(doc as unknown as Record<string, unknown>, quiet)
+    if (!disk.save(doc as unknown as Record<string, unknown>, quiet)) return
+    if (entered) secretsSaved(file, ['noKey'])
+    entered = false
+    if (![...secrets.values()].some((s) => s.enc && s.plain === undefined)) secretsSaved(file)
   }
   // an URL still clear on disk is encrypted as soon as it can be
   if (migrated || ((clear || (data.legacy && hasClearUrl(JSON.stringify(data.legacy), URL_KEY))) && canSeal())) save(true)

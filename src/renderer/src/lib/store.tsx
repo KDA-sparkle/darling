@@ -10,6 +10,7 @@ import {
 } from 'react'
 import { translate } from '@shared/i18n'
 import { applyThemeVars } from './theme'
+import { useOwner } from './festive'
 import { effectiveTheme } from '@shared/secret'
 import type { Settings } from '@shared/settings'
 import type { AppInfo, VaultEntryMeta } from '@shared/ipc'
@@ -71,6 +72,14 @@ export function AppProvider({
   }, [])
 
   useEffect(() => applyChrome(settings), [settings])
+
+  // A secret skin shown to the admin but never won goes away with the status.
+  const owner = useOwner()
+  useEffect(() => {
+    const { secretSkin, secret500k, secretIcon } = settings
+    const borrowed = (secretSkin === 's500k' && !secret500k) || (secretSkin === 's1b' && !secretIcon)
+    if (owner === false && borrowed) void window.api.setSettings({ secretSkin: 'none' }).then(setSettings)
+  }, [owner, settings])
 
   // Re-apply the active custom theme (Theme Workshop) at startup so it persists.
   useEffect(() => {

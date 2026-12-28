@@ -8,17 +8,16 @@ import { moduleLog } from './logging'
 // Nothing read from a vault goes into a log, an error or a problem report.
 
 const flog = moduleLog('vault')
-const problems: VaultProblem[] = []
+// Open problems only, with the file each one is about. None leaves unsettled.
+const problems: { path: string; p: VaultProblem }[] = []
 const listeners = new Set<(p: VaultProblem) => void>()
 let problemSeq = 0
 
-export const vaultProblems = (): VaultProblem[] => [...problems]
+export const vaultProblems = (): VaultProblem[] => problems.map((x) => x.p)
 
 export function onVaultProblem(cb: (p: VaultProblem) => void): void {
   listeners.add(cb)
 }
-
-const isVaultName = (name: string): boolean => name === 'accounts' || name === 'bots'
 
 const codeOf = (e: unknown): string => (e as NodeJS.ErrnoException).code ?? 'ERR'
 
@@ -47,14 +46,22 @@ function retry<R>(fn: () => R, budget: Budget): R {
 /** Tells the user about a protected file (also shown after a late subscription). */
 export function reportProblem(name: string, kind: VaultProblem['kind'], path: string, copy?: string): void {
   const p: VaultProblem = { id: ++problemSeq, vault: name, kind, base: `${basename(dirname(path))}/${basename(path)}`, copy }
-  problems.push(p)
-  // vault problems are never pushed out by those of the modules
-  if (problems.length > 50) {
-    const module = problems.findIndex((x) => !isVaultName(x.vault))
-    problems.splice(module < 0 ? 0 : module, 1)
-  }
+  // the same problem on the same file replaces its older entry
+  const same = problems.findIndex((x) => x.path === path && x.p.kind === kind && x.p.copy === copy)
+  if (same >= 0) problems.splice(same, 1)
+  problems.push({ path, p })
   flog.warn(`fichier ${name} : ${kind}`)
   for (const l of listeners) l(p)
+}
+
+/** Declares the problems of these kinds on this file solved. */
+export function settleProblems(path: string, kinds: VaultProblem['kind'][]): void {
+  for (let i = problems.length - 1; i >= 0; i--) {
+    const { p } = problems[i]
+    if (problems[i].path !== path || !kinds.includes(p.kind)) continue
+    problems.splice(i, 1)
+    for (const l of listeners) l({ ...p, settled: true })
+  }
 }
 
 /** Temp file in the same folder, flushed, then renamed over the target. */
@@ -228,6 +235,15 @@ export function guardedFile<D>(path: string, rules: FileRules<D>): GuardedFile<D
   // Failures already told since the last save that worked.
   const streak = new Set<string>()
 
+  // Solved ones are told again if they come back.
+  const settle = (...kinds: VaultProblem['kind'][]): void => {
+    for (const kind of kinds) {
+      streak.delete(kind)
+      for (const key of seen) if (key.startsWith(`${kind}:`)) seen.delete(key)
+    }
+    settleProblems(path, kinds)
+  }
+
   // Read problems are told once until the file is healthy again.
   const report = (kind: VaultProblem['kind'], copy?: string): void => {
     if (kind !== 'write' && kind !== 'backup') {
@@ -254,6 +270,7 @@ export function guardedFile<D>(path: string, rules: FileRules<D>): GuardedFile<D
       mirrored = text
       bakLate = false
       bakRetryAt = 0
+      settle('backup')
     } catch (e) {
       mirrored = null
       bakRetryAt = Date.now() + BAK_RETRY_MS
@@ -286,6 +303,7 @@ export function guardedFile<D>(path: string, rules: FileRules<D>): GuardedFile<D
       throw new Error(`vault-restore-failed (${codeOf(e)})`)
     }
     mirrored = saved
+    settle('restore')
   }
 
   const load = (): D => {
@@ -310,6 +328,7 @@ export function guardedFile<D>(path: string, rules: FileRules<D>): GuardedFile<D
       if (mirrored !== text) mirror(text, false)
       lastGood = text
       seen.clear()
+      settle('restore')
       if (!pruned) pruneCopies(path, true)
       pruned = true
       return doc
@@ -403,6 +422,8 @@ export function guardedFile<D>(path: string, rules: FileRules<D>): GuardedFile<D
       }
       streak.clear()
       lastGood = text
+      // only a file that was saved proves the module can save again
+      settle('write', 'unreadable', 'restore')
       mirror(text, true)
     }
   }

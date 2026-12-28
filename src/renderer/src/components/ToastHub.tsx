@@ -36,17 +36,23 @@ export function ToastHub(): ReactNode {
     })
   }, [])
 
-  const dismiss = (id: string): void => setToasts((list) => list.filter((t) => t.id !== id))
+  const dismiss = (n: AppNotification): void => {
+    n.onClose?.()
+    setToasts((list) => list.filter((t) => t.id !== n.id))
+  }
 
   if (toasts.length === 0) return null
 
   return (
-    <div className="pointer-events-none fixed right-4 top-24 z-[55] flex w-[320px] flex-col gap-2">
-      {toasts.map((t) => (
-        <div
-          key={t.id}
-          className="pointer-events-auto animate-rise rounded-2xl border border-white/10 bg-[var(--card)] p-3 shadow-2xl backdrop-blur"
-          role="status"
+    <div className="pointer-events-auto fixed right-4 top-24 z-[55] flex max-h-[calc(100vh-7rem)] w-[320px] flex-col gap-2 overflow-y-auto">
+      {/* highest priority first, so it is never the one scrolled out of view */}
+      {[...toasts]
+        .sort((a, b) => (b.priority ?? 0) - (a.priority ?? 0))
+        .map((t) => (
+          <div
+            key={t.id}
+            className="shrink-0 animate-rise rounded-2xl border border-line/10 bg-surface p-3 shadow-2xl"
+            role="status"
         >
           <div className="flex items-start gap-2.5">
             <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-white/5">
@@ -54,11 +60,15 @@ export function ToastHub(): ReactNode {
             </div>
             <div className="min-w-0 flex-1">
               <div className="truncate text-[13px] font-semibold text-ink">{t.title}</div>
-              {t.message && <div className="mt-0.5 whitespace-pre-line text-[11.5px] leading-snug text-muted">{t.message}</div>}
+              {t.message && (
+                  <div className="mt-0.5 max-h-[min(40vh,20rem)] overflow-y-auto whitespace-pre-line break-words text-[11.5px] leading-snug text-muted">
+                    {t.message}
+                  </div>
+                )}
             </div>
             <button
               className="btn-ghost -mr-1 -mt-1 grid h-6 w-6 shrink-0 place-items-center !px-0"
-              onClick={() => dismiss(t.id)}
+              onClick={() => dismiss(t)}
               aria-label="Fermer"
             >
               <X size={14} />

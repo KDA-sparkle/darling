@@ -82,11 +82,10 @@ export function setupScamDetector(getWindow: () => BrowserWindow | null): () => 
     return a
   }
 
-  // Legacy files kept `enabled` inside the config only: mirror it once so the
-  // store's per-account enabled flag matches.
+  // config.enabled may only switch an account off: it is true by default and kept
+  // from old files, so turning an account on stays a user action.
   for (const id of store.accountIds()) {
-    const on = store.getConfig(id).enabled !== false
-    if (store.getEnabled(id) !== on) store.setEnabled(id, on)
+    if (store.getConfig(id).enabled === false) store.setEnabled(id, false)
   }
 
   const logsByAcct = new Map<string, SdState['logs']>()
@@ -106,7 +105,7 @@ export function setupScamDetector(getWindow: () => BrowserWindow | null): () => 
       error: st.error,
       accountId: id,
       accounts: accounts(),
-      config: store.getConfig(id),
+      config: { ...store.getConfig(id), enabled: store.getEnabled(id) },
       stats: a.stats,
       incidents: a.incidents,
       logs: logsFor(id)
@@ -147,8 +146,9 @@ export function setupScamDetector(getWindow: () => BrowserWindow | null): () => 
     // config.enabled is the driver's source of truth: keep it true while running.
     onAttach: (id, driver) => (driver as DriverLike).setConfig({ ...store.getConfig(id), enabled: true }),
     onActiveChange: (id, driver, on) => {
-      store.patchConfig(id, { enabled: on })
-      ;(driver as DriverLike).setConfig(store.getConfig(id))
+      // stopping (quit included) is not stored: the account flag alone decides the resume
+      if (on) store.patchConfig(id, { enabled: true })
+      ;(driver as DriverLike).setConfig({ ...store.getConfig(id), enabled: on })
     },
     onStatus: (id, l, tg, err) => {
       if (l === 'online') flog.info(`compte connecté : ${tg ?? '?'}`)

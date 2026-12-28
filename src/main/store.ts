@@ -1,33 +1,42 @@
 import { app } from 'electron'
-import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { DEFAULT_SETTINGS, SettingsSchema, type Settings } from '@shared/settings'
+import { guardedFile, parseObject } from './vaultFile'
 
 const dataDir = join(app.getPath('userData'), 'data')
 const settingsPath = join(dataDir, 'settings.json')
 
-function ensureDir(): void {
-  try {
-    mkdirSync(dataDir, { recursive: true })
-  } catch {
-    /* already exists */
-  }
-}
+// Protected like the vaults: atomic writes, a .bak, a damaged file is kept aside
+// and told, never silently replaced by the defaults.
+const disk = guardedFile<Settings>(settingsPath, {
+  name: 'settings',
+  // Unknown / future keys are dropped; missing keys fall back to defaults.
+  parse: (text) => {
+    const raw = parseObject<Record<string, unknown>>(text)
+    const parsed = raw && SettingsSchema.safeParse({ ...DEFAULT_SETTINGS, ...raw })
+    return parsed?.success ? parsed.data : null
+  },
+  empty: () => ({ ...DEFAULT_SETTINGS })
+})
 
 export function readSettings(): Settings {
-  try {
-    const raw = JSON.parse(readFileSync(settingsPath, 'utf8'))
-    // Unknown / future keys are dropped; missing keys fall back to defaults.
-    return SettingsSchema.parse({ ...DEFAULT_SETTINGS, ...raw })
-  } catch {
-    return { ...DEFAULT_SETTINGS }
-  }
+  return { ...disk.read() }
 }
 
 export function writeSettings(patch: Partial<Settings>): Settings {
-  const next = SettingsSchema.parse({ ...readSettings(), ...patch })
-  ensureDir()
-  writeFileSync(settingsPath, JSON.stringify(next, null, 2), 'utf8')
+  let current: Settings
+  try {
+    current = disk.open()
+  } catch {
+    // damaged without a backup: the change lasts this session, the file stays
+    return SettingsSchema.parse({ ...disk.read(), ...patch })
+  }
+  const next = SettingsSchema.parse({ ...current, ...patch })
+  try {
+    disk.write(next)
+  } catch {
+    /* reported by the guard; the previous file is intact */
+  }
   return next
 }
 

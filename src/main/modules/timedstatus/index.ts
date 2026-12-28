@@ -59,10 +59,10 @@ export function setupTimedStatus(getWindow: () => BrowserWindow | null): () => v
     migrate: (raw) =>
       flatFile(raw, ['config'], (r) => sanitize({ ...DEFAULT_CONFIG, ...(r.config && typeof r.config === 'object' ? r.config : {}) } as TstConfig))
   })
-  // Mirror config.enabled into the store's per-account enabled flag once.
+  // config.enabled may only switch an account off: it is true by default and kept
+  // from old files, so turning an account on stays a user action.
   for (const id of store.accountIds()) {
-    const on = store.getConfig(id).enabled !== false
-    if (store.getEnabled(id) !== on) store.setEnabled(id, on)
+    if (store.getConfig(id).enabled === false) store.setEnabled(id, false)
   }
 
   const currentId = (): string | null => store.getCurrentAccountId()
@@ -85,7 +85,7 @@ export function setupTimedStatus(getWindow: () => BrowserWindow | null): () => v
       error: st.error,
       accountId: id,
       accounts: accounts(),
-      config: store.getConfig(id),
+      config: { ...store.getConfig(id), enabled: store.getEnabled(id) },
       currentStatus: statusFor(id),
       logs: logsFor(id)
     }
@@ -119,8 +119,9 @@ export function setupTimedStatus(getWindow: () => BrowserWindow | null): () => v
     // config.enabled is the driver's source of truth: keep it true while running.
     onAttach: (id, driver) => (driver as DriverLike).setConfig({ ...store.getConfig(id), enabled: true }),
     onActiveChange: (id, driver, on) => {
-      store.patchConfig(id, { enabled: on })
-      ;(driver as DriverLike).setConfig(store.getConfig(id))
+      // stopping (quit included) is not stored: the account flag alone decides the resume
+      if (on) store.patchConfig(id, { enabled: true })
+      ;(driver as DriverLike).setConfig({ ...store.getConfig(id), enabled: on })
     },
     onDispose: (id) => statusByAcct.delete(id),
     onStatus: (id, l, tg, err) => {

@@ -135,6 +135,8 @@ export interface IdState {
   error: string | null
   banned: boolean // the registry refused this install/account/ip/device
   banReason: string | null
+  /** Admin status as last confirmed by the server (holds on an offline start). */
+  ownerKnown: boolean
 }
 
 export const ID = {

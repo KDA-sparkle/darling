@@ -98,6 +98,7 @@ function ConnectCard({ mode: initMode, saved }: { mode: SkAuthMode; saved: SkSav
   const [err, setErr] = useState<string | null>(null)
   const [remember, setRemember] = useState(true)
   const [label, setLabel] = useState('')
+  const { t } = useApp()
 
   const connect = async (): Promise<void> => {
     setBusy(true)
@@ -105,7 +106,7 @@ function ConnectCard({ mode: initMode, saved }: { mode: SkAuthMode; saved: SkSav
     const r = await window.serverstudio.connect(mode, token)
     if (r.ok && remember) await window.serverstudio.saveToken(label.trim(), mode, token)
     setBusy(false)
-    if (!r.ok) setErr(r.error ?? 'Échec')
+    if (!r.ok) setErr(r.error ?? t('sk.fail'))
   }
 
   const connectSaved = async (id: string): Promise<void> => {
@@ -113,18 +114,18 @@ function ConnectCard({ mode: initMode, saved }: { mode: SkAuthMode; saved: SkSav
     setErr(null)
     const r = await window.serverstudio.connectSaved(id)
     setBusyId(null)
-    if (!r.ok) setErr(r.error ?? 'Échec')
+    if (!r.ok) setErr(r.error ?? t('sk.fail'))
   }
 
   return (
     <Card className="mx-auto max-w-lg">
       <div className="mb-4 flex items-center gap-2 text-[13px] font-semibold text-ink">
-        <Plug className="size-4 text-accent" /> Connexion
+        <Plug className="size-4 text-accent" /> {t('sk.connection')}
       </div>
 
       {saved.length > 0 && (
         <div className="mb-5">
-          <div className="mb-2 text-[12px] font-medium text-muted">Tokens enregistrés</div>
+          <div className="mb-2 text-[12px] font-medium text-muted">{t('sk.saved')}</div>
           <div className="space-y-1.5">
             {saved.map((sv) => (
               <div
@@ -145,11 +146,11 @@ function ConnectCard({ mode: initMode, saved }: { mode: SkAuthMode; saved: SkSav
                   onClick={() => connectSaved(sv.id)}
                 >
                   {busyId === sv.id ? <Loader2 className="size-3.5 animate-spin" /> : <Plug className="size-3.5" />}
-                  Connecter
+                  {t('sk.connectSaved')}
                 </button>
                 <button
                   className="btn-ghost !px-2 !py-1.5 shrink-0 text-danger"
-                  title="Oublier"
+                  title={t('sk.forget')}
                   onClick={() => void window.serverstudio.removeToken(sv.id)}
                 >
                   <Trash2 className="size-4" />
@@ -157,12 +158,12 @@ function ConnectCard({ mode: initMode, saved }: { mode: SkAuthMode; saved: SkSav
               </div>
             ))}
           </div>
-          <div className="mt-4 text-[12px] font-medium text-muted">Ou un nouveau token</div>
+          <div className="mt-4 text-[12px] font-medium text-muted">{t('sk.orNew')}</div>
         </div>
       )}
 
       <div className="space-y-4">
-        <Field label="Mode" hint="Bot = aucun risque. Selfbot = ton compte, contraire aux CGU Discord.">
+        <Field label={t('sk.mode')} hint={t('sk.modeHint')}>
           <Segmented
             value={mode}
             onChange={setMode}
@@ -177,16 +178,14 @@ function ConnectCard({ mode: initMode, saved }: { mode: SkAuthMode; saved: SkSav
           <div className="flex items-start gap-2 rounded-lg border border-danger/30 bg-danger/10 p-3 text-[12px] text-danger">
             <AlertTriangle className="mt-0.5 size-4 shrink-0" />
             <span>
-              Le mode selfbot utilise ton <b>token utilisateur</b> pour créer rôles/salons. C'est un
-              selfbot, contraire aux CGU de Discord, risque de bannissement. Utilise un compte
-              secondaire.
+              {t('sk.selfWarn')}
             </span>
           </div>
         )}
 
         <Field
-          label={mode === 'bot' ? 'Token du bot' : 'Token utilisateur'}
-          hint={mode === 'bot' ? 'Le bot doit être dans le serveur, avec les permissions.' : undefined}
+          label={t(mode === 'bot' ? 'sk.botToken' : 'sk.userToken')}
+          hint={mode === 'bot' ? t('sk.botHint') : undefined}
         >
           <input
             className="input"
@@ -200,16 +199,16 @@ function ConnectCard({ mode: initMode, saved }: { mode: SkAuthMode; saved: SkSav
 
         <div className="flex items-center justify-between gap-3">
           <span className="inline-flex items-center gap-2 text-[13px] text-ink">
-            <Save className="size-4 text-accent" /> Retenir ce token
+            <Save className="size-4 text-accent" /> {t('sk.remember')}
           </span>
-          <Toggle on={remember} onChange={setRemember} label="Retenir ce token" />
+          <Toggle on={remember} onChange={setRemember} label={t('sk.remember')} />
         </div>
         {remember && (
-          <Field label="Nom (optionnel)">
+          <Field label={t('sk.name')}>
             <input
               className="input"
               value={label}
-              placeholder="ex. Bot principal"
+              placeholder={t('sk.namePh')}
               maxLength={40}
               onChange={(e) => setLabel(e.target.value)}
             />
@@ -220,7 +219,7 @@ function ConnectCard({ mode: initMode, saved }: { mode: SkAuthMode; saved: SkSav
 
         <button className="btn-primary w-full" disabled={busy || !token.trim()} onClick={connect}>
           {busy ? <Loader2 className="size-4 animate-spin" /> : <Plug className="size-4" />}
-          Se connecter
+          {t('sk.connect')}
         </button>
       </div>
     </Card>

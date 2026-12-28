@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { CX, type CxResult, type CxState } from '@shared/cryptotx'
 import { moduleLog } from '../../logging'
 import { documentFile, parseObject } from '../../vaultFile'
+import { reportReenter, secretsSaved } from "../../sealedUrl";
 
 const flog = moduleLog('cryptotx')
 const MAX_LOGS = 60
@@ -50,6 +51,7 @@ export function setupCryptoTx(getWindow: () => BrowserWindow | null): () => void
       token = safeStorage.decryptString(Buffer.from(saved.tokenEnc, 'base64'))
     } catch {
       flog.warn('token illisible sur ce compte Windows, gardé tel quel')
+      reportReenter('cryptotx', file)
     }
   }
   if (saved.token && encOk()) {
@@ -189,7 +191,7 @@ export function setupCryptoTx(getWindow: () => BrowserWindow | null): () => void
       return state()
     }
     token = next
-    disk.save(seal(next))
+    if (disk.save(seal(next))) secretsSaved(file)
     return state()
   })
   ipcMain.handle(CX.check, (_e, txid: string) => check(String(txid)))

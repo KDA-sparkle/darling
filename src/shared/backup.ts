@@ -20,6 +20,8 @@ export interface BkExportResult {
   cancelled?: boolean
   path?: string
   count?: number
+  /** Files left out: too big, unreadable or over the size limit. */
+  missing?: string[]
   error?: string
 }
 

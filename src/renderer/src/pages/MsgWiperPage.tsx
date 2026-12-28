@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom'
 import type { ReactNode } from 'react'
 import { useEffect, useRef, useState } from 'react'
 import { Flame, Power, Play, Square, Plus, Trash2, AlertTriangle } from 'lucide-react'
@@ -24,11 +25,68 @@ const LINK_STYLE: Record<MwState['link'], string> = {
   error: 'bg-rose-500/15 text-rose-300 ring-rose-400/25'
 }
 
+/** Deleting cannot be undone: Cancel holds the focus, only the red button confirms. */
+function ConfirmWipe({ text, onCancel, onConfirm }: { text: string; onCancel: () => void; onConfirm: () => void }): ReactNode {
+  const { t } = useApp()
+  const cancel = useRef<HTMLButtonElement>(null)
+  const yes = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    cancel.current?.focus()
+  }, [])
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key === 'Escape') onCancel()
+      // the focus stays on the two buttons
+      else if (e.key === 'Tab') (document.activeElement === cancel.current ? yes : cancel).current?.focus()
+      else return
+      e.preventDefault()
+      e.stopPropagation()
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [onCancel])
+  // on the body: an animated page block would otherwise trap a fixed overlay
+  return createPortal(
+    <div className="fixed inset-0 z-[95] flex items-center justify-center bg-black/55 px-4 backdrop-blur-sm" onClick={onCancel}>
+      <div
+        role="alertdialog"
+        aria-modal="true"
+        aria-describedby="mw-confirm-text"
+        className="panel w-full max-w-md space-y-4 !bg-surface p-5 shadow-2xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-start gap-3">
+          <AlertTriangle className="mt-0.5 size-5 shrink-0 text-danger" />
+          <p id="mw-confirm-text" className="max-h-[55vh] overflow-y-auto whitespace-pre-line break-words text-[13px] text-ink">
+            {text}
+          </p>
+        </div>
+        <div className="flex justify-end gap-2">
+          <button ref={cancel} type="button" className="btn-quiet focus:ring-2 focus:ring-accent" onClick={onCancel}>
+            {t('mw.confirm.cancel')}
+          </button>
+          <button
+            ref={yes}
+            type="button"
+            className="rounded-lg bg-red-600 px-3.5 py-2 text-[13px] font-semibold text-white hover:bg-red-500 focus:outline-none focus:ring-2 focus:ring-red-300"
+            onClick={onConfirm}
+          >
+            {t('mw.confirm.yes')}
+          </button>
+        </div>
+      </div>
+    </div>,
+    document.body
+  )
+}
+
 export function MsgWiperPage(): ReactNode {
   const { t } = useApp()
   const [state, setState] = useState<MwState>(EMPTY)
   const [wl, setWl] = useState('')
   const logRef = useRef<HTMLDivElement>(null)
+  // what the user is asked to confirm, frozen when the question opens
+  const [pending, setPending] = useState<{ text: string; request: { accountId: string | null; config: MwConfig } } | null>(null)
 
   useEffect(() => {
     void window.msgwiper.getState().then(setState)
@@ -68,8 +126,14 @@ export function MsgWiperPage(): ReactNode {
       '',
       t('mw.confirm.final')
     ]
-    if (!window.confirm(lines.filter((l, i) => l || i === lines.length - 2).join('\n'))) return
-    void window.msgwiper.run({ accountId: state.accountId, config: c }).then(setState)
+    const text = lines.filter((l, i) => l || i === lines.length - 2).join('\n')
+    setPending({ text, request: { accountId: state.accountId, config: c } })
+  }
+
+  const confirmRun = (): void => {
+    if (!pending) return
+    setPending(null)
+    void window.msgwiper.run(pending.request).then(setState)
   }
 
   const addWl = (): void => {
@@ -81,6 +145,7 @@ export function MsgWiperPage(): ReactNode {
 
   return (
     <div className="mx-auto max-w-3xl space-y-6">
+      {pending && <ConfirmWipe text={pending.text} onCancel={() => setPending(null)} onConfirm={confirmRun} />}
       <header className="flex items-center gap-4">
         <span className="glyph-tile size-14 shrink-0">
           <Flame className="size-7" />

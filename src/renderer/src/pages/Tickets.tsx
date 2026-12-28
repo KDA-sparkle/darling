@@ -28,6 +28,7 @@ function BotsCard({ s, refresh }: { s: TkState; refresh: () => void }): ReactNod
   const [token, setToken] = useState('')
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState<string | null>(null)
+  const { t } = useApp()
 
   const add = async (): Promise<void> => {
     if (!token.trim()) return
@@ -38,10 +39,10 @@ function BotsCard({ s, refresh }: { s: TkState; refresh: () => void }): ReactNod
       if (r.ok) {
         setLabel('')
         setToken('')
-        setMsg('Bot ajouté ♡')
+        setMsg(t('tk.botAdded'))
         refresh()
       } else {
-        setMsg('Token invalide')
+        setMsg(t('tk.badToken'))
       }
     } finally {
       setBusy(false)
@@ -50,9 +51,9 @@ function BotsCard({ s, refresh }: { s: TkState; refresh: () => void }): ReactNod
 
   return (
     <Card className="space-y-4">
-      <SectionTitle title="Bots" hint="Un vrai bot Discord, aucun risque de ban." />
+      <SectionTitle title="Bots" hint={t('tk.botsHint')} />
       {s.bots.length === 0 ? (
-        <p className="text-[12.5px] text-faint">Aucun bot pour l&apos;instant.</p>
+        <p className="text-[12.5px] text-faint">{t('tk.noBot')}</p>
       ) : (
         <div className="space-y-2">
           {s.bots.map((b) => (
@@ -71,7 +72,7 @@ function BotsCard({ s, refresh }: { s: TkState; refresh: () => void }): ReactNod
               <span className={cx('size-2.5 shrink-0 rounded-full', LINK_COLOR[b.link])} title={b.detail ?? b.link} />
               <button
                 className="btn-ghost !px-2 !py-1.5 hover:!text-danger"
-                title="Retirer"
+                title={t('tk.remove')}
                 onClick={() => window.tickets.removeBot(b.id).then(refresh)}
               >
                 <Trash2 className="size-4" />
@@ -82,10 +83,10 @@ function BotsCard({ s, refresh }: { s: TkState; refresh: () => void }): ReactNod
       )}
 
       <div className="space-y-2.5 border-t border-line/[0.06] pt-4">
-        <Field label="Nom (optionnel)">
+        <Field label={t('tk.name')}>
           <input className="input" value={label} onChange={(e) => setLabel(e.target.value)} placeholder="Support" />
         </Field>
-        <Field label="Token du bot" hint="Permission « Gérer les salons » requise. Pas d'Interactions Endpoint URL dans le portail.">
+        <Field label={t('tk.botToken')} hint={t('tk.botTokenHint')}>
           <input
             className="input"
             type="password"
@@ -97,7 +98,7 @@ function BotsCard({ s, refresh }: { s: TkState; refresh: () => void }): ReactNod
         <div className="flex items-center justify-between gap-3">
           {msg && <span className="text-[11.5px] text-muted">{msg}</span>}
           <button className="btn-primary ml-auto" disabled={busy || !token.trim()} onClick={add}>
-            <Plus className="size-4" /> Ajouter
+            <Plus className="size-4" /> {t('tk.add')}
           </button>
         </div>
       </div>
@@ -326,7 +327,10 @@ function PanelRow({ p, s, onEdit }: { p: TkPanel; s: TkState; onEdit: () => void
 
 // ------------------------------------------------------------------ page
 export function Tickets(): ReactNode {
-  const { t } = useApp()
+  const {
+    t,
+    settings: { lang }
+  } = useApp()
   const [s, setS] = useState<TkState | null>(null)
   const [adding, setAdding] = useState(false)
   const [editing, setEditing] = useState<TkPanel | null>(null)
@@ -354,14 +358,12 @@ export function Tickets(): ReactNode {
       <div className="panel flex items-start gap-3 p-4">
         <ShieldCheck className="mt-0.5 size-5 shrink-0 text-ok" />
         <p className="text-[12.5px] leading-relaxed text-muted">
-          Vrai bot Discord officiel (gateway + REST), aucun risque de ban. Le bot doit avoir la permission « Gérer les
-          salons » et <b>aucune</b> « Interactions Endpoint URL » configurée dans le portail développeur, sinon les
-          clics de bouton ne passent pas par l&apos;app.
+          {t('tk.intro')}
         </p>
       </div>
       {!s.encryptionOk && (
         <div className="panel border border-danger/30 p-4 text-[12.5px] text-danger">
-          Le chiffrement du système n&apos;est pas disponible : les tokens ne peuvent pas être stockés en sécurité.
+          {t('tk.noCrypto')}
         </div>
       )}
 
@@ -369,17 +371,17 @@ export function Tickets(): ReactNode {
 
       {!ready ? (
         <Card>
-          <p className="py-4 text-center text-[13px] text-faint">Ajoute un bot pour créer un panneau de tickets.</p>
+          <p className="py-4 text-center text-[13px] text-faint">{t('tk.needBot')}</p>
         </Card>
       ) : (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
           <div className="space-y-3">
             <div className="flex items-center justify-between">
-              <SectionTitle title="Panneaux" />
+              <SectionTitle title={t('tk.panels')} />
               <div className="flex items-center gap-2">
                 {!adding && !editing && (
                   <button className="btn-quiet" onClick={() => setAdding(true)}>
-                    <Plus className="size-4" /> Ajouter
+                    <Plus className="size-4" /> {t('tk.add')}
                   </button>
                 )}
                 <button
@@ -388,11 +390,11 @@ export function Tickets(): ReactNode {
                 >
                   {s.running ? (
                     <>
-                      <Pause className="size-4" /> Arrêter
+                      <Pause className="size-4" /> {t('tk.stop')}
                     </>
                   ) : (
                     <>
-                      <Play className="size-4" /> Démarrer
+                      <Play className="size-4" /> {t('tk.start')}
                     </>
                   )}
                 </button>
@@ -414,7 +416,7 @@ export function Tickets(): ReactNode {
               <Card>
                 <p className="flex flex-col items-center gap-2 py-6 text-center text-[13px] text-faint">
                   <Ticket className="size-6 opacity-40" />
-                  Aucun panneau. Crée-en un puis clique sur ▶ pour mettre le bot en ligne.
+                  {t('tk.noPanel')}
                 </p>
               </Card>
             ) : (
@@ -427,19 +429,19 @@ export function Tickets(): ReactNode {
 
             {s.open.length > 0 && (
               <div className="space-y-2 pt-2">
-                <SectionTitle title={`Tickets ouverts (${s.open.length})`} />
+                <SectionTitle title={t('tk.open', { n: s.open.length })} />
                 {s.open.map((o) => (
                   <div key={o.channelId} className="panel flex items-center gap-3 p-2.5">
                     <Ticket className="size-4 text-accent" />
                     <div className="min-w-0 flex-1">
                       <div className="truncate text-[13px] text-ink">{o.username}</div>
                       <div className="truncate text-[11px] text-faint">
-                        {new Date(o.openedAt).toLocaleString('fr-FR')}
+                        {new Date(o.openedAt).toLocaleString(lang)}
                       </div>
                     </div>
                     <button
                       className="btn-ghost !px-2 !py-1.5 hover:!text-danger"
-                      title="Fermer le ticket"
+                      title={t('tk.close')}
                       onClick={() => window.tickets.closeTicket(o.channelId)}
                     >
                       <Trash2 className="size-4" />
@@ -450,7 +452,7 @@ export function Tickets(): ReactNode {
             )}
           </div>
 
-          <ConsoleBox title="Journal" heightClass="h-[60vh]" scrollRef={logRef}>
+          <ConsoleBox title={t('tk.log')} heightClass="h-[60vh]" scrollRef={logRef}>
             {s.logs.map((l, i) => (
               <div
                 key={i}

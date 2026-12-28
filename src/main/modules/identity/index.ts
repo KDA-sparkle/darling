@@ -37,7 +37,8 @@ let state: IdState = {
   pairing: false,
   error: null,
   banned: false,
-  banReason: null
+  banReason: null,
+  ownerKnown: false
 }
 
 // Identifiant d'appareil anonyme, pour la moderation (bans HWID).
@@ -188,6 +189,25 @@ function ensureInstallId(): string {
 // stay well under the KV free-tier write cap). Reset only at process start.
 let firstPing = true
 
+/** The last admin status the server confirmed, kept for offline starts. */
+function setOwnerKnown(on: boolean): void {
+  // the file may differ from memory: an imported backup rewrites it
+  if (state.ownerKnown === on && readSettings().ownerKnown === on) return
+  state.ownerKnown = on
+  writeSettings({ ownerKnown: on })
+}
+
+/** Follows a server answer about this install; an error body says nothing. */
+function noteOwner(j: Record<string, unknown>): void {
+  if (j.banned === true) setOwnerKnown(false)
+  else if (j.error) return
+  else if (typeof j.owner === 'boolean') setOwnerKnown(j.owner)
+  else if (j.linked === false) setOwnerKnown(false)
+}
+
+// Bumped on logout: an answer asked before it must not bring the status back.
+let session = 0
+
 /** Presence heartbeat: registers the install and refreshes the identity. */
 async function ping(): Promise<void> {
   if (!state.enabled) return
@@ -195,6 +215,7 @@ async function ping(): Promise<void> {
   const c = counts()
   const fresh = firstPing
   firstPing = false
+  const asked = session
   const j = await postJson('/ping', {
     installId,
     version: app.getVersion(),
@@ -209,6 +230,8 @@ async function ping(): Promise<void> {
     // keep last known identity; only note we could not reach the registry
     return
   }
+  if (asked !== session) return
+  noteOwner(j)
   if (j.banned === true) {
     state.banned = true
     state.banReason = typeof j.reason === 'string' ? j.reason : null
@@ -254,6 +277,7 @@ async function login(): Promise<{ ok: boolean; error?: string }> {
     await new Promise((r) => setTimeout(r, LOGIN_POLL))
     if (!state.pairing) break // cancelled (e.g. logout)
     const j = await getJson(`/me?install=${encodeURIComponent(installId)}`)
+    if (j && state.pairing) noteOwner(j)
     if (j && j.banned === true) {
       state.banned = true
       state.banReason = typeof j.reason === 'string' ? j.reason : null
@@ -276,10 +300,17 @@ async function login(): Promise<{ ok: boolean; error?: string }> {
 
 async function logout(): Promise<void> {
   const installId = ensureInstallId()
+  // drop the access at once, even if the registry is unreachable
+  const forget = (): void => {
+    session++
+    setOwnerKnown(false)
+    state.identity = emptyIdentity()
+    state.pairing = false
+    emit()
+  }
+  forget()
   await postJson('/unlink', { installId })
-  state.identity = emptyIdentity()
-  state.pairing = false
-  emit()
+  forget()
 }
 
 /** Admin calls authenticate with the install id (allowed only if owner). */
@@ -297,7 +328,8 @@ export function setupIdentity(getWindow: () => BrowserWindow | null): () => void
     pairing: false,
     error: null,
     banned: false,
-    banReason: null
+    banReason: null,
+    ownerKnown: s.ownerKnown
   }
 
   ipcMain.handle(ID.getState, () => state)
@@ -381,6 +413,7 @@ export function setupIdentity(getWindow: () => BrowserWindow | null): () => void
     const j = await postJson('/profile', { installId: ensureInstallId(), bio })
     if (!j) return { ok: false, error: 'network' }
     if (j.banned === true) {
+      setOwnerKnown(false)
       state.banned = true
       state.banReason = typeof j.reason === 'string' ? j.reason : null
       emit()

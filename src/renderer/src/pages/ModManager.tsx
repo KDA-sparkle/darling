@@ -51,14 +51,13 @@ export function ModManager(): ReactNode {
 
       <Card className="space-y-3">
         <div className="flex items-center justify-between">
-          <SectionTitle title={`Modules (${shownCount}/${MODULES.length} affichés)`} />
+          <SectionTitle title={t('mm.count', { shown: shownCount, total: MODULES.length })} />
           <button className="btn-quiet" onClick={reset} disabled={hidden.length === 0 && order.length === 0}>
-            <RotateCcw className="size-4" /> Réinitialiser
+            <RotateCcw className="size-4" /> {t('mm.reset')}
           </button>
         </div>
         <p className="text-[12px] text-faint">
-          Masque les modules que tu n&apos;utilises pas et réordonne-les. Les changements s&apos;appliquent tout de suite
-          à la barre latérale et au tableau de bord.
+          {t('mm.hint')}
         </p>
 
         <div className="space-y-1">

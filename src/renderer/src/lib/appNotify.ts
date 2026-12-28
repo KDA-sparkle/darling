@@ -20,6 +20,8 @@ export interface AppNotification {
   group?: string
   /** When the stack is full, the lowest priority leaves first. Default 0. */
   priority?: number
+  /** Called when the user closes the toast. */
+  onClose?: () => void
   at: number
 }
 

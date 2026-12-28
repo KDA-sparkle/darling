@@ -9,7 +9,7 @@ import { readWinState, boundsVisible, trackWindow } from './windowState'
 import { secretIconPath, applySecretShortcuts } from './secretIcon'
 import type { SecretSkin } from '@shared/settings'
 import { SECRET_ROLL } from '@shared/secret'
-import { hideOnClose, setupDesktop, showMainWindow, startsHidden } from './desktop'
+import { hideOnClose, setupDesktop, showMainWindow, startsHidden, removeTray } from './desktop'
 import { setupTracker } from './modules/tracker'
 import { registerActivitySchemes, setupActivity } from './modules/activity'
 import { setupFakeGames } from './modules/fakegames'
@@ -35,7 +35,7 @@ import { setupServerMgr } from './modules/servermgr'
 import { setupWebhookStudio } from './modules/webhookstudio'
 import { setupScheduler } from './modules/scheduler'
 import { setupFriendMgr } from './modules/friendmgr'
-import { setupBackup } from './modules/backup'
+import { setupBackup, warnRecovery } from './modules/backup'
 import { setupRichPresence } from './modules/richpresence'
 import { setupDynValues } from './modules/dynvalues'
 import { setupLyrics } from './modules/lyrics'
@@ -102,6 +102,7 @@ import { setupSystem } from './system'
 import { setupIdentity } from './modules/identity'
 import { setupTokenLogin } from './token-login'
 import { setIdentityCacheDir } from './discord/clientIdentity'
+import { recoverImport } from "./modules/backup/restore";
 
 let stopTracker: (() => void) | null = null
 let stopActivity: (() => void) | null = null
@@ -332,11 +333,14 @@ if (!gotLock) {
   app.quit()
 } else {
   app.on('second-instance', showMainWindow)
+  // a restore cut short is undone before anything reads the files
+  const recovery = guard('backup-recover', () => recoverImport(app.getPath('userData')))
 
   app.whenReady().then(() => {
     logStep('app ready')
     setIdentityCacheDir(app.getPath('userData'))
     guard('ipc', () => registerIpc())
+    if (recovery) void warnRecovery(recovery)
     const rendererUrl = process.env['ELECTRON_RENDERER_URL']
     stopTracker = guard('tracker', () => setupTracker(() => mainWindow, rendererUrl))
     stopActivity = guard('activity', () => setupActivity(() => mainWindow, rendererUrl))
@@ -363,7 +367,7 @@ if (!gotLock) {
     stopWebhookStudio = guard('webhookstudio', () => setupWebhookStudio(() => mainWindow))
     stopScheduler = guard('scheduler', () => setupScheduler(() => mainWindow))
     stopFriendMgr = guard('friendmgr', () => setupFriendMgr(() => mainWindow))
-    stopBackup = guard('backup', () => setupBackup(() => mainWindow))
+    stopBackup = guard('backup', () => setupBackup(() => mainWindow, removeTray))
     stopDynValues = guard('dynvalues', () => setupDynValues(() => mainWindow))
     stopLyrics = guard('lyrics', () => setupLyrics(() => mainWindow))
     stopRichPresence = guard('richpresence', () => setupRichPresence(() => mainWindow))

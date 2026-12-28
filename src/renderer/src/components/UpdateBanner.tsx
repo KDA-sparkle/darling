@@ -50,7 +50,7 @@ export function UpdateBanner(): ReactNode {
 
   return (
     <div className="pointer-events-none fixed right-4 top-14 z-[60] flex justify-end">
-      <div className="pointer-events-auto w-[320px] animate-rise rounded-2xl border border-white/10 bg-[var(--card)] p-3 shadow-2xl backdrop-blur">
+      <div className="pointer-events-auto w-[320px] animate-rise rounded-2xl border border-line/10 bg-surface p-3 shadow-2xl">
         <div className="flex items-start gap-2.5">
           <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white/5">
             {icon}

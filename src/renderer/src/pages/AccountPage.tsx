@@ -730,7 +730,8 @@ export function AccountPage(): ReactNode {
     pairing: false,
     error: null,
     banned: false,
-    banReason: null
+    banReason: null,
+    ownerKnown: false
   })
 
   useEffect(() => {

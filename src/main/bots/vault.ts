@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { vaultFile, writeFileAtomic } from '../vaultFile'
+import { sealedWatch } from '../sealedUrl'
 import type { BhBotRef } from '@shared/bots'
 
 // Shared vault of real Discord *bot* tokens, used by the Bot Hub and by every
@@ -27,7 +28,12 @@ const dir = join(app.getPath('userData'), 'bots')
 const file = join(dir, 'vault.json')
 
 const disk = vaultFile<StoredBot>(file, 'bots')
-const load = (): StoredBot[] => disk.read()
+const watch = sealedWatch('bots', file)
+const load = (): StoredBot[] => {
+  const bots = disk.read()
+  watch(bots.map((b) => b.enc))
+  return bots
+}
 
 // Ids the user removed, kept beside the vault: an old module store that could not
 // be rewritten after its import must not bring them back. Ids are never reused.

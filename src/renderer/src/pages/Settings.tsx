@@ -8,6 +8,8 @@ import { ACCENTS, LANGS, THEMES, type Accent } from '@shared/settings'
 import type { UpState, UpStatus } from '@shared/updater'
 import { openWhatsNew } from '../components/WhatsNew'
 import { openRoadmap } from '../components/ComingSoon'
+import { useOwner } from "../lib/festive";
+import { DECORS, festiveChoice, type FestiveChoice } from "@shared/festive";
 
 function AccentPicker(): ReactNode {
   const { settings, updateSettings } = useApp()
@@ -499,6 +501,7 @@ function UpdateStatus({ state }: { state: UpState | null }): ReactNode {
 
 export function SettingsPage(): ReactNode {
   const { t, settings, updateSettings } = useApp()
+  const owner = useOwner() === true
   return (
     <div className="space-y-5">
       <h1 className="text-[22px] font-bold text-ink">{t('set.title')}</h1>
@@ -530,25 +533,27 @@ export function SettingsPage(): ReactNode {
             <Toggle on={settings.reduceMotion} onChange={(v) => updateSettings({ reduceMotion: v })} label={t('set.reduceMotion')} />
           </Row>
           <Row label={t('set.festive')} hint={t('set.festive.hint')}>
-            <Segmented
-              value={settings.festive}
-              onChange={(v) => updateSettings({ festive: v })}
-              options={[
-                { value: 'auto' as const, label: t('set.festive.auto') },
-                { value: 'on' as const, label: t('set.festive.on') },
-                { value: 'off' as const, label: t('set.festive.off') }
-              ]}
-            />
+            {/* the admin's seven choices wrap instead of squeezing the hint */}
+            <div className={owner ? 'flex max-w-[330px] justify-end' : undefined}>
+              <Segmented<FestiveChoice>
+                value={festiveChoice(settings.festive, settings.decor, owner)}
+                onChange={(v) => updateSettings(v === 'auto' || v === 'off' ? { festive: v } : { festive: 'on', decor: v })}
+                options={(['auto', 'off', ...(owner ? DECORS : [])] as const).map((v) => ({
+                  value: v,
+                  label: t(`set.festive.${v}`)
+                }))}
+              />
+            </div>
           </Row>
-          {(settings.secret500k || settings.secretIcon) && (
-            <Row label={t('set.secretSkin')} hint={t('set.secretSkin.hint')}>
+          {(owner || settings.secret500k || settings.secretIcon) && (
+            <Row label={t('set.secretSkin')} hint={t(owner ? 'set.secretSkin.hint.owner' : 'set.secretSkin.hint')}>
               <Segmented
                 value={settings.secretSkin}
                 onChange={(v) => updateSettings({ secretSkin: v })}
                 options={[
                   { value: 'none' as const, label: t('set.secretSkin.none') },
-                  ...(settings.secret500k ? [{ value: 's500k' as const, label: t('set.secretSkin.s500k') }] : []),
-                  ...(settings.secretIcon ? [{ value: 's1b' as const, label: t('set.secretSkin.s1b') }] : [])
+                  ...(owner || settings.secret500k ? [{ value: 's500k' as const, label: t('set.secretSkin.s500k') }] : []),
+                  ...(owner || settings.secretIcon ? [{ value: 's1b' as const, label: t('set.secretSkin.s1b') }] : [])
                 ]}
               />
             </Row>

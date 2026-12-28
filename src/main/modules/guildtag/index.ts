@@ -58,9 +58,10 @@ export function setupGuildTag(getWindow: () => BrowserWindow | null): () => void
     defaults: { ...DEFAULT_CONFIG, tags: [] },
     sanitize: sanitizeConfig
   })
+  // config.enabled may only switch an account off: it is kept from old files, so
+  // turning an account on stays a user action.
   for (const id of store.accountIds()) {
-    const on = store.getConfig(id).enabled
-    if (store.getEnabled(id) !== on) store.setEnabled(id, on)
+    if (!store.getConfig(id).enabled) store.setEnabled(id, false)
   }
   const currentId = (): string | null => store.getCurrentAccountId()
 
@@ -83,7 +84,7 @@ export function setupGuildTag(getWindow: () => BrowserWindow | null): () => void
       error: st.error,
       accountId: id,
       accounts: accounts(),
-      config: store.getConfig(id),
+      config: { ...store.getConfig(id), enabled: store.getEnabled(id) },
       running: id ? runningByAcct.get(id) === true : false,
       currentIndex: id ? indexByAcct.get(id) ?? 0 : 0,
       logs: logsFor(id)
@@ -126,7 +127,9 @@ export function setupGuildTag(getWindow: () => BrowserWindow | null): () => void
       ;(driver as DriverLike).start()
     },
     onActiveChange: (id, driver, on) => {
-      store.patchConfig(id, { enabled: on })
+      // stopping (quit included) is not stored: the account flag alone decides the resume
+      if (on) store.patchConfig(id, { enabled: true })
+      ;(driver as DriverLike).setConfig({ ...store.getConfig(id), enabled: on })
       if (on) (driver as DriverLike).start()
       else (driver as DriverLike).stop()
     },

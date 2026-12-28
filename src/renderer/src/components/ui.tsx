@@ -87,7 +87,7 @@ export function ConsoleBox({
       <div
         ref={scrollRef}
         className={cx(
-          'overflow-y-auto rounded-lg border border-line/[0.06] bg-black/35 p-4 font-mono text-[11.5px] leading-[1.7]',
+          'console-box overflow-y-auto rounded-lg border border-line/[0.06] bg-black/35 p-4 font-mono text-[11.5px] leading-[1.7]',
           heightClass
         )}
       >

@@ -11,7 +11,8 @@
     "dev": "electron-vite dev",
     "build": "npm run typecheck && electron-vite build",
     "preview": "electron-vite preview",
-    "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
+    "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json && npm run check:backup",
+    "check:backup": "node scripts/check-backup-files.mjs",
     "dist": "npm run build && electron-builder --win --x64",
     "release": "node scripts/release.mjs"
   },

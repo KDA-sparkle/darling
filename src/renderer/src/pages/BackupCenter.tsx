@@ -19,6 +19,7 @@ export function BackupCenter(): ReactNode {
   const [confirm, setConfirm] = useState(false)
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
   const [restart, setRestart] = useState(false)
+  const [working, setWorking] = useState<'bk.exporting' | 'bk.importing' | null>(null)
 
   const refresh = async (): Promise<void> => {
     setInfo(await window.backup.info())
@@ -29,19 +30,25 @@ export function BackupCenter(): ReactNode {
 
   const doExport = async (): Promise<void> => {
     setBusy(true)
+    setWorking('bk.exporting')
     setMsg(null)
     setRestart(false)
     try {
       const r = await window.backup.exportBackup()
       if (r.cancelled) return
-      setMsg(r.ok ? { ok: true, text: t('bk.exported', { n: r.count ?? 0 }) } : { ok: false, text: r.error ?? t('bk.failed') })
+      const left = r.missing?.length
+        ? ` ${t('bk.missing', { n: r.missing.length, files: r.missing.slice(0, 8).join(', ') + (r.missing.length > 8 ? '…' : '') })}`
+        : ''
+      setMsg(r.ok ? { ok: true, text: t('bk.exported', { n: r.count ?? 0 }) + left } : { ok: false, text: r.error ?? t('bk.failed') })
     } finally {
+      setWorking(null)
       setBusy(false)
     }
   }
 
   const doImport = async (): Promise<void> => {
     setBusy(true)
+    setWorking('bk.importing')
     setConfirm(false)
     setMsg(null)
     try {
@@ -53,6 +60,7 @@ export function BackupCenter(): ReactNode {
         void refresh()
       }
     } finally {
+      setWorking(null)
       setBusy(false)
     }
   }
@@ -103,6 +111,11 @@ export function BackupCenter(): ReactNode {
         </Card>
       </div>
 
+      {working && (
+        <div role="status" className="flex items-center gap-2 rounded-lg border border-info/25 bg-info/[0.06] px-3 py-2 text-[12px] text-info">
+          <RefreshCw className="size-4 animate-spin" /> {t(working)}
+        </div>
+      )}
       {msg && (
         <div
           className={cx(

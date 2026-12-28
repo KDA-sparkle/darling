@@ -38,6 +38,12 @@ function trayImage(): Electron.NativeImage {
   return image
 }
 
+/** For an exit that runs no quit handler: Windows would keep a dead icon. */
+export function removeTray(): void {
+  tray?.destroy()
+  tray = null
+}
+
 function applyTray(s: Settings): void {
   if (!s.closeToTray && !s.launchAtLogin) {
     tray?.destroy()

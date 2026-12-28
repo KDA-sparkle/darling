@@ -3,6 +3,7 @@ import { useCallback, useEffect } from 'react'
 import { ArrowLeft } from 'lucide-react'
 import type { VaultProblem } from '@shared/ipc'
 import { appNotify } from '../lib/appNotify'
+import { showProblem } from '../lib/fileAlerts'
 import { useApp } from '../lib/store'
 import { TitleBar } from './TitleBar'
 import { Sidebar } from './Sidebar'
@@ -113,39 +114,12 @@ import { MsgWiperPage } from '../pages/MsgWiperPage'
 import { SelfbotPage } from '../pages/SelfbotPage'
 import { BotHubPage } from '../pages/BotHubPage'
 
-// Vault problems already shown, so a remount does not repeat them.
-const shownVaultProblems = new Set<number>()
-// Modules with a file problem: they share one toast, one line each.
-const moduleProblems = new Map<string, Set<string>>()
-
 export function Shell(): ReactNode {
   const { route, prevRoute, navigate, t, settings, updateSettings } = useApp()
   const collapsed = settings.sidebarCollapsed
   useEffect(() => {
     const show = (p: VaultProblem): void => {
-      if (shownVaultProblems.has(p.id)) return
-      shownVaultProblems.add(p.id)
-      const isVault = p.vault === 'accounts' || p.vault === 'bots'
-      // the phone link never takes its pairing or counters back from a backup
-      const text = p.kind !== 'restored' ? p.kind : p.vault === 'link' ? 'restoredLink' : p.copy ? 'restored' : 'restoredMissing'
-      const name = t(isVault ? `vault.name.${p.vault}` : `mod.${p.vault}.name`)
-      const message = t(`vault.problem.${text}`, { vault: name, file: p.copy ?? '', base: p.base })
-      if (!isVault) {
-        const lines = moduleProblems.get(name) ?? new Set<string>()
-        moduleProblems.set(name, lines.add(t(`file.line.${text}`, { file: p.copy ?? '', base: p.base })))
-      }
-      const several = [...moduleProblems.values()].reduce((n, lines) => n + lines.size, 0) > 1
-      appNotify({
-        level: p.kind === 'restored' ? 'warn' : 'error',
-        title: t(isVault ? 'vault.problem.title' : 'file.problem.title'),
-        message:
-          isVault || !several
-            ? message
-            : [...moduleProblems].map(([mod, lines]) => `${mod} : ${[...lines].join(' · ')}`).join('\n'),
-        group: isVault ? undefined : 'file-problems',
-        priority: isVault ? 2 : 1,
-        ttl: 0
-      })
+      showProblem(p, { t, notify: appNotify })
     }
     const off = window.api.vault.onProblem(show)
     void window.api.vault.problems().then((list) => list.forEach(show))
