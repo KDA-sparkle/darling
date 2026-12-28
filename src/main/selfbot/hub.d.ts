@@ -28,6 +28,8 @@ export interface HubProfile {
 }
 
 export interface SelfbotHub extends EventEmitter {
+  /** Wire the silent token-refresh used to auto-reconnect a dead login. */
+  setRefresher(fn: ((accountId: string) => Promise<string | null>) | null): void
   snapshot(): HubSnapshotEntry[]
   statusOf(accountId: string): { link: HubLink; tag: string | null; error: string | null }
   get(accountId: string): unknown | null

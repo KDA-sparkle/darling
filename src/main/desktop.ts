@@ -12,6 +12,7 @@ import { log } from './logging'
 const HIDDEN_ARG = '--hidden'
 
 let getWindow: () => BrowserWindow | null = () => null
+let reopen: (() => void) | null = null
 let tray: Tray | null = null
 let blockerId: number | null = null
 let quitting = false
@@ -21,7 +22,10 @@ let loginItem: boolean | null = null
 
 export function showMainWindow(): void {
   const w = getWindow()
-  if (!w || w.isDestroyed()) return
+  if (!w || w.isDestroyed()) {
+    if (!quitting) reopen?.()
+    return
+  }
   if (w.isMinimized()) w.restore()
   w.show()
   w.focus()
@@ -99,7 +103,8 @@ export function applyDesktopSettings(s: Settings): void {
   }
 }
 
-export function setupDesktop(windowGetter: () => BrowserWindow | null): void {
+export function setupDesktop(windowGetter: () => BrowserWindow | null, reopenWindow?: () => void): void {
+  reopen = reopenWindow ?? null
   getWindow = windowGetter
   // Fires before windows close, including for updater installs.
   app.on('before-quit', () => {

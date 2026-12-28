@@ -17,6 +17,7 @@ import { botHub, type BotGuildInfo, type BotLink, type BotMemberAdd } from '../.
 import { botRegistry } from '../../bots/registry'
 import { addBotValidated, importLegacyBots, listBots, revealBot, removeBot as vaultRemoveBot } from '../../bots/vault'
 import { moduleLog } from '../../logging'
+import { notifyLog } from '../notifications'
 import { documentFile, parseObject } from '../../vaultFile'
 
 const DISCORD_API = 'https://discord.com/api/v10'
@@ -125,8 +126,9 @@ export function setupGreeter(getWindow: () => BrowserWindow | null): () => void 
     botRegistry.touch()
   }
   const flog = moduleLog('greeter')
-  const log = (level: string, text: string, guild: string | null = null): void => {
+  const log = (level: string, text: string, guild: string | null = null, guildId: string | null = null): void => {
     logs.push({ level, text, guild, at: Date.now() })
+      notifyLog('greeter', level, text, guild, guildId ?? guild)
     if (logs.length > 400) logs = logs.slice(-300)
     flog.write(level, guild ? `[${guild}] ${text}` : text)
     emit()
@@ -151,7 +153,7 @@ export function setupGreeter(getWindow: () => BrowserWindow | null): () => void 
     if (!w.enabled) return
     const token = botTokenOf(w.botId)
     if (!token) {
-      log('error', 'Bot introuvable ou token illisible', w.guildName)
+      log('error', 'Bot introuvable ou token illisible', w.guildName, w.guildId)
       return
     }
     const pool = w.messages.filter((s) => s.trim())
@@ -190,14 +192,14 @@ export function setupGreeter(getWindow: () => BrowserWindow | null): () => void 
           }
         } else {
           w.lastError = `HTTP ${r.status}`
-          log('warn', `salon ${channelId} → HTTP ${r.status}`, w.guildName)
+          log('warn', `salon ${channelId} → HTTP ${r.status}`, w.guildName, w.guildId)
         }
       } catch (e) {
         w.lastError = (e as Error).message
-        log('error', `salon ${channelId} : ${(e as Error).message}`, w.guildName)
+        log('error', `salon ${channelId} : ${(e as Error).message}`, w.guildName, w.guildId)
       }
     }
-    if (sent) log('love', `bienvenue à ${w.lastJoinName} (${sent} salon·s)`, w.guildName)
+    if (sent) log('love', `bienvenue à ${w.lastJoinName} (${sent} salon·s)`, w.guildName, w.guildId)
     persist()
     emit()
   }

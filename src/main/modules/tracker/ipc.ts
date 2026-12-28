@@ -8,6 +8,7 @@ import type { ReminderScheduler, Notifier } from './scheduler'
 import { isTrustedSender, parsePayload, validateExternalUrl, validateShortcutPath } from './security'
 import type { AppStateService } from './state'
 import { sanitizedReport } from './diagnostics'
+import { isMuted } from '../notifications'
 
 // OCR (tesseract.js) is not wired into the suite yet; screenshot import is
 // disabled and surfaces a clear message. Paste-text import still works.
@@ -83,7 +84,8 @@ export function registerIpc(deps: IpcDeps): void {
     'reminder:snooze': ({ key, minutes }) => svc.snoozeReminder(key, minutes),
     'reminder:handle': ({ key }) => svc.handleReminder(key),
     'reminder:preview': () => ({
-      shown: deps.notify(translate(lang(), 'notif.preview.title'), translate(lang(), 'notif.preview.body'))
+      shown: deps.notify(translate(lang(), 'notif.preview.title'), translate(lang(), 'notif.preview.body')),
+      muted: isMuted('tracker')
     }),
     'data:export': async () =>
       saveTextFile(deps.getWindow(), `quest-manager-export-${stamp()}.json`, JSON.stringify(svc.exportData(), null, 2)),
@@ -162,7 +164,7 @@ export function registerIpc(deps: IpcDeps): void {
     'lab:progress-tick': () => lab.progressTick(),
     'lab:reset': () => lab.reset(),
     'lab:load-scenario': (id) => lab.loadScenario(id),
-    'lab:test-notification': (id) => lab.testNotification(id),
+    'lab:test-notification': (id) => ({ ...lab.testNotification(id), muted: isMuted('tracker') }),
     'lab:export': async () =>
       saveTextFile(deps.getWindow(), `lab-fixture-${stamp()}.json`, JSON.stringify(lab.exportFixture(), null, 2)),
     'lab:import': async () => {

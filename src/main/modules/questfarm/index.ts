@@ -10,6 +10,7 @@ import {
   type QfState,
   type QfStats
 } from '@shared/questfarm'
+import { notifyLog } from '../notifications'
 import { revealEntry, revealEntrySecret, setEntrySecret } from '../../vault'
 import { fetchClearance } from '../../token-login'
 import { moduleLog } from '../../logging'
@@ -97,6 +98,7 @@ export function setupQuestFarm(getWindow: () => BrowserWindow | null): () => voi
     logs.push(l)
     if (logs.length > 400) logs = logs.slice(-300)
     flog.write(level, msg)
+    notifyLog('questfarm', level, msg)
     emit({ kind: 'log', log: l })
   }
 
@@ -160,6 +162,7 @@ export function setupQuestFarm(getWindow: () => BrowserWindow | null): () => voi
   const forwardLog = (l: QfLog & { net?: boolean }): void => {
     flog.write(l.level, l.msg)
     if (l.level === 'debug' || l.net) return
+    notifyLog('questfarm', l.level, l.msg)
     logs.push(l)
     if (logs.length > 400) logs = logs.slice(-300)
     emit({ kind: 'log', log: l })

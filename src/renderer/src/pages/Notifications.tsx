@@ -1,37 +1,24 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Bell, BellRing, Trash2 } from 'lucide-react'
 import { useApp } from '../lib/store'
 import { cx } from '../lib/format'
 import { Card, Field, PageHeader, SectionTitle, Toggle } from '../components/ui'
 import { ModuleIcon } from '../components/ModuleIcon'
 import { MODULE_BY_ID, type ModuleId } from '@shared/modules'
+import { fromPageSettings, type NotifItem, type NotifSettings, type NotifState } from '@shared/notify'
 
-// A log line any tapped module exposes, after normalisation.
-interface FeedItem {
-  module: ModuleId
-  level: string
-  text: string
-  at: number
-}
-interface RawLog {
-  level?: string
-  text?: string
-  at?: number
-}
-interface WithLogs {
-  logs?: RawLog[]
-}
-
-// Modules whose state carries a `logs` array. Four stream via onEvent; autobump
-// has no event channel so it is polled.
-const STREAM_TAPS: { id: ModuleId; api: () => { getState: () => Promise<WithLogs>; onEvent: (cb: (s: WithLogs) => void) => () => void } }[] = [
-  { id: 'greeter', api: () => window.greeter as never },
-  { id: 'tickets', api: () => window.tickets as never },
-  { id: 'twitch', api: () => window.twitch as never },
-  { id: 'badges', api: () => window.badges as never }
-]
-const POLL_TAPS: { id: ModuleId; api: () => { getState: () => Promise<WithLogs> } }[] = [
-  { id: 'autobump', api: () => window.autobump as never }
+// Modules whose lines the main process follows (tracker reminders are read here).
+const FOLLOWED: ModuleId[] = [
+  'greeter',
+  'tickets',
+  'twitch',
+  'badges',
+  'autobump',
+  'servermod',
+  'questfarm',
+  'scheduler',
+  'tracker',
+  'activity'
 ]
 
 const LEVEL_DOT: Record<string, string> = {
@@ -40,82 +27,67 @@ const LEVEL_DOT: Record<string, string> = {
   ok: 'bg-ok',
   love: 'bg-accent'
 }
-const SETTINGS_KEY = 'darling.notifications.v1'
 const SEEN_KEY = 'darling.notifications.seen'
+const LEGACY_KEY = 'darling.notifications.v1'
+const DEFAULTS: NotifSettings = { desktop: false, muted: [], errorsOnlyDesktop: true }
 
-interface NtSettings {
-  desktop: boolean
-  muted: ModuleId[]
-  errorsOnlyDesktop: boolean
+// The settings used to live in this page: hand them over once, at app start.
+async function handOverSettings(): Promise<void> {
+  const raw = localStorage.getItem(LEGACY_KEY)
+  if (!raw) return
+  const state = await window.notifcenter.get()
+  if (!state.stored) await window.notifcenter.set(fromPageSettings(raw))
+  localStorage.removeItem(LEGACY_KEY)
 }
-const loadSettings = (): NtSettings => {
-  try {
-    return { desktop: false, muted: [], errorsOnlyDesktop: true, ...JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}') }
-  } catch {
-    return { desktop: false, muted: [], errorsOnlyDesktop: true }
-  }
-}
+const handedOver = handOverSettings().catch(() => {})
 
 export function Notifications(): ReactNode {
   const {
     t,
     settings: { lang }
   } = useApp()
-  const [byModule, setByModule] = useState<Record<string, FeedItem[]>>({})
-  const [settings, setSettings] = useState<NtSettings>(loadSettings)
+  const [items, setItems] = useState<NotifItem[]>([])
+  const [reminders, setReminders] = useState<NotifItem[]>([])
+  const [state, setState] = useState<NotifState | null>(null)
+  const [settings, setSettings] = useState<NotifSettings>(DEFAULTS)
   const [seenAt, setSeenAt] = useState<number>(() => Number(localStorage.getItem(SEEN_KEY) || 0))
-  const notifiedRef = useRef<Set<string>>(new Set())
-  const mountedAt = useRef<number>(Date.now())
+  const [test, setTest] = useState<{ ok: boolean; error?: string } | 'sending' | null>(null)
 
-  // persist settings
-  useEffect(() => {
-    localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings))
-  }, [settings])
-
-  const absorb = (id: ModuleId, s: WithLogs): void => {
-    const items: FeedItem[] = (s.logs ?? [])
-      .filter((l) => l && typeof l.at === 'number')
-      .map((l) => ({ module: id, level: l.level ?? 'info', text: l.text ?? '', at: l.at as number }))
-    setByModule((prev) => ({ ...prev, [id]: items }))
-  }
-
-  // The Quest Tracker exposes its own IPC bridge (window.dqm) with a different
+  // Quest Tracker exposes its own IPC bridge (window.dqm) with a different
   // shape: tap its recent fired reminders so quest deadlines reach this feed too.
+  // It sends its own desktop notification, so nothing is sent from here.
   const absorbTracker = (st: { recentReminders?: { title?: string; body?: string; firedAt?: string }[] }): void => {
-    const items: FeedItem[] = (st.recentReminders ?? [])
-      .filter((r) => r && r.firedAt)
-      .map((r) => ({
-        module: 'tracker' as ModuleId,
-        level: 'love',
-        text: [r.title, r.body].filter(Boolean).join(', '),
-        at: Date.parse(r.firedAt as string)
-      }))
-      .filter((f) => !Number.isNaN(f.at))
-    setByModule((prev) => ({ ...prev, tracker: items }))
+    setReminders(
+      (st.recentReminders ?? [])
+        .filter((r) => r && r.firedAt)
+        .map((r) => ({
+          module: 'tracker' as ModuleId,
+          level: 'love',
+          text: [r.title, r.body].filter(Boolean).join(', '),
+          at: Date.parse(r.firedAt as string)
+        }))
+        .filter((f) => !Number.isNaN(f.at))
+    )
   }
 
   useEffect(() => {
     const offs: (() => void)[] = []
-    for (const tap of STREAM_TAPS) {
-      try {
-        const api = tap.api()
-        void api.getState().then((s) => absorb(tap.id, s)).catch(() => {})
-        offs.push(api.onEvent((s) => absorb(tap.id, s)))
-      } catch {
-        /* module bridge missing */
-      }
-    }
-    const poll = (): void => {
-      for (const tap of POLL_TAPS) {
-        try {
-          void tap.api().getState().then((s) => absorb(tap.id, s)).catch(() => {})
-        } catch {
-          /* ignore */
-        }
-      }
-    }
-    poll()
-    const timer = setInterval(poll, 4000)
+    const live: NotifItem[] = []
+    offs.push(
+      window.notifcenter.onItem((item) => {
+        live.push(item)
+        setItems((prev) => [...prev, item].slice(-500))
+      })
+    )
+    void handedOver
+      .then(() => window.notifcenter.get())
+      .then((s) => {
+        setState(s)
+        setSettings(s.settings)
+        const known = new Set(s.feed.map((f) => `${f.module}:${f.at}:${f.text}`))
+        setItems([...s.feed, ...live.filter((f) => !known.has(`${f.module}:${f.at}:${f.text}`))])
+      })
+      .catch(() => {})
     // Quest Tracker tap (separate bridge + state shape).
     try {
       const dqm = window.dqm
@@ -128,62 +100,39 @@ export function Notifications(): ReactNode {
     }
     return () => {
       for (const off of offs) off()
-      clearInterval(timer)
     }
   }, [])
 
-  const feed = useMemo<FeedItem[]>(() => {
-    const all = Object.values(byModule).flat()
+  const feed = useMemo<NotifItem[]>(() => {
+    const all = [...items, ...reminders]
     all.sort((a, b) => b.at - a.at)
     return all.slice(0, 500)
-  }, [byModule])
+  }, [items, reminders])
 
   const visible = feed.filter((f) => !settings.muted.includes(f.module))
   const unread = visible.filter((f) => f.at > seenAt).length
-
-  // desktop notifications for fresh important lines
-  useEffect(() => {
-    if (!settings.desktop) return
-    if (typeof Notification === 'undefined') return
-    for (const f of visible) {
-      if (f.at <= mountedAt.current) continue
-      const key = `${f.module}:${f.at}:${f.text}`
-      if (notifiedRef.current.has(key)) continue
-      const important = f.level === 'error' || f.level === 'warn'
-      if (settings.errorsOnlyDesktop && !important) continue
-      notifiedRef.current.add(key)
-      try {
-        if (Notification.permission === 'granted') {
-          new Notification(`Darling · ${t(MODULE_BY_ID[f.module]?.nameKey ?? f.module)}`, { body: f.text })
-        }
-      } catch {
-        /* notifications unavailable */
-      }
-    }
-  }, [visible, settings.desktop, settings.errorsOnlyDesktop, t])
 
   const markSeen = (): void => {
     const now = Date.now()
     setSeenAt(now)
     localStorage.setItem(SEEN_KEY, String(now))
   }
-  const toggleMute = (id: ModuleId): void =>
-    setSettings((s) => ({
-      ...s,
-      muted: s.muted.includes(id) ? s.muted.filter((m) => m !== id) : [...s.muted, id]
-    }))
-  const enableDesktop = async (v: boolean): Promise<void> => {
-    if (v && typeof Notification !== 'undefined' && Notification.permission !== 'granted') {
-      try {
-        await Notification.requestPermission()
-      } catch {
-        /* ignore */
-      }
-    }
-    setSettings((s) => ({ ...s, desktop: v }))
+  const change = (patch: Partial<NotifSettings>): void => {
+    setSettings((s) => ({ ...s, ...patch }))
+    void window.notifcenter.set(patch).then(setSettings)
   }
-
-  const tappable: ModuleId[] = [...STREAM_TAPS, ...POLL_TAPS].map((x) => x.id).concat('tracker')
+  const toggleMute = (id: ModuleId): void =>
+    change({ muted: settings.muted.includes(id) ? settings.muted.filter((m) => m !== id) : [...settings.muted, id] })
+  const sendTest = async (): Promise<void> => {
+    setTest('sending')
+    const result = await window.notifcenter.test().catch((e: Error) => ({ ok: false, error: e.message }))
+    setTest(result)
+    // the Windows switches may have changed since the page opened
+    void window.notifcenter.get().then(setState)
+  }
+  const sends = !settings.desktop ? 'nt.sendsOff' : settings.errorsOnlyDesktop ? 'nt.sendsErrors' : 'nt.sendsAll'
+  const blocked =
+    state && !state.supported ? 'nt.unsupported' : state?.blocked === 'all' ? 'nt.blockedAll' : state?.blocked === 'app' ? 'nt.blockedApp' : null
 
   return (
     <div className="space-y-6">
@@ -197,7 +146,7 @@ export function Notifications(): ReactNode {
               <div className="text-[13px] text-ink">{t('nt.desktop')}</div>
               <div className="text-[11px] text-faint">{t('nt.desktopHint')}</div>
             </div>
-            <Toggle on={settings.desktop} onChange={(v) => void enableDesktop(v)} />
+            <Toggle on={settings.desktop} onChange={(v) => change({ desktop: v })} />
           </div>
           <div className="flex items-center justify-between">
             <div>
@@ -206,13 +155,30 @@ export function Notifications(): ReactNode {
             </div>
             <Toggle
               on={settings.errorsOnlyDesktop}
-              onChange={(v) => setSettings((s) => ({ ...s, errorsOnlyDesktop: v }))}
+              onChange={(v) => change({ errorsOnlyDesktop: v })}
             />
           </div>
 
+          <div className="space-y-2 rounded-lg border border-line/[0.08] bg-raised/40 p-3 text-[12px]">
+            <p className="text-ink">{t(sends)}</p>
+            <p className="text-faint">{t('nt.alwaysSent')}</p>
+            {blocked && <p className="text-danger">{t(blocked)}</p>}
+            <p className="text-faint">{t('nt.dnd')}</p>
+            <div className="flex flex-wrap items-center gap-2">
+              <button className="btn-quiet" onClick={() => void sendTest()} disabled={test === 'sending'}>
+                <BellRing className="size-4" /> {t('nt.test')}
+              </button>
+              {test && test !== 'sending' && (
+                <span role="status" className={test.ok ? 'text-ok' : 'text-danger'}>
+                  {test.ok ? t('nt.testOk') : t('nt.testFail', { error: test.error ?? '?' })}
+                </span>
+              )}
+            </div>
+          </div>
+
           <Field label={t('nt.modules')}>
-            <div className="space-y-1">
-              {tappable.map((id) => (
+            <div className="grid grid-cols-1 gap-x-2 gap-y-1 sm:grid-cols-2 lg:grid-cols-1">
+              {FOLLOWED.map((id) => (
                 <label key={id} className="flex cursor-pointer items-center gap-2 rounded px-1.5 py-1 text-[12.5px] hover:bg-raised">
                   <input type="checkbox" checked={!settings.muted.includes(id)} onChange={() => toggleMute(id)} />
                   <ModuleIcon name={MODULE_BY_ID[id]?.icon ?? 'Bell'} className="size-3.5 text-faint" />
@@ -248,7 +214,7 @@ export function Notifications(): ReactNode {
                   <span className={cx('mt-1.5 size-2 shrink-0 rounded-full', LEVEL_DOT[f.level] ?? 'bg-faint')} />
                   <ModuleIcon name={MODULE_BY_ID[f.module]?.icon ?? 'Bell'} className="mt-0.5 size-4 shrink-0 text-faint" />
                   <div className="min-w-0 flex-1">
-                    <div className="text-[12.5px] text-ink">{f.text}</div>
+                    <div className="text-[12.5px] text-ink">{f.context ? `${f.context} : ${f.text}` : f.text}</div>
                     <div className="text-[10.5px] text-faint">
                       {t(MODULE_BY_ID[f.module]?.nameKey ?? f.module)} · {new Date(f.at).toLocaleTimeString(lang)}
                     </div>
@@ -259,7 +225,13 @@ export function Notifications(): ReactNode {
           )}
           {feed.length > 0 && (
             <div className="flex justify-end">
-              <button className="btn-ghost" onClick={() => setByModule({})}>
+              <button
+                className="btn-ghost"
+                onClick={() => {
+                  setItems([])
+                  setReminders([])
+                }}
+              >
                 <Trash2 className="size-4" /> {t('nt.clear')}
               </button>
             </div>

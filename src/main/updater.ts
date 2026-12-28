@@ -1,7 +1,7 @@
 import { app, BrowserWindow, ipcMain, shell } from 'electron'
 import pkg from 'electron-updater'
 import log from 'electron-log/main'
-import { UP, type UpState } from '@shared/updater'
+import { UP, type UpState, type UpStatus } from '@shared/updater'
 
 const { autoUpdater } = pkg
 
@@ -48,8 +48,27 @@ export function setupUpdater(getWindow: () => BrowserWindow | null): () => void 
   let pollTimer: NodeJS.Timeout | null = null
   let focusHandler: (() => void) | null = null
 
+  // The status to go back to when a check nobody asked for fails.
+  let before: UpStatus = state.status
+  let installing = false
+
+  // `state.error` holds an i18n key; the technical error only goes to the log.
+  const check = async (manual: boolean): Promise<void> => {
+    try {
+      const found = await autoUpdater.checkForUpdates()
+      found?.downloadPromise?.catch(() => set({ status: 'error', error: 'up.err.download' }))
+    } catch (e) {
+      log.error('[updater] check failed', e)
+      if (manual) set({ status: 'error', error: 'up.err.check' })
+      else if (state.status === 'checking') set({ status: before })
+    }
+  }
+
   if (app.isPackaged) {
-    autoUpdater.on('checking-for-update', () => set({ status: 'checking', error: null }))
+    autoUpdater.on('checking-for-update', () => {
+      if (state.status !== 'checking') before = state.status === 'error' ? 'idle' : state.status
+      set({ status: 'checking', error: null })
+    })
     autoUpdater.on('update-available', (info) =>
       set({ status: 'available', newVersion: info?.version ?? null, progress: 0 })
     )
@@ -62,7 +81,9 @@ export function setupUpdater(getWindow: () => BrowserWindow | null): () => void 
     )
     autoUpdater.on('error', (err) => {
       log.error('[updater]', err)
-      set({ status: 'error', error: (err as Error)?.message ?? String(err) })
+      // check and download failures are told by check(); this is for a restart to install
+      if (installing) set({ status: 'error', error: 'up.err.install' })
+      installing = false
     })
     // Check shortly after startup, then keep checking live while the app runs:
     // every 10 min, AND whenever the window regains focus (throttled). A release
@@ -70,7 +91,7 @@ export function setupUpdater(getWindow: () => BrowserWindow | null): () => void 
     let lastCheck = 0
     const runCheck = (): void => {
       lastCheck = Date.now()
-      autoUpdater.checkForUpdates().catch((e) => log.error('[updater] check failed', e))
+      void check(false)
     }
     const maybeCheck = (): void => {
       if (Date.now() - lastCheck > 3 * 60 * 1000) runCheck() // throttle: 3 min min gap
@@ -87,16 +108,13 @@ export function setupUpdater(getWindow: () => BrowserWindow | null): () => void 
       set({ status: 'dev' })
       return state
     }
-    try {
-      await autoUpdater.checkForUpdates()
-    } catch (e) {
-      set({ status: 'error', error: (e as Error).message })
-    }
+    await check(true)
     return state
   })
   ipcMain.handle(UP.install, () => {
     if (app.isPackaged && state.status === 'downloaded') {
       // install on quit = true already; this quits now and installs the delta
+      installing = true
       autoUpdater.quitAndInstall()
     }
   })

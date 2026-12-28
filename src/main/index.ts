@@ -10,6 +10,8 @@ import { secretIconPath, applySecretShortcuts } from './secretIcon'
 import type { SecretSkin } from '@shared/settings'
 import { SECRET_ROLL } from '@shared/secret'
 import { hideOnClose, setupDesktop, showMainWindow, startsHidden, removeTray } from './desktop'
+import { setupNotifications } from './modules/notifications'
+import { APP_ID } from '@shared/notify'
 import { setupTracker } from './modules/tracker'
 import { registerActivitySchemes, setupActivity } from './modules/activity'
 import { setupFakeGames } from './modules/fakegames'
@@ -105,6 +107,7 @@ import { setupTokenLogin } from './token-login'
 import { setIdentityCacheDir } from './discord/clientIdentity'
 import { recoverImport } from "./modules/backup/restore";
 
+let stopNotifications: (() => void) | null = null
 let stopTracker: (() => void) | null = null
 let stopActivity: (() => void) | null = null
 let stopFakeGames: (() => void) | null = null
@@ -198,6 +201,11 @@ let stopTokenLogin: (() => void) | null = null
 
 // Logging must come first so even an early failure is captured.
 setupLogging()
+
+// Windows shows a toast only for the id its shortcut carries, and groups the
+// taskbar button with that shortcut. In dev there is none: Electron's advice is
+// the executable path.
+if (process.platform === 'win32') app.setAppUserModelId(app.isPackaged ? APP_ID : process.execPath)
 
 // Privileged custom schemes must be declared before the app is ready.
 registerActivitySchemes()
@@ -340,6 +348,7 @@ if (!gotLock) {
     guard('ipc', () => registerIpc())
     if (recovery) void warnRecovery(recovery)
     const rendererUrl = process.env['ELECTRON_RENDERER_URL']
+    stopNotifications = guard('notifications', () => setupNotifications(() => mainWindow))
     stopTracker = guard('tracker', () => setupTracker(() => mainWindow, rendererUrl))
     stopActivity = guard('activity', () => setupActivity(() => mainWindow, rendererUrl))
     stopFakeGames = guard('fakegames', () => setupFakeGames(() => mainWindow))
@@ -430,7 +439,15 @@ if (!gotLock) {
     stopSystem = guard('system', () => setupSystem())
     stopIdentity = guard('identity', () => setupIdentity(() => mainWindow))
     stopTokenLogin = guard('tokenlogin', () => setupTokenLogin(() => mainWindow))
-    guard('desktop', () => setupDesktop(() => mainWindow))
+    guard('desktop', () =>
+      setupDesktop(
+        () => mainWindow,
+        () => {
+          createWindow()
+          mainWindow?.once('ready-to-show', () => mainWindow?.show())
+        }
+      )
+    )
     logStep('modules ready, creating window')
     createWindow()
     app.on('activate', () => {
@@ -530,6 +547,7 @@ if (!gotLock) {
     stopSystem?.()
     stopIdentity?.()
     stopTokenLogin?.()
+    stopNotifications?.()
     try {
       hub.disconnectAll()
     } catch {

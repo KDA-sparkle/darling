@@ -327,6 +327,7 @@ const dict = {
   'notif.preview': ['Send preview', 'Envoyer un aperçu'],
   'notif.previewSent': ['Notification sent', 'Notification envoyée'],
   'notif.previewFailed': ['Notifications are not supported on this system', 'Notifications non prises en charge sur ce système'],
+  'notif.previewMuted': ['Not sent: the tracker is muted in the Notification Center', 'Non envoyée : le suivi de quêtes est en sourdine dans le Centre de notifications'],
   'notif.preview.title': ['I’m still here ♡', 'Je suis toujours là ♡'],
   'notif.preview.body': ['This is how I’ll whisper to you when a deadline draws near.', 'Voilà comment je te murmurerai qu’une échéance approche.'],
   'notif.expiry.title': ['Don’t forget me ♡ expires in {left}', 'Ne m’oublie pas ♡ expire dans {left}'],

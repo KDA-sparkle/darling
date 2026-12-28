@@ -16,7 +16,8 @@ const LEFT_OUT = new Set([
   'fakegames/games', // generated stub programs
   'fakegames/stub.cfg', // rewritten at each launch
   'activity', // the folder itself; its files are listed
-  'tracker' // same
+  'tracker', // same
+  'profile.json' // the last linked Discord profile of this install: never exported or restored
 ])
 
 const { outputFiles } = await build({

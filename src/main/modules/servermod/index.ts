@@ -39,6 +39,7 @@ import {
 import { botRegistry } from '../../bots/registry'
 import { addBotValidated, listBots, revealBot, removeBot as vaultRemoveBot } from '../../bots/vault'
 import { moduleLog } from '../../logging'
+import { notifyLog } from '../notifications'
 import { documentFile, parseObject } from '../../vaultFile'
 import {
   LINK_SVM_BADWORD_MAX,
@@ -433,8 +434,9 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
   let logs: SvmLog[] = []
 
   const flog = moduleLog('servermod')
-  const log = (level: SvmLogLevel, text: string, guild: string | null = null): void => {
+  const log = (level: SvmLogLevel, text: string, guild: string | null = null, guildId: string | null = null): void => {
     logs.push({ level, text, guild, at: Date.now() })
+      notifyLog('servermod', level, text, guild, guildId ?? guild)
     if (logs.length > 400) logs = logs.slice(-300)
     flog.write(level === 'love' ? 'info' : level, guild ? `[${guild}] ${text}` : text)
     emit()
@@ -725,7 +727,7 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
 
   const logSanction = async (botId: string, guildId: string, guildName: string | null, cfg: SvmGuildConfig, kind: SvmSanctionKind, targetId: string, modId: string, modName: string, reason: string | null): Promise<void> => {
     addSanction(botId, guildId, { kind, targetId, targetName: targetId, modId, modName, reason })
-    log('ok', `${kind} ${targetId}${reason ? ` · ${reason}` : ''} (par ${modName})`, guildName)
+    log('ok', `${kind} ${targetId}${reason ? ` · ${reason}` : ''} (par ${modName})`, guildName, guildId)
     if (cfg.logChannelId) {
       await reply(botId, cfg.logChannelId, `🛡️ **${kind.toUpperCase()}** <@${targetId}> par <@${modId}>${reason ? ` · ${reason}` : ''}`)
     }
@@ -743,7 +745,7 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
 
   const autoLog = async (botId: string, guildId: string, guildName: string | null, cfg: SvmGuildConfig, kind: SvmSanctionKind, userId: string, reason: string): Promise<void> => {
     addSanction(botId, guildId, { kind, targetId: userId, targetName: userId, modId: 'automod', modName: 'AutoMod', reason })
-    log('warn', `AutoMod ${kind} <@${userId}> · ${reason}`, guildName)
+    log('warn', `AutoMod ${kind} <@${userId}> · ${reason}`, guildName, guildId)
     if (cfg.logChannelId) await reply(botId, cfg.logChannelId, `🤖 **AutoMod ${kind.toUpperCase()}** <@${userId}> · ${reason}`)
   }
 
@@ -821,7 +823,7 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
     if (!violated) return
     await rest(botId, `/channels/${m.channelId}/messages/${m.id}`, { method: 'DELETE', reason: `automod ${violated.kind}` }).catch(() => null)
     const count = addStrikes(keyU(botId, guildId, m.authorId), violated.weight, cfg.strikeWindow * 1000)
-    log('warn', `AutoMod ${violated.label} de ${m.authorName} (${count} strikes)`, guildName)
+    log('warn', `AutoMod ${violated.label} de ${m.authorName} (${count} strikes)`, guildName, guildId)
     await evalPunish(botId, guildId, guildName, cfg, m.authorId, count)
   }
 
@@ -883,7 +885,7 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
   }
 
   const raidLog = async (botId: string, guildId: string, guildName: string | null, cfg: SvmGuildConfig, text: string): Promise<void> => {
-    log('warn', `Antiraid · ${text}`, guildName)
+    log('warn', `Antiraid · ${text}`, guildName, guildId)
     if (cfg.raidLogChannelId) {
       const ping = cfg.raidPingRoleIds.map((r) => `<@&${r}>`).join(' ')
       try {
@@ -931,7 +933,7 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
         }
       }
     } catch {
-      log('error', `punition antiraid ${action} ${userId} échouée`, guildName)
+      log('error', `punition antiraid ${action} ${userId} échouée`, guildName, guildId)
     }
   }
 
@@ -1127,7 +1129,7 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
     const cfg = cfgOf(botId, del.guildId)
     if (!cfg.enabled || !cfg.messageLogChannelId) return
     if (cfg.noLogChannelIds.includes(del.channelId)) {
-      if (cfg.messageLogVerbose) log('info', `suppr. ignorée : salon <#${del.channelId}> exclu`, guildNameOf(botId, del.guildId))
+      if (cfg.messageLogVerbose) log('info', `suppr. ignorée : salon <#${del.channelId}> exclu`, guildNameOf(botId, del.guildId), del.guildId)
       return
     }
     // MESSAGE_DELETE carries no author, so we can only identify the message from
@@ -1137,7 +1139,7 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
     // bot card never produces an "inconnu" entry. Mirrors discord.py, whose
     // on_message_delete fires for cached messages only.
     if (!cached) {
-      if (cfg.messageLogVerbose) log('info', `suppr. ignorée : message non vu (bot, ou antérieur au démarrage)`, guildNameOf(botId, del.guildId))
+      if (cfg.messageLogVerbose) log('info', `suppr. ignorée : message non vu (bot, ou antérieur au démarrage)`, guildNameOf(botId, del.guildId), del.guildId)
       return
     }
     const who = `<@${cached.authorId}>`
@@ -1158,16 +1160,16 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
     // resolve as a channel loads: that was the edit-log flood on channel open.
     // Skip bot authors, same default as message creation.
     if (upd.authorBot) {
-      if (cfg.messageLogVerbose) log('info', `édition ignorée : auteur bot (carte qui se charge)`, guildNameOf(botId, upd.guildId))
+      if (cfg.messageLogVerbose) log('info', `édition ignorée : auteur bot (carte qui se charge)`, guildNameOf(botId, upd.guildId), upd.guildId)
       return
     }
     if (cfg.noLogChannelIds.includes(upd.channelId)) {
-      if (cfg.messageLogVerbose) log('info', `édition ignorée : salon <#${upd.channelId}> exclu`, guildNameOf(botId, upd.guildId))
+      if (cfg.messageLogVerbose) log('info', `édition ignorée : salon <#${upd.channelId}> exclu`, guildNameOf(botId, upd.guildId), upd.guildId)
       return
     }
     const cached = msgCache.get(upd.id)
     if (cached && cached.content === upd.content) {
-      if (cfg.messageLogVerbose) log('info', `édition ignorée : contenu inchangé`, guildNameOf(botId, upd.guildId))
+      if (cfg.messageLogVerbose) log('info', `édition ignorée : contenu inchangé`, guildNameOf(botId, upd.guildId), upd.guildId)
       return
     }
     const before = cached?.content ? cached.content.slice(0, 900) : '*(non mis en cache)*'
@@ -2053,7 +2055,7 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
           if (ids.length >= 2) await rest(botId, `/channels/${m.channelId}/messages/bulk-delete`, { method: 'POST', body: { messages: ids } })
           else if (ids.length === 1) await rest(botId, `/channels/${m.channelId}/messages/${ids[0]}`, { method: 'DELETE' })
           await rest(botId, `/channels/${m.channelId}/messages/${m.id}`, { method: 'DELETE' })
-          log('ok', `${ids.length} message(s) supprimé(s)`, guildName)
+          log('ok', `${ids.length} message(s) supprimé(s)`, guildName, guildId)
           break
         }
         case 'warn': {
@@ -2086,12 +2088,12 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
             if (cmd === 'kick') {
               const r = await rest(botId, `/guilds/${guildId}/members/${uid}`, { method: 'DELETE', reason: reason ?? undefined })
               if (r && r.ok) await logSanction(botId, guildId, guildName, cfg, 'kick', uid, modId, modName, reason)
-              else log('warn', `kick ${uid} échoué (${r?.status ?? '?'})`, guildName)
+              else log('warn', `kick ${uid} échoué (${r?.status ?? '?'})`, guildName, guildId)
             } else if (cmd === 'ban' || cmd === 'tempban') {
               const r = await settle(botId, `/guilds/${guildId}/bans/${uid}`, { method: 'PUT', body: { delete_message_seconds: 0 }, reason: reason ?? undefined }, cmd === 'tempban' && dur ? { durationMs: dur, reason: 'tempban expiré' } : undefined)
               if (r && r.ok) {
                 await logSanction(botId, guildId, guildName, cfg, 'ban', uid, modId, modName, reason)
-              } else log('warn', `ban ${uid} échoué (${r?.status ?? '?'})`, guildName)
+              } else log('warn', `ban ${uid} échoué (${r?.status ?? '?'})`, guildName, guildId)
             } else if (cmd === 'unban') {
               const r = await settle(botId, `/guilds/${guildId}/bans/${uid}`, { method: 'DELETE', reason: reason ?? undefined })
               if (r && r.ok) await logSanction(botId, guildId, guildName, cfg, 'unban', uid, modId, modName, reason)
@@ -2101,7 +2103,7 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
                 const until = new Date(Date.now() + ms).toISOString()
                 const r = await rest(botId, `/guilds/${guildId}/members/${uid}`, { method: 'PATCH', body: { communication_disabled_until: until }, reason: reason ?? undefined })
                 if (r && r.ok) await logSanction(botId, guildId, guildName, cfg, 'mute', uid, modId, modName, reason)
-                else log('warn', `mute ${uid} échoué (${r?.status ?? '?'})`, guildName)
+                else log('warn', `mute ${uid} échoué (${r?.status ?? '?'})`, guildName, guildId)
               } else {
                 const r = await settle(botId, `/guilds/${guildId}/members/${uid}/roles/${cfg.muteRoleId}`, { method: 'PUT', reason: reason ?? undefined }, cmd === 'tempmute' && dur ? { durationMs: dur, reason: 'tempmute expiré' } : undefined)
                 if (r && r.ok) {
@@ -2124,7 +2126,7 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
           const role = resolveRole(botId, guildId, roleTok || '')
           if (!t.length || !role) return void (await reply(botId, m.channelId, `Usage : \`${cmd} <membre> <rôle>\``))
           for (const uid of t) await settle(botId, `/guilds/${guildId}/members/${uid}/roles/${role.id}`, { method: cmd === 'addrole' ? 'PUT' : 'DELETE', reason: `${cmd} par ${modName}` })
-          log('ok', `${cmd} ${role.name} → ${t.length} membre(s)`, guildName)
+          log('ok', `${cmd} ${role.name} → ${t.length} membre(s)`, guildName, guildId)
           await reply(botId, m.channelId, `✅ ${cmd === 'addrole' ? 'Rôle ajouté' : 'Rôle retiré'}.`)
           break
         }
@@ -2139,7 +2141,7 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
             const keep = mem.roles.filter((rid) => roles?.get(rid)?.managed || cfg.noderankRoleIds.includes(rid))
             await rest(botId, `/guilds/${guildId}/members/${uid}`, { method: 'PATCH', body: { roles: keep }, reason: `derank par ${modName}` })
           }
-          log('ok', `derank → ${t.length} membre(s)`, guildName)
+          log('ok', `derank → ${t.length} membre(s)`, guildName, guildId)
           await reply(botId, m.channelId, `✅ Derank appliqué.`)
           break
         }
@@ -2151,7 +2153,7 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
             body: { type: 0, deny: cmd === 'lock' ? SEND_MESSAGES.toString() : '0', allow: '0' },
             reason: `${cmd} par ${modName}`
           })
-          log('ok', `${cmd} salon ${chId}`, guildName)
+          log('ok', `${cmd} salon ${chId}`, guildName, guildId)
           await reply(botId, m.channelId, cmd === 'lock' ? '🔒 Salon fermé.' : '🔓 Salon ouvert.')
           break
         }
@@ -2387,7 +2389,7 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
             const d = await settle(botId, `/guilds/${guildId}/bans/${b.user.id}`, { method: 'DELETE', reason: `unbanall par ${modName}` })
             if (d && d.ok) n++
           }
-          log('ok', `unbanall : ${n} débannis`, guildName)
+          log('ok', `unbanall : ${n} débannis`, guildName, guildId)
           await reply(botId, m.channelId, `✅ ${n} membre(s) débanni(s).`)
           break
         }
@@ -2401,7 +2403,7 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
             const d = await rest(botId, `/channels/${ch.id}/permissions/${guildId}`, { method: 'PUT', body: { type: 0, deny: cmd === 'lockall' ? SEND_MESSAGES.toString() : '0', allow: '0' }, reason: `${cmd} par ${modName}` })
             if (d && d.ok) n++
           }
-          log('ok', `${cmd} : ${n} salon(s)`, guildName)
+          log('ok', `${cmd} : ${n} salon(s)`, guildName, guildId)
           await reply(botId, m.channelId, cmd === 'lockall' ? `🔒 ${n} salon(s) fermé(s).` : `🔓 ${n} salon(s) ouvert(s).`)
           break
         }
@@ -2596,7 +2598,7 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
             const d = await rest(botId, `/webhooks/${h.id}`, { method: 'DELETE', reason: `clear webhooks par ${modName}` })
             if (d && d.ok) n++
           }
-          log('ok', `clear webhooks : ${n} supprimé(s)`, guildName)
+          log('ok', `clear webhooks : ${n} supprimé(s)`, guildName, guildId)
           await reply(botId, m.channelId, `✅ ${n} webhook(s) supprimé(s).`)
           break
         }
@@ -2943,7 +2945,7 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
             }
             if (d && d.ok) n++
           }
-          log('ok', `${cmd} : ${n} membre(s)`, guildName)
+          log('ok', `${cmd} : ${n} membre(s)`, guildName, guildId)
           await reply(botId, m.channelId, `✅ ${cmd === 'massiverole' ? 'Rôle ajouté à' : 'Rôle retiré de'} ${n} membre(s).`)
           break
         }
@@ -4164,7 +4166,7 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
           break
       }
     } catch (e) {
-      log('error', `${cmd} : ${(e as Error).message}`, guildName)
+      log('error', `${cmd} : ${(e as Error).message}`, guildName, guildId)
     }
     // autodelete: remove the invoking command message for recognized commands.
     if (recognized && cfg.autodeleteCmdSec !== undefined) {
@@ -4407,11 +4409,11 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
     consoleIds.add(id)
     try {
       await handleMessage(bid, msg)
-      log('ok', `console : ${raw.slice(0, 120)}`, guildNameOf(bid, gid))
+      log('ok', `console : ${raw.slice(0, 120)}`, guildNameOf(bid, gid), gid)
       return { ok: true }
     } catch (e) {
       const em = e instanceof Error ? e.message : String(e)
-      log('error', `console « ${raw.slice(0, 80)} » a échoué : ${em}`, guildNameOf(bid, gid))
+      log('error', `console « ${raw.slice(0, 80)} » a échoué : ${em}`, guildNameOf(bid, gid), gid)
       return { ok: false, error: em }
     } finally {
       consoleIds.delete(id)

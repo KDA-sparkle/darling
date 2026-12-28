@@ -6,6 +6,7 @@ import { SCH, computeNextRun, type SchedJob, type SchedState } from '@shared/sch
 import type { LinkSchedJob, LinkSchedAccount, LinkSchedDraft } from '@shared/link'
 import { listEntries, revealEntry } from '../../vault'
 import { moduleLog } from '../../logging'
+import { isMuted, notifyLog, showNotification } from '../notifications'
 import { USER_AGENT } from '../../discord/clientIdentity'
 
 const flog = moduleLog('scheduler')
@@ -155,32 +156,10 @@ export function setupScheduler(getWindow: () => BrowserWindow | null): () => voi
     }
   }
 
-  // Kept referenced until dismissed: a collected Notification loses its click.
-  const shown = new Set<Notification>()
   const showReminder = (content: string): { ok: boolean; error?: string } => {
     if (!Notification.isSupported()) return { ok: false, error: 'notifications-indisponibles' }
-    try {
-      const n = new Notification({ title: 'Darling', body: content })
-      const done = (): void => void shown.delete(n)
-      n.on('close', done)
-      n.on('failed', (_e, error) => {
-        done()
-        flog.warn(`notification de rappel refusée : ${error}`)
-      })
-      n.on('click', () => {
-        done()
-        const win = getWindow()
-        if (!win) return
-        if (win.isMinimized()) win.restore()
-        win.show()
-        win.focus()
-      })
-      shown.add(n)
-      n.show()
-      return { ok: true }
-    } catch (e) {
-      return { ok: false, error: (e as Error).message }
-    }
+    if (isMuted('scheduler')) return { ok: false, error: 'module-en-sourdine' }
+    return showNotification('scheduler', 'Darling', content) ? { ok: true } : { ok: false, error: 'notification-impossible' }
   }
 
   // Jobs currently mid-send, so neither an overlapping tick nor a manual run can
@@ -202,9 +181,18 @@ export function setupScheduler(getWindow: () => BrowserWindow | null): () => voi
       job.lastError = res.ok ? null : res.error ?? 'échec'
       if (reminder) {
         if (res.ok) flog.info('rappel affiché')
-        else flog.warn(`rappel non affiché : ${job.lastError}`)
-      } else if (res.ok) flog.info(`[${label(job.accountId)}] message envoyé → ${job.channelId}`)
-      else flog.warn(`[${label(job.accountId)}] envoi échoué → ${job.channelId} : ${job.lastError}`)
+        else {
+          flog.warn(`rappel non affiché : ${job.lastError}`)
+          const why = job.lastError === 'module-en-sourdine' ? 'module en sourdine' : job.lastError
+          notifyLog('scheduler', 'error', `rappel non notifié (${why}) : ${job.content.slice(0, 60)}`, null, job.id)
+        }
+      } else if (res.ok) {
+        flog.info(`[${label(job.accountId)}] message envoyé → ${job.channelId}`)
+        notifyLog('scheduler', 'ok', 'message programmé envoyé', `${label(job.accountId)} · ${job.channelId}`, job.id)
+      } else {
+        flog.warn(`[${label(job.accountId)}] envoi échoué → ${job.channelId} : ${job.lastError}`)
+        notifyLog('scheduler', 'error', `envoi programmé échoué : ${job.lastError}`, `${label(job.accountId)} · ${job.channelId}`, job.id)
+      }
       if (job.kind === 'once') {
         job.enabled = false
         job.nextRun = null
@@ -220,19 +208,26 @@ export function setupScheduler(getWindow: () => BrowserWindow | null): () => voi
   // guard), one job after another, each send spaced by the anti-spam gate, so a
   // batch sharing the same time can never leave simultaneously. Persist after
   // each send so a crash mid-batch keeps whatever already went out.
+  const dueJobs = (reminders: boolean): SchedJob[] => {
+    const now = Date.now()
+    return jobs.filter(
+      (j) => (j.type === 'reminder') === reminders && j.enabled && j.nextRun != null && j.nextRun <= now && !inFlight.has(j.id)
+    )
+  }
+  const run = async (due: SchedJob[]): Promise<void> => {
+    for (const job of due) {
+      await fire(job)
+      persist()
+      push()
+    }
+  }
   const tick = async (): Promise<void> => {
+    // a reminder sends nothing to Discord: it never waits behind the spaced messages
+    await run(dueJobs(true))
     if (ticking) return
     ticking = true
     try {
-      const now = Date.now()
-      const due = jobs.filter(
-        (j) => j.enabled && j.nextRun != null && j.nextRun <= now && !inFlight.has(j.id)
-      )
-      for (const job of due) {
-        await fire(job)
-        persist()
-        push()
-      }
+      await run(dueJobs(false))
     } finally {
       ticking = false
     }

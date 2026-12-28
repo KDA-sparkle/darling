@@ -123,7 +123,7 @@ export function Notifications() {
             className="btn-ghost"
             onClick={async () => {
               const r = await call('reminder:preview')
-              if (r) toast(r.shown ? 'ok' : 'error', r.shown ? t('notif.previewSent') : t('notif.previewFailed'))
+              if (r) toast(r.shown ? 'ok' : 'error', r.shown ? t('notif.previewSent') : t(r.muted ? 'notif.previewMuted' : 'notif.previewFailed'))
             }}
           >
             <Icon.Bell size={15} />

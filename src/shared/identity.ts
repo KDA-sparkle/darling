@@ -133,6 +133,8 @@ export interface IdState {
   identity: Identity
   pairing: boolean // a login is in progress
   error: string | null
+  /** The last heartbeat got no answer: `identity` is the last known profile, if any. */
+  offline: boolean
   banned: boolean // the registry refused this install/account/ip/device
   banReason: string | null
   /** Admin status as last confirmed by the server (holds on an offline start). */

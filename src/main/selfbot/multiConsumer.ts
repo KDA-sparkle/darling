@@ -64,6 +64,9 @@ interface Live {
   link: HubLink
   tag: string | null
   error: string | null
+  /** Shared client this account's driver is attached to, so it can follow the
+   *  account onto a NEW client after a silent token heal. */
+  attached: unknown
 }
 
 const OFFLINE = { link: 'offline' as HubLink, tag: null, error: null }
@@ -90,7 +93,7 @@ export function makeMultiConsumer<C>(opts: MultiConsumerOpts<C>): MultiConsumer 
     if (!listEntries().some((e) => e.id === id)) return
     let L = live.get(id)
     if (!L) {
-      L = { driver: opts.createDriver(id), link: 'offline', tag: null, error: null }
+      L = { driver: opts.createDriver(id), link: 'offline', tag: null, error: null, attached: null }
       live.set(id, L)
     }
     const token = revealEntry(id)
@@ -115,6 +118,7 @@ export function makeMultiConsumer<C>(opts: MultiConsumerOpts<C>): MultiConsumer 
     }
     if (r.ok && r.client) {
       L.driver.useClient(r.client)
+      L.attached = r.client
       opts.onAttach?.(id, L.driver)
       opts.onActiveChange?.(id, L.driver, true)
       const s = hub.statusOf(id)
@@ -152,7 +156,18 @@ export function makeMultiConsumer<C>(opts: MultiConsumerOpts<C>): MultiConsumer 
     let changed = false
     for (const [id, L] of live) {
       const s = hub.statusOf(id)
-      if (s.link !== 'online' && L.link === 'online') L.driver.dropClient()
+      if (s.link === 'online') {
+        // Reconnected, maybe onto a NEW client after a silent heal: follow it.
+        const client = hub.get(id)
+        if (client && client !== L.attached) {
+          L.driver.useClient(client)
+          L.attached = client
+          opts.onAttach?.(id, L.driver)
+        }
+      } else if (L.attached) {
+        L.driver.dropClient()
+        L.attached = null
+      }
       if (s.link !== L.link || s.tag !== L.tag || s.error !== L.error) {
         L.link = s.link
         L.tag = s.tag

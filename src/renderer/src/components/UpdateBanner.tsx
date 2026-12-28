@@ -59,11 +59,7 @@ export function UpdateBanner(): ReactNode {
             {isError ? (
               <>
                 <div className="text-[13px] font-semibold">{t('up.error')}</div>
-                {state.error && (
-                  <div className="mt-0.5 truncate text-[11px] opacity-60" title={state.error}>
-                    {state.error}
-                  </div>
-                )}
+                {state.error && <div className="mt-0.5 text-[11.5px] opacity-70">{t(state.error)}</div>}
               </>
             ) : ready ? (
               <>

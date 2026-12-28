@@ -487,7 +487,7 @@ function UpdateStatus({ state }: { state: UpState | null }): ReactNode {
       text: t('set.diag.st.downloading', { v: nv ?? '?', p: Math.round(state?.progress ?? 0) })
     },
     downloaded: { icon: <CheckCircle2 className="size-3.5" />, tone: 'text-ok', text: t('set.diag.st.downloaded', { v: nv ?? '?' }) },
-    error: { icon: <AlertTriangle className="size-3.5" />, tone: 'text-danger', text: state?.error || t('set.diag.st.error') }
+    error: { icon: <AlertTriangle className="size-3.5" />, tone: 'text-danger', text: t(state?.error || 'set.diag.st.error') }
   }
   const s = map[status]
 

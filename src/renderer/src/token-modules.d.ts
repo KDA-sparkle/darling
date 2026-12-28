@@ -20,6 +20,7 @@ import type { StatsApi } from '@shared/stats'
 import type { SmApi } from '@shared/servermgr'
 import type { WhApi } from '@shared/webhookstudio'
 import type { SchApi } from '@shared/scheduler'
+import type { NotifApi } from '@shared/notify'
 import type { FrApi } from '@shared/friendmgr'
 import type { BkApi } from '@shared/backup'
 import type { PrApi } from '@shared/richpresence'
@@ -109,6 +110,7 @@ declare global {
     servermgr: SmApi
     webhookstudio: WhApi
     msgscheduler: SchApi
+    notifcenter: NotifApi
     friendmgr: FrApi
     backup: BkApi
     richpresence: PrApi

@@ -28,23 +28,8 @@ export interface UpcomingItem {
 export const UPCOMING: UpcomingItem[] = [
   {
     status: 'wip',
-    fr: 'Aperçu « À venir » : voir en avance ce qui se prépare, sans attendre la mise à jour (cette fenêtre).',
-    en: 'A "Coming soon" preview: see what\'s being built ahead of time, without waiting for the update (this window).'
-  },
-  {
-    status: 'wip',
     fr: 'Nouveaux modules en cours de portage.',
     en: 'New modules being ported.'
-  },
-  {
-    status: 'planned',
-    fr: 'Fetcher Valorant : agents, armes, maps et sprays, sans compte.',
-    en: 'Valorant fetcher: agents, weapons, maps and sprays, no account.'
-  },
-  {
-    status: 'planned',
-    fr: 'Gestionnaire de paroles : paroles défilantes dans la Rich Presence.',
-    en: 'Lyrics manager: scrolling lyrics in your Rich Presence.'
   }
 ]
 
@@ -57,6 +42,13 @@ export function roadmapSignature(): string {
 }
 
 export const CHANGELOG: ChangeEntry[] = [
+  {
+    version: '1.115.0',
+    date: '2026-12-28',
+    items: [
+      { kind: 'feat', fr: 'Connexion selfbot : tu te connectes une fois et ça suffit. Quand Discord invalide un token (ce qui arrive avec l’activité automatisée), l’app récupère un token frais toute seule depuis la session du compte, sans te redemander ton mot de passe, et les modules repartent sans rien faire. Garde-fou anti-boucle : si le token est tué trop vite, la reconnexion automatique se met en pause et te laisse reconnecter à la main.', en: 'Selfbot login: connect once and that is enough. When Discord invalidates a token (which happens with automated activity), the app silently mints a fresh one from the account’s session, without asking for your password, and the modules carry on by themselves. Anti-loop guard: if the token keeps dying too fast, auto-reconnect pauses and lets you reconnect by hand.' }
+    ]
+  },
   {
     version: '1.114.0',
     date: '2026-12-28',

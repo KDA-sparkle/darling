@@ -51,6 +51,7 @@ export interface AbCommand {
   description: string
 }
 export interface AbLog {
+  taskId?: string | null
   level: string
   text: string
   task: string | null

@@ -195,7 +195,7 @@ export function Lab() {
                         className="btn-quiet !px-2 !py-1 text-[12px]"
                         onClick={async () => {
                           const r = await call('lab:test-notification', q.id)
-                          if (r) toast(r.shown ? 'ok' : 'error', r.shown ? t('notif.previewSent') : t('notif.previewFailed'))
+                          if (r) toast(r.shown ? 'ok' : 'error', r.shown ? t('notif.previewSent') : t(r.muted ? 'notif.previewMuted' : 'notif.previewFailed'))
                         }}
                       >
                         <Icon.Bell size={13} />
