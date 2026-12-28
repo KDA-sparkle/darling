@@ -274,6 +274,8 @@ function parseCommand(d: Json, autocomplete: boolean): BotCommand | null {
 /** Shortest time between two identifications of one bot. */
 const SPACING_MS = 5000
 const STABLE_MS = 60_000
+/** Longest an identification is held back. */
+const HOLD_MS = 3000
 const PROBE_MS = 5000
 const DAY_MS = 24 * 3600_000
 /** Past this many in 24 hours, one more every ten minutes only: 344 a day at most. */
@@ -284,6 +286,26 @@ class BotHub extends EventEmitter {
   /** Kept by token, across releases of the bot. */
   private readonly identifications = new Map<string, number[]>()
   private conns = new Map<string, Conn>()
+  /** First identifications waiting for a tool still finding out its intents. */
+  private readonly holds = new Map<string, Promise<void>>()
+
+  /**
+   * Widening the intents of a connected bot takes it offline: a tool that does
+   * not know its own yet makes the next identification wait, HOLD_MS at most.
+   * Returns what lets it go.
+   */
+  hold(botId: string): () => void {
+    let done!: () => void
+    const held = new Promise<void>((resolve) => (done = resolve))
+    this.holds.set(botId, held)
+    const release = (): void => {
+      clearTimeout(timer)
+      if (this.holds.get(botId) === held) this.holds.delete(botId)
+      done()
+    }
+    const timer = setTimeout(release, HOLD_MS)
+    return release
+  }
 
   /** Who is in voice on a server, as far as the gateway has told. */
   voiceStatesOf(botId: string, guildId: string): ReadonlyMap<string, { channelId: string; bot: boolean | null }> {
@@ -820,6 +842,8 @@ class BotHub extends EventEmitter {
       return
     }
     c.ws = ws
+    // Not identified yet: a consumer coming now is counted, no reconnection.
+    c.connectedIntents = -1
 
     ws.on('message', (raw: WebSocket.RawData) => {
       if (c.ws !== ws) return // stale socket after reconnect/teardown
@@ -834,7 +858,9 @@ class BotHub extends EventEmitter {
       if (op === 10) {
         const hb = ((msg['d'] as Json)?.['heartbeat_interval'] as number) ?? 41250
         this.startHeartbeat(botId, hb)
-        this.identify(botId)
+        const held = this.holds.get(botId)
+        if (!held) this.identify(botId)
+        else void held.then(() => c.ws === ws && this.identify(botId))
       } else if (op === 11) {
         c.acked = true
       } else if (op === 1) {

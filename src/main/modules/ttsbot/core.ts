@@ -90,6 +90,7 @@ export interface HubLike {
   voiceKnown(botId: string, guildId: string): boolean
   intentsOf(botId: string): number
   verify(botId: string): Promise<boolean>
+  hold(botId: string): () => void
 }
 
 export interface CoreDeps {
@@ -341,8 +342,12 @@ export function createTtsCore(deps: CoreDeps) {
     const joining = !!(payload['d'] as Record<string, unknown>)['channel_id']
     const s = sessions.get(key)
     if (joining && s) s.answered = false
-    if (!joining && o.present) o.leaves++
-    o.present = joining
+    // Only Discord's answer puts us in a channel (`present`): leaving a join it
+    // never answered is not echoed.
+    if (!joining) {
+      if (o.present) o.leaves++
+      o.present = false
+    }
     return true
   }
 
@@ -1164,6 +1169,8 @@ export function createTtsCore(deps: CoreDeps) {
   const checkIntents = async (botId: string, refusedByGateway = false): Promise<void> => {
     if (checking.has(botId)) return
     checking.add(botId)
+    // Nothing known yet: another tool of this bot waits a moment to connect with us.
+    const letGo = content.has(botId) ? null : deps.hub.hold(botId)
     let flags: number | null = null
     try {
       flags = (await json<{ flags?: number }>(botId, '/applications/@me')).flags ?? 0
@@ -1171,13 +1178,14 @@ export function createTtsCore(deps: CoreDeps) {
       /* unknown: ask for the intent, the gateway will tell */
     }
     checking.delete(botId)
-    if (closed || !activeProfiles().some((p) => p.botId === botId)) return
+    if (closed || !activeProfiles().some((p) => p.botId === botId)) return letGo?.()
     if (flags === null) {
       unanswered.set(botId, (unanswered.get(botId) ?? 0) + 1)
       // Keep what is known; a refusal of what we asked is knowledge too. Knowing
       // nothing, only ask the gateway if no working connection is at stake.
       if (refusedByGateway && content.get(botId)) content.set(botId, false)
-      else if (!content.has(botId)) content.set(botId, deps.hub.statusOf(botId).link !== 'live')
+      // A tool already waiting on this bot is such a stake: do not risk a refusal.
+      else if (!content.has(botId)) content.set(botId, deps.hub.statusOf(botId).link !== 'live' && !deps.hub.intentsOf(botId))
     } else {
       unanswered.delete(botId)
       content.set(botId, !!(flags & HAS_CONTENT))
@@ -1191,6 +1199,7 @@ export function createTtsCore(deps: CoreDeps) {
       if (missing.length) problem(botId, '', 'other-intent', missing.join(', '))
     }
     apply()
+    letGo?.()
   }
 
   /** While the intent is missing, looks again now and then: no gateway involved. */
