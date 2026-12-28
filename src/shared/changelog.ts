@@ -43,6 +43,14 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.116.0',
+    date: '2026-12-28',
+    items: [
+      { kind: 'feat', fr: 'Nouveau module Bot TTS (bêta) : un de tes bots lit à voix haute, en vocal, un salon choisi, le chat du vocal et /tts. /join le fait venir, /leave le fait partir. Chaque membre choisit sa langue et sa voix, il peut rejoindre tout seul quand un membre choisi arrive, et tout se règle par serveur. Les voix en ligne viennent d’un service gratuit (Google Traduction) auquel le texte est envoyé ; tu peux les couper pour n’utiliser que celles de l’ordinateur. Pour lire les salons, active « Message Content Intent » sur ton bot.', en: 'New TTS Bot module (beta): one of your bots reads aloud, in voice, a chosen channel, the voice chat and /tts. /join brings it in, /leave sends it away. Each member picks their language and voice, it can join on its own when a chosen member arrives, and everything is set per server. Online voices come from a free service (Google Translate) that receives the text; you can turn them off to use only the computer’s voices. To read channels, enable “Message Content Intent” on your bot.' },
+      { kind: 'fix', fr: 'Notifications réparées : elles partent depuis toute l’app, même fenêtre cachée. Active-les dans la page Notifications, où un bouton envoie un test.', en: 'Notifications fixed: they are sent from the whole app, even with the window hidden. Turn them on in the Notifications page, where a button sends a test.' }
+    ]
+  },
+  {
     version: '1.115.0',
     date: '2026-12-28',
     items: [
