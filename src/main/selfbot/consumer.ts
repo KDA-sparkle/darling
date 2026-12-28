@@ -55,6 +55,9 @@ export function makeConsumer(opts: ConsumerOpts): SelfbotConsumer {
   let link: HubLink = 'offline'
   let tag: string | null = null
   let error: string | null = null
+  // The shared client this driver is currently attached to, so we can follow
+  // the account onto a NEW client after the hub silently reconnects it.
+  let attached: unknown = null
 
   const publish = (): void => {
     opts.onStatus(link, tag, error)
@@ -76,13 +79,23 @@ export function makeConsumer(opts: ConsumerOpts): SelfbotConsumer {
     publish()
   }
 
-  // If the shared login drops (another path tore it down, or Discord dropped
-  // it), stop pretending we're attached.
+  // Follow the shared login across state changes: when it reconnects (possibly
+  // onto a NEW client after a silent token heal), re-attach the driver; when it
+  // drops, let go. This is what makes a healed login keep working untouched.
   const onHubChange = (): void => {
     if (!active) return
     const accId = opts.getAccountId()
     if (!accId) return
-    if (hub.statusOf(accId).link !== 'online') opts.driver.dropClient()
+    if (hub.statusOf(accId).link === 'online') {
+      const client = hub.get(accId)
+      if (client && client !== attached) {
+        opts.driver.useClient(client)
+        attached = client
+      }
+    } else if (attached) {
+      opts.driver.dropClient()
+      attached = null
+    }
     mirror()
   }
   hub.on('change', onHubChange)
@@ -114,6 +127,7 @@ export function makeConsumer(opts: ConsumerOpts): SelfbotConsumer {
     const r = await hub.acquire(accId, opts.id, token)
     if (r.ok && r.client) {
       opts.driver.useClient(r.client)
+      attached = r.client
     } else {
       hub.release(accId, opts.id)
       active = false
@@ -124,6 +138,7 @@ export function makeConsumer(opts: ConsumerOpts): SelfbotConsumer {
   const disconnect = (): void => {
     const accId = opts.getAccountId()
     opts.driver.dropClient()
+    attached = null
     if (accId) hub.release(accId, opts.id)
     active = false
     mirror()

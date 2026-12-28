@@ -18,6 +18,23 @@ import {
 } from './vault'
 import { onVaultProblem, vaultProblems } from './vaultFile'
 import { refreshViaSession } from './token-login'
+import { hub } from './selfbot/hub'
+
+// Silently re-mint an account's token from its persistent web session, then
+// store the fresh token (and renewed cookie). Shared by the manual "Reconnect"
+// button and the hub's automatic reconnect when Discord kills a live token.
+async function refreshAccountToken(
+  id: string,
+  parent: BrowserWindow | null
+): Promise<{ ok: boolean; token?: string; error?: string }> {
+  const partition = revealEntryPartition(id)
+  if (!partition) return { ok: false, error: 'no-session' }
+  const res = await refreshViaSession(partition, parent)
+  if (!res.ok || !res.token) return { ok: false, error: res.error ?? 'refresh-failed' }
+  setEntryToken(id, res.token)
+  if (res.cookie) setEntrySecret(id, 'cookie', res.cookie)
+  return { ok: true, token: res.token }
+}
 
 // Swap the running app icon to match the chosen secret skin, live, so switching
 // skin in Settings updates the window + taskbar icon everywhere at once (no
@@ -77,14 +94,18 @@ export function registerIpc(): void {
   // the fresh token (and renewed cf_clearance) replace the stored ones, so the
   // modules can reconnect without the user pasting or logging in again.
   ipcMain.handle(IPC.vaultRefresh, async (e, id: string): Promise<{ ok: boolean; error?: string }> => {
-    const partition = revealEntryPartition(id)
-    if (!partition) return { ok: false, error: 'no-session' }
     const parent = BrowserWindow.fromWebContents(e.sender)
-    const res = await refreshViaSession(partition, parent)
-    if (!res.ok || !res.token) return { ok: false, error: res.error ?? 'refresh-failed' }
-    setEntryToken(id, res.token)
-    if (res.cookie) setEntrySecret(id, 'cookie', res.cookie)
-    return { ok: true }
+    const res = await refreshAccountToken(id, parent)
+    return res.ok ? { ok: true } : { ok: false, error: res.error }
+  })
+
+  // Automatic silent reconnect: when the shared selfbot login is rejected as
+  // invalid, the hub asks here for a fresh token minted from the account's web
+  // session, deduped per account. Returns null when the account has no session
+  // or it has expired too (then the user re-logs in once, like a real client).
+  hub.setRefresher(async (accountId: string): Promise<string | null> => {
+    const res = await refreshAccountToken(accountId, null)
+    return res.ok && res.token ? res.token : null
   })
 
   const win = (e: Electron.IpcMainEvent): BrowserWindow | null =>
