@@ -46,3 +46,4 @@ HUB_REWORK.md
 # Private payment material (QR codes, notes). Addresses/links live in the About
 # page in code; this folder is the user's own scratch and never goes in the repo.
 payement/
+.worktrees/

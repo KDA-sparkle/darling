@@ -239,6 +239,7 @@ function ProfileCard({ id, onLogin, onLogout, pairing }: { id: Identity; onLogin
             {t('account.logout')}
           </button>
         </div>
+        <p className="mt-1 text-right text-[11px] text-faint">{t('account.logout.note')}</p>
 
         <div className="mt-3">
           <div className="flex items-center gap-2">
@@ -731,6 +732,7 @@ export function AccountPage(): ReactNode {
     error: null,
     banned: false,
     banReason: null,
+    logoutPending: false,
     ownerKnown: false
   })
 
@@ -769,6 +771,21 @@ export function AccountPage(): ReactNode {
             <p className="mt-1 text-[12px] text-red-200/60">{t('account.banned.reason')} {state.banReason}</p>
           )}
         </div>
+      )}
+
+      {state.logoutPending && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3">
+          <p className="min-w-0 flex-1 text-[12.5px] text-ink">{t(state.error === 'settings' ? 'account.logout.blocked' : 'account.logout.pending')}</p>
+          <button className="btn-quiet" onClick={logout}>
+            {t('account.logout.retry')}
+          </button>
+        </div>
+      )}
+
+      {state.error === 'unreachable' && (
+        <p role="alert" className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-[12.5px] text-ink">
+          {t('account.login.unreachable')}
+        </p>
       )}
 
       <ProfileCard id={state.identity} onLogin={login} onLogout={logout} pairing={state.pairing} />

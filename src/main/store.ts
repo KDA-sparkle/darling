@@ -1,4 +1,5 @@
 import { app } from 'electron'
+import { readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { DEFAULT_SETTINGS, SettingsSchema, type Settings } from '@shared/settings'
 import { guardedFile, parseObject, reportProblem } from './vaultFile'
@@ -51,6 +52,25 @@ export function writeSettings(patch: Partial<Settings>): Settings {
     reportProblem('settings', 'write', settingsPath)
     return next
   }
+}
+
+/** Saves `patch` so that `gone` cannot come back from the backup copy. False if not on disk. */
+export function replaceSettings(patch: Partial<Settings>, gone: string): boolean {
+  const bak = `${settingsPath}.bak`
+  try {
+    rmSync(bak, { force: true })
+  } catch {
+    return false
+  }
+  writeSettings(patch)
+  if (Object.keys(unsaved).length) return false
+  try {
+    // the read before the save may have copied the previous content again
+    if (readFileSync(bak, 'utf8').includes(gone)) rmSync(bak, { force: true })
+  } catch {
+    /* no copy */
+  }
+  return true
 }
 
 export function dataDirectory(): string {

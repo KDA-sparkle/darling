@@ -137,6 +137,8 @@ export interface IdState {
   banReason: string | null
   /** Admin status as last confirmed by the server (holds on an offline start). */
   ownerKnown: boolean
+  /** Signed out here, but the server has not confirmed it yet. */
+  logoutPending: boolean
 }
 
 export const ID = {

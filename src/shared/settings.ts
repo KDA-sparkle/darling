@@ -48,6 +48,11 @@ export const SettingsSchema = z.object({
   // App identity / admin: anonymous per-install id (presence) and the user-facing
   // switch for the presence heartbeat. The Discord account link lives server-side.
   installId: z.string().default(''),
+  // local to this install: a sign-out the server has not confirmed, and its last ban answer
+  logoutPending: z.boolean().default(false),
+  // the id was created by a version that keeps it out of backups, and is not linked yet
+  installIdNew: z.boolean().default(false),
+  installBanned: z.boolean().default(false),
   telemetry: z.boolean().default(true),
   // Module Manager: ids hidden from the sidebar/dashboard, and a custom order.
   hiddenModules: z.array(z.string()).default([]),

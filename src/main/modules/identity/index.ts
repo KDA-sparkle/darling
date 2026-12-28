@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { hostname } from 'node:os'
 import { join } from 'node:path'
-import { readSettings, settingsReadable, writeSettings } from '../../store'
+import { readSettings, replaceSettings, settingsReadable, writeSettings } from '../../store'
 import { listEntries } from '../../vault'
 import { listBots } from '../../bots/vault'
 import {
@@ -29,6 +29,7 @@ const BASE = IDENTITY_BACKEND_URL
 const PING_EVERY = 180_000 // presence heartbeat (every 3 min; the registry coalesces writes)
 const LOGIN_TIMEOUT = 150_000 // give up polling after ~2.5 min
 const LOGIN_POLL = 2500
+const ANSWER_TIMEOUT = 15_000 // a silent server must not keep a sign-in or a sign-out waiting
 
 let state: IdState = {
   enabled: true,
@@ -38,6 +39,7 @@ let state: IdState = {
   error: null,
   banned: false,
   banReason: null,
+  logoutPending: false,
   ownerKnown: false
 }
 
@@ -147,12 +149,13 @@ function counts(): { sbCount: number; botCount: number; questCount: number } {
   return { sbCount, botCount, questCount: questCount() }
 }
 
-async function postJson(path: string, body: unknown, headers?: Record<string, string>): Promise<Record<string, unknown> | null> {
+async function postJson(path: string, body: unknown, headers?: Record<string, string>, signal?: AbortSignal): Promise<Record<string, unknown> | null> {
   try {
     const res = await fetch(`${BASE}${path}`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', ...(headers ?? {}) },
-      body: JSON.stringify(body)
+      body: JSON.stringify(body),
+      signal
     })
     // 403 porte le corps { banned:true, reason } : on le lit au lieu de l'ignorer.
     if (!res.ok && res.status !== 400 && res.status !== 403 && res.status !== 404) return null
@@ -164,7 +167,7 @@ async function postJson(path: string, body: unknown, headers?: Record<string, st
 
 async function getJson(path: string, headers?: Record<string, string>): Promise<Record<string, unknown> | null> {
   try {
-    const res = await fetch(`${BASE}${path}`, { headers })
+    const res = await fetch(`${BASE}${path}`, { headers, signal: AbortSignal.timeout(ANSWER_TIMEOUT) })
     if (!res.ok && res.status !== 401 && res.status !== 403 && res.status !== 404) return null
     return (await res.json()) as Record<string, unknown>
   } catch {
@@ -180,7 +183,7 @@ function ensureInstallId(): string | null {
   if (!id) {
     if (!settingsReadable()) return null
     id = randomUUID()
-    writeSettings({ installId: id })
+    writeSettings({ installId: id, installIdNew: true })
   }
   state.installId = id
   return id
@@ -199,6 +202,17 @@ function setOwnerKnown(on: boolean): void {
   writeSettings({ ownerKnown: on })
 }
 
+function noteLinked(j: Record<string, unknown>): void {
+  if (j.linked === true && readSettings().installIdNew) writeSettings({ installIdNew: false })
+}
+
+/** Remembers a ban across restarts. Only the ping checks every install, so only it can lift one. */
+function noteBan(j: Record<string, unknown>, fromPing = false): void {
+  const banned = j.banned === true
+  if (!banned && (!fromPing || j.error)) return
+  if (readSettings().installBanned !== banned) writeSettings({ installBanned: banned })
+}
+
 /** Follows a server answer about this install; an error body says nothing. */
 function noteOwner(j: Record<string, unknown>): void {
   if (j.banned === true) setOwnerKnown(false)
@@ -210,11 +224,16 @@ function noteOwner(j: Record<string, unknown>): void {
 // Bumped on logout: an answer asked before it must not bring the status back.
 let session = 0
 
-/** Presence heartbeat: registers the install and refreshes the identity. */
-async function ping(): Promise<void> {
-  if (!state.enabled) return
+/** Presence heartbeat: registers the install and refreshes the identity. True once answered. */
+async function ping(): Promise<boolean> {
+  // nothing is registered for an install that is signing out: only the sign-out is retried
+  if (state.logoutPending) {
+    await finishLogout()
+    return false
+  }
+  if (!state.enabled) return false
   const installId = ensureInstallId()
-  if (!installId) return
+  if (!installId) return false
   const c = counts()
   const fresh = firstPing
   firstPing = false
@@ -228,24 +247,27 @@ async function ping(): Promise<void> {
     sbCount: c.sbCount,
     botCount: c.botCount,
     questCount: c.questCount
-  })
+  }, undefined, AbortSignal.timeout(ANSWER_TIMEOUT))
   if (!j) {
     // keep last known identity; only note we could not reach the registry
-    return
+    return false
   }
-  if (asked !== session) return
+  if (asked !== session) return false
   noteOwner(j)
+  noteBan(j, true)
+  noteLinked(j)
   if (j.banned === true) {
     state.banned = true
     state.banReason = typeof j.reason === 'string' ? j.reason : null
     emit()
-    return
+    return true
   }
   state.banned = false
   state.banReason = null
   state.identity = toIdentity(j)
   state.error = null
   emit()
+  return true
 }
 
 function startLoop(): void {
@@ -261,8 +283,64 @@ function stopLoop(): void {
   }
 }
 
+type Renewal = 'linked' | 'banned' | 'offline' | 'pending' | null
+
+/** Releases the current id and takes a new one. Null once done, else why it was not. */
+async function renewInstallId(): Promise<Renewal> {
+  const installId = ensureInstallId()
+  if (!installId) return 'pending'
+  state.pairing = true
+  state.error = null
+  emit()
+  const stop = (reason: Renewal): Renewal => {
+    state.pairing = false
+    if (reason === 'offline') state.error = 'unreachable'
+    emit()
+    return reason
+  }
+  const refuseBanned = (reason: unknown): Renewal => {
+    setOwnerKnown(false)
+    state.banned = true
+    state.banReason = typeof reason === 'string' ? reason : state.banReason
+    return stop('banned')
+  }
+  const me = await getJson(`/me?install=${encodeURIComponent(installId)}`)
+  // a banned install keeps its id
+  if (me?.banned === true) {
+    noteBan(me)
+    return refuseBanned(me.reason)
+  }
+  // without a clear answer nothing changes, unless a sign-out is already waiting
+  if (!state.logoutPending) {
+    if (!me || me.error) return stop('offline')
+    // already signed in: take the identity back, nothing to renew
+    if (me.linked === true) {
+      noteOwner(me)
+      noteLinked(me)
+      state.identity = toIdentity(me)
+      return stop('linked')
+    }
+    // for an unlinked install, only the ping tells whether it is banned
+    if (state.enabled && !(await ping())) return stop('offline')
+    if (state.banned || readSettings().installBanned) return refuseBanned(null)
+  }
+  session++
+  setOwnerKnown(false)
+  state.identity = emptyIdentity()
+  state.logoutPending = true
+  writeSettings({ logoutPending: true })
+  if (!(await finishLogout())) return stop('pending')
+  return readSettings().installBanned ? stop('banned') : null
+}
+
 /** Opens Discord OAuth in the browser, then polls until the account is linked. */
 async function login(): Promise<{ ok: boolean; error?: string }> {
+  // a sign-in always starts from an id that no earlier sign-in or version has used
+  if (state.logoutPending || (ensureInstallId() && !readSettings().installIdNew)) {
+    const stopped = await renewInstallId()
+    if (stopped === 'linked') return { ok: true }
+    if (stopped) return { ok: false, error: stopped }
+  }
   const installId = ensureInstallId()
   if (!installId) {
     state.error = 'settings'
@@ -271,6 +349,7 @@ async function login(): Promise<{ ok: boolean; error?: string }> {
     return { ok: false, error: 'settings' }
   }
   state.pairing = true
+  const asked = session
   state.error = null
   emit()
   try {
@@ -286,7 +365,10 @@ async function login(): Promise<{ ok: boolean; error?: string }> {
     await new Promise((r) => setTimeout(r, LOGIN_POLL))
     if (!state.pairing) break // cancelled (e.g. logout)
     const j = await getJson(`/me?install=${encodeURIComponent(installId)}`)
+    if (asked !== session) break
     if (j && state.pairing) noteOwner(j)
+    if (j) noteBan(j)
+    if (j) noteLinked(j)
     if (j && j.banned === true) {
       state.banned = true
       state.banReason = typeof j.reason === 'string' ? j.reason : null
@@ -307,6 +389,56 @@ async function login(): Promise<{ ok: boolean; error?: string }> {
   return { ok: false, error: 'timeout' }
 }
 
+/** Only a clear yes from the server counts. */
+async function unlink(installId: string): Promise<boolean> {
+  try {
+    const res = await fetch(`${BASE}/unlink`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ installId }),
+      signal: AbortSignal.timeout(ANSWER_TIMEOUT)
+    })
+    const j = (await res.json()) as Record<string, unknown> | null
+    if (j?.banned === true) noteBan(j)
+    return res.ok && j?.ok === true && j.banned !== true
+  } catch {
+    return false
+  }
+}
+
+async function release(): Promise<boolean> {
+  const old = state.installId
+  state.error = null
+  if (!old || !(await unlink(old))) return false
+  // a banned install keeps its id
+  if (state.banned || readSettings().installBanned) writeSettings({ logoutPending: false })
+  else {
+    const next = randomUUID()
+    if (!replaceSettings({ installId: next, installIdNew: true, logoutPending: false }, old)) {
+      writeSettings({ installId: old, logoutPending: true })
+      // the server said yes: the file is what holds the sign-out back
+      state.error = 'settings'
+      emit()
+      return false
+    }
+    state.installId = next
+  }
+  state.logoutPending = false
+  session++
+  emit()
+  return true
+}
+
+let unlinking: Promise<boolean> | null = null
+
+/** Has the server release this install, then gives it a new id. False while not done. */
+function finishLogout(): Promise<boolean> {
+  unlinking ??= release().finally(() => {
+    unlinking = null
+  })
+  return unlinking
+}
+
 async function logout(): Promise<void> {
   const installId = ensureInstallId()
   // drop the access at once, even if the registry is unreachable
@@ -318,13 +450,18 @@ async function logout(): Promise<void> {
     emit()
   }
   forget()
-  if (installId) await postJson('/unlink', { installId })
+  if (!installId) return
+  // kept on disk until confirmed, so a restart retries it
+  state.logoutPending = true
+  writeSettings({ logoutPending: true })
+  emit()
+  await finishLogout()
   forget()
 }
 
 /** Admin calls authenticate with the install id (allowed only if owner). */
 function adminHeaders(): Record<string, string> {
-  return { 'x-install-id': ensureInstallId() ?? '' }
+  return { 'x-install-id': state.logoutPending ? '' : (ensureInstallId() ?? '') }
 }
 
 export function setupIdentity(getWindow: () => BrowserWindow | null): () => void {
@@ -338,8 +475,10 @@ export function setupIdentity(getWindow: () => BrowserWindow | null): () => void
     error: null,
     banned: false,
     banReason: null,
-    ownerKnown: s.ownerKnown
+    ownerKnown: s.ownerKnown,
+    logoutPending: s.logoutPending
   }
+  unlinking = null
 
   ipcMain.handle(ID.getState, () => state)
 
@@ -419,11 +558,15 @@ export function setupIdentity(getWindow: () => BrowserWindow | null): () => void
   })
 
   ipcMain.handle(ID.setProfile, async (_e, bio: string) => {
+    if (state.logoutPending) return { ok: false, error: 'pending' }
     const installId = ensureInstallId()
     if (!installId) return { ok: false, error: 'settings' }
+    const asked = session
     const j = await postJson('/profile', { installId, bio })
     if (!j) return { ok: false, error: 'network' }
+    if (asked !== session) return { ok: false, error: 'error' }
     if (j.banned === true) {
+      noteBan(j)
       setOwnerKnown(false)
       state.banned = true
       state.banReason = typeof j.reason === 'string' ? j.reason : null
@@ -459,6 +602,7 @@ export function setupIdentity(getWindow: () => BrowserWindow | null): () => void
   // Start the presence heartbeat shortly after launch so startup stays snappy.
   const kickoff = setTimeout(() => {
     if (state.enabled) startLoop()
+    else if (state.logoutPending) void finishLogout()
   }, 4000)
 
   return () => {

@@ -58,6 +58,20 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.114.0',
+    date: '2026-12-28',
+    items: [
+      { kind: 'feat', fr: 'Nouveaux décors de fête : Halloween, Pâques, Nouvel An et Saint-Valentin s’affichent tout seuls le jour de la fête. Noël est redessiné et passe derrière les pages.', en: 'New holiday decorations: Halloween, Easter, New Year and Valentine’s Day show up on their own on the day. Christmas has been redrawn and now sits behind the pages.' },
+      { kind: 'fix', fr: 'Comptes, bots et réglages protégés contre un fichier abîmé : une copie de secours est reprise et une alerte te prévient.', en: 'Accounts, bots and settings are protected against a damaged file: a backup copy is used and an alert tells you.' },
+      { kind: 'fix', fr: 'Sauvegardes : la restauration fonctionne sur une installation neuve du même compte Windows, et l’app redémarre après un import. Sur un autre PC, les tokens et autres secrets sont à ressaisir. Une sauvegarde est personnelle : ne la partage pas.', en: 'Backups: restoring works on a fresh install under the same Windows account, and the app restarts after an import. On another PC, tokens and other secrets have to be entered again. A backup is personal: do not share it.' },
+      { kind: 'fix', fr: 'Les URL de webhooks et le token BlockCypher sont chiffrés.', en: 'Webhook URLs and the BlockCypher token are encrypted.' },
+      { kind: 'fix', fr: 'Giveaways et rappels : une erreur passagère de Discord ne les fait plus perdre.', en: 'Giveaways and reminders: a temporary Discord error no longer loses them.' },
+      { kind: 'fix', fr: 'MsgWiper demande une confirmation avant d’effacer, et les gros exports de salon utilisent beaucoup moins de mémoire.', en: 'MsgWiper asks for confirmation before deleting, and large channel exports use much less memory.' },
+      { kind: 'feat', fr: 'Mon profil : se connecter ou se déconnecter de Discord renouvelle l’identifiant de l’installation.', en: 'My profile: signing in or out of Discord renews the installation’s identifier.' },
+      { kind: 'fix', fr: 'À faire une fois après la mise à jour : réactive Statut programmé, Guild Tag, Scam Detector et Auto React s’ils sont éteints.', en: 'To do once after updating: turn Timed Status, Guild Tag, Scam Detector and Auto React back on if they are off.' }
+    ]
+  },
+  {
     version: '1.113.1',
     date: '2026-12-26',
     items: [

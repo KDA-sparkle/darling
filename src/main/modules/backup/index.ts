@@ -38,7 +38,7 @@ interface BackupDoc {
 
 // What proves who this machine is to the registry (admin calls send installId):
 // it never leaves in a backup and no backup can set it.
-const LOCAL_KEYS = ['installId', 'ownerKnown']
+const LOCAL_KEYS = ['installId', 'ownerKnown', 'logoutPending', 'installBanned', 'installIdNew']
 
 /** settings.json with this machine's keys (`local`) or none; null if unreadable. */
 function settingsFor(data: Buffer, local: Record<string, unknown>): Buffer | null {
