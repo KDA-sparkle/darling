@@ -31,6 +31,7 @@ import { Badges } from '../pages/Badges'
 import { TwitchNotif } from '../pages/TwitchNotif'
 import { DbSearch } from '../pages/DbSearch'
 import { Greeter } from '../pages/Greeter'
+import { TtsBot } from '../pages/TtsBot'
 import { ServerMod } from '../pages/ServerModPage'
 import { LinkPage } from '../pages/LinkPage'
 import { Checker } from '../pages/Checker'
@@ -147,6 +148,7 @@ export function Shell(): ReactNode {
   else if (route === 'twitch') page = <TwitchNotif />
   else if (route === 'dbsearch') page = <DbSearch />
   else if (route === 'greeter') page = <Greeter />
+  else if (route === 'ttsbot') page = <TtsBot />
   else if (route === 'servermod') page = <ServerMod />
   else if (route === 'link') page = <LinkPage />
   else if (route === 'checker') page = <Checker />

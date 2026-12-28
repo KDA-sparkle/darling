@@ -8,6 +8,7 @@ import { BG, type BadgesApi, type BgState } from '@shared/badges'
 import { TW, type TwApi, type TwState } from '@shared/twitch'
 import { DS, type DsApi, type DsProgress } from '@shared/dbsearch'
 import { GR, type GrApi, type GrState } from '@shared/greeter'
+import { TTS, type TtsApi, type TtsState } from '@shared/ttsbot'
 import { SVM, type ServerModApi, type SvmState } from '@shared/servermod'
 import { LINK, type LinkApi, type LinkUiState } from '@shared/link'
 import { CK, type CkApi, type CkState } from '@shared/checker'
@@ -365,6 +366,25 @@ const greeter: GrApi = {
   }
 }
 safeExpose('greeter', greeter)
+
+const ttsbot: TtsApi = {
+  getState: () => ipcRenderer.invoke(TTS.getState),
+  addBot: (label, token) => ipcRenderer.invoke(TTS.addBot, label, token),
+  listGuilds: (botId) => ipcRenderer.invoke(TTS.listGuilds, botId),
+  searchMembers: (botId, guildId, query) => ipcRenderer.invoke(TTS.searchMembers, botId, guildId, query),
+  listVoices: () => ipcRenderer.invoke(TTS.listVoices),
+  saveProfile: (p) => ipcRenderer.invoke(TTS.saveProfile, p),
+  removeProfile: (botId, guildId) => ipcRenderer.invoke(TTS.removeProfile, botId, guildId),
+  setRunning: (on) => ipcRenderer.invoke(TTS.setRunning, on),
+  preview: (p) => ipcRenderer.invoke(TTS.preview, p),
+  control: (botId, guildId, action) => ipcRenderer.invoke(TTS.control, botId, guildId, action),
+  onEvent: (cb) => {
+    const handler = (_e: IpcRendererEvent, s: TtsState): void => cb(s)
+    ipcRenderer.on(TTS.event, handler)
+    return () => ipcRenderer.removeListener(TTS.event, handler)
+  }
+}
+safeExpose('ttsbot', ttsbot)
 
 const servermod: ServerModApi = {
   getState: () => ipcRenderer.invoke(SVM.getState),

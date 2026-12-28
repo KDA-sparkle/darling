@@ -1,0 +1,180 @@
+// Contract for the TTS Bot module: a real Discord *bot* joins a voice channel and
+// reads messages aloud. Message text only ever lives in memory.
+
+/** Fixed technical bounds, deliberately not user settings. */
+export const TTS_MAX_QUEUE = 30
+export const TTS_MAX_CHARS = 500
+export const TTS_MAX_FOLLOWED = 50
+
+/** A member the bot joins as soon as they enter a voice channel. */
+export interface TtsMember {
+  id: string
+  name: string
+  avatar: string | null
+}
+
+export interface TtsSources {
+  channel: boolean
+  voiceChat: boolean
+  command: boolean
+}
+
+/** The settings of one bot on one server. */
+export interface TtsProfile {
+  botId: string
+  guildId: string
+  guildName: string
+  enabled: boolean
+  textChannelId: string
+  sources: TtsSources
+  voice: string
+  speed: number
+  volume: number
+  sayName: boolean
+  /** Whether the free online voice may be used, which sends the text to Google. */
+  online: boolean
+  /** Join the author of a message that is to be read. */
+  joinAuthor: boolean
+  /** Join the followed members as soon as they are in voice. */
+  follow: boolean
+  followed: TtsMember[]
+}
+
+export interface TtsVoice {
+  id: string
+  label: string
+  lang: string
+  kind: 'online' | 'system'
+}
+
+export interface TtsBotInfo {
+  id: string
+  label: string
+  botName: string | null
+  botAvatar: string | null
+  link: 'live' | 'connecting' | 'offline'
+  detail: string | null
+}
+
+export interface TtsQueueItem {
+  id: string
+  name: string
+  text: string
+  source: keyof TtsSources
+}
+
+export interface TtsSession {
+  botId: string
+  guildId: string
+  channelId: string
+  channelName: string
+  connected: boolean
+  speaking: TtsQueueItem | null
+  queue: TtsQueueItem[]
+}
+
+export interface TtsProblem {
+  botId: string
+  guildId: string
+  code: TtsProblemCode
+  /** A voice channel name, when the line is about one. */
+  detail?: string
+  at: number
+}
+
+export type TtsProblemCode =
+  | 'intents'
+  | 'command-conflict'
+  | 'command-denied'
+  | 'no-view'
+  | 'no-connect'
+  | 'no-speak'
+  | 'join-failed'
+  | 'full'
+  | 'afk'
+  | 'stage'
+  | 'voice-lost'
+  | 'synth-failed'
+  | 'fallback'
+  | 'voice-fallback'
+
+export interface TtsState {
+  running: boolean
+  bots: TtsBotInfo[]
+  profiles: TtsProfile[]
+  sessions: TtsSession[]
+  problems: TtsProblem[]
+}
+
+export interface TtsGuild {
+  guildId: string
+  guildName: string
+  channels: { id: string; name: string }[]
+}
+
+/** skip: next message; clear: empty the queue; stop: both, and stay; leave: quit the channel. */
+export type TtsControl = 'skip' | 'clear' | 'stop' | 'leave'
+
+export const TTS = {
+  getState: 'tts:getState',
+  addBot: 'tts:addBot',
+  listGuilds: 'tts:listGuilds',
+  listVoices: 'tts:listVoices',
+  saveProfile: 'tts:saveProfile',
+  removeProfile: 'tts:removeProfile',
+  setRunning: 'tts:setRunning',
+  searchMembers: 'tts:searchMembers',
+  preview: 'tts:preview',
+  control: 'tts:control',
+  event: 'tts:event'
+} as const
+
+export interface TtsApi {
+  getState(): Promise<TtsState>
+  addBot(label: string, token: string): Promise<{ ok: boolean; error?: string; botId?: string }>
+  listGuilds(botId: string): Promise<TtsGuild[]>
+  listVoices(): Promise<TtsVoice[]>
+  saveProfile(p: TtsProfile): Promise<TtsState>
+  removeProfile(botId: string, guildId: string): Promise<TtsState>
+  setRunning(on: boolean): Promise<TtsState>
+  /** By name, or by id when the query is one. */
+  searchMembers(botId: string, guildId: string, query: string): Promise<TtsMember[]>
+  /** WAV bytes to play locally, or an error code. */
+  preview(p: { voice: string; speed: number; volume: number; text: string; online: boolean }): Promise<{ ok: boolean; wav?: Uint8Array; fallback?: boolean }>
+  control(botId: string, guildId: string, action: TtsControl): Promise<TtsState>
+  onEvent(cb: (s: TtsState) => void): () => void
+}
+
+const num = (v: unknown, min: number, max: number, def: number): number =>
+  typeof v === 'number' && Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : def
+const str = (v: unknown, max = 100): string => (typeof v === 'string' ? v.slice(0, max) : '')
+
+function cleanMembers(raw: unknown): TtsMember[] {
+  if (!Array.isArray(raw)) return []
+  const out = new Map<string, TtsMember>()
+  for (const m of raw as Partial<TtsMember>[]) {
+    const id = str(m?.id, 25)
+    if (/^\d{15,25}$/.test(id)) out.set(id, { id, name: str(m.name, 100), avatar: str(m.avatar, 300) || null })
+  }
+  return Array.from(out.values()).slice(0, TTS_MAX_FOLLOWED)
+}
+
+export function cleanProfile(raw: Partial<TtsProfile>, defVoice = 'g:fr-FR'): TtsProfile {
+  const s: Partial<TtsSources> = raw.sources ?? {}
+  return {
+    botId: str(raw.botId),
+    guildId: str(raw.guildId),
+    guildName: str(raw.guildName, 200),
+    enabled: raw.enabled !== false,
+    textChannelId: str(raw.textChannelId),
+    sources: { channel: s.channel !== false, voiceChat: s.voiceChat !== false, command: s.command !== false },
+    voice: str(raw.voice, 200) || defVoice,
+    speed: num(raw.speed, 0.75, 1.75, 1),
+    volume: num(raw.volume, 0, 1.5, 1),
+    sayName: raw.sayName !== false,
+    online: raw.online !== false,
+    joinAuthor: raw.joinAuthor === true,
+    follow: raw.follow === true,
+    followed: cleanMembers(raw.followed)
+  }
+}

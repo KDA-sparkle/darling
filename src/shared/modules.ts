@@ -9,6 +9,7 @@ export type ModuleId =
   | 'twitch'
   | 'dbsearch'
   | 'greeter'
+  | 'ttsbot'
   | 'checker'
   | 'onliner'
   | 'quickmsg'
@@ -238,6 +239,16 @@ export const MODULES: ModuleMeta[] = [
     group: 'server',
     needsToken: false,
     origin: 'greeter welcome bot',
+    status: 'ready'
+  },
+  {
+    id: 'ttsbot',
+    nameKey: 'mod.ttsbot.name',
+    descKey: 'mod.ttsbot.desc',
+    icon: 'Volume2',
+    group: 'server',
+    needsToken: false,
+    origin: 'tts voice bot',
     status: 'ready'
   },
   {

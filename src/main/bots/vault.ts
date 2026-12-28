@@ -93,6 +93,14 @@ export function revealBot(id: string): string | null {
   }
 }
 
+const removals = new Set<(id: string) => void>()
+
+/** For a module that keeps a bot connected: told once it has left the vault. */
+export function onBotRemoved(cb: (id: string) => void): () => void {
+  removals.add(cb)
+  return () => removals.delete(cb)
+}
+
 export function removeBot(id: string): BhBotRef[] {
   const bots = disk.open().filter((b) => b.id !== id)
   // Recorded before the vault changes, so closing in between loses nothing.
@@ -104,6 +112,7 @@ export function removeBot(id: string): BhBotRef[] {
   }
   disk.write(bots)
   if (!bots.length) secretsSaved(file)
+  for (const cb of removals) cb(id)
   return bots.map(meta)
 }
 

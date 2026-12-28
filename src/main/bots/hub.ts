@@ -92,6 +92,12 @@ export interface BotMessage {
   referenceMessageId: string | null
   /** Number of attachments (for selfie/pic-only channels). */
   attachments: number
+  /** Message type: 0 normal, 19 reply, anything else is a system notice. */
+  type?: number
+  /** Server nickname, else global name, else username. */
+  displayName?: string
+  /** Display names of the mentioned users. */
+  mentionNames?: Record<string, string>
 }
 
 /**
@@ -138,6 +144,29 @@ export interface BotVoiceState {
   guildId: string | null
   userId: string
   channelId: string | null
+  /** null when the payload does not say who the user is. */
+  bot?: boolean | null
+}
+
+/** A slash command (or its autocomplete), op 0 INTERACTION_CREATE types 2 and 4. */
+export interface BotCommand {
+  id: string
+  token: string
+  appId: string
+  guildId: string | null
+  channelId: string | null
+  commandId: string
+  name: string
+  options: Record<string, string>
+  /** The option being typed, only for autocomplete. */
+  focused: string | null
+  userId: string
+  displayName: string
+  /** The member's Discord language, e.g. 'fr'. */
+  locale: string
+  /** Whether the member may move others between voice channels. */
+  canMove: boolean
+  autocomplete: boolean
 }
 
 /** A member change, op 0 GUILD_MEMBER_UPDATE (roles, boost, nick). */
@@ -170,6 +199,9 @@ export interface BotHandlers {
   onVoiceState?: (v: BotVoiceState) => void
   onAuditLog?: (e: BotAuditEntry) => void
   onStatus?: (link: BotLink, detail: string | null) => void
+  onCommand?: (c: BotCommand) => void
+  /** Raw VOICE_STATE_UPDATE / VOICE_SERVER_UPDATE, for a voice connection. */
+  onVoiceGateway?: (type: 'VOICE_STATE_UPDATE' | 'VOICE_SERVER_UPDATE', data: Record<string, unknown>) => void
 }
 
 type Json = Record<string, unknown>
@@ -197,10 +229,59 @@ interface Conn {
   jitterTimer: ReturnType<typeof setTimeout> | null
   reconnectTimer: ReturnType<typeof setTimeout> | null
   stopped: boolean
+  /** guildId → userId → who sits in which voice channel (needs GUILD_VOICE_STATES). */
+  voice: Map<string, Map<string, { channelId: string; bot: boolean | null }>>
+}
+
+function displayNameOf(member: Json | undefined, user: Json): string {
+  return String(member?.['nick'] ?? user['global_name'] ?? user['username'] ?? 'membre')
+}
+
+function parseCommand(d: Json, autocomplete: boolean): BotCommand | null {
+  const data = d['data'] as Json | undefined
+  const member = d['member'] as Json | undefined
+  const user = (member?.['user'] ?? d['user']) as Json | undefined
+  if (!data || typeof data['name'] !== 'string' || !user || typeof user['id'] !== 'string') return null
+  const options: Record<string, string> = {}
+  let focused: string | null = null
+  for (const o of (data['options'] as Json[] | undefined) ?? []) {
+    options[String(o['name'])] = String(o['value'] ?? '')
+    if (o['focused'] === true) focused = String(o['name'])
+  }
+  return {
+    id: String(d['id']),
+    token: String(d['token']),
+    appId: String(d['application_id']),
+    guildId: typeof d['guild_id'] === 'string' ? d['guild_id'] : null,
+    channelId: typeof d['channel_id'] === 'string' ? d['channel_id'] : null,
+    commandId: String(data['id']),
+    name: data['name'],
+    options,
+    focused,
+    userId: user['id'],
+    displayName: displayNameOf(member, user),
+    locale: typeof d['locale'] === 'string' ? d['locale'] : '',
+    // MOVE_MEMBERS or ADMINISTRATOR, as computed by Discord for this channel.
+    canMove: (BigInt(typeof member?.['permissions'] === 'string' ? member['permissions'] : 0) & ((1n << 24n) | (1n << 3n))) !== 0n,
+    autocomplete
+  }
 }
 
 class BotHub extends EventEmitter {
   private conns = new Map<string, Conn>()
+
+  /** Who is in voice on a server, as far as the gateway has told. */
+  voiceStatesOf(botId: string, guildId: string): ReadonlyMap<string, { channelId: string; bot: boolean | null }> {
+    return this.conns.get(botId)?.voice.get(guildId) ?? new Map()
+  }
+
+  /** Send a gateway payload (op 4 voice state) on the shared socket. */
+  sendGateway(botId: string, payload: Json): boolean {
+    const c = this.conns.get(botId)
+    if (!c?.ws || c.link !== 'live') return false
+    this.send(c, payload)
+    return true
+  }
 
   statusOf(botId: string): { link: BotLink; detail: string | null } {
     const c = this.conns.get(botId)
@@ -293,6 +374,7 @@ class BotHub extends EventEmitter {
         self: null,
         guilds: new Map(),
         counts: new Map(),
+        voice: new Map(),
         consumers: new Map(),
         connectedIntents: 0,
         seq: null,
@@ -391,6 +473,7 @@ class BotHub extends EventEmitter {
     if (!c) return
     const intents = this.unionIntents(c)
     c.connectedIntents = intents
+    c.voice.clear()
     this.send(c, {
       op: 2,
       d: {
@@ -458,8 +541,22 @@ class BotHub extends EventEmitter {
         memberCount: count
       })
       const list = Array.from(c.guilds.values())
+      const bots = new Map<string, boolean>()
+      for (const m of (d['members'] as Json[] | undefined) ?? []) {
+        const u = m['user'] as Json | undefined
+        if (u && typeof u['id'] === 'string') bots.set(u['id'] as string, u['bot'] === true)
+      }
+      const states = new Map<string, { channelId: string; bot: boolean | null }>()
+      for (const v of (d['voice_states'] as Json[] | undefined) ?? []) {
+        const uid = v['user_id']
+        const cid = v['channel_id']
+        if (typeof uid === 'string' && typeof cid === 'string') states.set(uid, { channelId: cid, bot: bots.get(uid) ?? null })
+      }
+      c.voice.set(id, states)
       this.fan(c, (h) => h.onGuilds?.(list))
       this.emitChange()
+    } else if (name === 'VOICE_SERVER_UPDATE') {
+      this.fan(c, (h) => h.onVoiceGateway?.('VOICE_SERVER_UPDATE', d))
     } else if (name === 'GUILD_DELETE') {
       const id = typeof d['id'] === 'string' ? (d['id'] as string) : null
       if (id && d['unavailable'] !== true) {
@@ -492,6 +589,11 @@ class BotHub extends EventEmitter {
       // Message-component (type 3 = buttons/selects) and modal-submit (type 5)
       // interactions; neither is gated by a privileged intent.
       const itype = Number(d['type'])
+      if (itype === 2 || itype === 4) {
+        const cmd = parseCommand(d, itype === 4)
+        if (cmd) this.fan(c, (h) => h.onCommand?.(cmd))
+        return
+      }
       if (itype !== 3 && itype !== 5) return
       const data2 = d['data'] as Json | undefined
       const customId = typeof data2?.['custom_id'] === 'string' ? (data2['custom_id'] as string) : ''
@@ -542,7 +644,12 @@ class BotHub extends EventEmitter {
         mentionIds: mentions.filter((u) => typeof u['id'] === 'string').map((u) => u['id'] as string),
         mentionEveryone: d['mention_everyone'] === true,
         referenceMessageId: ref && typeof ref['message_id'] === 'string' ? (ref['message_id'] as string) : null,
-        attachments: Array.isArray(d['attachments']) ? (d['attachments'] as unknown[]).length : 0
+        attachments: Array.isArray(d['attachments']) ? (d['attachments'] as unknown[]).length : 0,
+        type: typeof d['type'] === 'number' ? (d['type'] as number) : 0,
+        displayName: displayNameOf(member, author),
+        mentionNames: Object.fromEntries(
+          mentions.map((u) => [String(u['id']), displayNameOf(u['member'] as Json | undefined, u)])
+        )
       }
       this.fan(c, (h) => h.onMessage?.(msg))
     } else if (name === 'GUILD_AUDIT_LOG_ENTRY_CREATE') {
@@ -580,11 +687,20 @@ class BotHub extends EventEmitter {
     } else if (name === 'VOICE_STATE_UPDATE') {
       const user = d['user_id']
       if (typeof user !== 'string') return
+      const who = (d['member'] as Json | undefined)?.['user'] as Json | undefined
       const vs: BotVoiceState = {
         guildId: typeof d['guild_id'] === 'string' ? (d['guild_id'] as string) : null,
         userId: user,
-        channelId: typeof d['channel_id'] === 'string' ? (d['channel_id'] as string) : null
+        channelId: typeof d['channel_id'] === 'string' ? (d['channel_id'] as string) : null,
+        bot: who ? who['bot'] === true : null
       }
+      if (vs.guildId) {
+        let states = c.voice.get(vs.guildId)
+        if (!states) c.voice.set(vs.guildId, (states = new Map()))
+        if (vs.channelId) states.set(user, { channelId: vs.channelId, bot: vs.bot ?? states.get(user)?.bot ?? null })
+        else states.delete(user)
+      }
+      this.fan(c, (h) => h.onVoiceGateway?.('VOICE_STATE_UPDATE', d))
       this.fan(c, (h) => h.onVoiceState?.(vs))
     } else if (name === 'GUILD_MEMBER_UPDATE') {
       const guildId = typeof d['guild_id'] === 'string' ? (d['guild_id'] as string) : null

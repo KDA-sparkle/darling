@@ -48,6 +48,7 @@ const OTHER: Record<string, (string | RegExp)[]> = {
   themes: ['store.json'],
   tickets: ['store.json'],
   tracker: ['state.json', 'lab-state.json'],
+  ttsbot: ['store.json'],
   twitch: ['store.json'],
   voicemanager: ['telemetry.json'],
   webhooks: ['store.json']
