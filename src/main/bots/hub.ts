@@ -231,6 +231,8 @@ interface Conn {
   jitterTimer: ReturnType<typeof setTimeout> | null
   reconnectTimer: ReturnType<typeof setTimeout> | null
   stopped: boolean
+  /** When the current socket became ready, 0 before that. */
+  readyAt: number
   /** guildId → userId → who sits in which voice channel (needs GUILD_VOICE_STATES). */
   voice: Map<string, Map<string, { channelId: string; bot: boolean | null }>>
 }
@@ -269,7 +271,18 @@ function parseCommand(d: Json, autocomplete: boolean): BotCommand | null {
   }
 }
 
+/** Shortest time between two identifications of one bot. */
+const SPACING_MS = 5000
+const STABLE_MS = 60_000
+const PROBE_MS = 5000
+const DAY_MS = 24 * 3600_000
+/** Past this many in 24 hours, one more every ten minutes only: 344 a day at most. */
+const DAILY_IDENTIFICATIONS = 200
+const SLOWED_MS = 10 * 60_000
+
 class BotHub extends EventEmitter {
+  /** Kept by token, across releases of the bot. */
+  private readonly identifications = new Map<string, number[]>()
   private conns = new Map<string, Conn>()
 
   /** Who is in voice on a server, as far as the gateway has told. */
@@ -288,13 +301,23 @@ class BotHub extends EventEmitter {
     return c ? this.unionIntents(c) : 0
   }
 
-  /** Reconnects at once a bot that is waiting for its next attempt. */
-  retryNow(botId: string): void {
+  /**
+   * Whether the gateway still answers. A dead network closes nothing: a
+   * heartbeat left unanswered drops the socket, which starts a reconnection.
+   */
+  verify(botId: string): Promise<boolean> {
     const c = this.conns.get(botId)
-    if (!c || c.stopped || c.ws || !c.reconnectTimer) return
-    clearTimeout(c.reconnectTimer)
-    c.reconnectTimer = null
-    this.connect(botId)
+    const ws = c?.ws
+    if (!c || !ws || c.link !== 'live') return Promise.resolve(false)
+    c.acked = false
+    this.send(c, { op: 1, d: c.seq })
+    return new Promise((resolve) =>
+      setTimeout(() => {
+        if (c.ws !== ws) return resolve(false)
+        if (!c.acked) ws.terminate()
+        resolve(c.acked)
+      }, PROBE_MS)
+    )
   }
 
   /** Send a gateway payload (op 4 voice state) on the shared socket. */
@@ -404,7 +427,8 @@ class BotHub extends EventEmitter {
         attempt: 0,
         heartbeatTimer: null,
         jitterTimer: null,
-        reconnectTimer: null,
+          reconnectTimer: null,
+        readyAt: 0,
         stopped: false
       }
       this.conns.set(botId, c)
@@ -493,6 +517,7 @@ class BotHub extends EventEmitter {
   private identify(botId: string): void {
     const c = this.conns.get(botId)
     if (!c) return
+    this.identifications.set(c.token, [...this.recentIdentifications(c.token), Date.now()])
     const intents = this.unionIntents(c)
     c.connectedIntents = intents
     c.voice.clear()
@@ -535,11 +560,17 @@ class BotHub extends EventEmitter {
     )
   }
 
+  /** When this token identified in the last 24 hours: Discord allows 1000. */
+  private recentIdentifications(token: string): number[] {
+    return (this.identifications.get(token) ?? []).filter((at) => Date.now() - at < DAY_MS)
+  }
+
   private dispatch(botId: string, name: string, data: unknown): void {
     const c = this.conns.get(botId)
     if (!c || !data || typeof data !== 'object') return
     const d = data as Json
     if (name === 'READY') {
+      c.readyAt = Date.now()
       const u = d['user'] as Json | undefined
       if (u && typeof u['id'] === 'string') {
         c.self = {
@@ -767,6 +798,19 @@ class BotHub extends EventEmitter {
   private connect(botId: string): void {
     const c = this.conns.get(botId)
     if (!c || c.stopped) return
+    if (c.reconnectTimer) clearTimeout(c.reconnectTimer)
+    c.reconnectTimer = null
+    // Never two identifications of a bot close together; past the daily limit, rarely.
+    const past = this.recentIdentifications(c.token)
+    const slowed = past.length >= DAILY_IDENTIFICATIONS
+    const wait = (past[past.length - 1] ?? -DAY_MS) + (slowed ? SLOWED_MS : SPACING_MS) - Date.now()
+    if (wait > 0) {
+      c.reconnectTimer = setTimeout(() => this.connect(botId), wait)
+      if (slowed) this.setStatus(c, 'error', 'trop-de-connexions')
+      else this.setStatus(c, 'connecting', c.detail)
+      return
+    }
+    c.readyAt = 0
     this.setStatus(c, 'connecting', null)
     let ws: WebSocket
     try {
@@ -793,7 +837,6 @@ class BotHub extends EventEmitter {
         this.identify(botId)
       } else if (op === 11) {
         c.acked = true
-        c.attempt = 0
       } else if (op === 1) {
         this.send(c, { op: 1, d: c.seq })
       } else if (op === 7 || op === 9) {
@@ -817,6 +860,10 @@ class BotHub extends EventEmitter {
       this.clearTimers(c)
       c.ws = null
       if (c.stopped) return
+      // Only a connection that lasted starts the backoff over: one accepted and
+      // then closed at once must not.
+      if (c.readyAt && Date.now() - c.readyAt >= STABLE_MS) c.attempt = 0
+      c.readyAt = 0
       // 4014 = disallowed (privileged) intents not enabled in the dev portal.
       if (code === 4014) {
         this.setStatus(c, 'error', 'intents-privilegies-desactives')

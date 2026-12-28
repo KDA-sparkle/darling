@@ -101,6 +101,7 @@ export type TtsProblemCode =
   | 'voice-fallback'
   | 'other-intent'
   | 'gateway-lost'
+  | 'too-many-connections'
   | 'not-secure'
 
 export interface TtsState {
