@@ -23,6 +23,7 @@ import { STATS, type StatsApi, type StatAccount } from '@shared/stats'
 import { SM, type SmApi, type SmState } from '@shared/servermgr'
 import { WH, type WhApi, type WhState } from '@shared/webhookstudio'
 import { SCH, type SchApi, type SchedState } from '@shared/scheduler'
+import { NC, type NotifApi, type NotifItem } from '@shared/notify'
 import { FR, type FrApi, type FrState } from '@shared/friendmgr'
 import { BK, type BkApi } from '@shared/backup'
 import { PR, type PrApi, type PrState } from '@shared/richpresence'
@@ -552,6 +553,19 @@ const scheduler: SchApi = {
   }
 }
 safeExpose('msgscheduler', scheduler)
+
+// ------------------------------------------------ Notification center bridge
+const notifcenter: NotifApi = {
+  get: () => ipcRenderer.invoke(NC.get),
+  set: (patch) => ipcRenderer.invoke(NC.set, patch),
+  test: () => ipcRenderer.invoke(NC.test),
+  onItem: (cb) => {
+    const handler = (_e: IpcRendererEvent, item: NotifItem): void => cb(item)
+    ipcRenderer.on(NC.item, handler)
+    return () => ipcRenderer.removeListener(NC.item, handler)
+  }
+}
+safeExpose('notifcenter', notifcenter)
 
 // ------------------------------------------- Friend Manager module bridge (token)
 const friendmgr: FrApi = {

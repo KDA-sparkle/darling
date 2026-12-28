@@ -11,6 +11,7 @@ import {
   type BkItem
 } from '@shared/backup'
 import { moduleLog } from '../../logging'
+import { sendQueued } from '../notifications'
 import { writeFileAtomic, parseObject } from '../../vaultFile'
 import { linkSettingsOnly } from '../link/store'
 import { translate } from '@shared/i18n'
@@ -59,6 +60,8 @@ function settingsFor(data: Buffer, local: Record<string, unknown>): Buffer | nul
  */
 function restartNow(win: BrowserWindow | null, count: number, beforeKill: () => void): void {
   const lang = readSettings().lang
+  // the kill runs no quit handler; before the box, so the toast has time to leave
+  sendQueued()
   dialog.showMessageBoxSync(win ?? undefined!, {
     type: 'info',
     title: translate(lang, 'bk.restored.title'),

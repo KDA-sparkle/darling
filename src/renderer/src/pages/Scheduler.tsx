@@ -295,8 +295,8 @@ function JobRow({ job, onEdit, onDuplicate }: { job: SchedJob; onEdit: () => voi
               </span>
             )}
             {job.lastStatus === 'error' && (
-              <span className="inline-flex items-center gap-1 text-danger" title={job.lastError ?? ''}>
-                <CircleX className="size-3" /> {job.lastError}
+              <span className="inline-flex items-center gap-1 text-danger" title={job.lastError === 'module-en-sourdine' ? t('nt.mutedReminder') : (job.lastError ?? '')}>
+                <CircleX className="size-3" /> {job.lastError === 'module-en-sourdine' ? t('nt.mutedReminder') : job.lastError}
               </span>
             )}
           </div>

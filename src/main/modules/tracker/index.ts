@@ -2,6 +2,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { app, BrowserWindow, Notification } from 'electron'
 import { systemTimeZone } from '@tracker-shared/time'
+import { showNotification } from '../notifications'
 import { runDiagnostics } from './diagnostics'
 import { registerIpc } from './ipc'
 import { LabService } from './labService'
@@ -20,21 +21,8 @@ export function setupTracker(getWindow: () => BrowserWindow | null, devUrl: stri
 
   const send = (channel: string, payload: unknown): void => getWindow()?.webContents.send(channel, payload)
 
-  const notify = (title: string, body: string): boolean => {
-    if (!Notification.isSupported()) return false
-    const n = new Notification({ title, body, silent: false })
-    n.on('click', () => {
-      const win = getWindow()
-      if (win) {
-        if (win.isMinimized()) win.restore()
-        win.show()
-        win.focus()
-        win.webContents.send('nav:goto', 'notifications')
-      }
-    })
-    n.show()
-    return true
-  }
+  const notify = (title: string, body: string): boolean =>
+    showNotification('tracker', title, body, () => getWindow()?.webContents.send('nav:goto', 'notifications'))
 
   const svc = new AppStateService(
     path.join(userData, 'tracker', 'state.json'),

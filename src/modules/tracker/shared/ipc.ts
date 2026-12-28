@@ -99,7 +99,7 @@ export interface InvokeResult {
   'settings:reset': AppState
   'reminder:snooze': AppState
   'reminder:handle': AppState
-  'reminder:preview': { shown: boolean }
+  'reminder:preview': { shown: boolean; muted?: boolean }
   'data:export': FileResult
   'data:import': FileResult
   'import:ocr': { text: string }
@@ -118,7 +118,7 @@ export interface InvokeResult {
   'lab:progress-tick': LabState
   'lab:reset': LabState
   'lab:load-scenario': LabState
-  'lab:test-notification': { shown: boolean; deferredByQuietHours: boolean }
+  'lab:test-notification': { shown: boolean; muted?: boolean; deferredByQuietHours: boolean }
   'lab:export': FileResult
   'lab:import': FileResult
 }

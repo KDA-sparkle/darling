@@ -34,6 +34,7 @@ const OTHER: Record<string, (string | RegExp)[]> = {
   idcollector: ['ids.json'],
   link: ['store.json'],
   lyrics: ['config.json'],
+  notifications: ['settings.json'],
   onliner: ['store.json'],
   payments: ['config.json'],
   profiles: ['store.json'],

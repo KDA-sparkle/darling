@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { app, BrowserWindow, Notification, protocol, type WebFrameMain } from 'electron'
+import { app, BrowserWindow, protocol, type WebFrameMain } from 'electron'
+import { showNotification } from '../notifications'
 import type { AppSnapshot } from '@activity-shared/ipc'
 import type { AppInfo, RotationStatus } from '@activity-shared/status'
 import { DiscordService } from './integration/discordService'
@@ -33,7 +34,7 @@ export function setupActivity(getWindow: () => BrowserWindow | null, devUrl: str
   void assets.collectGarbage(state.referencedAssets())
 
   const notify = (title: string, body: string): void => {
-    if (Notification.isSupported()) new Notification({ title, body }).show()
+    showNotification('activity', title, body)
   }
   const discord = new DiscordService(state, { notify })
 

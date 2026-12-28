@@ -2,6 +2,7 @@ import { app, BrowserWindow, dialog, ipcMain } from 'electron'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { BG, type BgAccount, type BgImport, type BgLog, type BgLogLevel, type BgPresence, type BgResult, type BgRunning, type BgState } from '@shared/badges'
+import { notifyLog } from '../notifications'
 import { revealEntry, revealEntrySecret, setEntrySecret } from '../../vault'
 import { loadGames, type BgGame } from './catalog'
 import { fetchProfile } from './profile'
@@ -246,6 +247,7 @@ export function setupBadges(getWindow: () => BrowserWindow | null): () => void {
   }
   const log = (se: Session, level: BgLogLevel, target: string, msg: string): void => {
     se.logs.push({ ts: Date.now(), level, target, msg })
+      notifyLog('badges', level, msg, [se.profile?.username, target].filter(Boolean).join(' · ') || null, `${se.id}|${target}`)
     if (se.logs.length > 400) se.logs = se.logs.slice(-300)
     emit()
   }

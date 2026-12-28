@@ -6,6 +6,7 @@ import type { LinkAbAccount, LinkAbTask } from '@shared/link'
 import { listEntries } from '../../vault'
 import Bumper from './bumper.js'
 import { moduleLog } from '../../logging'
+import { notifyLog } from '../notifications'
 import { makeMultiConsumer } from '../../selfbot/multiConsumer'
 import { createPerAccountStore } from '../../selfbot/perAccountStore'
 
@@ -142,6 +143,17 @@ export function setupAutoBump(getWindow: () => BrowserWindow | null): () => void
       b.on('log', (entry: AbLog) => {
         logsByAcct.set(id, [...logsFor(id), entry].slice(-300))
         flog.write(entry.level, entry.task ? `[${entry.task}] ${entry.text}` : entry.text)
+          const task = b?.list().find((t) => t.id === entry.taskId)
+          const account = listEntries().find((e) => e.id === id)?.label
+          // the line already names its task: only the account is added
+          const where = entry.task ? [account] : [account, task?.guildName, task?.channelName && `#${task.channelName}`]
+          notifyLog(
+            'autobump',
+            entry.level,
+            entry.task ? `[${entry.task}] ${entry.text}` : entry.text,
+            where.filter(Boolean).join(' · ') || null,
+            `${id}|${entry.taskId ?? ''}`
+          )
         sendIfSelected(id, AB.log, entry)
       })
       b.on('tasks', (tasks: AbTask[]) => {

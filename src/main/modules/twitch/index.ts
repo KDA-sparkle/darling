@@ -27,6 +27,7 @@ import {
   updateBotProfile
 } from '../../bots/vault'
 import { moduleLog } from '../../logging'
+import { notifyLog } from '../notifications'
 import type { LinkTwBot } from '@shared/link'
 import { documentFile, parseObject } from '../../vaultFile'
 import { sealedList, isUnreadable } from '../../sealedUrl'
@@ -310,6 +311,7 @@ export function setupTwitch(getWindow: () => BrowserWindow | null): () => void {
   }
   const log = (level: string, text: string, watch: string | null = null): void => {
     logs.push({ level, text, watch, at: Date.now() })
+      notifyLog('twitch', level, text, watch)
     if (logs.length > 400) logs = logs.slice(-300)
     emit()
   }

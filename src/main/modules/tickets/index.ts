@@ -23,6 +23,7 @@ import {
 import { botRegistry } from '../../bots/registry'
 import { addBotValidated, importLegacyBots, listBots, revealBot, removeBot as vaultRemoveBot } from '../../bots/vault'
 import { moduleLog } from '../../logging'
+import { notifyLog } from '../notifications'
 import { documentFile, parseObject } from '../../vaultFile'
 
 const DISCORD_API = 'https://discord.com/api/v10'
@@ -136,8 +137,9 @@ export function setupTickets(getWindow: () => BrowserWindow | null): () => void 
     botRegistry.touch()
   }
   const flog = moduleLog('tickets')
-  const log = (level: string, text: string, guild: string | null = null): void => {
+  const log = (level: string, text: string, guild: string | null = null, guildId: string | null = null): void => {
     logs.push({ level, text, guild, at: Date.now() })
+      notifyLog('tickets', level, text, guild, guildId ?? guild)
     if (logs.length > 400) logs = logs.slice(-300)
     flog.write(level, guild ? `[${guild}] ${text}` : text)
     emit()
@@ -230,7 +232,7 @@ export function setupTickets(getWindow: () => BrowserWindow | null): () => void 
       if (!cr.ok) {
         panel.lastError = `HTTP ${cr.status}`
         persist()
-        log('warn', `création du salon → HTTP ${cr.status}`, panel.guildName)
+        log('warn', `création du salon → HTTP ${cr.status}`, panel.guildName, panel.guildId)
         await respond(i, {
           type: 4,
           data: { content: "Impossible de créer le ticket (permissions du bot ?).", flags: 64 }
@@ -267,10 +269,10 @@ export function setupTickets(getWindow: () => BrowserWindow | null): () => void 
           components: [closeButton()]
         }
       })
-      log('ok', `ticket ouvert par ${i.username}`, panel.guildName)
+      log('ok', `ticket ouvert par ${i.username}`, panel.guildName, panel.guildId)
       emit()
     } catch (e) {
-      log('error', `ouverture : ${(e as Error).message}`, panel.guildName)
+      log('error', `ouverture : ${(e as Error).message}`, panel.guildName, panel.guildId)
       await respond(i, { type: 4, data: { content: 'Erreur lors de la création.', flags: 64 } })
     } finally {
       opening.delete(key)
@@ -531,7 +533,7 @@ export function setupTickets(getWindow: () => BrowserWindow | null): () => void 
         emit()
         return { ok: false, error: `HTTP ${r.status}` }
       }
-      log('ok', 'panneau de tickets publié', panel.guildName)
+      log('ok', 'panneau de tickets publié', panel.guildName, panel.guildId)
       return { ok: true }
     } catch (e) {
       return { ok: false, error: (e as Error).message }

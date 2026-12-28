@@ -42,7 +42,7 @@ class Bumper extends EventEmitter {
     }
 
     log(level, text, task = null) {
-        this.emit('log', { level, text, task: task ? displayName(task) : null, at: Date.now() });
+        this.emit('log', { level, text, task: task ? displayName(task) : null, taskId: task?.id ?? null, at: Date.now() });
     }
 
     changed() {
