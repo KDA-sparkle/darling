@@ -6,6 +6,7 @@ import {
   AudioPlayerStatus,
   NoSubscriberBehavior,
   StreamType,
+  NetworkingStatusCode,
   VoiceConnectionDisconnectReason,
   VoiceConnectionStatus,
   createAudioPlayer,
@@ -17,6 +18,7 @@ import {
   type VoiceConnection
 } from '@discordjs/voice'
 import {
+  TTS_MAX_PER_MEMBER,
   TTS_MAX_QUEUE,
   type TtsControl,
   type TtsProblem,
@@ -35,6 +37,12 @@ import { defaultCode, languageName, languageOf, plain } from '../../../shared/tt
 import { spokenText, withName } from './text'
 
 export const CONSUMER = 'ttsbot'
+/** Portal switches as GET /applications/@me reports them (full or limited). */
+const HAS_CONTENT = (1 << 18) | (1 << 19)
+const HAS_MEMBERS = (1 << 14) | (1 << 15)
+const HAS_PRESENCE = (1 << 12) | (1 << 13)
+const GUILD_MEMBERS = 1 << 1
+const GUILD_PRESENCES = 1 << 8
 /** Reconnections in one minute before the bot gives up on a channel. */
 const MAX_DROPS = 5
 const GUILDS = 1 << 0
@@ -73,6 +81,8 @@ export interface HubLike {
   guildsOf(botId: string): { id: string }[]
   voiceStatesOf(botId: string, guildId: string): ReadonlyMap<string, { channelId: string; bot: boolean | null }>
   sendGateway(botId: string, payload: Record<string, unknown>): boolean
+  voiceKnown(botId: string, guildId: string): boolean
+  intentsOf(botId: string): number
 }
 
 export interface CoreDeps {
@@ -88,12 +98,20 @@ export interface CoreDeps {
   /** How long an empty voice channel is waited on, for someone reconnecting. */
   graceMs?: number
   joinTimeoutMs?: number
+  /** How long a lost gateway is waited on before the voice sessions are dropped. */
+  offlineMs?: number
+  /** How often a missing Message Content Intent is looked at again. */
+  recheckMs?: number
 }
 
 interface Item extends TtsQueueItem {
   say: string
   voice: string
   lang: string
+  userId: string
+  frames?: Buffer[]
+  /** Times the encrypted connection failed this message. */
+  tries: number
 }
 
 interface Session {
@@ -111,6 +129,10 @@ interface Session {
   gone: boolean
   /** When the connection last fell from ready, to stop an endless reconnect. */
   drops: number[]
+  /** The gateway is gone: nothing is decided until the server is known again. */
+  away: boolean
+  /** When the gateway last came back under this session. */
+  returned: number
 }
 
 interface GuildInfo {
@@ -168,6 +190,8 @@ export function createTtsCore(deps: CoreDeps) {
   const api = deps.apiBase ?? 'https://discord.com/api/v10'
   const graceMs = deps.graceMs ?? 5000
   const joinTimeout = deps.joinTimeoutMs ?? 15_000
+  const offlineMs = deps.offlineMs ?? 90_000
+  const recheckMs = deps.recheckMs ?? 60_000
   const sessions = new Map<string, Session>()
   const acquired = new Set<string>()
   const adapters = new Map<string, DiscordGatewayAdapterLibraryMethods>()
@@ -187,8 +211,11 @@ export function createTtsCore(deps: CoreDeps) {
   const lastLeave = new Map<string, number>()
   let arrivalSeq = 0
   const knownBots = new Set<string>()
-  /** Bots whose Message Content Intent was refused: left alone until the settings change. */
-  const refused = new Set<string>()
+  /** Whether each bot's Message Content Intent is enabled in the portal. */
+  const content = new Map<string, boolean>()
+  const checking = new Set<string>()
+  const offline = new Map<string, ReturnType<typeof setTimeout>>()
+  const rechecks = new Map<string, ReturnType<typeof setTimeout>>()
   let messageSeq = 0
   let closed = false
 
@@ -276,6 +303,13 @@ export function createTtsCore(deps: CoreDeps) {
     return n
   }
 
+  /** Forgets the outage timer of a bot once none of its sessions is waiting. */
+  const endOutage = (botId: string): void => {
+    if (Array.from(sessions.values()).some((x) => x.away && x.botId === botId)) return
+    clearTimeout(offline.get(botId))
+    offline.delete(botId)
+  }
+
   const destroy = (s: Session): void => {
     if (s.gone) return
     s.gone = true
@@ -285,6 +319,7 @@ export function createTtsCore(deps: CoreDeps) {
     s.queue = []
     s.current = null
     sessions.delete(s.key)
+    endOutage(s.botId)
     s.player.stop(true)
     if (s.conn.state.status !== VoiceConnectionStatus.Destroyed) s.conn.destroy()
     deps.changed()
@@ -326,6 +361,7 @@ export function createTtsCore(deps: CoreDeps) {
     s.channelId = channelId
     s.channelName = channelName
     s.drops = [] // a move asked for is not a failure
+    if (s.away) return
     s.conn.rejoin({ channelId, selfDeaf: true, selfMute: false })
     deps.changed()
   }
@@ -336,10 +372,27 @@ export function createTtsCore(deps: CoreDeps) {
     s.watchdog = setTimeout(() => lose(s, 'join-failed'), joinTimeout)
   }
 
-  const join = (botId: string, guildId: string, channelId: string, channelName: string): Session => {
-    const key = keyOf(botId, guildId)
+  /**
+   * Whether what is sent now can be heard: connected, and when the call is
+   * encrypted end to end (DAVE) the group key is in place. The library sends
+   * frames in the clear until then, and listeners drop them.
+   */
+  const secure = (s: Session, starting: boolean): boolean => {
+    const state = s.conn.state
+    if (state.status !== VoiceConnectionStatus.Ready) return false
+    const net = state.networking.state
+    if (net.code !== NetworkingStatusCode.Ready) return false
+    const dave = net.dave
+    if (!dave || dave.protocolVersion === 0) return true
+    if (!dave.session?.ready || dave.reinitializing) return false
+    // Private in the library's types: a change of members not yet in force for everyone.
+    return !starting || (dave as unknown as { pendingTransitions: Map<number, number> }).pendingTransitions.size === 0
+  }
+
+  const connect = (s: Session): void => {
+    const { key, botId, guildId } = s
     const conn = joinVoiceChannel({
-      channelId,
+      channelId: s.channelId,
       guildId,
       group: botId,
       selfDeaf: true,
@@ -354,47 +407,121 @@ export function createTtsCore(deps: CoreDeps) {
         }
       }
     })
-    const player = createAudioPlayer({ behaviors: { noSubscriber: NoSubscriberBehavior.Pause, maxMissedFrames: 250 } })
-    const s: Session = {
-      key, botId, guildId, channelId, channelName, conn, player,
-      queue: [], current: null, leaving: null, watchdog: null, gone: false, drops: []
-    }
-    sessions.set(key, s)
-    conn.subscribe(player)
-    player.on('error', () => problem(botId, guildId, 'synth-failed'))
+    s.conn = conn
+    conn.subscribe(s.player)
     conn.on('error', () => deps.log('warn', `erreur vocale (bot ${botId})`))
-    let retries = 0
-    // Later: the library is still working on the connection while it reports a change.
-    const giveUp = (): void => void setImmediate(() => lose(s, 'voice-lost'))
-    conn.on('stateChange', (old, now) => {
-      if (s.gone) return
-      if (old.status === VoiceConnectionStatus.Ready && now.status !== VoiceConnectionStatus.Ready) {
-        s.drops = [...s.drops.filter((at) => Date.now() - at < 60_000), Date.now()]
-        if (s.drops.length > MAX_DROPS) return giveUp()
-      }
+    let replacing = false
+    /**
+     * A resumed voice session loses the encryption messages sent meanwhile and
+     * stays mute, so a failed connection is always replaced by a new one. Later:
+     * the library is still working on it while it reports a change.
+     */
+    const replace = (): void => {
+      if (replacing) return
+      replacing = true
+      s.drops = [...s.drops.filter((at) => Date.now() - at < 60_000), Date.now()]
+      const n = s.drops.length
+      setImmediate(() => {
+        if (s.gone || s.away || s.conn !== conn) return
+        if (n > MAX_DROPS) return lose(s, 'voice-lost')
+        // Closed at once, so that the library stops retrying on its own.
+        lastLeave.set(key, Date.now())
+        if (conn.state.status !== VoiceConnectionStatus.Destroyed) conn.destroy()
+        setTimeout(() => {
+          if (!s.gone && !s.away && s.conn === conn) fresh(s)
+        }, (n - 1) * 500)
+      })
+    }
+    conn.on('stateChange', (_old, now) => {
+      if (s.gone || s.conn !== conn) return
       if (now.status === VoiceConnectionStatus.Ready) {
         if (s.watchdog) clearTimeout(s.watchdog)
         s.watchdog = null
-        retries = 0
-        clearProblems(botId, guildId, 'join-failed', 'voice-lost')
+        clearProblems(botId, guildId, 'join-failed', 'voice-lost', 'gateway-lost')
         deps.changed()
         return
       }
+      if (s.away || now.status === VoiceConnectionStatus.Destroyed) return
       watch(s)
       if (now.status === VoiceConnectionStatus.Disconnected) {
         if (now.reason === VoiceConnectionDisconnectReason.WebSocketClose && now.closeCode === 4014) {
           // Moved or removed: a move brings a new voice server within seconds.
-          entersState(conn, VoiceConnectionStatus.Connecting, 5000).catch(() => dismiss(s))
-        } else if (retries < 3) {
-          retries++
-          setTimeout(() => {
-            if (!s.gone) conn.rejoin()
-          }, retries * 1000)
-        } else giveUp()
-      } else if (conn.rejoinAttempts > 3) giveUp()
+          entersState(conn, VoiceConnectionStatus.Connecting, 5000).catch(() => {
+            if (s.gone || s.away || s.conn !== conn) return
+            // Just after a gateway reconnect, Discord closes the old voice session.
+            if (Date.now() - s.returned < 60_000) replace()
+            else dismiss(s)
+          })
+        } else replace()
+      } else if (now.status === VoiceConnectionStatus.Signalling) replace()
+      else if (now.status === VoiceConnectionStatus.Connecting && now.networking.state.code === NetworkingStatusCode.Resuming) replace()
     })
     watch(s)
+  }
+
+  /** Leaves and joins again: a new voice session and a new encryption group. */
+  const fresh = (s: Session): void => {
+    lastLeave.set(s.key, Date.now())
+    const old = s.conn
+    if (old.state.status !== VoiceConnectionStatus.Destroyed) old.destroy()
+    connect(s)
+    deps.changed()
+  }
+
+  const join = (botId: string, guildId: string, channelId: string, channelName: string): Session => {
+    const key = keyOf(botId, guildId)
+    const player = createAudioPlayer({ behaviors: { noSubscriber: NoSubscriberBehavior.Pause, maxMissedFrames: 250 } })
+    const s = {
+      key, botId, guildId, channelId, channelName, player,
+      queue: [], current: null, leaving: null, watchdog: null, gone: false, drops: [], away: false, returned: 0
+    } as unknown as Session
+    sessions.set(key, s)
+    player.on('error', () => problem(botId, guildId, 'synth-failed'))
+    connect(s)
     return s
+  }
+
+  // ------------------------------------------------------------------ gateway
+  /** The voice sessions outlive a gateway reconnection, for a limited time. */
+  const goAway = (botId: string): void => {
+    for (const s of sessions.values()) {
+      if (s.botId !== botId || s.away) continue
+      s.away = true
+      if (s.watchdog) clearTimeout(s.watchdog)
+      if (s.leaving) clearTimeout(s.leaving)
+      s.watchdog = s.leaving = null
+    }
+    if (offline.has(botId) || !Array.from(sessions.values()).some((s) => s.away && s.botId === botId)) return
+    offline.set(
+      botId,
+      setTimeout(() => {
+        offline.delete(botId)
+        for (const s of Array.from(sessions.values())) {
+          if (s.botId !== botId || !s.away) continue
+          problem(botId, s.guildId, 'gateway-lost', s.channelName)
+          destroy(s)
+        }
+      }, offlineMs)
+    )
+  }
+
+  /** The server is known again: keep what still holds, unless nobody is left. */
+  const resume = (s: Session): void => {
+    s.away = false
+    s.returned = Date.now()
+    s.drops = []
+    endOutage(s.botId)
+    if (!profileOf(s.botId, s.guildId)) return destroy(s)
+    const mine = deps.hub.voiceStatesOf(s.botId, s.guildId).get(deps.hub.selfOf(s.botId)?.id ?? '')
+    const moved = !!mine && mine.channelId !== s.channelId
+    if (moved) {
+      s.channelId = mine.channelId
+      s.channelName = guildCache.get(s.key)?.channels.find((c) => c.id === mine.channelId)?.name ?? mine.channelId
+    }
+    if (!humans(s)) return destroy(s)
+    if (!mine || moved || s.conn.state.status !== VoiceConnectionStatus.Ready) fresh(s)
+    deps.changed()
+    void pump(s)
   }
 
   // ----------------------------------------------------- staying and following
@@ -464,11 +591,22 @@ export function createTtsCore(deps: CoreDeps) {
     }
     s.leaving ??= setTimeout(() => {
       s.leaving = null
-      if (s.gone || humans(s)) return
+      if (s.gone || s.away || humans(s)) return
       void follow(s.botId, s.guildId).then((moved) => {
         if (!moved && !s.gone && !humans(s)) destroy(s)
       })
     }, graceMs)
+  }
+
+  /** Waits until the message can be heard; time spent without a gateway does not count. */
+  const untilSecure = async (s: Session, stale: () => boolean): Promise<boolean> => {
+    let waited = 0
+    while (!stale() && !secure(s, true)) {
+      if (waited >= joinTimeout) return false
+      await new Promise((res) => setTimeout(res, 50))
+      if (!s.away) waited += 50
+    }
+    return true
   }
 
   const pump = async (s: Session): Promise<void> => {
@@ -484,20 +622,45 @@ export function createTtsCore(deps: CoreDeps) {
     try {
       const profile = profileOf(s.botId, s.guildId)
       if (!profile) return destroy(s)
-      const pcm = await deps.engines.synthesize(item.say, item.voice, profile.online, profile.voice)
+      if (!item.frames) {
+        const pcm = await deps.engines.synthesize(item.say, item.voice, profile.online, profile.voice)
+        if (stale()) return
+        // Another language than asked: said in the journal, the choice is kept.
+        if (pcm.fallback === 'language') problem(s.botId, s.guildId, 'voice-fallback', languageName(item.lang, 'fr'))
+        else if (pcm.fallback) problem(s.botId, s.guildId, 'fallback')
+        else clearProblems(s.botId, s.guildId, 'fallback', 'synth-failed')
+        item.frames = await toOpusFrames(await shape(pcm, profile.speed, profile.volume))
+        if (stale()) return
+      }
+      const ready = await untilSecure(s, stale)
       if (stale()) return
-      // Another language than asked: said in the journal, the choice is kept.
-      if (pcm.fallback === 'language') problem(s.botId, s.guildId, 'voice-fallback', languageName(item.lang, 'fr'))
-      else if (pcm.fallback) problem(s.botId, s.guildId, 'fallback')
-      else clearProblems(s.botId, s.guildId, 'fallback', 'synth-failed')
-      const frames = toOpusFrames(shape(pcm, profile.speed, profile.volume))
-      await entersState(s.conn, VoiceConnectionStatus.Ready, joinTimeout)
+      if (!ready) {
+        // One new connection for this message, then the channel is given up.
+        if (item.tries++ > 0) return lose(s, 'not-secure')
+        problem(s.botId, s.guildId, 'not-secure', s.channelName)
+        s.queue.unshift(item)
+        fresh(s)
+        return
+      }
+      let broken = false
+      const guard = setInterval(() => {
+        if (secure(s, false)) return
+        broken = true
+        s.player.stop(true)
+      }, 20)
+      try {
+        s.player.play(createAudioResource(Readable.from(item.frames), { inputType: StreamType.Opus }))
+        await entersState(s.player, AudioPlayerStatus.Idle, item.frames.length * 20 + 15_000)
+      } finally {
+        clearInterval(guard)
+      }
       if (stale()) return
-      s.player.play(createAudioResource(Readable.from(frames), { inputType: StreamType.Opus }))
-      await entersState(s.player, AudioPlayerStatus.Idle, frames.length * 20 + 15_000)
+      // Cut on the way: it is not "read", it is said again from the start.
+      if (!broken) clearProblems(s.botId, s.guildId, 'not-secure')
+      else if (++item.tries <= 3) s.queue.unshift(item)
+      else problem(s.botId, s.guildId, 'not-secure', s.channelName)
     } catch {
       if (stale()) return
-      if (s.conn.state.status !== VoiceConnectionStatus.Ready) return lose(s, 'join-failed')
       problem(s.botId, s.guildId, 'synth-failed')
       s.player.stop(true)
     } finally {
@@ -521,6 +684,7 @@ export function createTtsCore(deps: CoreDeps) {
       // A channel with people in it keeps its bot.
       if (s && s.channelId !== req.channelId && humans(s)) return 'busy'
       if (s && s.queue.length >= TTS_MAX_QUEUE) return 'full'
+      if (s && s.queue.filter((i) => i.userId === req.userId).length >= TTS_MAX_PER_MEMBER) return 'member-full'
 
       let info: GuildInfo
       try {
@@ -569,7 +733,9 @@ export function createTtsCore(deps: CoreDeps) {
         source: req.source,
         say: profile.sayName ? withName(req.name, text, lang) : text,
         voice,
-        lang
+        lang,
+        userId: req.userId,
+        tries: 0
       })
       deps.changed()
       void pump(s)
@@ -751,11 +917,14 @@ export function createTtsCore(deps: CoreDeps) {
     }
     if (!language) return void (await say(c, 'voice-none'))
     if (!all.some((x) => languageOf(x.lang) === language)) return void (await say(c, 'voice-unknown'))
-    // Without the online voice, the local one of that language is kept by name.
-    const local = profile.online ? undefined : all.find((x) => languageOf(x.lang) === language)?.id
+    // A language with a single voice needs no second question. Without the online
+    // voice, the local one of that language is kept by name.
+    const mine = all.filter((x) => languageOf(x.lang) === language)
+    const only = mine.length === 1
+    const local = only || !profile.online ? mine[0].id : undefined
     st.memberVoices[who] = { lang: language, ...(local ? { voice: local } : {}) }
     deps.save()
-    await say(c, 'language-set', languageName(language, c.locale))
+    await say(c, only ? 'voice-only' : 'language-set', languageName(language, c.locale))
   }
 
   const onCommand = async (botId: string, c: BotCommand): Promise<void> => {
@@ -852,7 +1021,8 @@ export function createTtsCore(deps: CoreDeps) {
    */
   const settle = async (botId: string, guildId: string): Promise<void> => {
     const selfId = deps.hub.selfOf(botId)?.id
-    if (!selfId || !profileOf(botId, guildId)) return
+    // Before GUILD_CREATE nobody seems to be anywhere: decide nothing yet.
+    if (!selfId || !profileOf(botId, guildId) || !deps.hub.voiceKnown(botId, guildId)) return
     if (await follow(botId, guildId)) return
     const s = sessions.get(keyOf(botId, guildId))
     if (s) stayOrLeave(s)
@@ -878,11 +1048,71 @@ export function createTtsCore(deps: CoreDeps) {
     if (acquired.delete(botId)) deps.hub.release(botId, CONSUMER)
   }
 
+  // ------------------------------------------------------------------ intents
+  const activeProfiles = (): TtsProfile[] => {
+    const st = deps.store()
+    return st.running ? st.profiles.filter((p) => p.enabled) : []
+  }
+  const readsMessages = (botId: string): boolean =>
+    activeProfiles().some((p) => p.botId === botId && (p.sources.channel || p.sources.voiceChat))
+
+  /**
+   * Asks Discord which privileged intents the bot really has, so that a refusal
+   * is blamed on the right one and the other tools of the bot are left alone.
+   */
+  const checkIntents = async (botId: string, refusedByGateway = false): Promise<void> => {
+    if (checking.has(botId)) return
+    checking.add(botId)
+    let flags: number | null = null
+    try {
+      flags = (await json<{ flags?: number }>(botId, '/applications/@me')).flags ?? 0
+    } catch {
+      /* unknown: ask for the intent, the gateway will tell */
+    }
+    checking.delete(botId)
+    if (closed || !activeProfiles().some((p) => p.botId === botId)) return
+    content.set(botId, flags === null ? !(refusedByGateway && content.get(botId)) : !!(flags & HAS_CONTENT))
+    if (refusedByGateway && flags !== null) {
+      const asked = deps.hub.intentsOf(botId)
+      const missing = [
+        asked & GUILD_MEMBERS && !(flags & HAS_MEMBERS) ? 'Server Members' : '',
+        asked & GUILD_PRESENCES && !(flags & HAS_PRESENCE) ? 'Presence' : ''
+      ].filter(Boolean)
+      if (missing.length) problem(botId, '', 'other-intent', missing.join(', '))
+    }
+    apply()
+  }
+
+  /** While the intent is missing, looks again now and then: no gateway involved. */
+  const recheckLater = (botId: string): void => {
+    if (rechecks.has(botId)) return
+    rechecks.set(
+      botId,
+      setTimeout(() => {
+        rechecks.delete(botId)
+        if (!closed && readsMessages(botId) && content.get(botId) === false) void checkIntents(botId)
+      }, recheckMs)
+    )
+  }
+
+  const onGuilds = (botId: string): void => {
+    const present = new Set(deps.hub.guildsOf(botId).map((g) => g.id))
+    for (const s of Array.from(sessions.values())) if (s.botId === botId && !present.has(s.guildId)) destroy(s)
+    // Gone from a server: its commands went too, and are made again on return.
+    for (const p of deps.store().profiles) {
+      if (p.botId !== botId || present.has(p.guildId)) continue
+      synced.delete(keyOf(botId, p.guildId))
+      guildCache.delete(keyOf(botId, p.guildId))
+    }
+    for (const s of Array.from(sessions.values())) {
+      if (s.botId === botId && s.away && deps.hub.voiceKnown(botId, s.guildId)) resume(s)
+    }
+    syncBot(botId)
+    deps.changed()
+  }
+
   const handlers = (botId: string): BotHandlers => ({
-    onGuilds: () => {
-      syncBot(botId)
-      deps.changed()
-    },
+    onGuilds: () => onGuilds(botId),
     onReady: () => deps.changed(),
     onMessage: (m) => onMessage(botId, m),
     onCommand: (c) => void onCommand(botId, c).catch(() => deps.log('warn', `commande en échec (bot ${botId})`)),
@@ -894,28 +1124,28 @@ export function createTtsCore(deps: CoreDeps) {
       else if (data['user_id'] === deps.hub.selfOf(botId)?.id && data['channel_id']) adapter.onVoiceStateUpdate(data as never)
     },
     onStatus: (link, detail) => {
-      if (link === 'live') clearProblems(botId, '', 'intents')
-      else for (const s of Array.from(sessions.values())) if (s.botId === botId) destroy(s)
-      if (detail === 'intents-privilegies-desactives') {
-        problem(botId, '', 'intents')
-        refused.add(botId)
-        // Out of this fan-out first; leaving lets the bot's other tools reconnect.
-        setImmediate(() => release(botId))
+      if (link === 'live') clearProblems(botId, '', 'other-intent')
+      else {
+        goAway(botId)
+        // A new session may have missed a kick: check the commands again.
+        for (const key of Array.from(synced.keys())) if (key.startsWith(`${botId}:`)) synced.delete(key)
       }
+      // Out of this fan-out first: the answer changes what the hub connects with.
+      if (detail === 'intents-privilegies-desactives' && link === 'error') setImmediate(() => void checkIntents(botId, true))
       deps.changed()
     }
   })
 
   /** Brings the connections, sessions and commands in line with the settings. */
-  const apply = (retryRefused = false): void => {
+  const apply = (retryBlocked = false): void => {
     if (closed) return
-    if (retryRefused) {
-      refused.clear()
-      blocked.clear()
-    }
+    if (retryBlocked) blocked.clear()
     const st = deps.store()
-    if (!st.running) dismissed.clear()
-    const active = st.running ? st.profiles.filter((p) => p.enabled) : []
+    if (!st.running) {
+      dismissed.clear()
+      content.clear()
+    }
+    const active = activeProfiles()
     const activeKeys = new Set(active.map((p) => keyOf(p.botId, p.guildId)))
     for (const s of Array.from(sessions.values())) if (!activeKeys.has(s.key)) destroy(s)
     for (const key of Object.keys(st.commands)) {
@@ -924,12 +1154,25 @@ export function createTtsCore(deps: CoreDeps) {
     }
     const bots = new Set(active.map((p) => p.botId))
     for (const botId of Array.from(acquired)) if (!bots.has(botId) || !deps.token(botId)) release(botId)
+    for (const key of Array.from(problems.keys())) {
+      const [botId, , code] = key.split(':')
+      if ((code === 'intents' || code === 'other-intent') && !bots.has(botId)) problems.delete(key)
+    }
     for (const botId of bots) {
       const token = deps.token(botId)
-      if (!token || refused.has(botId)) continue
-      const reads = active.some((p) => p.botId === botId && (p.sources.channel || p.sources.voiceChat))
+      if (!token) continue
+      const reads = readsMessages(botId)
+      if (reads && !content.has(botId)) {
+        void checkIntents(botId)
+        continue
+      }
+      const listen = reads && content.get(botId) === true
+      if (reads && !listen) {
+        if (!problems.has(`${botId}::intents`)) problem(botId, '', 'intents')
+        recheckLater(botId)
+      } else clearProblems(botId, '', 'intents')
       acquired.add(botId)
-      deps.hub.acquire(botId, CONSUMER, token, GUILDS | GUILD_VOICE_STATES | (reads ? GUILD_MESSAGES | MESSAGE_CONTENT : 0), handlers(botId))
+      deps.hub.acquire(botId, CONSUMER, token, GUILDS | GUILD_VOICE_STATES | (listen ? GUILD_MESSAGES | MESSAGE_CONTENT : 0), handlers(botId))
       syncBot(botId)
     }
     deps.changed()
@@ -957,6 +1200,7 @@ export function createTtsCore(deps: CoreDeps) {
     /** On quit: leave every voice channel now; commands stay for next time. */
     close: (): void => {
       closed = true
+      for (const t of [...offline.values(), ...rechecks.values()]) clearTimeout(t)
       for (const botId of Array.from(acquired)) release(botId)
       for (const s of Array.from(sessions.values())) destroy(s)
     },

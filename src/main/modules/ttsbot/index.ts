@@ -189,7 +189,7 @@ export function setupTtsBot(getWindow: () => BrowserWindow | null): () => void {
     try {
       const q = cleanProfile({ voice: p?.voice, speed: p?.speed, volume: p?.volume })
       const pcm = await engines.synthesize(String(p?.text ?? '').slice(0, TTS_MAX_CHARS), q.voice, p?.online === true)
-      return { ok: true, wav: new Uint8Array(encodeWav(shape(pcm, q.speed, q.volume))), fallback: pcm.fallback }
+      return { ok: true, wav: new Uint8Array(encodeWav(await shape(pcm, q.speed, q.volume))), fallback: pcm.fallback }
     } catch {
       return { ok: false }
     }

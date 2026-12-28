@@ -53,8 +53,8 @@ export function commandDefs(withSay: boolean): CommandDef[] {
     {
       name: 'tts-voice',
       name_localizations: loc('tts-voix'),
-      description: 'Choose the language, then the voice that reads you',
-      description_localizations: loc('Choisir la langue puis la voix qui te lit'),
+      description: 'Choose the language that reads you (most have a single online voice)',
+      description_localizations: loc('Choisir la langue qui te lit (souvent une seule voix en ligne)'),
       options: [
         option('language', 'langue', 'Type to search a language', 'Écris pour chercher une langue'),
         option('voice', 'voix', 'A voice of that language', 'Une voix de cette langue')
@@ -79,7 +79,7 @@ export type Reply =
   | 'queued' | 'busy' | 'full' | 'empty' | 'off' | 'not-in-voice' | 'not-with-bot'
   | 'no-view' | 'no-connect' | 'no-speak' | 'unsupported' | 'channel-full' | 'afk' | 'failed'
   | 'joined' | 'already' | 'elsewhere' | 'left' | 'not-connected'
-  | 'skipped' | 'nothing' | 'stopped' | 'voice-set' | 'language-set' | 'voice-reset' | 'voice-unknown' | 'voice-none'
+  | 'skipped' | 'nothing' | 'stopped' | 'voice-set' | 'language-set' | 'voice-reset' | 'voice-unknown' | 'voice-none' | 'voice-only' | 'member-full'
 
 /** French then English; {x} is a channel, a voice or a language. */
 const REPLIES: Record<Reply, [string, string]> = {
@@ -106,7 +106,9 @@ const REPLIES: Record<Reply, [string, string]> = {
   nothing: ['Rien n’est en cours de lecture.', 'Nothing is being read.'],
   stopped: ['Lecture arrêtée et file vidée.', 'Stopped, and the queue is empty.'],
   'voice-set': ['Voix enregistrée : {x}.', 'Voice saved: {x}.'],
-  'language-set': ['Langue enregistrée : {x}.', 'Language saved: {x}.'],
+  'language-set': ['Langue enregistrée : {x}. Elle a plusieurs voix, à choisir avec l’option « voix ».', 'Language saved: {x}. It has several voices, pick one with the “voice” option.'],
+  'voice-only': ['Langue enregistrée : {x}. Une seule voix existe pour elle, elle est choisie.', 'Language saved: {x}. It has a single voice, now selected.'],
+  'member-full': ['Tu as déjà 5 messages en attente, laisse le bot les lire.', 'You already have 5 messages waiting, let the bot read them.'],
   'voice-reset': ['Tu utilises de nouveau la voix par défaut du serveur.', 'You are back to the server default voice.'],
   'voice-unknown': ['Choix inconnu, prends-en un dans la liste.', 'Unknown choice, pick one from the list.'],
   'voice-none': ['Choisis une langue, une voix, ou la voix par défaut.', 'Pick a language, a voice, or the default voice.']

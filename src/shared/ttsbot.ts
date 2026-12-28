@@ -4,6 +4,8 @@
 /** Fixed technical bounds, deliberately not user settings. */
 export const TTS_MAX_QUEUE = 30
 export const TTS_MAX_CHARS = 500
+/** Messages one member may have waiting, so that nobody takes the whole queue. */
+export const TTS_MAX_PER_MEMBER = 5
 export const TTS_MAX_FOLLOWED = 50
 
 /** A member the bot joins as soon as they enter a voice channel. */
@@ -97,6 +99,9 @@ export type TtsProblemCode =
   | 'synth-failed'
   | 'fallback'
   | 'voice-fallback'
+  | 'other-intent'
+  | 'gateway-lost'
+  | 'not-secure'
 
 export interface TtsState {
   running: boolean

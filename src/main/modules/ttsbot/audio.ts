@@ -53,6 +53,18 @@ export function decodeWav(data: Buffer): Pcm {
   throw new Error('bad-wav')
 }
 
+/** Long loops hand the main process back every few milliseconds. */
+const SLICE_MS = 8
+function breather(): () => Promise<void> | void {
+  let since = performance.now()
+  return () => {
+    if (performance.now() - since < SLICE_MS) return
+    return new Promise<void>((resolve) => setTimeout(resolve, 0)).then(() => {
+      since = performance.now()
+    })
+  }
+}
+
 const int16 = (v: number): number => Math.max(-32768, Math.min(32767, Math.round(v * 32767)))
 
 export function encodeWav({ samples, rate }: Pcm): Buffer {
@@ -74,7 +86,8 @@ export function encodeWav({ samples, rate }: Pcm): Buffer {
 }
 
 /** Changes the tempo but not the pitch (WSOLA: overlap the best matching windows). */
-export function stretch(pcm: Pcm, speed: number): Pcm {
+export async function stretch(pcm: Pcm, speed: number): Promise<Pcm> {
+  const breathe = breather()
   if (Math.abs(speed - 1) < 0.01) return pcm
   const x = pcm.samples
   const win = Math.round(pcm.rate * 0.03) & ~1
@@ -85,6 +98,7 @@ export function stretch(pcm: Pcm, speed: number): Pcm {
   let prev = 0
   let written = 0
   for (let k = 0; ; k++) {
+    await breathe()
     const nominal = Math.round(k * hop * speed)
     if (nominal + win + seek >= x.length) break
     let best = nominal
@@ -122,12 +136,13 @@ export function gain(pcm: Pcm, volume: number): Pcm {
   return { samples: pcm.samples.map((v) => Math.max(-1, Math.min(1, v * volume))), rate: pcm.rate }
 }
 
-export function shape(pcm: Pcm, speed: number, volume: number): Pcm {
-  return gain(stretch(pcm, speed), volume)
+export async function shape(pcm: Pcm, speed: number, volume: number): Promise<Pcm> {
+  return gain(await stretch(pcm, speed), volume)
 }
 
 /** Opus packets of 20 ms, 48 kHz stereo, what Discord expects. */
-export function toOpusFrames(pcm: Pcm): Buffer[] {
+export async function toOpusFrames(pcm: Pcm): Promise<Buffer[]> {
+  const breathe = breather()
   const ratio = pcm.rate / OPUS_RATE
   const total = Math.floor(pcm.samples.length / ratio)
   const enc = new OpusScript(OPUS_RATE, 2, OpusScript.Application.AUDIO)
@@ -144,6 +159,7 @@ export function toOpusFrames(pcm: Pcm): Buffer[] {
         frame.writeInt16LE(v, i * 4 + 2)
       }
       frames.push(Buffer.from(enc.encode(frame, FRAME_SAMPLES)))
+      await breathe()
     }
   } finally {
     enc.delete()

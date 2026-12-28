@@ -275,6 +275,17 @@ class BotHub extends EventEmitter {
     return this.conns.get(botId)?.voice.get(guildId) ?? new Map()
   }
 
+  /** Whether the server's voice states have arrived on the current gateway session. */
+  voiceKnown(botId: string, guildId: string): boolean {
+    return this.conns.get(botId)?.voice.has(guildId) ?? false
+  }
+
+  /** The union of the intents every user of this bot asks for. */
+  intentsOf(botId: string): number {
+    const c = this.conns.get(botId)
+    return c ? this.unionIntents(c) : 0
+  }
+
   /** Send a gateway payload (op 4 voice state) on the shared socket. */
   sendGateway(botId: string, payload: Json): boolean {
     const c = this.conns.get(botId)
@@ -562,6 +573,7 @@ class BotHub extends EventEmitter {
       if (id && d['unavailable'] !== true) {
         c.guilds.delete(id)
         c.counts.delete(id)
+        c.voice.delete(id)
         const list = Array.from(c.guilds.values())
         this.fan(c, (h) => h.onGuilds?.(list))
         this.emitChange()
