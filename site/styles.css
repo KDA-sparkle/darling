@@ -300,6 +300,16 @@ h2.display { font-family: var(--font-display); font-weight: 600; font-size: clam
 .tp-yandere::before { content: ""; position: absolute; inset: 0; background: radial-gradient(40% 40% at 50% 55%, rgba(225, 29, 72, 0.4), transparent 70%); animation: pulse 3.5s ease-in-out infinite; }
 .tp-yandere::after { content: "\2665"; position: relative; font-size: 36px; color: #fb7185; text-shadow: 0 0 20px rgba(225, 29, 72, 0.95); animation: pulse 2.6s ease-in-out infinite; }
 
+.tp-cyber { background: linear-gradient(180deg, #06111a 0%, #02060b 100%); display: grid; place-items: center; }
+.tp-cyber::before { content: ""; position: absolute; inset: 0; background-image: linear-gradient(rgba(34, 211, 238, 0.22) 1px, transparent 1px), linear-gradient(90deg, rgba(236, 72, 153, 0.18) 1px, transparent 1px); background-size: 20px 20px; mask: radial-gradient(120% 80% at 50% 120%, #000 30%, transparent 75%); -webkit-mask: radial-gradient(120% 80% at 50% 120%, #000 30%, transparent 75%); }
+.tp-cyber::after { content: ""; position: relative; width: 46px; height: 46px; border-radius: 12px; background: conic-gradient(from 90deg, #22d3ee, #ec4899, #22d3ee); filter: blur(0.5px) drop-shadow(0 0 14px rgba(34, 211, 238, 0.6)); animation: spin 7s linear infinite; }
+
+.tp-sober { background: radial-gradient(130% 90% at 50% 120%, #20242c 0%, #121419 60%, #0b0c10 100%); display: grid; place-items: center; }
+.tp-sober::before { content: ""; width: 56px; height: 56px; border-radius: 14px; background: linear-gradient(145deg, #3a4150, #232834); border: 1px solid rgba(255, 255, 255, 0.08); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08); }
+
+.tp-light { background: radial-gradient(130% 100% at 50% 0%, #ffffff 0%, #eef1f6 55%, #dfe4ee 100%); display: grid; place-items: center; }
+.tp-light::before { content: ""; width: 54px; height: 54px; border-radius: 50%; background: radial-gradient(circle at 38% 35%, #ffd7a8, #fb923c 60%, #ea7a20 100%); box-shadow: 0 0 26px 4px rgba(251, 146, 60, 0.45); }
+
 /* ---- DOWNLOAD ---- */
 .download { max-width: var(--maxw); margin: 0 auto; padding: 8px 24px; position: relative; z-index: 2; }
 .dl-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 18px; }
@@ -343,6 +353,7 @@ h2.display { font-family: var(--font-display); font-weight: 600; font-size: clam
   .reveal { opacity: 1; transform: none; filter: none; transition: none; }
   .bg-veil, .ecg-scan, .glitch::before, .glitch::after, .cracks path,
   .tp-midnight::after, .tp-crimson::before, .tp-obsidian::before, .tp-yandere::before, .tp-yandere::after,
+  .tp-cyber::after,
   .console-body .cur { animation: none; }
   .cracks path { stroke-dashoffset: 0; }
   .petals, .cursor-glow, .ecg-pulse { display: none; }
