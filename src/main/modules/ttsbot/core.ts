@@ -43,6 +43,13 @@ const HAS_MEMBERS = (1 << 14) | (1 << 15)
 const HAS_PRESENCE = (1 << 12) | (1 << 13)
 const GUILD_MEMBERS = 1 << 1
 const GUILD_PRESENCES = 1 << 8
+/** While the gateway is away: how often to retry, and how close to the limit the last one is. */
+const RETRY_MS = 5000
+const RETRY_MARGIN_MS = 2000
+/** How long Discord has to move the voice state to the new gateway session. */
+const CLAIM_MS = 4000
+/** Longest wait between two checks of the intents while Discord does not answer. */
+const MAX_RECHECK_MS = 15 * 60_000
 /** Reconnections in one minute before the bot gives up on a channel. */
 const MAX_DROPS = 5
 const GUILDS = 1 << 0
@@ -83,6 +90,7 @@ export interface HubLike {
   sendGateway(botId: string, payload: Record<string, unknown>): boolean
   voiceKnown(botId: string, guildId: string): boolean
   intentsOf(botId: string): number
+  retryNow(botId: string): void
 }
 
 export interface CoreDeps {
@@ -133,6 +141,9 @@ interface Session {
   away: boolean
   /** When the gateway last came back under this session. */
   returned: number
+  /** The voice session our voice state belongs to, and those from before an outage. */
+  voiceSession: string
+  stale: Set<string>
 }
 
 interface GuildInfo {
@@ -214,6 +225,8 @@ export function createTtsCore(deps: CoreDeps) {
   /** Whether each bot's Message Content Intent is enabled in the portal. */
   const content = new Map<string, boolean>()
   const checking = new Set<string>()
+  /** Intent checks Discord left unanswered in a row. */
+  const unanswered = new Map<string, number>()
   const offline = new Map<string, ReturnType<typeof setTimeout>>()
   const rechecks = new Map<string, ReturnType<typeof setTimeout>>()
   let messageSeq = 0
@@ -473,7 +486,8 @@ export function createTtsCore(deps: CoreDeps) {
     const player = createAudioPlayer({ behaviors: { noSubscriber: NoSubscriberBehavior.Pause, maxMissedFrames: 250 } })
     const s = {
       key, botId, guildId, channelId, channelName, player,
-      queue: [], current: null, leaving: null, watchdog: null, gone: false, drops: [], away: false, returned: 0
+      queue: [], current: null, leaving: null, watchdog: null, gone: false, drops: [], away: false, returned: 0,
+      voiceSession: '', stale: new Set<string>()
     } as unknown as Session
     sessions.set(key, s)
     player.on('error', () => problem(botId, guildId, 'synth-failed'))
@@ -487,22 +501,43 @@ export function createTtsCore(deps: CoreDeps) {
     for (const s of sessions.values()) {
       if (s.botId !== botId || s.away) continue
       s.away = true
+      if (s.voiceSession) s.stale.add(s.voiceSession)
       if (s.watchdog) clearTimeout(s.watchdog)
       if (s.leaving) clearTimeout(s.leaving)
       s.watchdog = s.leaving = null
     }
     if (offline.has(botId) || !Array.from(sessions.values()).some((s) => s.away && s.botId === botId)) return
-    offline.set(
-      botId,
-      setTimeout(() => {
-        offline.delete(botId)
-        for (const s of Array.from(sessions.values())) {
-          if (s.botId !== botId || !s.away) continue
-          problem(botId, s.guildId, 'gateway-lost', s.channelName)
-          destroy(s)
-        }
-      }, offlineMs)
-    )
+    // The hub's own retries grow apart: while a call is waiting, ask for more,
+    // the last one just before the limit.
+    const deadline = Date.now() + offlineMs
+    const tick = (): void => {
+      const left = deadline - Date.now()
+      if (left > 0) {
+        deps.hub.retryNow(botId)
+        offline.set(botId, setTimeout(tick, left > RETRY_MARGIN_MS ? Math.min(RETRY_MS, left - RETRY_MARGIN_MS) : left))
+        return
+      }
+      offline.delete(botId)
+      for (const s of Array.from(sessions.values())) {
+        if (s.botId !== botId || !s.away) continue
+        problem(botId, s.guildId, 'gateway-lost', s.channelName)
+        destroy(s)
+      }
+    }
+    offline.set(botId, setTimeout(tick, Math.min(RETRY_MS, offlineMs)))
+  }
+
+  /**
+   * After an outage the voice state still belongs to the old gateway session,
+   * whose end Discord announces like a kick. The same join, sent again without
+   * leaving, hands it to the current one; rejoin if Discord does not answer.
+   */
+  const claim = (s: Session): void => {
+    const conn = s.conn
+    conn.rejoin({ channelId: s.channelId, selfDeaf: true, selfMute: false })
+    setTimeout(() => {
+      if (!s.gone && !s.away && s.conn === conn && s.stale.has(s.voiceSession)) fresh(s)
+    }, CLAIM_MS)
   }
 
   /** The server is known again: keep what still holds, unless nobody is left. */
@@ -520,6 +555,7 @@ export function createTtsCore(deps: CoreDeps) {
     }
     if (!humans(s)) return destroy(s)
     if (!mine || moved || s.conn.state.status !== VoiceConnectionStatus.Ready) fresh(s)
+    else if (s.stale.has(s.voiceSession)) claim(s)
     deps.changed()
     void pump(s)
   }
@@ -996,9 +1032,20 @@ export function createTtsCore(deps: CoreDeps) {
     const self = v.userId === deps.hub.selfOf(botId)?.id
     if (self && s) {
       if (!v.channelId) {
+        // The end of a session from before an outage, not a kick.
+        if (v.sessionId && s.stale.has(v.sessionId)) {
+          // It took the voice with it, unless the state was handed over in time.
+          const held = s.stale.has(s.voiceSession) && s.conn.state.status === VoiceConnectionStatus.Ready
+          if (held && !s.away) fresh(s)
+          return
+        }
         // The echo of our own last departure can land just after joining again.
         if (s.conn.state.status !== VoiceConnectionStatus.Ready && Date.now() - (lastLeave.get(key) ?? 0) < 3000) return
         return dismiss(s) // disconnected by a moderator
+      }
+      if (v.sessionId) {
+        s.voiceSession = v.sessionId
+        s.stale.delete(v.sessionId)
       }
       if (v.channelId !== s.channelId) {
         s.channelId = v.channelId
@@ -1071,7 +1118,16 @@ export function createTtsCore(deps: CoreDeps) {
     }
     checking.delete(botId)
     if (closed || !activeProfiles().some((p) => p.botId === botId)) return
-    content.set(botId, flags === null ? !(refusedByGateway && content.get(botId)) : !!(flags & HAS_CONTENT))
+    if (flags === null) {
+      unanswered.set(botId, (unanswered.get(botId) ?? 0) + 1)
+      // Keep what is known; a refusal of what we asked is knowledge too. Knowing
+      // nothing, only ask the gateway if no working connection is at stake.
+      if (refusedByGateway && content.get(botId)) content.set(botId, false)
+      else if (!content.has(botId)) content.set(botId, deps.hub.statusOf(botId).link !== 'live')
+    } else {
+      unanswered.delete(botId)
+      content.set(botId, !!(flags & HAS_CONTENT))
+    }
     if (refusedByGateway && flags !== null) {
       const asked = deps.hub.intentsOf(botId)
       const missing = [
@@ -1091,7 +1147,7 @@ export function createTtsCore(deps: CoreDeps) {
       setTimeout(() => {
         rechecks.delete(botId)
         if (!closed && readsMessages(botId) && content.get(botId) === false) void checkIntents(botId)
-      }, recheckMs)
+      }, Math.min(recheckMs * 2 ** (unanswered.get(botId) ?? 0), MAX_RECHECK_MS))
     )
   }
 
@@ -1144,6 +1200,7 @@ export function createTtsCore(deps: CoreDeps) {
     if (!st.running) {
       dismissed.clear()
       content.clear()
+      unanswered.clear()
     }
     const active = activeProfiles()
     const activeKeys = new Set(active.map((p) => keyOf(p.botId, p.guildId)))

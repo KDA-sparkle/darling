@@ -146,6 +146,8 @@ export interface BotVoiceState {
   channelId: string | null
   /** null when the payload does not say who the user is. */
   bot?: boolean | null
+  /** The voice session the state belongs to. */
+  sessionId?: string
 }
 
 /** A slash command (or its autocomplete), op 0 INTERACTION_CREATE types 2 and 4. */
@@ -284,6 +286,15 @@ class BotHub extends EventEmitter {
   intentsOf(botId: string): number {
     const c = this.conns.get(botId)
     return c ? this.unionIntents(c) : 0
+  }
+
+  /** Reconnects at once a bot that is waiting for its next attempt. */
+  retryNow(botId: string): void {
+    const c = this.conns.get(botId)
+    if (!c || c.stopped || c.ws || !c.reconnectTimer) return
+    clearTimeout(c.reconnectTimer)
+    c.reconnectTimer = null
+    this.connect(botId)
   }
 
   /** Send a gateway payload (op 4 voice state) on the shared socket. */
@@ -704,7 +715,8 @@ class BotHub extends EventEmitter {
         guildId: typeof d['guild_id'] === 'string' ? (d['guild_id'] as string) : null,
         userId: user,
         channelId: typeof d['channel_id'] === 'string' ? (d['channel_id'] as string) : null,
-        bot: who ? who['bot'] === true : null
+        bot: who ? who['bot'] === true : null,
+        sessionId: typeof d['session_id'] === 'string' ? (d['session_id'] as string) : undefined
       }
       if (vs.guildId) {
         let states = c.voice.get(vs.guildId)
