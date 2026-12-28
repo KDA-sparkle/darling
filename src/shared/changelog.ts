@@ -28,23 +28,8 @@ export interface UpcomingItem {
 export const UPCOMING: UpcomingItem[] = [
   {
     status: 'wip',
-    fr: 'Aperçu « À venir » : voir en avance ce qui se prépare, sans attendre la mise à jour (cette fenêtre).',
-    en: 'A "Coming soon" preview: see what\'s being built ahead of time, without waiting for the update (this window).'
-  },
-  {
-    status: 'wip',
     fr: 'Nouveaux modules en cours de portage.',
     en: 'New modules being ported.'
-  },
-  {
-    status: 'planned',
-    fr: 'Fetcher Valorant : agents, armes, maps et sprays, sans compte.',
-    en: 'Valorant fetcher: agents, weapons, maps and sprays, no account.'
-  },
-  {
-    status: 'planned',
-    fr: 'Gestionnaire de paroles : paroles défilantes dans la Rich Presence.',
-    en: 'Lyrics manager: scrolling lyrics in your Rich Presence.'
   }
 ]
 
