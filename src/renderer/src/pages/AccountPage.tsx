@@ -182,7 +182,7 @@ function BioEditor({ bio }: { bio: string | null }): ReactNode {
   )
 }
 
-function ProfileCard({ id, onLogin, onLogout, pairing }: { id: Identity; onLogin: () => void; onLogout: () => void; pairing: boolean }): ReactNode {
+function ProfileCard({ id, onLogin, onLogout, pairing, offline }: { id: Identity; onLogin: () => void; onLogout: () => void; pairing: boolean; offline: boolean }): ReactNode {
   const { t, settings } = useApp()
   const fr = settings.lang === 'fr'
 
@@ -194,8 +194,8 @@ function ProfileCard({ id, onLogin, onLogout, pairing }: { id: Identity; onLogin
             <UserRound className="size-8" />
           </span>
           <div>
-            <p className="text-[15px] font-semibold text-ink">{t('account.notLinked')}</p>
-            <p className="mx-auto mt-1 max-w-sm text-[12.5px] text-faint">{t('account.notLinked.hint')}</p>
+            <p className="text-[15px] font-semibold text-ink">{t(offline ? 'account.offline.title' : 'account.notLinked')}</p>
+            <p className="mx-auto mt-1 max-w-sm text-[12.5px] text-faint">{t(offline ? 'account.offline.hint' : 'account.notLinked.hint')}</p>
           </div>
           <button
             onClick={onLogin}
@@ -730,6 +730,7 @@ export function AccountPage(): ReactNode {
     identity: emptyIdentity(),
     pairing: false,
     error: null,
+    offline: false,
     banned: false,
     banReason: null,
     logoutPending: false,
@@ -788,7 +789,13 @@ export function AccountPage(): ReactNode {
         </p>
       )}
 
-      <ProfileCard id={state.identity} onLogin={login} onLogout={logout} pairing={state.pairing} />
+      {state.offline && state.identity.linked && (
+        <p role="status" className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-[12.5px] text-ink">
+          {t('account.offline.last')}
+        </p>
+      )}
+
+      <ProfileCard id={state.identity} onLogin={login} onLogout={logout} pairing={state.pairing} offline={state.offline && !state.logoutPending && !state.banned} />
 
       {/* Presence / telemetry switch */}
       <Card className="space-y-2">

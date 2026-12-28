@@ -1,7 +1,7 @@
 import { ipcMain, shell, app, type BrowserWindow } from 'electron'
 import { randomUUID, createHash } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
-import { readFileSync } from 'node:fs'
+import { readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { hostname } from 'node:os'
 import { join } from 'node:path'
 import { readSettings, replaceSettings, settingsReadable, writeSettings } from '../../store'
@@ -37,6 +37,7 @@ let state: IdState = {
   identity: emptyIdentity(),
   pairing: false,
   error: null,
+  offline: false,
   banned: false,
   banReason: null,
   logoutPending: false,
@@ -119,6 +120,32 @@ function toIdentity(j: Record<string, unknown>): Identity {
     bio: str(j.bio),
     bioAt: typeof j.bioAt === 'number' ? j.bioAt : null
   }
+}
+
+// The last linked profile, to show it offline. It sits at the root of userData,
+// which backups never read or write, and has no backup copy to come back from.
+const profilePath = (): string => join(app.getPath('userData'), 'profile.json')
+
+/** Sets the profile the server gave (or took away) and keeps the disk in step. */
+function keepProfile(identity: Identity): void {
+  state.identity = identity
+  try {
+    if (!identity.linked) rmSync(profilePath(), { force: true })
+    // never the admin flag: a remembered profile grants nothing
+    else writeFileSync(profilePath(), JSON.stringify({ installId: state.installId, identity: { ...identity, owner: false } }))
+  } catch {
+    /* only a convenience */
+  }
+}
+
+function lastProfile(installId: string): Identity {
+  try {
+    const saved = JSON.parse(readFileSync(profilePath(), 'utf8'))
+    if (saved.installId === installId) return { ...toIdentity(saved.identity), owner: false }
+  } catch {
+    /* none kept */
+  }
+  return emptyIdentity()
 }
 
 /** Cumulative Discord quests claimed through the app (the Quest Farm journal). */
@@ -209,6 +236,7 @@ function noteLinked(j: Record<string, unknown>): void {
 /** Remembers a ban across restarts. Only the ping checks every install, so only it can lift one. */
 function noteBan(j: Record<string, unknown>, fromPing = false): void {
   const banned = j.banned === true
+  if (banned) keepProfile(emptyIdentity())
   if (!banned && (!fromPing || j.error)) return
   if (readSettings().installBanned !== banned) writeSettings({ installBanned: banned })
 }
@@ -250,9 +278,14 @@ async function ping(): Promise<boolean> {
   }, undefined, AbortSignal.timeout(ANSWER_TIMEOUT))
   if (!j) {
     // keep last known identity; only note we could not reach the registry
+    if (asked === session) {
+      state.offline = true
+      emit()
+    }
     return false
   }
   if (asked !== session) return false
+  state.offline = false
   noteOwner(j)
   noteBan(j, true)
   noteLinked(j)
@@ -264,7 +297,7 @@ async function ping(): Promise<boolean> {
   }
   state.banned = false
   state.banReason = null
-  state.identity = toIdentity(j)
+  keepProfile(toIdentity(j))
   state.error = null
   emit()
   return true
@@ -317,7 +350,8 @@ async function renewInstallId(): Promise<Renewal> {
     if (me.linked === true) {
       noteOwner(me)
       noteLinked(me)
-      state.identity = toIdentity(me)
+      state.offline = false
+      keepProfile(toIdentity(me))
       return stop('linked')
     }
     // for an unlinked install, only the ping tells whether it is banned
@@ -326,7 +360,7 @@ async function renewInstallId(): Promise<Renewal> {
   }
   session++
   setOwnerKnown(false)
-  state.identity = emptyIdentity()
+  keepProfile(emptyIdentity())
   state.logoutPending = true
   writeSettings({ logoutPending: true })
   if (!(await finishLogout())) return stop('pending')
@@ -377,14 +411,16 @@ async function login(): Promise<{ ok: boolean; error?: string }> {
       return { ok: false, error: 'banned' }
     }
     if (j && j.linked === true) {
-      state.identity = toIdentity(j)
+      state.offline = false
+      keepProfile(toIdentity(j))
       state.pairing = false
       state.error = null
       emit()
       return { ok: true }
     }
   }
-  state.pairing = false
+  // a sign-out took over: `pairing` may already belong to a newer sign-in
+  if (asked === session) state.pairing = false
   emit()
   return { ok: false, error: 'timeout' }
 }
@@ -429,6 +465,18 @@ async function release(): Promise<boolean> {
   return true
 }
 
+let signingIn: ReturnType<typeof login> | null = null
+
+/** One sign-in at a time: a second request gets the one already running. */
+function startLogin(): ReturnType<typeof login> {
+  if (signingIn) return signingIn
+  const run = login().finally(() => {
+    if (signingIn === run) signingIn = null
+  })
+  signingIn = run
+  return run
+}
+
 let unlinking: Promise<boolean> | null = null
 
 /** Has the server release this install, then gives it a new id. False while not done. */
@@ -444,8 +492,10 @@ async function logout(): Promise<void> {
   // drop the access at once, even if the registry is unreachable
   const forget = (): void => {
     session++
+    // the sign-in this cancels must not be handed to the next request
+    signingIn = null
     setOwnerKnown(false)
-    state.identity = emptyIdentity()
+    keepProfile(emptyIdentity())
     state.pairing = false
     emit()
   }
@@ -473,24 +523,29 @@ export function setupIdentity(getWindow: () => BrowserWindow | null): () => void
     identity: emptyIdentity(),
     pairing: false,
     error: null,
+    offline: false,
     banned: false,
     banReason: null,
     ownerKnown: s.ownerKnown,
     logoutPending: s.logoutPending
   }
   unlinking = null
+  signingIn = null
+  if (s.logoutPending || s.installBanned) keepProfile(emptyIdentity())
+  else if (s.installId) state.identity = lastProfile(s.installId)
 
   ipcMain.handle(ID.getState, () => state)
 
   ipcMain.handle(ID.setEnabled, (_e, on: boolean) => {
     state.enabled = !!on
+    if (!state.enabled) state.offline = false
     writeSettings({ telemetry: state.enabled })
     if (state.enabled) startLoop()
     else stopLoop()
     emit()
   })
 
-  ipcMain.handle(ID.login, () => login())
+  ipcMain.handle(ID.login, () => startLogin())
   ipcMain.handle(ID.logout, () => logout())
   ipcMain.handle(ID.refresh, () => ping())
 
@@ -575,7 +630,7 @@ export function setupIdentity(getWindow: () => BrowserWindow | null): () => void
     }
     if (j.ok !== true) return { ok: false, error: typeof j.error === 'string' ? j.error : 'error' }
     // Reflect the new bio in the live identity right away.
-    state.identity = { ...state.identity, bio: typeof j.bio === 'string' ? j.bio : null, bioAt: typeof j.bioAt === 'number' ? j.bioAt : Date.now() }
+    keepProfile({ ...state.identity, bio: typeof j.bio === 'string' ? j.bio : null, bioAt: typeof j.bioAt === 'number' ? j.bioAt : Date.now() })
     emit()
     return { ok: true, bio: state.identity.bio }
   })
