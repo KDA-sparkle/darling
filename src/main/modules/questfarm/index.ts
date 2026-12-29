@@ -14,6 +14,7 @@ import { notifyLog } from '../notifications'
 import { revealEntry, revealEntrySecret, setEntrySecret } from '../../vault'
 import { fetchClearance } from '../../token-login'
 import { moduleLog } from '../../logging'
+import { verdictText, type Verdict } from '../../auth/classify'
 // Vendored, pure-fetch logic from the original "discordquest farm token" project.
 // The module exposes { QuestManager, DiscordAPI, USER_AGENT } as ESM named exports.
 import { QuestManager as QuestManagerRaw, DiscordAPI as DiscordAPIRaw } from './questManager.js'
@@ -30,7 +31,7 @@ const QuestManager = QuestManagerRaw as unknown as new (
 const DiscordAPI = DiscordAPIRaw as unknown as new (
   token: string,
   opts?: { cookie?: string }
-) => { get(path: string): Promise<unknown> }
+) => { get(path: string): Promise<unknown>; lastVerdict: Verdict | null }
 
 interface QuestManagerInstance {
   stats: QfStats
@@ -202,7 +203,7 @@ export function setupQuestFarm(getWindow: () => BrowserWindow | null): () => voi
     // between connects or is merely rejected, never logs the secret itself.
     pushLog(
       'info',
-      `connexion token …${t.slice(-4)} (len ${t.length})${opts.vaultId ? ' [compte sauvegardé]' : ' [collé]'}`
+      `connexion token (len ${t.length})${opts.vaultId ? ' [compte sauvegardé]' : ' [collé]'}`
     )
     try {
       const api = new DiscordAPI(t, { cookie: sessCookie })
@@ -215,15 +216,20 @@ export function setupQuestFarm(getWindow: () => BrowserWindow | null): () => voi
           }
         | null
       if (!me || me.__status__) {
+        // only a refusal of the token is one: a block, a 429 or a cut are said as such
+        const verdict = api.lastVerdict ?? { kind: 'UNKNOWN' as const, status: me?.__status__ ?? 0 }
+        const dead = verdict.kind === 'INVALID_CREDENTIAL'
         pushLog(
           'warn',
-          `token …${t.slice(-4)} refusé par Discord (HTTP ${me?.__status__ ?? '?'}), invalidé côté Discord, l'app ne le modifie pas`
+          dead
+            ? `token refusé par Discord (HTTP ${me?.__status__ ?? '?'}), invalidé côté Discord, l'app ne le modifie pas`
+            : `connexion impossible : ${verdictText(verdict)}`
         )
-        return { ok: false, error: 'Invalid token' }
+        return { ok: false, error: dead ? 'Invalid token' : verdictText(verdict) }
       }
       token = t
       user = me.username ?? null
-      pushLog('ok', `connecté : ${user ?? '?'} (token …${t.slice(-4)} accepté)`)
+      pushLog('ok', `connecté : ${user ?? '?'} (token accepté)`)
       // Age indicator: Discord blocks the quests API for minor accounts. A 401
       // on /quests/@me while /users/@me works is almost always an adult/age gate.
       const adult = me.nsfw_allowed === true

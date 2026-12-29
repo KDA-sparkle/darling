@@ -1,4 +1,5 @@
 import type { EventEmitter } from 'node:events'
+import type { Verdict } from '../auth/classify'
 
 export type HubLink = 'offline' | 'connecting' | 'online' | 'error'
 
@@ -15,6 +16,8 @@ export interface HubAcquireResult {
   client?: unknown
   tag?: string | null
   error?: string
+  /** A later try is planned: keep the hold to get its result through 'change'. */
+  retrying?: boolean
 }
 
 export interface HubProfile {
@@ -30,8 +33,10 @@ export interface HubProfile {
 export interface SelfbotHub extends EventEmitter {
   /** Wire the silent token-refresh used to auto-reconnect a dead login. */
   setRefresher(
-    fn: ((accountId: string) => Promise<string | null | { token: string | null; error?: string }>) | null
+    fn: ((accountId: string) => Promise<string | null | { token: string | null; error?: string; verdict?: Verdict }>) | null
   ): void
+  setTokenSource(fn: ((accountId: string) => string | null) | null): void
+  retryPending(accountId: string): boolean
   snapshot(): HubSnapshotEntry[]
   statusOf(accountId: string): { link: HubLink; tag: string | null; error: string | null }
   get(accountId: string): unknown | null
@@ -41,7 +46,7 @@ export interface SelfbotHub extends EventEmitter {
   disconnectAll(): void
   on(event: 'change', cb: (snapshot: HubSnapshotEntry[]) => void): this
   /** A login outcome for one account: lands on its vault entry. */
-  on(event: 'auth', cb: (ev: { accountId: string; outcome: 'ok' | 'fail' | 'revoked' }) => void): this
+  on(event: 'auth', cb: (ev: { accountId: string; outcome: 'ok' | 'fail' | 'revoked'; user?: { id: string; fp: string } }) => void): this
   off(event: 'change', cb: (snapshot: HubSnapshotEntry[]) => void): this
 }
 

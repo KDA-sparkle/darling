@@ -33,6 +33,17 @@ const REFRESH_FAIL = {
   RESTRICTED: 'Session expirée (accès restreint par Discord).',
   INVALID_CREDENTIAL: 'Session expirée (révoquée).'
 }
+// A renewal that failed for one of these says nothing about the web session: it
+// is tried again later, and the stored token is not declared revoked.
+const RENEW_LATER = { NETWORK: 'réseau', SERVER: 'Discord en panne', RATE_LIMITED: 'limite Discord', BLOCKED: 'Cloudflare' }
+function passingFailure(error, verdict) {
+  const kind = verdict ? verdict.kind : error === 'load-failed' ? 'NETWORK' : error
+  return RENEW_LATER[kind] ? { retryAfterMs: 0, ...verdict, kind } : null
+}
+const laterText = (v) => `Renouvellement de session reporté (${RENEW_LATER[v.kind]}).`
+const askedDelay = (v) => (v.kind === 'RATE_LIMITED' ? v.retryAfterMs : 0)
+const withRetry = (msg, delay) => (delay ? `${msg} Nouvel essai dans ${Math.round(delay / 1000)} s.` : msg)
+
 function refreshFailText(error) {
   if (!error || error === 'no-session') return 'Token invalide.'
   return REFRESH_FAIL[error] || `Session expirée (${error}).`
@@ -64,6 +75,7 @@ class SelfbotHub extends EventEmitter {
     // "Token invalide". It is single-flight per account on its own side: the
     // hub keeps no second dedup of its own.
     this._refresher = null
+    this._tokenOf = null
     // accountId -> { start, count }: the heal budget. Kept here, not on the
     // connection, so turning a module off and on does not reset it.
     this._heals = new Map()
@@ -77,6 +89,18 @@ class SelfbotHub extends EventEmitter {
     this._refresher = typeof fn === 'function' ? fn : null
   }
 
+  /** Reads the account's saved token, so a later retry does not use one the user
+   *  has replaced since. */
+  setTokenSource(fn) {
+    this._tokenOf = typeof fn === 'function' ? fn : null
+  }
+
+  /** True while a later try is planned for this account. */
+  retryPending(accountId) {
+    const r = this._retries.get(accountId)
+    return !!(r && r.timer)
+  }
+
   /** Ask the injected refresher for a fresh token. Resolves { token, error }:
    *  token null when no refresh is possible, with the reason kept (a bare
    *  string / null, the older contract, is still accepted). */
@@ -85,7 +109,7 @@ class SelfbotHub extends EventEmitter {
     try {
       const r = await this._refresher(accountId)
       if (typeof r === 'string' && r) return { token: r, error: null }
-      if (r && typeof r === 'object') return { token: r.token || null, error: r.token ? null : r.error || 'refresh-failed' }
+      if (r && typeof r === 'object') return { token: r.token || null, error: r.token ? null : r.error || 'refresh-failed', verdict: r.token ? null : r.verdict || null }
       return { token: null, error: 'refresh-failed' }
     } catch (err) {
       return { token: null, error: (err && err.message) || 'refresh-failed' }
@@ -107,7 +131,8 @@ class SelfbotHub extends EventEmitter {
       recoveryResult: extra.recoveryResult || null,
       message: extra.message || null
     })
-    this.emit('auth', { accountId, outcome })
+    const user = extra.userId && token ? { id: extra.userId, fp: fp(token) } : null
+    this.emit('auth', user ? { accountId, outcome, user } : { accountId, outcome })
   }
 
   _clearRetry(accountId) {
@@ -124,11 +149,14 @@ class SelfbotHub extends EventEmitter {
     const delay = Math.max(RETRY_DELAYS_MS[r.count], minDelayMs || 0)
     r.count++
     if (r.timer) clearTimeout(r.timer)
+    // a delay Discord asked for also holds back an explicit connect
+    r.until = minDelayMs ? Date.now() + delay : 0
     r.timer = setTimeout(() => {
       r.timer = null
       const cur = this.conns.get(accountId)
       if (cur !== c || c.users.size === 0 || c.connecting || c.link !== 'error' || !c.token) return
-      c.connecting = this._connect(accountId, c, c.token).finally(() => {
+      const saved = this._tokenOf ? this._tokenOf(accountId) : null
+      c.connecting = this._connect(accountId, c, saved || c.token).finally(() => {
         c.connecting = null
       })
     }, delay)
@@ -224,6 +252,10 @@ class SelfbotHub extends EventEmitter {
     // an explicit connect replaces a pending automatic retry
     const pending = this._retries.get(accountId)
     if (pending) {
+      if (pending.timer && pending.until > Date.now()) {
+        this._emitChange()
+        return { ok: false, error: c.error, retrying: true }
+      }
       if (pending.timer) clearTimeout(pending.timer)
       pending.timer = null
       pending.count = 0
@@ -302,8 +334,14 @@ class SelfbotHub extends EventEmitter {
         // client. If no session (or it is gone too), say why it failed. Only a
         // refusal of the token goes there: a 429 or a 403 never re-logs in.
         if (!err || !err.tokenInvalid) throw err
-        const { token: fresh, error } = await this._askRefresher(accountId)
+        const { token: fresh, error, verdict } = await this._askRefresher(accountId)
         if (!fresh || fresh === token) {
+          const later = !fresh && passingFailure(error, verdict)
+          if (later) {
+            const e3 = new Error(laterText(later))
+            e3.verdict = later
+            throw e3
+          }
           const reason = fresh === token ? 'same-token' : error
           this._report(accountId, corr, 'revoked', token, err.verdict, { recoveryAction: 'session-refresh', recoveryResult: reason })
           const e2 = new Error(refreshFailText(reason))
@@ -336,7 +374,7 @@ class SelfbotHub extends EventEmitter {
       c.tag = client.user ? client.user.tag : null
       c.error = null
       this._clearRetry(accountId)
-      this._report(accountId, corr, 'ok', c.token, { kind: 'OK' })
+      this._report(accountId, corr, 'ok', c.token, { kind: 'OK' }, { userId: client.user ? client.user.id : null })
       // Discord killed this live session (token invalidated mid-use): heal it
       // silently so the account stays connected, like a real client would.
       client.once('invalidated', () => {
@@ -362,8 +400,8 @@ class SelfbotHub extends EventEmitter {
       const verdict = err && err.verdict
       let retry = 0
       if (verdict && isTransient(verdict) && c.users.size > 0) {
-        retry = this._scheduleRetry(accountId, c, verdict.kind === 'RATE_LIMITED' ? verdict.retryAfterMs : 0)
-        if (retry) c.error = `${msg} Nouvel essai dans ${Math.round(retry / 1000)} s.`
+        retry = this._scheduleRetry(accountId, c, askedDelay(verdict))
+        c.error = withRetry(msg, retry)
       }
       if (!(err && err.reported)) {
         this._report(accountId, corr, 'fail', c.token, verdict || classifyError(err), {
@@ -373,7 +411,7 @@ class SelfbotHub extends EventEmitter {
         })
       }
       this._emitChange()
-      return { ok: false, error: msg }
+      return { ok: false, error: msg, retrying: retry > 0 }
     }
   }
 
@@ -413,11 +451,20 @@ class SelfbotHub extends EventEmitter {
     this._emitChange()
     const corr = newCorr()
     const dead = c.token
-    const { token: fresh, error } = await this._askRefresher(accountId)
+    const { token: fresh, error, verdict } = await this._askRefresher(accountId)
     const cur = this.conns.get(accountId)
     if (!cur || cur !== c || c.users.size === 0) return
     // Same guard as _connect: the session handing back the token Discord just
     // killed is no fix, reconnecting with it would only loop.
+    const later = !fresh && passingFailure(error, verdict)
+    if (later) {
+      c.link = 'error'
+      const retry = this._scheduleRetry(accountId, c, askedDelay(later))
+      c.error = withRetry(laterText(later), retry)
+      this._report(accountId, corr, 'fail', dead, later, { operation: 'heal', recoveryAction: 'retry', recoveryResult: retry ? `in ${retry} ms` : error })
+      this._emitChange()
+      return
+    }
     if (!fresh || fresh === dead) {
       const reason = fresh ? 'same-token' : error
       c.link = 'error'

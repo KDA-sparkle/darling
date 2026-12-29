@@ -10,7 +10,7 @@ export const script = {
 }
 
 export class Client extends EventEmitter {
-  user: { tag: string } | null = null
+  user: { tag: string; displayAvatarURL: () => string } | null = null
   destroyed = false
   constructor(_opts?: unknown) {
     super()
@@ -20,7 +20,7 @@ export class Client extends EventEmitter {
     script.logins.push(token)
     const err = script.outcome.get(token)
     if (err) throw err
-    this.user = { tag: 'test#0001' }
+    this.user = { tag: 'test#0001', displayAvatarURL: () => '' }
     setTimeout(() => this.emit('ready'), 1)
     return token
   }

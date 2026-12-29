@@ -106,13 +106,18 @@ function TokenEditor({ id, onSaved }: { id: string; onSaved: () => void }): Reac
   const { t } = useApp()
   const [value, setValue] = useState('')
   const [busy, setBusy] = useState(false)
+  const [refused, setRefused] = useState(false)
 
   const save = async (): Promise<void> => {
     if (!value.trim()) return
     setBusy(true)
+    setRefused(false)
     try {
       await window.api.vault.setToken(id, value.trim())
       onSaved()
+    } catch (e) {
+      if (!(e as Error).message.includes('account-mismatch')) throw e
+      setRefused(true)
     } finally {
       setBusy(false)
     }
@@ -128,6 +133,7 @@ function TokenEditor({ id, onSaved }: { id: string; onSaved: () => void }): Reac
         onChange={(e) => setValue(e.target.value)}
         autoFocus
       />
+      {refused && <p className="text-[12px] text-danger">{t('tok.err.otherAccount')}</p>}
       <button className="btn-quiet w-full !py-1.5 text-[12px]" disabled={busy || !value.trim()} onClick={save}>
         <Check className="size-3.5" /> {t('set.vault.tokenSave')}
       </button>

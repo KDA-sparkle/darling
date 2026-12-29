@@ -10,6 +10,7 @@ import {
   resolveClientProps,
   buildSuperProperties,
 } from '../../discord/clientIdentity';
+import { classifyError, classifyResponse } from '../../auth/classify';
 
 const API_BASE = 'https://discord.com/api/v9';
 // L'identité du client (version, build, user-agent, super-properties) vient de
@@ -135,6 +136,8 @@ class DiscordAPI {
     this.cookie = opts.cookie || '';
     // Optional detailed network logger: (method, path, status, body, note) => void
     this.onNet = typeof opts.onNet === 'function' ? opts.onNet : null;
+    // Typed verdict (auth/classify) of the last request that failed.
+    this.lastVerdict = null;
   }
 
   headers() {
@@ -156,6 +159,7 @@ class DiscordAPI {
 
   async request(method, path, payload) {
     const url = API_BASE + path;
+    this.lastVerdict = null;
     if (!this.superProps) this.superProps = buildSuperProperties(await resolveClientProps());
     const note = this.cookie ? `cookie=${this.cookie.includes('cf_clearance=') ? 'cf_clearance' : 'device'}` : 'sans cookie';
     for (let attempt = 0; attempt < 4; attempt++) {
@@ -165,6 +169,8 @@ class DiscordAPI {
           headers: this.headers(),
           body: payload === undefined ? undefined : JSON.stringify(payload),
         });
+
+        if (res.status >= 400) this.lastVerdict = await classifyResponse(res.clone(), path === '/users/@me');
 
         if (res.status === 429) {
           const data = await res.json().catch(() => ({}));
@@ -184,6 +190,7 @@ class DiscordAPI {
         if (res.status >= 400) return { __status__: res.status, __body__: text };
         return text ? JSON.parse(text) : {};
       } catch (err) {
+        this.lastVerdict = classifyError(err);
         if (this.onNet) this.onNet(method, path, 0, String(err && err.message || err), `exception réseau (essai ${attempt + 1}/4)`);
         await sleep(1500 * (attempt + 1));
       }
@@ -292,13 +299,18 @@ class QuestManager extends EventEmitter {
       this.log('error', 'fetchFailed');
       const st = data && data.__status__ !== undefined ? data.__status__ : 'n/a';
       const body = data && data.__body__ !== undefined ? String(data.__body__).slice(0, 500) : '';
+      // Only a fresh answer from /users/@me lets us say the token is fine.
+      let tokenFine = false;
+      if (st === 401) {
+        const me = await this.api.get('/users/@me');
+        tokenFine = !!me && me.__status__ === undefined && !!me.id;
+      }
       this.emit('log', {
         level: 'error',
         msg:
           `échec /quests/@me → HTTP ${st}${body ? ' · ' + body : ''}` +
           `${this.api.cookie ? '' : ' · AUCUN cookie cf_clearance'}` +
-          // Le token vient de passer /users/@me : ce 401 vise les quêtes, pas le token.
-          `${st === 401 ? ' · le token est valide, c\'est l\'accès aux quêtes que Discord refuse à ce compte (âge non vérifié, compte mineur ou restreint)' : ''}`,
+          `${tokenFine ? ' · le token est valide, c\'est l\'accès aux quêtes que Discord refuse à ce compte (âge non vérifié, compte mineur ou restreint)' : ''}`,
         at: Date.now(),
       });
       return [];

@@ -67,6 +67,8 @@ interface Live {
   /** Shared client this account's driver is attached to, so it can follow the
    *  account onto a NEW client after a silent token heal. */
   attached: unknown
+  /** The login failed for a passing reason: we hold on while the hub retries. */
+  waiting: boolean
 }
 
 const OFFLINE = { link: 'offline' as HubLink, tag: null, error: null }
@@ -93,7 +95,7 @@ export function makeMultiConsumer<C>(opts: MultiConsumerOpts<C>): MultiConsumer 
     if (!listEntries().some((e) => e.id === id)) return
     let L = live.get(id)
     if (!L) {
-      L = { driver: opts.createDriver(id), link: 'offline', tag: null, error: null, attached: null }
+      L = { driver: opts.createDriver(id), link: 'offline', tag: null, error: null, attached: null, waiting: false }
       live.set(id, L)
     }
     const token = revealEntry(id)
@@ -107,6 +109,7 @@ export function makeMultiConsumer<C>(opts: MultiConsumerOpts<C>): MultiConsumer 
     L.link = 'connecting'
     L.tag = null
     L.error = null
+    L.waiting = false
     emitStatus(id, L)
     const r = await hub.acquire(id, opts.id, token)
     const cur = live.get(id)
@@ -124,6 +127,12 @@ export function makeMultiConsumer<C>(opts: MultiConsumerOpts<C>): MultiConsumer 
       const s = hub.statusOf(id)
       L.link = s.link
       L.tag = s.tag
+      L.error = s.error
+    } else if (r.retrying) {
+      const s = hub.statusOf(id)
+      L.waiting = true
+      L.link = s.link
+      L.tag = null
       L.error = s.error
     } else {
       hub.release(id, opts.id)
@@ -163,17 +172,29 @@ export function makeMultiConsumer<C>(opts: MultiConsumerOpts<C>): MultiConsumer 
           L.driver.useClient(client)
           L.attached = client
           opts.onAttach?.(id, L.driver)
+          if (L.waiting) {
+            L.waiting = false
+            opts.onActiveChange?.(id, L.driver, true)
+          }
         }
       } else if (L.attached) {
         L.driver.dropClient()
         L.attached = null
       }
+      // we let this login go after a failure: its reason stays on screen
+      if (s.link === 'offline' && L.link === 'error') continue
+      const spent = L.waiting && s.link === 'error' && !hub.retryPending(id)
       if (s.link !== L.link || s.tag !== L.tag || s.error !== L.error) {
         L.link = s.link
         L.tag = s.tag
         L.error = s.error
         opts.onStatus?.(id, L.link, L.tag, L.error)
         changed = true
+      }
+      // no further try is planned: let go, as after any failed login
+      if (spent) {
+        L.waiting = false
+        hub.release(id, opts.id)
       }
     }
     if (changed) publish()

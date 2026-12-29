@@ -260,6 +260,8 @@ export async function fetchClearance(
 }
 
 interface LoginCapture {
+  /** Discord account of the captured token, when Discord said it. */
+  userId?: string | null
   ok: boolean
   token?: string
   cookie?: string | null
@@ -482,7 +484,7 @@ async function runRefresh(
     return { ok: false, error: 'account-mismatch' }
   }
   step('info', 'ok', { fp: fp(sniffed.token), verdict: 'OK' })
-  return { ...sniffed, verdict: check.verdict }
+  return { ...sniffed, verdict: check.verdict, userId: check.user?.userId ?? null }
 }
 
 // Validate + dedupe local tokens, one probe at a time with a pause between

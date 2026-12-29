@@ -58,6 +58,8 @@ export function makeConsumer(opts: ConsumerOpts): SelfbotConsumer {
   // The shared client this driver is currently attached to, so we can follow
   // the account onto a NEW client after the hub silently reconnects it.
   let attached: unknown = null
+  // Our connect failed for a passing reason: we hold on while the hub retries.
+  let waiting = false
 
   const publish = (): void => {
     opts.onStatus(link, tag, error)
@@ -86,19 +88,38 @@ export function makeConsumer(opts: ConsumerOpts): SelfbotConsumer {
     if (!active) return
     const accId = opts.getAccountId()
     if (!accId) return
-    if (hub.statusOf(accId).link === 'online') {
+    const s = hub.statusOf(accId)
+    if (s.link === 'online') {
       const client = hub.get(accId)
       if (client && client !== attached) {
         opts.driver.useClient(client)
         attached = client
+        if (waiting) {
+          waiting = false
+          opts.onActiveChange?.(true)
+        }
       }
     } else if (attached) {
       opts.driver.dropClient()
       attached = null
+    } else if (waiting && s.link === 'error' && !hub.retryPending(accId)) {
+      giveUp(accId, s.error)
+      return
     }
     mirror()
   }
   hub.on('change', onHubChange)
+
+  // No further try is planned: let go, and keep the reason on screen.
+  const giveUp = (accId: string, why: string | null): void => {
+    waiting = false
+    active = false
+    hub.release(accId, opts.id)
+    link = 'error'
+    tag = null
+    error = why
+    publish()
+  }
 
   const connect = async (): Promise<void> => {
     const accId = opts.getAccountId()
@@ -120,17 +141,22 @@ export function makeConsumer(opts: ConsumerOpts): SelfbotConsumer {
       return
     }
     active = true
+    waiting = false
     link = 'connecting'
     error = null
     tag = null
     publish()
     const r = await hub.acquire(accId, opts.id, token)
+    // turned off, or moved to another account, while logging in
+    if (!active || opts.getAccountId() !== accId) return
     if (r.ok && r.client) {
       opts.driver.useClient(r.client)
       attached = r.client
+    } else if (r.retrying) {
+      waiting = true
     } else {
-      hub.release(accId, opts.id)
-      active = false
+      giveUp(accId, r.error ?? null)
+      return
     }
     mirror()
   }
@@ -139,8 +165,9 @@ export function makeConsumer(opts: ConsumerOpts): SelfbotConsumer {
     const accId = opts.getAccountId()
     opts.driver.dropClient()
     attached = null
-    if (accId) hub.release(accId, opts.id)
+    waiting = false
     active = false
+    if (accId) hub.release(accId, opts.id)
     mirror()
   }
 
@@ -170,7 +197,7 @@ export function makeConsumer(opts: ConsumerOpts): SelfbotConsumer {
     setEnabled: async (on: boolean) => {
       if (on) {
         await connect()
-        if (active) opts.onActiveChange?.(true)
+        if (active && !waiting) opts.onActiveChange?.(true)
       } else {
         opts.onActiveChange?.(false)
         disconnect()

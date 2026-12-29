@@ -52,6 +52,28 @@ export function TokenPicker({
         return t('tok.err.unavailable')
       case 'no-valid-token':
         return t('tok.err.none')
+      case 'session-expired':
+        return t('tok.err.sessionExpired')
+      case 'no-session':
+        return t('tok.err.noSession')
+      case 'account-mismatch':
+        return t('tok.err.sessionMismatch')
+      case 'load-failed':
+      case 'NETWORK':
+        return t('tok.err.network')
+      case 'SERVER':
+        return t('tok.err.server')
+      case 'RATE_LIMITED':
+        return t('tok.err.rateLimited')
+      case 'BLOCKED':
+        return t('tok.err.blocked')
+      case 'RESTRICTED':
+        return t('tok.err.restricted')
+      case 'INVALID_CREDENTIAL':
+        return t('tok.err.invalid')
+      case 'UNKNOWN':
+      case 'refresh-failed':
+        return t('tok.err.refresh')
       default:
         return t('tok.err.generic', { msg: code })
     }
@@ -105,7 +127,7 @@ export function TokenPicker({
       if (r.ok) {
         if (vaultId === v.id && connected) onConnect({ vaultId: v.id })
       } else {
-        setAutoErr(r.error === 'session-expired' ? t('tok.err.sessionExpired') : errMsg(r.error ?? 'generic'))
+        setAutoErr(errMsg(r.error ?? 'refresh-failed'))
       }
     } catch (e) {
       setAutoErr(errMsg((e as Error).message))

@@ -6,7 +6,7 @@ import { sealedWatch, secretsSaved } from './sealedUrl'
 import type { VaultEntryMeta } from '@shared/ipc'
 import { authEvent } from './auth/diagnostics'
 import { blobSum, fp } from './auth/fingerprint'
-import { USER_TOKEN_RE } from './auth/tokenShape'
+import { USER_TOKEN_RE, userIdFromToken } from './auth/tokenShape'
 
 // On-disk shape: the token is stored as an OS-encrypted blob (DPAPI on Windows,
 // Keychain on macOS, libsecret on Linux), base64-encoded. Without the matching
@@ -33,6 +33,10 @@ interface StoredEntry {
   sum?: string
   /** Empreinte non réversible du token en clair (voir auth/fingerprint). */
   storedFp?: string
+  /** Id du compte Discord, noté avec le token d'empreinte `userFp` : ignoré
+   *  dès que le token change sans lui (1.120.1, 1.121.1). */
+  userId?: string
+  userFp?: string
   /** Quand ce token a été posé (ms). */
   mintedAt?: number
   /** Dernière connexion réussie / ratée avec ce token (ms). */
@@ -59,6 +63,8 @@ export interface EntryPatch {
   lastOkAt?: number
   lastFailAt?: number
   revokedAt?: number | null
+  /** Discord account of `token`, when Discord itself has just said it. */
+  userId?: string | null
 }
 
 const decrypt = (blob: string): string | null => {
@@ -155,13 +161,13 @@ const load = (): StoredEntry[] => {
       authEvent({ severity: 'warn', component: 'vault', operation: 'load', accountId: e.id, storedFp: e.storedFp ?? null, verdict: 'INVALID_CREDENTIAL', message: 'token révoqué revenu par une restauration, signalé' })
     }
     try {
-      const fresh = disk.open()
+      const fresh = disk.open(true)
       const now = Date.now()
       for (const e of fresh) {
         repair(e)
         if (!e.revokedAt && isRevokedFp(e.storedFp)) e.revokedAt = now
       }
-      disk.write(fresh)
+      disk.write(fresh, true)
       for (const e of repaired) {
         authEvent({ severity: 'info', component: 'vault', operation: 'repair', accountId: e.id, storedFp: e.storedFp ?? null, message: 'somme et empreinte remises à jour' })
       }
@@ -199,13 +205,29 @@ const seal = (value: string): string => safeStorage.encryptString(value).toStrin
 
 /** Seal a new token into an entry: blob, checksum, fingerprint, date; a new
  *  token clears what was said about the previous one. */
-function sealToken(entry: StoredEntry, token: string): void {
+function sealToken(entry: StoredEntry, token: string, userId?: string | null): void {
   entry.enc = seal(token)
   entry.sum = blobSum(entry.enc)
   entry.storedFp = fp(token)
   entry.mintedAt = Date.now()
   delete entry.revokedAt
   delete entry.corruptAt
+  const account = userId || userIdFromToken(token)
+  if (account) recordUser(entry, account)
+}
+
+function recordUser(entry: StoredEntry, userId: string): void {
+  entry.userId = userId
+  entry.userFp = entry.storedFp
+}
+
+/** The Discord account this entry stands for: the id recorded with its token,
+ *  else what a readable token says of itself. Null when neither is known. */
+export function entryUserId(id: string): string | null {
+  const e = load().find((x) => x.id === id)
+  if (!e) return null
+  if (e.userId && e.userFp && e.userFp === e.storedFp) return e.userId
+  return userIdFromToken(decrypt(e.enc))
 }
 
 export function listEntries(): VaultEntryMeta[] {
@@ -254,7 +276,7 @@ export function patchEntry(id: string, patch: EntryPatch, corr: string | null = 
   const entry = entries.find((e) => e.id === id)
   if (!entry) return entries.map(meta)
   const prevFp = entry.storedFp ?? null
-  if (token) sealToken(entry, token)
+  if (token) sealToken(entry, token, patch.userId)
   const secret = (v: string | null | undefined): string | undefined => {
     const t = (v ?? '').trim()
     return t && encryptionAvailable() ? seal(t) : undefined
@@ -293,8 +315,8 @@ export function setEntrySecret(id: string, kind: VaultSecret, value: string): Va
 
 /** Replace an entry's token, re-encrypting it. Keeps label, username and
  *  the device secrets (cookie / fingerprint) untouched. */
-export function setEntryToken(id: string, token: string): VaultEntryMeta[] {
-  return patchEntry(id, { token })
+export function setEntryToken(id: string, token: string, userId: string | null = null): VaultEntryMeta[] {
+  return patchEntry(id, { token, userId })
 }
 
 /** Replace an entry's token AND cookie in one write. A null cookie keeps the
@@ -305,7 +327,13 @@ export function setEntryCredentials(id: string, token: string, cookie: string | 
 
 /** Note the outcome of a login with this entry's token (lastOkAt / lastFailAt).
  *  A refusal by Discord also records the token as revoked. */
-export function markEntry(id: string, outcome: 'ok' | 'fail' | 'revoked', corr: string | null = null): void {
+export function markEntry(
+  id: string,
+  outcome: 'ok' | 'fail' | 'revoked',
+  corr: string | null = null,
+  /** On 'ok': who Discord said the token of fingerprint `fp` belongs to. */
+  user: { id: string; fp: string } | null = null
+): void {
   const now = Date.now()
   try {
     if (outcome === 'ok') {
@@ -313,6 +341,15 @@ export function markEntry(id: string, outcome: 'ok' | 'fail' | 'revoked', corr: 
       // revoked.json first so the next read does not flag it again
       forgetRevoked(load().find((e) => e.id === id)?.storedFp)
       patchEntry(id, { lastOkAt: now, revokedAt: null })
+      if (user) {
+        amend(id, (e) => {
+          const token = decrypt(e.enc)
+          if (!token || fp(token) !== user.fp || (e.userId === user.id && e.userFp === user.fp)) return false
+          adopt(e, token)
+          recordUser(e, user.id)
+          return true
+        })
+      }
     } else if (outcome === 'fail') patchEntry(id, { lastFailAt: now })
     else {
       const entry = load().find((e) => e.id === id)
@@ -335,9 +372,10 @@ export function revealEntryPartition(id: string): string | null {
 /** Change one entry on disk; `change` says whether there is anything to save. */
 function amend(id: string, change: (e: StoredEntry) => boolean): void {
   try {
-    const entries = disk.open()
+    // automatic work: a full disk is not reported again at every read
+    const entries = disk.open(true)
     const entry = entries.find((e) => e.id === id)
-    if (entry && change(entry)) disk.write(entries)
+    if (entry && change(entry)) disk.write(entries, true)
   } catch {
     /* a flag or a repair: done again at a later read */
   }

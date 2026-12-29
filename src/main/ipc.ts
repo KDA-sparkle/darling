@@ -13,22 +13,22 @@ import {
   revealEntry,
   revealEntryPartition,
   revealEntrySecret,
-  markEntry,
+  entryUserId,
   patchEntry,
   readToken,
-  setEntrySecret,
-  setEntryToken
+  setEntrySecret
 } from './vault'
+import { onHubAuth, pasteToken } from './accountToken'
 import { onVaultProblem, vaultProblems } from './vaultFile'
 import { refreshViaSession } from './token-login'
 import { hub } from './selfbot/hub'
-import { userIdFromToken } from './auth/tokenShape'
+import type { Verdict } from './auth/classify'
 import { guarded } from './auth/sender'
 import { idArg, optText, partitionArg, text, tokenArg } from './auth/input'
 import { authEvent, newCorr } from './auth/diagnostics'
 import { fp } from './auth/fingerprint'
 
-type RefreshResult = { ok: boolean; token?: string; error?: string }
+type RefreshResult = { ok: boolean; token?: string; error?: string; verdict?: Verdict }
 
 // Silently re-mint an account's token from its persistent web session, then
 // store the fresh token (and renewed cookie). The ONE refresh owner: the manual
@@ -68,27 +68,12 @@ async function doRefreshAccountToken(id: string, parent: BrowserWindow | null): 
   if (!partition) return done({ ok: false, error: 'no-session' })
   // The account the stored token belongs to: a token minted for another one
   // (the web session was switched) is refused instead of overwriting it.
-  const expected = userIdFromToken(stored.ok ? stored.token : null)
+  const expected = entryUserId(id)
   const res = await refreshViaSession(partition, parent, expected, corr, id)
-  if (!res.ok || !res.token) return done({ ok: false, error: res.error ?? 'refresh-failed' })
+  if (!res.ok || !res.token) return done({ ok: false, error: res.error ?? 'refresh-failed', verdict: res.verdict })
   // token + cookie land together, in one document and one write
-  patchEntry(id, res.cookie ? { token: res.token, cookie: res.cookie } : { token: res.token }, corr)
+  patchEntry(id, { token: res.token, userId: res.userId, ...(res.cookie ? { cookie: res.cookie } : {}) }, corr)
   return done({ ok: true, token: res.token }, fp(res.token))
-}
-
-// What the hub learns about a login lands on the vault entry: lastOkAt,
-// lastFailAt, and revokedAt once Discord refused the token for good. Throttled
-// per account, so a flapping connection does not rewrite the file in a loop.
-const MARK_EVERY_MS = 10 * 60 * 1000
-const lastMark = new Map<string, number>()
-function onHubAuth(ev: { accountId: string; outcome: 'ok' | 'fail' | 'revoked' }): void {
-  const key = `${ev.accountId}:${ev.outcome}`
-  const now = Date.now()
-  if (ev.outcome !== 'revoked' && now - (lastMark.get(key) ?? 0) < MARK_EVERY_MS) return
-  lastMark.set(key, now)
-  // the success that follows a refusal lifts it: never held back by the throttle
-  if (ev.outcome === 'revoked') lastMark.delete(`${ev.accountId}:ok`)
-  markEntry(ev.accountId, ev.outcome)
 }
 
 // Swap the running app icon to match the chosen secret skin, live, so switching
@@ -147,7 +132,7 @@ export function registerIpc(): void {
   )
   ipcMain.handle(IPC.vaultReveal, guarded((_e, id: unknown) => revealEntry(idArg(id))))
   ipcMain.handle(IPC.vaultRemove, guarded((_e, id: unknown) => removeEntry(idArg(id))))
-  ipcMain.handle(IPC.vaultSetToken, guarded((_e, id: unknown, token: unknown) => setEntryToken(idArg(id), tokenArg(token))))
+  ipcMain.handle(IPC.vaultSetToken, guarded((_e, id: unknown, token: unknown) => pasteToken(idArg(id), tokenArg(token))))
   ipcMain.handle(
     IPC.vaultSetCookie,
     guarded((_e, id: unknown, cookie: unknown) => setEntrySecret(idArg(id), 'cookie', optText(cookie, 8192, 'cookie') ?? ''))
@@ -173,8 +158,9 @@ export function registerIpc(): void {
   hub.on('auth', onHubAuth)
   hub.setRefresher(async (accountId: string) => {
     const res = await refreshAccountToken(accountId, null)
-    return res.ok && res.token ? { token: res.token } : { token: null, error: res.error ?? 'refresh-failed' }
+    return res.ok && res.token ? { token: res.token } : { token: null, error: res.error ?? 'refresh-failed', verdict: res.verdict }
   })
+  hub.setTokenSource((accountId: string) => revealEntry(accountId))
 
   const win = (e: Electron.IpcMainEvent): BrowserWindow | null =>
     BrowserWindow.fromWebContents(e.sender)

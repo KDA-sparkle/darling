@@ -75,29 +75,65 @@ class Onliner extends EventEmitter {
     }
 
     if (r.ok && r.client) {
-      const client = r.client
-      entry.client = client
-      entry.tag = client.user ? client.user.tag : null
-      entry.avatar = client.user ? client.user.displayAvatarURL({ size: 64, format: 'png' }) : null
-      entry.link = 'online'
-      entry.error = null
-      this.log('love', `en ligne : ${entry.tag} ♥`, entry.tag)
+      await this.online(entry, r.client, profile)
+    } else if (r.retrying) {
+      entry.link = 'error'
+      entry.error = hub.statusOf(id).error || r.error
+      this.log('warn', `connexion différée : ${entry.error}`)
       this.changed()
-      if (profile) await this.applyProfile(entry, profile)
-      return entry
+      this.wait(entry, profile)
+    } else {
+      this.fail(entry, r.error)
     }
+    return entry
+  }
 
+  async online(entry, client, profile) {
+    entry.client = client
+    entry.tag = client.user ? client.user.tag : null
+    entry.avatar = client.user ? client.user.displayAvatarURL({ size: 64, format: 'png' }) : null
+    entry.link = 'online'
+    entry.error = null
+    this.log('love', `en ligne : ${entry.tag} ♥`, entry.tag)
+    this.changed()
+    if (profile) await this.applyProfile(entry, profile)
+  }
+
+  fail(entry, error) {
     entry.link = 'error'
-    entry.error = r.error || 'connexion échouée'
-    this.log('error', `${token.slice(0, 12)}… : ${entry.error}`)
-    this.clients.delete(id)
+    entry.error = error || 'connexion échouée'
+    this.log('error', `${entry.token.slice(0, 12)}… : ${entry.error}`)
+    this.clients.delete(entry.id)
     try {
-      hub.release(id, CONSUMER)
+      hub.release(entry.id, CONSUMER)
     } catch {
       /* noop */
     }
     this.changed()
-    return entry
+  }
+
+  // The hub plans another try: keep our hold and follow it to its end.
+  wait(entry, profile) {
+    const onChange = () => {
+      if (this.clients.get(entry.id) !== entry) {
+        hub.off('change', onChange)
+        return
+      }
+      const s = hub.statusOf(entry.id)
+      if (s.link === 'offline') return
+      if (s.link === 'online') {
+        hub.off('change', onChange)
+        void this.online(entry, hub.get(entry.id), profile)
+      } else if (s.link === 'error' && !hub.retryPending(entry.id)) {
+        hub.off('change', onChange)
+        this.fail(entry, s.error)
+      } else if (s.link !== entry.link || (s.error && s.error !== entry.error)) {
+        entry.link = s.link
+        entry.error = s.error
+        this.changed()
+      }
+    }
+    hub.on('change', onChange)
   }
 
   async applyProfile(entry, profile) {
