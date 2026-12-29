@@ -85,9 +85,9 @@ export interface TtsStore {
   profiles: TtsProfile[]
   /** `guildId:userId` → what the member chose with /tts-voice. */
   memberVoices: Record<string, MemberVoice>
-  /** `botId:guildId` → command name → id, for the commands this module created. */
   /** Engine id → when its licence was accepted. */
   licences?: Record<string, string>
+  /** `botId:guildId` → command name → id, for the commands this module created. */
   commands: Record<string, Record<string, string>>
   /** `botId:guildId` → command name → what was sent, to recognise it later. */
   prints: Record<string, Record<string, string>>
@@ -770,16 +770,17 @@ export function createTtsCore(deps: CoreDeps) {
       if (!item.frames) {
         item.halt = new AbortController()
         const heard = needsSpokenNotice(item.voice) ? listeners(s) : []
-        item.informs = heard.some((id) => !s.told.has(id)) ? heard : undefined
-        const open = (words: string): string => (item.informs ? `${NOTICE} ${words}` : words)
         const pcm = await deps.engines.synthesize(
-          open(item.say),
+          item.say,
           item.voice,
           profile.online,
           profile.voice,
           item.halt.signal,
-          item.sayLocal === undefined ? undefined : open(item.sayLocal)
+          item.sayLocal,
+          heard.some((id) => !s.told.has(id)) ? NOTICE : undefined
         )
+        // Told only when the voice that announces itself is the one that spoke.
+        item.informs = pcm.noticed ? heard : undefined
         if (stale()) return
         // Another language than asked: said in the journal, the choice is kept.
         if (pcm.reason) problem(s.botId, s.guildId, pcm.reason)

@@ -52,6 +52,10 @@ export function setupTtsBot(getWindow: () => BrowserWindow | null): () => void {
     empty: emptyTtsStore
   })
   const loaded: TtsStore = { ...emptyTtsStore(), ...disk.load() }
+  // Ids are not said: only that a file asked for a voice that cannot be used.
+  const lockedFound = (): void => flog.write('warn', 'voix verrouillée dans les réglages : une voix gratuite est utilisée à sa place')
+  if ([...loaded.profiles, ...Object.values(loaded.memberVoices ?? {})].some((x) => isLockedVoice(x?.voice))) lockedFound()
+  const loadedAt = Date.now()
   const store: TtsStore = {
     ...loaded,
     profiles: loaded.profiles.map((p) => cleanProfile(p)),
@@ -100,7 +104,10 @@ export function setupTtsBot(getWindow: () => BrowserWindow | null): () => void {
     profiles: store.profiles,
     words: store.words,
     sessions: core.sessions(),
-    problems: core.problems()
+    problems: [
+      ...core.problems(),
+      ...store.profiles.filter((p) => p.voiceLocked).map((p) => ({ botId: p.botId, guildId: p.guildId, code: 'voice-locked' as const, at: loadedAt }))
+    ]
   })
 
   /** Several changes in a row reach the page as one. */
@@ -230,8 +237,14 @@ export function setupTtsBot(getWindow: () => BrowserWindow | null): () => void {
     const p = cleanProfile(raw ?? {})
     if (!p.botId || !p.guildId) return state()
     const at = store.profiles.findIndex((x) => x.botId === p.botId && x.guildId === p.guildId)
-    // A locked voice cannot be chosen: the one of the server stays.
-    if (isLockedVoice(raw.voice) && at >= 0) p.voice = store.profiles[at].voice
+    const old = store.profiles[at]
+    if (old) {
+      // A locked voice cannot be chosen: the one of the server stays.
+      if (isLockedVoice(raw.voice)) p.voice = old.voice
+      // The warning stays until another voice is chosen.
+      if (old.voiceLocked && p.voice === old.voice) p.voiceLocked = true
+      else delete p.voiceLocked
+    } else if (isLockedVoice(raw.voice)) lockedFound()
     if (at < 0) store.profiles.push(p)
     else store.profiles[at] = p
     save()

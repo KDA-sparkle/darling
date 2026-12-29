@@ -31,6 +31,8 @@ export interface TtsProfile {
   textChannelId: string
   sources: TtsSources
   voice: string
+  /** A locked voice was found in the settings and replaced: said until another voice is chosen. */
+  voiceLocked?: true
   speed: number
   volume: number
   sayName: boolean
@@ -131,6 +133,7 @@ export type TtsProblemCode =
   | 'synth-failed'
   | 'fallback'
   | 'voice-fallback'
+  | 'voice-locked'
   | 'local-missing'
   | 'local-failed'
   | 'local-slow'
@@ -216,6 +219,7 @@ export function cleanProfile(raw: Partial<TtsProfile>, defVoice = 'g:fr-FR'): Tt
     sources: { channel: s.channel !== false, voiceChat: s.voiceChat !== false, command: s.command !== false },
     // A locked voice written by hand or restored from a file is not kept.
     voice: (!isLockedVoice(raw.voice) && str(raw.voice, 200)) || defVoice,
+    ...(isLockedVoice(raw.voice) || raw.voiceLocked === true ? { voiceLocked: true as const } : {}),
     speed: num(raw.speed, 0.75, 1.75, 1),
     volume: num(raw.volume, 0, 1.5, 1),
     sayName: raw.sayName !== false,

@@ -199,8 +199,10 @@ export function createEngines(deps: Engines) {
     /** Aborted when nobody wants the message any more: nothing else is then tried. */
     signal?: AbortSignal,
     /** What the local voice is given; `text` is for the others. */
-    localText = text
-  ): Promise<Pcm & { fallback: false | 'engine' | 'language'; reason?: TtsLocalFailure }> => {
+    localText = text,
+    /** Said first, by the local voice only: whether a text can be read is judged without it. */
+    notice = ''
+  ): Promise<Pcm & { fallback: false | 'engine' | 'language'; reason?: TtsLocalFailure; noticed?: boolean }> => {
     // Last net: a locked voice is refused, never read by another one.
     if (isLockedVoice(voiceId)) throw new Error('voice-locked')
     if (!voiceId.startsWith('n:')) return other(text, voiceId, allowOnline, serverVoice)
@@ -214,7 +216,8 @@ export function createEngines(deps: Engines) {
     const engine = deps.local?.find((e) => e.handles(voiceId))
     if (engine) {
       try {
-        return { ...(await engine.synthesize(localText, voiceId, signal)), fallback: false }
+        const spoken = notice ? `${notice} ${localText}` : localText
+        return { ...(await engine.synthesize(spoken, voiceId, signal)), fallback: false, noticed: !!notice }
       } catch (e) {
         if (signal?.aborted) throw e
         reason = e instanceof LocalVoiceError ? e.code : 'local-failed'
