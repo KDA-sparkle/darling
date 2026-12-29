@@ -43,6 +43,17 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.120.0',
+    date: '2026-12-29',
+    items: [
+      { kind: 'feat', fr: 'Bot TTS : six nouvelles voix françaises gratuites, Jeanne, Lison, Odile (femmes), Robin, Gustave et Timothée (hommes), calculées sur ton ordinateur.', en: 'TTS Bot: six new free French voices, Jeanne, Lison, Odile (women), Robin, Gustave and Timothée (men), computed on your computer.' },
+      { kind: 'feat', fr: 'Un seul téléchargement de 145 Mo pour les six, avec la licence Open RAIL-M à accepter. Le bot annonce « Voix générée par ordinateur » à ceux qui ne l’ont pas encore entendu, car la licence le demande.', en: 'One 145 MB download for all six, with the Open RAIL-M licence to accept. The bot announces “Voix générée par ordinateur” (computer-generated voice) to those who have not heard it yet, because the licence asks for it.' },
+      { kind: 'feat', fr: 'Quatre voix verrouillées, visibles mais pas encore utilisables : Clémence et Lucien (Gradium), Vivienne HD et Rémy HD (Microsoft Azure). « Écouter » ouvre le site du fournisseur.', en: 'Four locked voices, visible but not usable yet: Clémence and Lucien (Gradium), Vivienne HD and Rémy HD (Microsoft Azure). “Listen” opens the provider’s website.' },
+      { kind: 'fix', fr: 'Avec « Voix en ligne » coupée, choisir « Français » seul garde la voix locale du serveur.', en: 'With online voices turned off, choosing just “Français” keeps the server’s local voice.' },
+      { kind: 'feat', fr: 'Crédits : Supertonic 3, © 2026 Supertone Inc., Open RAIL-M.', en: 'Credits: Supertonic 3, © 2026 Supertone Inc., Open RAIL-M.' }
+    ]
+  },
+  {
     version: '1.119.0',
     date: '2026-12-29',
     items: [
