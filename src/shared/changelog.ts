@@ -43,6 +43,17 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.119.0',
+    date: '2026-12-29',
+    items: [
+      { kind: 'feat', fr: 'Bot TTS : voix française naturelle « Estelle », gratuite et calculée sur ton ordinateur ; les messages lus avec elle ne partent pas sur Internet.', en: 'TTS Bot: “Estelle”, a natural French voice, free and computed on your computer; messages read with it are not sent over the Internet.' },
+      { kind: 'feat', fr: 'Bot TTS : « Javert », une voix d’homme, avec un accent anglais probable.', en: 'TTS Bot: “Javert”, a man’s voice, likely with an English accent.' },
+      { kind: 'feat', fr: 'Pour l’activer : Bot Hub, « Régler » sur le Bot TTS, « Voix française naturelle », puis Télécharger (233 Mo), Écouter un essai et Choisir.', en: 'To turn it on: Bot Hub, “Configure” on TTS Bot, “Natural French voice”, then Download (233 MB), Hear a sample and Choose.' },
+      { kind: 'feat', fr: 'Compte environ 640 Mo de mémoire pendant la lecture. En cas de souci, Google ou la voix de l’ordinateur prend le relais, et rien ne change si tu ne la télécharges pas.', en: 'Expect about 640 MB of memory while reading. If something goes wrong, Google or the computer’s voice takes over, and nothing changes if you do not download it.' },
+      { kind: 'feat', fr: 'Voix : Pocket TTS, © Kyutai, CC BY 4.0. Sur Linux, cette voix demande Ubuntu 22.04, Debian 12 ou plus récent.', en: 'Voice: Pocket TTS, © Kyutai, CC BY 4.0. On Linux, this voice needs Ubuntu 22.04, Debian 12 or newer.' }
+    ]
+  },
+  {
     version: '1.118.0',
     date: '2026-12-29',
     items: [
