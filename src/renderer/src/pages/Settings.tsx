@@ -136,7 +136,7 @@ function TokenEditor({ id, onSaved }: { id: string; onSaved: () => void }): Reac
 }
 
 function Vault(): ReactNode {
-  const { t, info, vault, refreshVault } = useApp()
+  const { t, info, vault, refreshVault, settings } = useApp()
   const [adding, setAdding] = useState(false)
   const [label, setLabel] = useState('')
   const [token, setToken] = useState('')
@@ -213,6 +213,28 @@ function Vault(): ReactNode {
     if (value) setRevealed((r) => ({ ...r, [id]: value }))
   }
 
+  // Human "4 min ago" in the active language, for the last successful login.
+  const relTime = (ms?: number): string | null => {
+    if (!ms) return null
+    const diff = ms - Date.now()
+    const abs = Math.abs(diff)
+    const rtf = new Intl.RelativeTimeFormat(settings.lang === 'en' ? 'en' : 'fr', { numeric: 'auto' })
+    if (abs < 3_600_000) return rtf.format(Math.round(diff / 60_000), 'minute')
+    if (abs < 86_400_000) return rtf.format(Math.round(diff / 3_600_000), 'hour')
+    return rtf.format(Math.round(diff / 86_400_000), 'day')
+  }
+
+  // Per-account health, read only from the vault metadata (no live hub call):
+  // corrupt entry, token Discord has revoked, a confirmed-good token, or one
+  // that has never been confirmed yet.
+  type VaultState = { label: string; tone: 'ok' | 'danger' | 'faint'; title?: string; ago?: string | null }
+  const stateOf = (e: (typeof vault)[number]): VaultState => {
+    if (e.corrupt) return { label: t('set.vault.state.corrupt'), tone: 'danger', title: t('set.vault.state.corrupt.h') }
+    if (e.revoked) return { label: t('set.vault.state.revoked'), tone: 'danger', title: t('set.vault.state.revoked.h') }
+    if (e.lastOkAt) return { label: t('set.vault.state.ok'), tone: 'ok', ago: relTime(e.lastOkAt) }
+    return { label: t('set.vault.state.unknown'), tone: 'faint' }
+  }
+
   return (
     <Card>
       <div className="flex items-start justify-between gap-3">
@@ -264,6 +286,27 @@ function Vault(): ReactNode {
                     <div className="truncate font-mono text-[11px] text-faint">
                       {revealed[e.id] ?? '••••••••••••••••••••••••••••'}
                     </div>
+                    {(() => {
+                      const st = stateOf(e)
+                      return (
+                        <div className="mt-1 flex items-center gap-2 text-[10.5px]">
+                          <span
+                            className={cx(
+                              'shrink-0 rounded-full px-1.5 py-0.5 font-medium',
+                              st.tone === 'ok' && 'bg-ok/15 text-ok',
+                              st.tone === 'danger' && 'bg-danger/15 text-danger',
+                              st.tone === 'faint' && 'bg-white/5 text-faint'
+                            )}
+                            title={st.title}
+                          >
+                            {st.label}
+                          </span>
+                          {st.ago && (
+                            <span className="truncate text-faint">{t('set.vault.state.okAgo', { ago: st.ago })}</span>
+                          )}
+                        </div>
+                      )
+                    })()}
                   </div>
                   {e.hasSession && (
                     <button

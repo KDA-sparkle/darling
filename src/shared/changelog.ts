@@ -43,6 +43,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.121.1',
+    date: '2026-12-29',
+    items: [
+      { kind: 'feat', fr: 'Le Coffre montre l’état de chaque compte : actif (avec « vu OK il y a… »), à reconnecter quand Discord a invalidé le token, ou illisible. Plus simple de voir quel compte replugger.', en: 'The vault shows each account’s state: active (with "last OK …"), reconnect needed when Discord invalidated the token, or unreadable. Easier to see which account to re-plug.' }
+    ]
+  },
+  {
     version: '1.121.0',
     date: '2026-12-29',
     items: [
