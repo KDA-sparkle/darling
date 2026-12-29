@@ -43,6 +43,14 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.120.1',
+    date: '2026-12-29',
+    items: [
+      { kind: 'fix', fr: 'Plus de tic à la fin de la voix avec Estelle et Javert sous Windows.', en: 'No more tick at the end of speech with Estelle and Javert on Windows.' },
+      { kind: 'fix', fr: 'Début et fin de lecture plus doux pour toutes les voix.', en: 'Softer start and end of reading for every voice.' }
+    ]
+  },
+  {
     version: '1.120.0',
     date: '2026-12-29',
     items: [
