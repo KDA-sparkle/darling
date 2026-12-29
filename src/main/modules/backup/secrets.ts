@@ -3,6 +3,7 @@ import { execFile } from 'node:child_process'
 import { createDecipheriv } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { blobSum } from '../../auth/fingerprint'
 
 // A backup's secrets are sealed with the key of the install that made it, kept in
 // its "Local State". That file is never restored (Chromium rewrites its own on
@@ -82,8 +83,14 @@ function eachBlob(node: unknown, swap: (blob: string) => string): void {
   if (!node || typeof node !== 'object') return
   const obj = node as Record<string, unknown>
   for (const [k, v] of Object.entries(obj)) {
-    if (typeof v === 'string' && BLOB.test(v)) obj[k] = swap(v)
-    else eachBlob(v, swap)
+    if (typeof v !== 'string' || !BLOB.test(v)) {
+      eachBlob(v, swap)
+      continue
+    }
+    const sealed = swap(v)
+    obj[k] = sealed
+    // the account vault keeps a checksum of `enc`: it follows the re-seal
+    if (k === 'enc' && sealed !== v && obj.sum === blobSum(v)) obj.sum = blobSum(sealed)
   }
 }
 

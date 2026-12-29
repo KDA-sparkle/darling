@@ -7,6 +7,9 @@ const sha = (s: string): string => createHash('sha256').update(s).digest('hex')
 
 export const fp = (secret: string): string => sha(secret).slice(0, 8) + ':' + secret.length
 
+/** Somme d'un blob chiffré du coffre (`sum`) : écrite à la pose du token et au rechiffrement d'un import. */
+export const blobSum = (enc: string): string => sha(enc).slice(0, 16)
+
 /** Identifiant de compte dans les journaux : 8 hex du sha256 de l'id du coffre. */
 export const accountHash = (id: string): string => sha(id).slice(0, 8)
 

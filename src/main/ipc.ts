@@ -86,6 +86,8 @@ function onHubAuth(ev: { accountId: string; outcome: 'ok' | 'fail' | 'revoked' }
   const now = Date.now()
   if (ev.outcome !== 'revoked' && now - (lastMark.get(key) ?? 0) < MARK_EVERY_MS) return
   lastMark.set(key, now)
+  // the success that follows a refusal lifts it: never held back by the throttle
+  if (ev.outcome === 'revoked') lastMark.delete(`${ev.accountId}:ok`)
   markEntry(ev.accountId, ev.outcome)
 }
 

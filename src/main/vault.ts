@@ -1,11 +1,11 @@
 import { app, safeStorage, session } from 'electron'
 import { join } from 'node:path'
-import { createHash, randomUUID } from 'node:crypto'
+import { randomUUID } from 'node:crypto'
 import { documentFile, parseObject, vaultFile } from './vaultFile'
 import { sealedWatch, secretsSaved } from './sealedUrl'
 import type { VaultEntryMeta } from '@shared/ipc'
 import { authEvent } from './auth/diagnostics'
-import { fp } from './auth/fingerprint'
+import { blobSum, fp } from './auth/fingerprint'
 import { USER_TOKEN_RE } from './auth/tokenShape'
 
 // On-disk shape: the token is stored as an OS-encrypted blob (DPAPI on Windows,
@@ -61,7 +61,15 @@ export interface EntryPatch {
   revokedAt?: number | null
 }
 
-const sumOf = (enc: string): string => createHash('sha256').update(enc).digest('hex').slice(0, 16)
+const decrypt = (blob: string): string | null => {
+  try {
+    return safeStorage.decryptString(Buffer.from(blob, 'base64'))
+  } catch {
+    return null
+  }
+}
+
+const staleSum = (e: StoredEntry): boolean => !!e.sum && e.sum !== blobSum(e.enc)
 
 // A decrypted token is plain printable ASCII, no spaces: anything else means the
 // blob decrypted to garbage, and it must not be sent to Discord as a token.
@@ -107,24 +115,59 @@ function rememberRevoked(value: string | undefined): void {
   revokedFile.save({ fps: revokedCache }, true)
 }
 
+function forgetRevoked(value: string | undefined): void {
+  if (!value || !isRevokedFp(value)) return
+  revokedCache = revokedFps().filter((v) => v !== value)
+  revokedFile.save({ fps: revokedCache }, true)
+}
+
+/** Bring the checksum and fingerprint in line with a token that reads fine. */
+function adopt(e: StoredEntry, token: string): void {
+  const live = fp(token)
+  // what was said about another token does not apply to this one
+  if (e.storedFp !== live) delete e.revokedAt
+  e.sum = blobSum(e.enc)
+  e.storedFp = live
+  if (USER_TOKEN_RE.test(token)) delete e.corruptAt
+}
+
+// A stale checksum is not damage by itself: 1.120.1 rewrites `enc` alone and a
+// 1.121.0 import re-sealed it without the sum. The token decides: a user token,
+// or the very one the fingerprint recorded, is adopted.
+function repair(e: StoredEntry): boolean {
+  if (!staleSum(e) || !encryptionAvailable()) return false
+  const token = decrypt(e.enc)
+  if (token === null || !PLAUSIBLE_TOKEN.test(token)) return false
+  if (!USER_TOKEN_RE.test(token) && e.storedFp !== fp(token)) return false
+  adopt(e, token)
+  return true
+}
+
 const load = (): StoredEntry[] => {
   const entries = disk.read()
   check(entries)
+  const repaired = entries.filter(repair)
   // An entry restored from an older copy carries a token already known dead:
   // flag it again (kept, so its web session can still refresh it).
   const back = entries.filter((e) => !e.revokedAt && isRevokedFp(e.storedFp))
-  if (back.length) {
+  if (repaired.length || back.length) {
     for (const e of back) {
       authEvent({ severity: 'warn', component: 'vault', operation: 'load', accountId: e.id, storedFp: e.storedFp ?? null, verdict: 'INVALID_CREDENTIAL', message: 'token révoqué revenu par une restauration, signalé' })
     }
     try {
       const fresh = disk.open()
       const now = Date.now()
-      for (const e of fresh) if (back.some((b) => b.id === e.id)) e.revokedAt = now
+      for (const e of fresh) {
+        repair(e)
+        if (!e.revokedAt && isRevokedFp(e.storedFp)) e.revokedAt = now
+      }
       disk.write(fresh)
+      for (const e of repaired) {
+        authEvent({ severity: 'info', component: 'vault', operation: 'repair', accountId: e.id, storedFp: e.storedFp ?? null, message: 'somme et empreinte remises à jour' })
+      }
       return fresh
     } catch {
-      /* the flag is only informative: a locked file must not block the read */
+      /* a locked file must not block the read: what was read is served */
     }
   }
   return entries
@@ -158,7 +201,7 @@ const seal = (value: string): string => safeStorage.encryptString(value).toStrin
  *  token clears what was said about the previous one. */
 function sealToken(entry: StoredEntry, token: string): void {
   entry.enc = seal(token)
-  entry.sum = sumOf(entry.enc)
+  entry.sum = blobSum(entry.enc)
   entry.storedFp = fp(token)
   entry.mintedAt = Date.now()
   delete entry.revokedAt
@@ -265,8 +308,12 @@ export function setEntryCredentials(id: string, token: string, cookie: string | 
 export function markEntry(id: string, outcome: 'ok' | 'fail' | 'revoked', corr: string | null = null): void {
   const now = Date.now()
   try {
-    if (outcome === 'ok') patchEntry(id, { lastOkAt: now })
-    else if (outcome === 'fail') patchEntry(id, { lastFailAt: now })
+    if (outcome === 'ok') {
+      // Discord accepted this token: an earlier refusal is lifted, in
+      // revoked.json first so the next read does not flag it again
+      forgetRevoked(load().find((e) => e.id === id)?.storedFp)
+      patchEntry(id, { lastOkAt: now, revokedAt: null })
+    } else if (outcome === 'fail') patchEntry(id, { lastFailAt: now })
     else {
       const entry = load().find((e) => e.id === id)
       rememberRevoked(entry?.storedFp)
@@ -285,19 +332,22 @@ export function revealEntryPartition(id: string): string | null {
   return entry?.partition ?? null
 }
 
+/** Change one entry on disk; `change` says whether there is anything to save. */
+function amend(id: string, change: (e: StoredEntry) => boolean): void {
+  try {
+    const entries = disk.open()
+    const entry = entries.find((e) => e.id === id)
+    if (entry && change(entry)) disk.write(entries)
+  } catch {
+    /* a flag or a repair: done again at a later read */
+  }
+}
+
 // Flag an entry that no longer reads correctly. Its data is left exactly as
 // it is (not rewritten, not deleted), so nothing is lost if the cause is
 // outside the app (another Windows session, a sync tool).
 function flagCorrupt(id: string): void {
-  try {
-    const entries = disk.open()
-    const entry = entries.find((e) => e.id === id)
-    if (!entry || entry.corruptAt) return
-    entry.corruptAt = Date.now()
-    disk.write(entries)
-  } catch {
-    /* the flag is only informative */
-  }
+  amend(id, (e) => !e.corruptAt && !!(e.corruptAt = Date.now()))
 }
 
 /** Read and check an entry's token. */
@@ -311,22 +361,25 @@ export function readToken(id: string, corr: string | null = null): TokenRead {
     ev('error', 'read', 'chiffrement du système indisponible')
     return { ok: false, code: 'ENCRYPTION_UNAVAILABLE' }
   }
-  // A blob that no longer matches its checksum was changed outside the app:
-  // it could be another account's blob. Refused, flagged, left untouched.
-  if (entry.sum && entry.sum !== sumOf(entry.enc)) {
-    ev('error', 'VAULT_CORRUPT_ENTRY', 'empreinte du blob différente')
-    flagCorrupt(id)
-    return { ok: false, code: 'VAULT_CORRUPT_ENTRY' }
-  }
-  let token: string
-  try {
-    token = safeStorage.decryptString(Buffer.from(entry.enc, 'base64'))
-  } catch {
+  const token = decrypt(entry.enc)
+  if (token === null) {
+    if (staleSum(entry)) {
+      ev('error', 'VAULT_CORRUPT_ENTRY', 'blob abîmé : somme différente et déchiffrement impossible')
+      flagCorrupt(id)
+      return { ok: false, code: 'VAULT_CORRUPT_ENTRY' }
+    }
     ev('error', 'read', 'déchiffrement impossible (autre session Windows ou blob abîmé)')
     return { ok: false, code: 'DECRYPT_FAILED' }
   }
   if (!PLAUSIBLE_TOKEN.test(token)) {
     ev('error', 'VAULT_CORRUPT_ENTRY', 'le token déchiffré est illisible')
+    flagCorrupt(id)
+    return { ok: false, code: 'VAULT_CORRUPT_ENTRY' }
+  }
+  // load() has repaired every acceptable one: what is still off is neither a
+  // user token nor the recorded one
+  if (staleSum(entry)) {
+    ev('error', 'VAULT_CORRUPT_ENTRY', 'somme du blob différente, token non reconnu')
     flagCorrupt(id)
     return { ok: false, code: 'VAULT_CORRUPT_ENTRY' }
   }
@@ -339,6 +392,7 @@ export function readToken(id: string, corr: string | null = null): TokenRead {
   }
   if (entry.storedFp && entry.storedFp !== live) {
     ev('warn', 'VAULT_INTEGRITY', 'empreinte du token différente de celle enregistrée', { fp: live })
+    if (USER_TOKEN_RE.test(token)) amend(id, (e) => e.enc === entry.enc && (adopt(e, token), true))
   }
   return { ok: true, token }
 }
