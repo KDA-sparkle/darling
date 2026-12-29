@@ -5,6 +5,7 @@ import { cx } from '../lib/format'
 import { Card, Field, PageHeader, Row, SectionTitle, Toggle } from '../components/ui'
 import { cleanProfile, type TtsGuild, type TtsMember, type TtsProfile, type TtsSession, type TtsState, type TtsVoice } from '@shared/ttsbot'
 import { defaultCode, languageName, languageOf } from '@shared/ttsLanguages'
+import { TtsPronunciation } from '../components/TtsPronunciation'
 
 const DOT = { live: 'bg-ok', connecting: 'bg-warn animate-pulse', offline: 'bg-faint' }
 const keyOf = (p: { botId: string; guildId: string }): string => `${p.botId}:${p.guildId}`
@@ -506,6 +507,7 @@ export function TtsBot(): ReactNode {
             </Card>
             <Followed p={p} save={save} />
             <VoiceCard p={p} voices={voices} save={save} />
+              <TtsPronunciation p={p} words={s.words[p.botId] ?? []} onState={setS} />
             <button
               className="btn-ghost hover:!text-danger"
               onClick={() => void window.ttsbot.removeProfile(p.botId, p.guildId).then(setS)}

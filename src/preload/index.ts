@@ -378,6 +378,7 @@ const ttsbot: TtsApi = {
   removeProfile: (botId, guildId) => ipcRenderer.invoke(TTS.removeProfile, botId, guildId),
   setRunning: (on) => ipcRenderer.invoke(TTS.setRunning, on),
   preview: (p) => ipcRenderer.invoke(TTS.preview, p),
+  saveWords: (botId, words) => ipcRenderer.invoke(TTS.saveWords, botId, words),
   control: (botId, guildId, action) => ipcRenderer.invoke(TTS.control, botId, guildId, action),
   onEvent: (cb) => {
     const handler = (_e: IpcRendererEvent, s: TtsState): void => cb(s)

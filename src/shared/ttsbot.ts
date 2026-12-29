@@ -42,6 +42,34 @@ export interface TtsProfile {
   followed: TtsMember[]
 }
 
+/** A word of a bot's own list, and how to say it. */
+export interface TtsWord {
+  word: string
+  say: string
+}
+
+export const TTS_MAX_WORDS = 100
+export const TTS_MAX_WORD_CHARS = 32
+export const TTS_MAX_SAY_CHARS = 80
+/** One whole word, as the reading matches them. */
+export const TTS_WORD = /^[\p{L}\p{M}\p{N}]+(?:[_-]+[\p{L}\p{M}\p{N}]+)*$/u
+
+/** Capitals and accents do not tell two words apart. */
+export const wordKey = (word: string): string => word.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
+
+/** A bot's list as it may be kept: whole words, bounded, the last entry of a word wins. */
+export function cleanWords(raw: unknown): TtsWord[] {
+  if (!Array.isArray(raw)) return []
+  const out = new Map<string, TtsWord>()
+  for (const w of raw as Partial<TtsWord>[]) {
+    const word = typeof w?.word === 'string' ? w.word.trim() : ''
+    const say = typeof w?.say === 'string' ? w.say.replace(/[\u0000-\u001f\u007f<>]+/g, ' ').replace(/\s+/g, ' ').trim() : ''
+    if (word.length > TTS_MAX_WORD_CHARS || !TTS_WORD.test(word) || !say) continue
+    out.set(wordKey(word), { word, say: say.slice(0, TTS_MAX_SAY_CHARS) })
+  }
+  return Array.from(out.values()).slice(0, TTS_MAX_WORDS)
+}
+
 export interface TtsVoice {
   id: string
   label: string
@@ -105,6 +133,8 @@ export type TtsProblemCode =
   | 'not-secure'
 
 export interface TtsState {
+  /** botId → its pronunciation list. */
+  words: Record<string, TtsWord[]>
   running: boolean
   bots: TtsBotInfo[]
   profiles: TtsProfile[]
@@ -131,6 +161,7 @@ export const TTS = {
   setRunning: 'tts:setRunning',
   searchMembers: 'tts:searchMembers',
   preview: 'tts:preview',
+  saveWords: 'tts:saveWords',
   control: 'tts:control',
   event: 'tts:event'
 } as const
@@ -148,6 +179,8 @@ export interface TtsApi {
   /** WAV bytes to play locally, or an error code. */
   preview(p: { voice: string; speed: number; volume: number; text: string; online: boolean }): Promise<{ ok: boolean; wav?: Uint8Array; fallback?: boolean }>
   control(botId: string, guildId: string, action: TtsControl): Promise<TtsState>
+  /** Replaces the pronunciation list of one bot. */
+  saveWords(botId: string, words: TtsWord[]): Promise<TtsState>
   onEvent(cb: (s: TtsState) => void): () => void
 }
 

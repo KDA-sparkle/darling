@@ -5,6 +5,7 @@ import {
   TTS,
   TTS_MAX_CHARS,
   cleanProfile,
+  cleanWords,
   type TtsControl,
   type TtsGuild,
   type TtsMember,
@@ -29,11 +30,15 @@ export function setupTtsBot(getWindow: () => BrowserWindow | null): () => void {
   const disk = documentFile<TtsStore>(join(app.getPath('userData'), 'ttsbot', 'store.json'), {
     name: 'ttsbot',
     parse: (text) =>
-      parseObject(text, (o) => (o.profiles === undefined || Array.isArray(o.profiles)) && isRecord(o.memberVoices) && isRecord(o.commands) && isRecord(o.prints)),
+      parseObject(text, (o) => (o.profiles === undefined || Array.isArray(o.profiles)) && isRecord(o.memberVoices) && isRecord(o.commands) && isRecord(o.words) && isRecord(o.prints)),
     empty: emptyTtsStore
   })
   const loaded: TtsStore = { ...emptyTtsStore(), ...disk.load() }
-  const store: TtsStore = { ...loaded, profiles: loaded.profiles.map((p) => cleanProfile(p)) }
+  const store: TtsStore = {
+    ...loaded,
+    profiles: loaded.profiles.map((p) => cleanProfile(p)),
+    words: Object.fromEntries(Object.entries(loaded.words ?? {}).map(([id, list]) => [id, cleanWords(list)]))
+  }
   const save = (): void => {
     disk.save(store)
   }
@@ -67,6 +72,7 @@ export function setupTtsBot(getWindow: () => BrowserWindow | null): () => void {
       }
     }),
     profiles: store.profiles,
+    words: store.words,
     sessions: core.sessions(),
     problems: core.problems()
   })
@@ -180,6 +186,15 @@ export function setupTtsBot(getWindow: () => BrowserWindow | null): () => void {
     return state()
   })
 
+  ipcMain.handle(TTS.saveWords, (_e, botId: string, words: unknown) => {
+    // Only for a bot that exists: nothing else can grow the file.
+    if (listBots().some((b) => b.id === botId)) {
+      store.words[botId] = cleanWords(words)
+      save()
+    }
+    return state()
+  })
+
   ipcMain.handle(TTS.setRunning, (_e, on: boolean) => {
     setRunning(on === true)
     return state()
@@ -203,6 +218,7 @@ export function setupTtsBot(getWindow: () => BrowserWindow | null): () => void {
   // A removed bot leaves voice at once, and its servers go with it.
   const offRemoved = onBotRemoved((botId) => {
     store.profiles = store.profiles.filter((p) => p.botId !== botId)
+    delete store.words[botId]
     save()
     core.apply()
   })

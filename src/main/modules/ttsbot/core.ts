@@ -27,13 +27,15 @@ import {
   type TtsQueueItem,
   type TtsSession,
   type TtsSources,
-  type TtsVoice
+  type TtsVoice,
+  type TtsWord
 } from '../../../shared/ttsbot'
 import type { BotCommand, BotHandlers, BotLink, BotMessage, BotVoiceState } from '../../bots/hub'
 import { shape, toOpusFrames } from './audio'
 import { commandDefs, helpDefs, helpName, helpText, nextStep, replyText, type Reply, type Usage } from './commands'
 import { onlineVoices, type TtsEngines } from './engines'
 import { defaultCode, languageName, languageOf, plain } from '../../../shared/ttsLanguages'
+import { pronounce } from './pronunciation'
 import { spokenText, withName } from './text'
 
 export const CONSUMER = 'ttsbot'
@@ -81,9 +83,11 @@ export interface TtsStore {
   commands: Record<string, Record<string, string>>
   /** `botId:guildId` → command name → what was sent, to recognise it later. */
   prints: Record<string, Record<string, string>>
+  /** botId → the bot's own pronunciation list. */
+  words: Record<string, TtsWord[]>
 }
 
-export const emptyTtsStore = (): TtsStore => ({ running: false, profiles: [], memberVoices: {}, commands: {}, prints: {} })
+export const emptyTtsStore = (): TtsStore => ({ running: false, profiles: [], memberVoices: {}, commands: {}, prints: {}, words: {} })
 
 export interface HubLike {
   acquire(botId: string, consumer: string, token: string, intents: number, handlers: BotHandlers): void
@@ -808,15 +812,12 @@ export function createTtsCore(deps: CoreDeps) {
       clearProblems(botId, guildId, 'no-view', 'no-connect', 'no-speak', 'full', 'afk', 'stage')
 
       const { voice, lang } = await voiceOf(profile, req.userId)
-      const text = spokenText(
-        req.raw,
-        {
-          user: (id) => req.mentionNames?.[id],
-          channel: (id) => info.channels.find((c) => c.id === id)?.name,
-          role: (id) => info.roles.find((r) => r.id === id)?.name
-        },
-        lang
-      )
+      const names = {
+        user: (id: string) => req.mentionNames?.[id],
+        channel: (id: string) => info.channels.find((c) => c.id === id)?.name,
+        role: (id: string) => info.roles.find((r) => r.id === id)?.name
+      }
+      const text = spokenText(req.raw, names, lang)
       if (!text) return 'empty'
 
       // Things may have changed while waiting.
@@ -832,12 +833,14 @@ export function createTtsCore(deps: CoreDeps) {
       }
       dismissed.delete(key)
       s ??= join(botId, guildId, req.channelId, channel?.name ?? req.channelId)
+      // What is shown stays as written; only the voice gets the pronunciation.
+      const spoken = spokenText(pronounce(req.raw, lang, deps.store().words[botId]), names, lang)
       s.queue.push({
         id: String(++messageSeq),
         name: req.name,
         text,
         source: req.source,
-        say: profile.sayName ? withName(req.name, text, lang) : text,
+        say: profile.sayName ? withName(req.name, spoken, lang) : spoken,
         voice,
         lang,
         userId: req.userId,

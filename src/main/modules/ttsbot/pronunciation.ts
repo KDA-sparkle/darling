@@ -1,0 +1,37 @@
+// How a French voice should say what it would otherwise misread: Discord and game
+// English, and chat abbreviations. A word that can mean something else stays out.
+import { wordKey, type TtsWord } from '../../../shared/ttsbot'
+
+export const BUILT_IN: Record<string, string> = {
+  // English of Discord and games
+  bot: 'botte', bots: 'bottes',
+  afk: 'a èf ka', dm: 'dé ème', dms: 'dé ème', mp: 'message privé',
+  gg: 'gé gé', wp: 'bien joué', ez: 'izi', omg: 'o ème gé', wtf: 'doublevé té èf', irl: 'dans la vraie vie',
+  stream: 'strime', streams: 'strimes', streamer: 'strimeur', streamers: 'strimeurs',
+  boost: 'bouste', boosts: 'boustes', lag: 'lague', lags: 'lagues', skin: 'skine', skins: 'skines',
+  game: 'guème', games: 'guèmes', team: 'tim', teams: 'tims', noob: 'noube', noobs: 'noubes',
+  loot: 'loute', loots: 'loutes', spawn: 'spaune', build: 'bilde', builds: 'bildes', level: 'lèvèle',
+  cheat: 'tchite', cheater: 'tchiteur', cheaters: 'tchiteurs',
+  // French abbreviations
+  mdr: 'mort de rire', ptdr: 'pété de rire', jsp: 'je sais pas', tkt: 't’inquiète', stp: 's’il te plaît',
+  svp: 's’il vous plaît', bjr: 'bonjour', bsr: 'bonsoir', slt: 'salut', pk: 'pourquoi', pcq: 'parce que',
+  bcp: 'beaucoup', mtn: 'maintenant', tjr: 'toujours', tjrs: 'toujours', vrmt: 'vraiment', dsl: 'désolé',
+  mrc: 'merci', msg: 'message', rdv: 'rendez-vous', qqn: 'quelqu’un', qqch: 'quelque chose',
+  ajd: 'aujourd’hui', auj: 'aujourd’hui', jtm: 'je t’aime', jpp: 'j’en peux plus', tmtc: 'toi même tu sais', tfq: 'tu fais quoi'
+}
+
+/** Left exactly as typed: code blocks, links, Discord tokens (mentions, emojis) and @handles. */
+const KEPT = /(```[\s\S]*?(?:```|$)|<?\b(?:https?:\/\/|www\.)[^\s>)\]]+>?|\b[\w-]+(?:\.[\w-]+)+\/\S*|<[^<>\n]*>|@[^\s@]+)/gi
+/** A whole word: `x_bot` or `ro-bot` are one word, not "bot". */
+const WORD = /[\p{L}\p{M}\p{N}]+(?:[_-]+[\p{L}\p{M}\p{N}]+)*/gu
+
+/** The text as a voice of `lang` should be given it. The server's own words come first. */
+export function pronounce(raw: string, lang: string, own: readonly TtsWord[] = []): string {
+  if (!lang.toLowerCase().startsWith('fr')) return raw
+  const table = new Map(Object.entries(BUILT_IN))
+  for (const w of own) table.set(wordKey(w.word), w.say)
+  return raw
+    .split(KEPT)
+    .map((part, i) => (i % 2 ? part : part.replace(WORD, (word) => table.get(wordKey(word)) ?? word)))
+    .join('')
+}
