@@ -917,12 +917,13 @@ export function createTtsCore(deps: CoreDeps) {
     } else if (action === 'stop') {
       s.queue = []
       drop(s)
-      s.player.stop(true)
+      // Not forced: the player closes with its silence packets, so the cut does not click.
+      s.player.stop()
       deps.changed()
     } else {
       if (!s.current) return false
       drop(s)
-      s.player.stop(true)
+      s.player.stop()
       void pump(s)
     }
     return true

@@ -140,6 +140,11 @@ export async function shape(pcm: Pcm, speed: number, volume: number): Promise<Pc
   return gain(await stretch(pcm, speed), volume)
 }
 
+/** A sound that starts or stops in the middle of a wave clicks: 5 ms of fade, too short to take a syllable. */
+const FADE = 240
+/** What the encoder holds back: without this much silence after it, the end of a sound never comes out. */
+const LOOKAHEAD = 312
+
 /** Opus packets of 20 ms, 48 kHz stereo, what Discord expects. */
 export async function toOpusFrames(pcm: Pcm): Promise<Buffer[]> {
   const breathe = breather()
@@ -149,12 +154,14 @@ export async function toOpusFrames(pcm: Pcm): Promise<Buffer[]> {
   const frames: Buffer[] = []
   try {
     const frame = Buffer.alloc(FRAME_SAMPLES * 4)
-    for (let start = 0; start < total; start += FRAME_SAMPLES) {
+    for (let start = 0; total && start < total + LOOKAHEAD; start += FRAME_SAMPLES) {
       for (let i = 0; i < FRAME_SAMPLES; i++) {
-        const pos = (start + i) * ratio
+        const k = start + i
+        const pos = k * ratio
         const a = pcm.samples[Math.floor(pos)] ?? 0
         const b = pcm.samples[Math.floor(pos) + 1] ?? a
-        const v = int16(a + (b - a) * (pos % 1))
+        const fade = Math.max(0, Math.min(1, k / FADE, (total - 1 - k) / FADE))
+        const v = int16((a + (b - a) * (pos % 1)) * fade)
         frame.writeInt16LE(v, i * 4)
         frame.writeInt16LE(v, i * 4 + 2)
       }
