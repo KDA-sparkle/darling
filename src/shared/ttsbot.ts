@@ -54,6 +54,9 @@ export const TTS_MAX_SAY_CHARS = 80
 /** One whole word, as the reading matches them. */
 export const TTS_WORD = /^[\p{L}\p{M}\p{N}]+(?:[_-]+[\p{L}\p{M}\p{N}]+)*$/u
 
+/** A pronunciation needs something a voice can say. */
+export const TTS_SAYABLE = /[\p{L}\p{N}]/u
+
 /** Capitals and accents do not tell two words apart. */
 export const wordKey = (word: string): string => word.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
 
@@ -64,7 +67,7 @@ export function cleanWords(raw: unknown): TtsWord[] {
   for (const w of raw as Partial<TtsWord>[]) {
     const word = typeof w?.word === 'string' ? w.word.trim() : ''
     const say = typeof w?.say === 'string' ? w.say.replace(/[\u0000-\u001f\u007f<>]+/g, ' ').replace(/\s+/g, ' ').trim() : ''
-    if (word.length > TTS_MAX_WORD_CHARS || !TTS_WORD.test(word) || !say) continue
+    if (word.length > TTS_MAX_WORD_CHARS || !TTS_WORD.test(word) || !TTS_SAYABLE.test(say)) continue
     out.set(wordKey(word), { word, say: say.slice(0, TTS_MAX_SAY_CHARS) })
   }
   return Array.from(out.values()).slice(0, TTS_MAX_WORDS)

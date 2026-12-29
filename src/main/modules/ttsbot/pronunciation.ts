@@ -6,7 +6,7 @@ export const BUILT_IN: Record<string, string> = {
   // English of Discord and games
   bot: 'botte', bots: 'bottes',
   afk: 'a èf ka', dm: 'dé ème', dms: 'dé ème', mp: 'message privé',
-  gg: 'gé gé', wp: 'bien joué', ez: 'izi', omg: 'o ème gé', wtf: 'doublevé té èf', irl: 'dans la vraie vie',
+  gg: 'gé gé', ez: 'izi', omg: 'o ème gé', wtf: 'doublevé té èf', irl: 'dans la vraie vie',
   stream: 'strime', streams: 'strimes', streamer: 'strimeur', streamers: 'strimeurs',
   boost: 'bouste', boosts: 'boustes', lag: 'lague', lags: 'lagues', skin: 'skine', skins: 'skines',
   game: 'guème', games: 'guèmes', team: 'tim', teams: 'tims', noob: 'noube', noobs: 'noubes',
@@ -14,7 +14,7 @@ export const BUILT_IN: Record<string, string> = {
   cheat: 'tchite', cheater: 'tchiteur', cheaters: 'tchiteurs',
   // French abbreviations
   mdr: 'mort de rire', ptdr: 'pété de rire', jsp: 'je sais pas', tkt: 't’inquiète', stp: 's’il te plaît',
-  svp: 's’il vous plaît', bjr: 'bonjour', bsr: 'bonsoir', slt: 'salut', pk: 'pourquoi', pcq: 'parce que',
+  svp: 's’il vous plaît', bjr: 'bonjour', slt: 'salut', pk: 'pourquoi', pcq: 'parce que',
   bcp: 'beaucoup', mtn: 'maintenant', tjr: 'toujours', tjrs: 'toujours', vrmt: 'vraiment', dsl: 'désolé',
   mrc: 'merci', msg: 'message', rdv: 'rendez-vous', qqn: 'quelqu’un', qqch: 'quelque chose',
   ajd: 'aujourd’hui', auj: 'aujourd’hui', jtm: 'je t’aime', jpp: 'j’en peux plus', tmtc: 'toi même tu sais', tfq: 'tu fais quoi'
@@ -30,8 +30,16 @@ export function pronounce(raw: string, lang: string, own: readonly TtsWord[] = [
   if (!lang.toLowerCase().startsWith('fr')) return raw
   const table = new Map(Object.entries(BUILT_IN))
   for (const w of own) table.set(wordKey(w.word), w.say)
+  const say = (word: string): string => {
+    const whole = table.get(wordKey(word))
+    if (whole !== undefined) return whole
+    // « ce bot-là », « bot-ci » : the word before still reads as itself.
+    const [, stem, tail] = /^(.+)(-(?:l[àa]|ci))$/iu.exec(word.normalize('NFC')) ?? []
+    const said = stem && table.get(wordKey(stem))
+    return said ? said + tail : word
+  }
   return raw
     .split(KEPT)
-    .map((part, i) => (i % 2 ? part : part.replace(WORD, (word) => table.get(wordKey(word)) ?? word)))
+    .map((part, i) => (i % 2 ? part : part.replace(WORD, say)))
     .join('')
 }

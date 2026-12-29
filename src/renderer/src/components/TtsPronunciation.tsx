@@ -6,6 +6,7 @@ import {
   TTS_MAX_SAY_CHARS,
   TTS_MAX_WORD_CHARS,
   TTS_MAX_WORDS,
+  TTS_SAYABLE,
   TTS_WORD,
   wordKey,
   type TtsProfile,
@@ -45,13 +46,13 @@ export function TtsPronunciation({ p, words, onState }: { p: TtsProfile; words: 
   /** A change is kept when the field is left; an unusable one gives the saved value back. */
   const commit = (): void => {
     if (JSON.stringify(rows) === saved) return
-    if (rows.some((r) => !TTS_WORD.test(r.word.trim()) || !r.say.trim())) setRows(words)
+    if (rows.some((r) => !TTS_WORD.test(r.word.trim()) || !TTS_SAYABLE.test(r.say))) setRows(words)
     else save(rows)
   }
 
   const known = words.some((w) => wordKey(w.word) === wordKey(word.trim()))
   const full = words.length >= TTS_MAX_WORDS && !known
-  const usable = TTS_WORD.test(word.trim()) && !!say.trim()
+  const usable = TTS_WORD.test(word.trim()) && TTS_SAYABLE.test(say)
   const add = (): void => {
     if (!usable || full) return
     save([...words, { word: word.trim(), say: say.trim() }])

@@ -51,6 +51,8 @@ const STALE_MS = 2 * 60_000
 const CLAIM_MS = 4000
 /** Longest an answer waits to hear whether the command is still ours. */
 const CHECK_MS = 500
+/** How long one look at the command list serves the keystrokes of an autocomplete. */
+const TYPING_MS = 30_000
 /** How long the answer to a join may follow the echo of an earlier, unanswered one. */
 const ECHO_MS = 3000
 /** Longest wait between two checks of the intents while Discord does not answer. */
@@ -992,6 +994,7 @@ export function createTtsCore(deps: CoreDeps) {
     const key = keyOf(botId, guildId)
     const look = json<Command[]>(botId, `/applications/${c.appId}/guilds/${guildId}/commands`).then(
       (listed) => {
+        lookedAt.set(key, Date.now())
         if (review(key, listed)) {
           synced.delete(key)
           void syncCommands(botId, guildId)
@@ -1005,6 +1008,10 @@ export function createTtsCore(deps: CoreDeps) {
     return Promise.race([look, late]).finally(() => clearTimeout(timer))
   }
   const botAppIds = new Map<string, string>()
+  /** When the command list of a server was last read before answering. */
+  const lookedAt = new Map<string, number>()
+  /** Each keystroke of /tts-voice asks for choices: one look covers them all. */
+  const typing = (key: string): boolean => Date.now() - (lookedAt.get(key) ?? 0) < TYPING_MS
 
   /** The server each command being answered comes from. */
   const asked = new WeakMap<BotCommand, string>()
@@ -1133,7 +1140,8 @@ export function createTtsCore(deps: CoreDeps) {
     if (!guildId) return
     // Only commands this module created: another tool's command is not ours to answer.
     const mine = deps.store().commands[keyOf(botId, guildId)]
-    if (!mine || mine[c.name] !== c.commandId || !(await stillOurs(botId, guildId, c))) return
+    if (!mine || mine[c.name] !== c.commandId) return
+    if (!(c.autocomplete && typing(keyOf(botId, guildId))) && !(await stillOurs(botId, guildId, c))) return
     asked.set(c, keyOf(botId, guildId))
     const profile = profileOf(botId, guildId)
     if (c.autocomplete) return autocomplete(c, profile)
