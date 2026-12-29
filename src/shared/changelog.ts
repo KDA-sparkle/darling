@@ -43,6 +43,18 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.121.2',
+    date: '2026-12-29',
+    items: [
+      { kind: 'fix', fr: 'Internet coupé au démarrage d’un module : la plupart des modules réessaient tout seuls, quelques fois, au lieu d’abandonner. La cause reste affichée.', en: 'No Internet when a module starts: most modules now retry on their own, a few times, instead of giving up. The cause stays on screen.' },
+      { kind: 'fix', fr: 'Un souci passager pendant le renouvellement d’un token ne marque plus le compte comme révoqué.', en: 'A passing problem while renewing a token no longer marks the account as revoked.' },
+      { kind: 'fix', fr: 'Un token collé d’un autre compte, ou refusé par Discord, n’écrase plus l’ancien.', en: 'A pasted token from another account, or one Discord rejects, no longer overwrites the old one.' },
+      { kind: 'fix', fr: 'Supprimer un compte arrête aussi sa connexion.', en: 'Removing an account also closes its connection.' },
+      { kind: 'fix', fr: 'Quest Farm dit la vraie cause au lieu d’accuser le token.', en: 'Quest Farm names the real cause instead of blaming the token.' },
+      { kind: 'fix', fr: 'Journaux : plus de morceau de token ni de données du profil dans Quest Farm et Onliner.', en: 'Logs: no more token pieces or profile data in Quest Farm and Onliner.' }
+    ]
+  },
+  {
     version: '1.121.1',
     date: '2026-12-29',
     items: [
