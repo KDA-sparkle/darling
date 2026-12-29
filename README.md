@@ -1,6 +1,6 @@
 # Darling ♡
 
-An all-in-one desktop app (Electron + React + TypeScript + Tailwind) that bundles **88 Discord
+An all-in-one desktop app (Electron + React + TypeScript + Tailwind) that bundles **89 Discord
 modules** behind **one unified, themeable shell**: a frameless window with a sidebar, a custom
 title bar, a sober default theme and a toggleable **yandere** skin.
 
@@ -42,7 +42,7 @@ title bar, a sober default theme and a toggleable **yandere** skin.
 
 ### ⚠️ Read first
 
-The modules marked **†** below (58 of the 88) act on your account with your **user token**.
+The modules marked **†** below (58 of the 89) act on your account with your **user token**.
 That is a *selfbot*, it is **against Discord's Terms of Service**, and it can get your account
 **banned**. Use a secondary account, and use at your own risk. The **Username Checker** uses no
 account but hammers Discord's registration endpoint (ToS-aggressive, your IP may get temporarily
@@ -68,7 +68,7 @@ rate-limited). Everything runs locally on your machine, no data is sent anywhere
 - **Cross-platform**: Windows installer and Linux builds (AppImage, .deb, .pacman), plus a **web
   app / PWA** for phones.
 
-### 🧩 Modules (88, grouped by category)
+### 🧩 Modules (89, grouped by category)
 
 Names match the in-app sidebar. **†** = acts with your user token (selfbot). The authoritative,
 always-current list lives in the app itself (`src/shared/modules.ts`).
@@ -80,9 +80,9 @@ Values, Lyrics, Voice Manager †, Guild Tag Changer †, Timed Status †
 Auto-accept friends †, Auto React †, GIF Forwarder †, Random Nickname †, Auto Delete †, Ping Auto
 Read †, Auto Responder †, Ticket Replier †, UwU Farm †, Giveaway Joiner †, Scheduled Commands †
 
-**Server & community** (10): Greeter (real bot), Server Studio, Server Manager † (selfbot), Welcome
-& anti-raid †, Emoji Copier †, Transfer Bans †, Server Analytics †, Server Clone †, Ticket Manager
-(real bot), Server Manager (Bots hub, real bots)
+**Server & community** (11): Greeter (real bot), TTS Bot (real bot), Server Studio, Server Manager †
+(selfbot), Welcome & anti-raid †, Emoji Copier †, Transfer Bans †, Server Analytics †, Server
+Clone †, Ticket Manager (real bot), Server Manager (Bots hub, real bots)
 
 **Communication** (7): Quick Messages, Embed Studio, Webhook Studio, Auto DM Closer †, Auto Message
 Sender †, DM Logger †, Server Message Logger †
@@ -161,7 +161,7 @@ connected to Discord Inc. You are solely responsible for how you use it.
 
 ### ⚠️ À lire d'abord
 
-Les modules marqués **†** ci-dessous (58 des 88) agissent sur ton compte avec ton **token
+Les modules marqués **†** ci-dessous (58 des 89) agissent sur ton compte avec ton **token
 utilisateur**. C'est un *selfbot*, c'est **contraire aux Conditions d'utilisation de Discord**, et
 ça peut faire **bannir** ton compte. Utilise un compte secondaire, à tes risques et périls. Le
 **Checker de pseudos** n'utilise aucun compte mais sollicite en boucle l'endpoint d'inscription de
@@ -193,7 +193,7 @@ Discord (agressif vis-à-vis des CGU, ton IP peut être temporairement limitée)
 - **Multiplateforme** : installateur Windows et builds Linux (AppImage, .deb, .pacman), plus une
   **web app / PWA** pour téléphone.
 
-### 🧩 Modules (88, groupés par catégorie)
+### 🧩 Modules (89, groupés par catégorie)
 
 Les noms correspondent à la barre latérale de l'app. **†** = agit avec ton token utilisateur
 (selfbot). La liste de référence, toujours à jour, se trouve dans l'app (`src/shared/modules.ts`).
@@ -206,9 +206,9 @@ auto-réponse †, Auto-accept amis †, Auto React †, GIF Forwarder †, Pseu
 Auto-suppression †, Lecture auto des pings †, Réponse auto †, Réponse aux tickets †, Farm UwU †,
 Participation aux giveaways †, Commandes programmées †
 
-**Serveur & communauté** (10) : Greeter (vrai bot), Server Studio, Gestionnaire de serveurs †
-(selfbot), Accueil & anti-raid †, Emoji Copier †, Transfert de bans †, Analyse de serveur †, Clone de
-serveur †, Ticket Manager (vrai bot), Gestion (hub Bots, vrais bots)
+**Serveur & communauté** (11) : Greeter (vrai bot), Bot TTS (vrai bot), Server Studio,
+Gestionnaire de serveurs † (selfbot), Accueil & anti-raid †, Emoji Copier †, Transfert de bans †,
+Analyse de serveur †, Clone de serveur †, Ticket Manager (vrai bot), Gestion (hub Bots, vrais bots)
 
 **Communication** (7) : Quick Messages, Embed Studio, Webhook Studio, Auto DM Closer †, Auto Message
 Sender †, DM Logger †, Server Message Logger †
