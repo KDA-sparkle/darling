@@ -1,5 +1,6 @@
 import { EventEmitter } from 'node:events'
 import { Client } from 'discord.js-selfbot-v13'
+import { classifyHttp, verdictText } from '../../auth/classify'
 
 const CONNECT_TIMEOUT_MS = 75000
 const API = 'https://discord.com/api/v9'
@@ -67,8 +68,13 @@ class UserSearchDriver extends EventEmitter {
       })
       if (!res.ok) {
         if (res.status === 404) return { ok: false, error: 'Utilisateur introuvable' }
-        if (res.status === 401) return { ok: false, error: 'Non autorisé (token ?)' }
-        return { ok: false, error: `HTTP ${res.status}` }
+        let body = null
+        try {
+          body = await res.json()
+        } catch {
+          /* pas de corps JSON */
+        }
+        return { ok: false, error: verdictText(classifyHttp(res.status, res.headers, body)) }
       }
       const data = await res.json()
       const user = data.user || {}

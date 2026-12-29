@@ -1,5 +1,6 @@
 import { EventEmitter } from 'node:events'
 import { Client } from 'discord.js-selfbot-v13'
+import { classifyHttp, verdictText } from '../../auth/classify'
 
 const CONNECT_TIMEOUT_MS = 75000
 const API = 'https://discord.com/api/v9'
@@ -50,13 +51,13 @@ class GuildTagDriver extends EventEmitter {
         })
       })
       if (res.ok) return { ok: true }
-      let detail = `HTTP ${res.status}`
+      let body = null
       try {
-        const body = await res.json()
-        if (body && body.message) detail = body.message
+        body = await res.json()
       } catch {
-        /* noop */
+        /* pas de corps JSON */
       }
+      const detail = body && body.message ? body.message : verdictText(classifyHttp(res.status, res.headers, body))
       return { ok: false, error: detail }
     } catch (err) {
       return { ok: false, error: err && err.message ? err.message : String(err) }

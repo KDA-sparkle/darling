@@ -43,6 +43,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.121.3',
+    date: '2026-12-30',
+    items: [
+      { kind: 'fix', fr: 'Get Profile, Global User Search et Guild Tag disent la vraie cause d’un refus (compte restreint, limite Discord, réseau) au lieu de « Non autorisé (token ?) » ou « HTTP 401 ». Le token, déjà validé à la connexion, n’est pas accusé à tort.', en: 'Get Profile, Global User Search and Guild Tag name the real cause of a refusal (restricted account, Discord limit, network) instead of "Unauthorized (token?)" or "HTTP 401". The token, already checked at connect, is no longer blamed by mistake.' }
+    ]
+  },
+  {
     version: '1.121.2',
     date: '2026-12-29',
     items: [
