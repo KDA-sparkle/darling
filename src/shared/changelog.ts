@@ -43,6 +43,15 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.116.1',
+    date: '2026-12-29',
+    items: [
+      { kind: 'fix', fr: 'Bot TTS : taper /join, /leave puis /join très vite ne le fait plus repartir d’un salon occupé.', en: 'TTS Bot: typing /join, /leave then /join very fast no longer makes it walk out of a busy channel.' },
+      { kind: 'fix', fr: 'Thème clair : les curseurs Vitesse et Volume du Bot TTS sont de nouveau lisibles.', en: 'Light theme: the TTS Bot Speed and Volume sliders are readable again.' },
+      { kind: 'fix', fr: 'Notifications : une coupure réseau s’affiche avec un message clair au lieu de « fetch failed ».', en: 'Notifications: a network outage now shows a clear message instead of “fetch failed”.' }
+    ]
+  },
+  {
     version: '1.116.0',
     date: '2026-12-28',
     items: [
