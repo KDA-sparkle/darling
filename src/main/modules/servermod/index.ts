@@ -38,7 +38,7 @@ import {
 } from '../../bots/hub'
 import { botRegistry } from '../../bots/registry'
 import { botModule } from '@shared/botmodules'
-import { addBotValidated, listBots, onBotRemoved, revealBot, removeBot as vaultRemoveBot } from '../../bots/vault'
+import { addBotValidated, listBots, onBotAdded, onBotRemoved, revealBot, removeBot as vaultRemoveBot } from '../../bots/vault'
 import { moduleLog } from '../../logging'
 import { notifyLog } from '../notifications'
 import { documentFile, parseObject } from '../../vaultFile'
@@ -4316,6 +4316,14 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
     setBot: setBotOn
   })
 
+  // A bot added elsewhere while Gestion runs is not connected: it stays off, on the
+  // card and after a restart alike, until it is switched on.
+  const offAdded = onBotAdded((id) => {
+    if (!store.running) return
+    botOf(id).enabled = false
+    persist()
+  })
+
   const offRemoved = onBotRemoved((id) => {
     disarmScheduled(id)
     if (connected.delete(id)) botHub.release(id, 'servermod')
@@ -4334,7 +4342,12 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
     const r = await addBotValidated(String(label ?? ''), String(token ?? ''))
     if (r.ok && r.bot) {
       currentBotId = r.bot.id
-      if (store.running) acquire(r.bot.id)
+      // Added from Gestion's own page: it starts, as it always did.
+      if (store.running) {
+        botOf(r.bot.id).enabled = true
+        persist()
+        acquire(r.bot.id)
+      }
       log('ok', `bot ajouté : ${r.bot.botName ?? r.bot.label}`)
       emit()
       return { ok: true, bot: publicBot(r.bot) }
@@ -4606,6 +4619,7 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
     servermodBridge = null
     botRegistry.unregister('servermod')
     offRemoved()
+    offAdded()
     ipcMain.removeHandler(SVM.getState)
     ipcMain.removeHandler(SVM.setBot)
     ipcMain.removeHandler(SVM.addBot)

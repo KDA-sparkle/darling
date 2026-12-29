@@ -123,6 +123,10 @@ export function BotHubPage(): ReactNode {
   const refreshTw = (): void => void window.twitch.getState().then(setTw)
   const setKeepOnline = (on: boolean): void => void window.twitch.setKeepOnline(on).then(setTw)
 
+  const cancelRemove = (id: string): void => {
+    setRemoving(null)
+    document.getElementById(`bh-remove-${id}`)?.focus()
+  }
   const removeBot = (id: string): void => {
     setRemoving(null)
     void window.bothub.removeBot(id).then(setState)
@@ -250,6 +254,7 @@ export function BotHubPage(): ReactNode {
                         {t(lv?.previewing ? 'bh.preview.stop' : 'bh.preview')}
                       </button>
                       <button
+                        id={`bh-remove-${b.id}`}
                         className="btn-ghost !px-2 !py-1.5 hover:!text-danger"
                         title={t('bh.bots.remove')}
                         aria-label={`${t('bh.bots.remove')} ${b.label}`}
@@ -261,13 +266,16 @@ export function BotHubPage(): ReactNode {
                     {link === 'error' && lv?.detail && <div className="w-full text-[11px] text-danger">{lv.detail}</div>}
                   </div>
                   {removing === b.id && (
-                    <div className="flex flex-wrap items-center gap-2 border-t border-danger/30 bg-danger/5 p-3" role="alertdialog">
+                    <div className="flex flex-wrap items-center gap-2 border-t border-danger/30 bg-danger/5 p-3" role="alertdialog"
+                      aria-label={t('bh.bots.remove')}
+                      onKeyDown={(e) => e.key === 'Escape' && cancelRemove(b.id)}
+                    >
                       <span className="min-w-[200px] flex-1 text-[12.5px] text-ink">
                         {stopping.length
                           ? t('bh.remove.stops', { bot: b.label, names: stopping.map((m) => t(`bh.m.${m.id}`)).join(', ') })
                           : t('bh.remove.confirm', { bot: b.label })}
                       </span>
-                      <button className="btn-ghost" autoFocus onClick={() => setRemoving(null)}>
+                      <button className="btn-ghost" autoFocus onClick={() => cancelRemove(b.id)}>
                         {t('tts.cancel')}
                       </button>
                       <button className="btn-quiet !text-danger" onClick={() => removeBot(b.id)}>
@@ -277,7 +285,7 @@ export function BotHubPage(): ReactNode {
                   )}
                   {openBot === b.id && twBot && <BotCustomize b={twBot} refresh={refreshTw} />}
                   <button
-                    className="flex min-h-10 w-full flex-wrap items-center gap-2 border-t border-line/10 px-3 py-2 text-left transition hover:bg-accent/5"
+                    className="flex min-h-10 w-full flex-wrap items-center gap-2 border-t border-line/10 px-3 py-2 text-left transition hover:bg-accent/5 focus-visible:-outline-offset-2"
                     onClick={() => setExpanded({ ...expanded, [b.id]: !unfolded })}
                     aria-expanded={unfolded}
                   >

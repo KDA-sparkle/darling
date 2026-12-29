@@ -93,6 +93,14 @@ export function revealBot(id: string): string | null {
   }
 }
 
+const additions = new Set<(id: string) => void>()
+
+/** For a module that would start a new bot on its own: told once it is in the vault. */
+export function onBotAdded(cb: (id: string) => void): () => void {
+  additions.add(cb)
+  return () => additions.delete(cb)
+}
+
 const removals = new Set<(id: string) => void>()
 
 /** For a module that keeps a bot connected: told once it has left the vault. */
@@ -164,6 +172,7 @@ export async function addBotValidated(
     const bots = disk.open()
     bots.push(stored)
     disk.write(bots)
+    for (const cb of additions) cb(stored.id)
     return { ok: true, bot: meta(stored) }
   } catch (e) {
     return { ok: false, error: (e as Error).message }
