@@ -81,6 +81,11 @@
   --substrate-mask: radial-gradient(120% 100% at 50% 0%, #000 0%, transparent 78%);
 }
 
+/* Sliders follow the accent. Behind a pale accent on white, Chromium paints a
+   near-black track, so the light theme takes a deeper shade of it. */
+input[type='range'].range-accent { accent-color: rgb(var(--accent)); }
+[data-theme='light'] input[type='range'].range-accent { accent-color: color-mix(in srgb, rgb(var(--accent)) 70%, #000); }
+
 /* Log consoles are darkened for the dark themes; on white they need a pale
    ground and deeper inks. */
 [data-theme='light'] .console-box {

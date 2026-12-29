@@ -152,7 +152,7 @@ function VoiceCard({ p, voices, save }: { p: TtsProfile; voices: TtsVoice[]; sav
     <Field label={`${label} · ${shown}`}>
       <input
         type="range"
-        className="w-full accent-[rgb(var(--accent))]"
+        className="range-accent w-full"
         min={min}
         max={max}
         step={0.05}

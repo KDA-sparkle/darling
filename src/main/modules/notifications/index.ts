@@ -113,6 +113,12 @@ export function redact(text: string): string {
     .replace(/token\s*…\w+/gi, 'token …')
 }
 
+/** What Node says when a request never reached anyone. */
+const OFFLINE = /(?:TypeError: )?fetch failed|getaddrinfo (?:ENOTFOUND|EAI_AGAIN) [\w.-]+|connect (?:ENETUNREACH|EHOSTUNREACH|ENETDOWN)(?: [\w.:-]+)?/g
+
+/** A module line made readable and safe to show. */
+const readable = (text: string): string => redact(text.replace(OFFLINE, () => translate(readSettings().lang, 'nt.offline')))
+
 const cut = (text: string, max: number): string => (text.length > max ? `${text.slice(0, max - 1)}…` : text)
 
 function present(title: string, body: string, onClick?: () => void, onResult?: (error?: string) => void): void {
@@ -274,7 +280,7 @@ export function sendQueued(): void {
 export function notifyLog(module: ModuleId, level: string, text: string, context: string | null = null, id = context): void {
   try {
     if (level === 'debug') return
-    const item: NotifItem = { module, level, text: redact(text), context: context ? redact(context) : null, at: Date.now() }
+    const item: NotifItem = { module, level, text: readable(text), context: context ? redact(context) : null, at: Date.now() }
     feed.push(item)
     if (feed.length > FEED_MAX) feed.splice(0, feed.length - FEED_MAX)
     const win = getWindow()
