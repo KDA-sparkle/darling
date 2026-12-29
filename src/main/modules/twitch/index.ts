@@ -78,6 +78,8 @@ interface Store {
   presenceText: string
   /** The Bot Hub switches of the alerts, one per bot. */
   botSwitches?: BotSwitches
+  /** watch id -> the stream whose announcement failed, and whether no channel got it. */
+  failed?: Record<string, { stream: string; unsent: boolean }>
   botsMigrated?: boolean
   bots?: LegacyBot[]
 }
@@ -450,10 +452,18 @@ export function setupTwitch(getWindow: () => BrowserWindow | null): () => void {
     }
   }
 
+  const TEST_STREAM = 'test'
+  const noteFailure = (w: TwWatch, stream: string, unsent: boolean): void => {
+    if (stream !== TEST_STREAM) store.failed = { ...store.failed, [w.id]: { stream, unsent } }
+  }
+  /** A failed announcement, as opposed to Twitch not answering. */
+  const isSendError = (e: string | null): boolean => !!e && (e === 'bh.err.revoked' || e.startsWith('bh.err.discord'))
+
   const sendLive = async (w: TwWatch, s: Stream): Promise<void> => {
     const token = botTokenOf(w.botId)
     if (!token) {
       log('error', 'Bot introuvable ou token illisible', w.twitchLogin)
+      noteFailure(w, s.id, true)
       return
     }
     const url = `https://www.twitch.tv/${s.user_login}`
@@ -483,6 +493,7 @@ export function setupTwitch(getWindow: () => BrowserWindow | null): () => void {
     }
     let sent = 0
     let refused = false
+    let revoked = false
     for (const channelId of w.channelIds) {
       try {
         const r = await discord(token, `/channels/${channelId}/messages`, {
@@ -491,15 +502,29 @@ export function setupTwitch(getWindow: () => BrowserWindow | null): () => void {
         })
         if (r.ok) sent++
         else {
-          if (r.status === 401 || r.status === 403) refused = true
+          if (r.status === 401) revoked = true
+          if (r.status === 403) refused = true
           log('warn', `salon ${channelId} → HTTP ${r.status}`, w.twitchLogin)
         }
       } catch (e) {
         log('error', `salon ${channelId} : ${(e as Error).message}`, w.twitchLogin)
       }
     }
-    w.lastError =
-      sent === w.channelIds.length ? null : sent ? 'bh.err.discordPartial' : refused ? 'bh.err.discordRefused' : 'bh.err.discordFailed'
+    const complete = sent === w.channelIds.length
+    w.lastError = complete
+      ? null
+      : revoked
+        ? 'bh.err.revoked'
+        : sent
+          ? 'bh.err.discordPartial'
+          : refused
+            ? 'bh.err.discordRefused'
+            : 'bh.err.discordFailed'
+    // A test says nothing about the announcement of the live.
+    if (s.id !== TEST_STREAM) {
+      if (complete) delete store.failed?.[w.id]
+      else noteFailure(w, s.id, !sent)
+    }
     persist()
     emit()
     if (sent) log('love', `live annoncé dans ${sent} salon(s) · ${s.title || '-'}`, w.twitchLogin)
@@ -529,7 +554,8 @@ export function setupTwitch(getWindow: () => BrowserWindow | null): () => void {
   /** Puts a Twitch failure on the alerts it stops, for the page and the Bot Hub card. */
   const markTwitch = (message: string): void => {
     const note = /^twitch-(auth|credentials|400|401|403)/.test(message) ? 'bh.err.twitchAuth' : 'bh.err.twitchDown'
-    for (const w of store.watches) if (w.enabled) w.lastError = note
+    // What Discord refused is still true: Twitch failing on top does not hide it.
+    for (const w of store.watches) if (w.enabled && !isSendError(w.lastError)) w.lastError = note
     persist()
     emit()
   }
@@ -550,9 +576,9 @@ export function setupTwitch(getWindow: () => BrowserWindow | null): () => void {
         if (w.lastError?.startsWith('bh.err.twitch')) w.lastError = null
         if (s) {
           // live now
-          // Once per stream, even switched off and on; a failed announcement is tried again.
-          const failed = w.lastError === 'bh.err.discordRefused' || w.lastError === 'bh.err.discordFailed'
-          if (w.lastStreamId !== s.id || (!w.live && failed)) {
+          // Once per stream, even switched off and on; one that reached no channel is tried again.
+          const retry = !w.live && store.failed?.[w.id]?.stream === s.id && store.failed[w.id].unsent
+          if (w.lastStreamId !== s.id || retry) {
             w.live = true
             w.lastStreamId = s.id
             w.lastTitle = s.title
@@ -569,10 +595,16 @@ export function setupTwitch(getWindow: () => BrowserWindow | null): () => void {
             w.lastTitle = s.title
             w.lastGame = s.game_name
           }
-        } else if (w.live) {
-          // went offline
-          w.live = false
-          await sendOffline(w)
+        } else {
+          // The live is over: its failed announcement no longer matters.
+          if (store.failed?.[w.id]) {
+            delete store.failed[w.id]
+            if (isSendError(w.lastError)) w.lastError = null
+          }
+          if (w.live) {
+            w.live = false
+            await sendOffline(w)
+          }
         }
       }
       persist()
@@ -753,7 +785,7 @@ export function setupTwitch(getWindow: () => BrowserWindow | null): () => void {
     const token = botTokenOf(w.botId)
     if (!token) return { ok: false, error: 'bot-missing' }
     const stream: Stream = {
-      id: 'test',
+      id: TEST_STREAM,
       user_login: w.twitchLogin,
       user_name: w.twitchLogin,
       game_name: w.lastGame || 'Just Chatting',
