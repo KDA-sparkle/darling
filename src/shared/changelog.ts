@@ -43,6 +43,15 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.117.0',
+    date: '2026-12-29',
+    items: [
+      { kind: 'feat', fr: 'Bot TTS : les membres tapent /help (« /aide » en français) pour savoir comment s’en servir, et ses réponses disent quoi faire ensuite.', en: 'TTS Bot: members type /help (“/aide” in French) to learn how to use it, and its replies say what to do next.' },
+      { kind: 'fix', fr: 'Bot TTS : « bot » et les mots de Discord et du jeu (mdr, afk, stream…) sont mieux prononcés par les voix françaises.', en: 'TTS Bot: French voices now say “bot” and Discord and gaming words (mdr, afk, stream…) properly.' },
+      { kind: 'feat', fr: 'Bot TTS : ta propre liste de prononciation pour chaque bot, avec un bouton pour écouter.', en: 'TTS Bot: your own pronunciation list for each bot, with a listen button.' }
+    ]
+  },
+  {
     version: '1.116.1',
     date: '2026-12-29',
     items: [
