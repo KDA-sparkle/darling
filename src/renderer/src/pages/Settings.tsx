@@ -106,18 +106,20 @@ function TokenEditor({ id, onSaved }: { id: string; onSaved: () => void }): Reac
   const { t } = useApp()
   const [value, setValue] = useState('')
   const [busy, setBusy] = useState(false)
-  const [refused, setRefused] = useState(false)
+  const [refused, setRefused] = useState<string | null>(null)
 
   const save = async (): Promise<void> => {
     if (!value.trim()) return
     setBusy(true)
-    setRefused(false)
+    setRefused(null)
     try {
       await window.api.vault.setToken(id, value.trim())
       onSaved()
     } catch (e) {
-      if (!(e as Error).message.includes('account-mismatch')) throw e
-      setRefused(true)
+      const { message } = e as Error
+      if (message.includes('account-mismatch')) setRefused('tok.err.otherAccount')
+      else if (message.includes('invalid-token')) setRefused('tok.err.tokenRefused')
+      else throw e
     } finally {
       setBusy(false)
     }
@@ -133,7 +135,7 @@ function TokenEditor({ id, onSaved }: { id: string; onSaved: () => void }): Reac
         onChange={(e) => setValue(e.target.value)}
         autoFocus
       />
-      {refused && <p className="text-[12px] text-danger">{t('tok.err.otherAccount')}</p>}
+      {refused && <p className="text-[12px] text-danger">{t(refused)}</p>}
       <button className="btn-quiet w-full !py-1.5 text-[12px]" disabled={busy || !value.trim()} onClick={save}>
         <Check className="size-3.5" /> {t('set.vault.tokenSave')}
       </button>

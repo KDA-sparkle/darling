@@ -1,6 +1,7 @@
 // What lands on a saved account from outside the vault: the hub's login results
-// and a token pasted by hand.
-import { entryUserId, markEntry, setEntryToken } from './vault'
+// and a token pasted by hand. A removed account also leaves the hub from here.
+import { entryUserId, markEntry, onEntryRemoved, setEntryToken } from './vault'
+import { hub } from './selfbot/hub'
 import { identify } from './token-login'
 import { userIdFromToken } from './auth/tokenShape'
 import { authEvent, newCorr } from './auth/diagnostics'
@@ -23,12 +24,15 @@ export function onHubAuth(ev: { accountId: string; outcome: 'ok' | 'fail' | 'rev
   markEntry(ev.accountId, ev.outcome, null, ev.user ?? null)
 }
 
+onEntryRemoved((id) => hub.forget(id))
+
 /** A token pasted over a saved one must be of the same account. When Discord
  *  cannot be asked, what the token says of itself is all there is to compare. */
 export async function pasteToken(id: string, token: string): Promise<VaultEntryMeta[]> {
   const corr = newCorr()
   const expected = entryUserId(id)
   const who = await identify(token, corr, id)
+  if (who.verdict.kind === 'INVALID_CREDENTIAL') throw new Error('invalid-token')
   const got = who.user?.userId ?? userIdFromToken(token)
   if (expected && got && got !== expected) {
     authEvent({ severity: 'warn', component: 'ipc', operation: 'set-token', corr, accountId: id, fp: fp(token), recoveryResult: 'account-mismatch' })

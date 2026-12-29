@@ -220,7 +220,8 @@ class QuestManager extends EventEmitter {
       // success, 'warn' for 4xx, 'error' for 5xx/network) with full context.
       onNet: (method, path, status, body, noteExtra) => {
         const level = status >= 500 || status === 0 || status === -1 ? 'error' : status >= 400 ? 'warn' : 'debug';
-        const bodyPart = body ? ` · ${String(body).slice(0, 500)}` : '';
+        // the account's own profile (e-mail, phone) never goes to a log
+        const bodyPart = body && !(path === '/users/@me' && status > 0) ? ` · ${String(body).slice(0, 500)}` : '';
         const notePart = noteExtra ? ` · ${noteExtra}` : '';
         this.emit('log', {
           level,

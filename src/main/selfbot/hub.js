@@ -44,6 +44,17 @@ const laterText = (v) => `Renouvellement de session reporté (${RENEW_LATER[v.ki
 const askedDelay = (v) => (v.kind === 'RATE_LIMITED' ? v.retryAfterMs : 0)
 const withRetry = (msg, delay) => (delay ? `${msg} Nouvel essai dans ${Math.round(delay / 1000)} s.` : msg)
 
+// destroy() alone does not stop the library's own retry loop while the gateway
+// never answered: it would keep opening sockets beside our next attempt.
+function discard(client) {
+  try {
+    client.destroy()
+  } catch {
+    /* noop */
+  }
+  if (client.ws) client.ws.createShards = client.ws.reconnect = async () => false
+}
+
 function refreshFailText(error) {
   if (!error || error === 'no-session') return 'Token invalide.'
   return REFRESH_FAIL[error] || `Session expirée (${error}).`
@@ -82,6 +93,9 @@ class SelfbotHub extends EventEmitter {
     // accountId -> { count, timer }: pending retry of a login that failed for a
     // passing reason. Cleared once the account is online or released.
     this._retries = new Map()
+    // accountId -> when the delay Discord asked for ends. Outlives the
+    // connection: turning a module off and on does not shorten it.
+    this._holds = new Map()
   }
 
   /** Wire the silent token-refresh used when a login is rejected as invalid. */
@@ -144,13 +158,12 @@ class SelfbotHub extends EventEmitter {
   // Plan the next try of a login that failed for a passing reason. Returns the
   // delay, or 0 when the budget is spent (the error then stays, as before).
   _scheduleRetry(accountId, c, minDelayMs) {
+    if (minDelayMs) this._holds.set(accountId, Date.now() + minDelayMs)
     const r = this._retries.get(accountId) || { count: 0, timer: null }
     if (r.count >= RETRY_DELAYS_MS.length) return 0
     const delay = Math.max(RETRY_DELAYS_MS[r.count], minDelayMs || 0)
     r.count++
     if (r.timer) clearTimeout(r.timer)
-    // a delay Discord asked for also holds back an explicit connect
-    r.until = minDelayMs ? Date.now() + delay : 0
     r.timer = setTimeout(() => {
       r.timer = null
       const cur = this.conns.get(accountId)
@@ -249,13 +262,21 @@ class SelfbotHub extends EventEmitter {
       this._emitChange()
       return c.connecting
     }
+    // a delay Discord asked for also holds back an explicit connect
+    const until = this._holds.get(accountId)
+    if (until > Date.now()) {
+      if (!this.retryPending(accountId)) {
+        c.token = token
+        c.link = 'error'
+        c.error = withRetry(verdictText({ kind: 'RATE_LIMITED', retryAfterMs: until - Date.now() }), this._scheduleRetry(accountId, c, until - Date.now()))
+      }
+      this._emitChange()
+      return { ok: false, error: c.error, retrying: this.retryPending(accountId) }
+    }
+    this._holds.delete(accountId)
     // an explicit connect replaces a pending automatic retry
     const pending = this._retries.get(accountId)
     if (pending) {
-      if (pending.timer && pending.until > Date.now()) {
-        this._emitChange()
-        return { ok: false, error: c.error, retrying: true }
-      }
       if (pending.timer) clearTimeout(pending.timer)
       pending.timer = null
       pending.count = 0
@@ -268,24 +289,35 @@ class SelfbotHub extends EventEmitter {
 
   // One login attempt on a brand-new client. Resolves with the ready client, or
   // rejects with an Error whose `.tokenInvalid` says Discord refused the token.
-  async _attempt(token) {
+  async _attempt(token, c) {
     // Live client card (cordapi), same build as the REST side. resolveIdentify-
     // Properties never rejects: it falls back to the frozen set on its own.
     const properties = await resolveIdentifyProperties()
+    if (c.dropped) throw new Error('aborted')
     const client = new Client({
       checkUpdate: false,
       ws: { capabilities: 161, properties }
     })
     let lastDiag = null
+    let lastError = null
     const onDiag = (e) => {
       lastDiag = e && e.message ? e.message : String(e)
+      if (e && typeof e === 'object') lastError = e
     }
     try {
       await new Promise((resolve, reject) => {
-        const timeout = setTimeout(
-          () => reject(new Error(lastDiag ? `timeout, ${lastDiag}` : 'Discord ne répond pas (timeout).')),
-          CONNECT_TIMEOUT_MS
-        )
+        // Offline or blocked, login() never rejects: the library retries on its
+        // own. The deadline says why, from the last error it reported.
+        const timeout = setTimeout(() => {
+          const seen = lastError && classifyError(lastError)
+          const err = new Error(lastDiag ? `timeout, ${lastDiag}` : 'Discord ne répond pas (timeout).')
+          err.verdict = seen && isTransient(seen) ? seen : { kind: 'NETWORK', code: 'TIMEOUT' }
+          reject(err)
+        }, CONNECT_TIMEOUT_MS)
+        c.abort = () => {
+          clearTimeout(timeout)
+          reject(new Error('aborted'))
+        }
         client.on('error', onDiag)
         client.on('warn', onDiag)
         client.on('shardError', onDiag)
@@ -309,12 +341,10 @@ class SelfbotHub extends EventEmitter {
       })
       return client
     } catch (err) {
-      try {
-        client.destroy()
-      } catch {
-        /* noop */
-      }
+      discard(client)
       throw err
+    } finally {
+      c.abort = null
     }
   }
 
@@ -327,7 +357,7 @@ class SelfbotHub extends EventEmitter {
     let client
     try {
       try {
-        client = await this._attempt(token)
+        client = await this._attempt(token, c)
       } catch (err) {
         // Dead token: mint a fresh one from the account's web session and retry
         // once, silently. Connect once and it keeps itself alive, like a real
@@ -352,7 +382,7 @@ class SelfbotHub extends EventEmitter {
         }
         this._report(accountId, corr, 'fail', token, err.verdict, { recoveryAction: 'session-refresh', recoveryResult: 'ok' })
         c.token = fresh
-        client = await this._attempt(fresh)
+        client = await this._attempt(fresh, c)
       }
       // Released while still logging in, possibly re-acquired since under a new
       // entry: destroy this login and leave the newer entry alone.
@@ -370,6 +400,7 @@ class SelfbotHub extends EventEmitter {
         return { ok: false, error: 'aborted' }
       }
       c.client = client
+      this._holds.delete(accountId)
       c.link = 'online'
       c.tag = client.user ? client.user.tag : null
       c.error = null
@@ -490,10 +521,20 @@ class SelfbotHub extends EventEmitter {
     else this._emitChange()
   }
 
+  /** The account was removed: drop its planned retry and its connection,
+   *  whoever still holds it. */
+  forget(accountId) {
+    this._holds.delete(accountId)
+    this._teardown(accountId)
+  }
+
   _teardown(accountId) {
     this._clearRetry(accountId)
     const c = this.conns.get(accountId)
     if (!c) return
+    // a login still under way is dropped too
+    c.dropped = true
+    if (c.abort) c.abort()
     if (c.client) {
       try {
         c.client.destroy()

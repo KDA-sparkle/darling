@@ -43,6 +43,7 @@ export interface SelfbotHub extends EventEmitter {
   profile(accountId: string): HubProfile | null
   acquire(accountId: string, consumerId: string, token: string): Promise<HubAcquireResult>
   release(accountId: string, consumerId: string): void
+  forget(accountId: string): void
   disconnectAll(): void
   on(event: 'change', cb: (snapshot: HubSnapshotEntry[]) => void): this
   /** A login outcome for one account: lands on its vault entry. */

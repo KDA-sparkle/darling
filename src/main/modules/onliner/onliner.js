@@ -102,7 +102,7 @@ class Onliner extends EventEmitter {
   fail(entry, error) {
     entry.link = 'error'
     entry.error = error || 'connexion échouée'
-    this.log('error', `${entry.token.slice(0, 12)}… : ${entry.error}`)
+    this.log('error', `compte ${entry.id.slice(0, 8)} : ${entry.error}`)
     this.clients.delete(entry.id)
     try {
       hub.release(entry.id, CONSUMER)
@@ -120,8 +120,12 @@ class Onliner extends EventEmitter {
         return
       }
       const s = hub.statusOf(entry.id)
-      if (s.link === 'offline') return
-      if (s.link === 'online') {
+      // we release only after dropping the entry: the account was removed
+      if (s.link === 'offline') {
+        hub.off('change', onChange)
+        this.clients.delete(entry.id)
+        this.changed()
+      } else if (s.link === 'online') {
         hub.off('change', onChange)
         void this.online(entry, hub.get(entry.id), profile)
       } else if (s.link === 'error' && !hub.retryPending(entry.id)) {
@@ -203,14 +207,15 @@ class Onliner extends EventEmitter {
   }
 
   async stopAll() {
-    for (const id of [...this.clients.keys()]) {
+    const ids = [...this.clients.keys()]
+    this.clients.clear()
+    for (const id of ids) {
       try {
         hub.release(id, CONSUMER)
       } catch {
         /* noop */
       }
     }
-    this.clients.clear()
     this.changed()
   }
 }

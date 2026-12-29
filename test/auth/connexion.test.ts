@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { ipcMain, safeStorage, state } from './mocks/electron'
 import { script, tokenInvalid, netDown } from './mocks/selfbot'
 import { events, expectNoSecret, resetEvents, response, tok } from './helpers'
-import { addEntry, entryUserId, listEntries, markEntry, readToken, revealEntry } from '../../src/main/vault'
+import { addEntry, entryUserId, listEntries, markEntry, readToken, removeEntry, revealEntry } from '../../src/main/vault'
 import { vaultProblems } from '../../src/main/vaultFile'
 import { onHubAuth, pasteToken } from '../../src/main/accountToken'
 import { hub } from '../../src/main/selfbot/hub.js'
@@ -58,6 +58,7 @@ beforeEach(() => {
   state.encryption = true
   script.outcome.clear()
   script.logins.length = 0
+  script.hang.clear()
   hub.setRefresher(null)
   hub.setTokenSource(null)
   vi.useFakeTimers()
@@ -366,5 +367,97 @@ describe('petits points', () => {
     for (const k of ['noSession', 'sessionMismatch', 'otherAccount', 'network', 'server', 'rateLimited', 'blocked', 'restricted', 'refresh']) {
       for (const lang of ['fr', 'en'] as const) expect(translate(lang, 'tok.err.' + k)).not.toBe('tok.err.' + k)
     }
+  })
+})
+
+describe('suites de la relecture', () => {
+  it.each([
+    ['coupure', netDown(), /timeout/],
+    ['403 Cloudflare', new Error('Unexpected server response: 403'), /403/]
+  ])('login() sans réponse (%s) : essai prévu, tentative précédente arrêtée', async (_n, err, said) => {
+    const t = tok(idOf(30))
+    const id = add(t)
+    script.hang.set(t, err)
+    const p = hub.acquire(id, 'm', t)
+    const r = await settle(p, 76_000)
+    const first = script.clients.at(-1)!
+    expect(r.retrying).toBe(true)
+    expect(r.error).toMatch(said)
+    expect(first.destroyed).toBe(true)
+    await expect(first.ws.createShards()).resolves.toBe(false)
+    expect(script.logins).toHaveLength(1)
+    script.hang.clear()
+    await wait(31_000)
+    expect(hub.statusOf(id).link).toBe('online')
+    expect(script.logins).toHaveLength(2)
+  })
+
+  it('compte supprimé pendant l’attente ou le login : plus aucun essai', async () => {
+    const t = tok(idOf(31))
+    for (const hang of [false, true]) {
+      const id = add(t)
+      script.outcome.set(t, netDown())
+      if (hang) script.hang.set(t, netDown())
+      hub.setTokenSource(() => null)
+      const p = hub.acquire(id, 'm', t)
+      await wait(50)
+      removeEntry(id)
+      await settle(p)
+      const before = script.logins.length
+      await wait(15 * 60_000)
+      expect(script.logins).toHaveLength(before)
+      expect(hub.statusOf(id).link).toBe('offline')
+      if (hang) expect(script.clients.at(-1)!.destroyed).toBe(true)
+    }
+  })
+
+  it('délai de Discord gardé quand le seul module est coupé puis rallumé', async () => {
+    const t = tok(idOf(32))
+    const id = add(t)
+    script.outcome.set(t, Object.assign(new Error('limite'), { name: 'RateLimitError', timeout: 300_000 }))
+    await settle(hub.acquire(id, 'm', t))
+    hub.release(id, 'm')
+    const again = await settle(hub.acquire(id, 'm', t))
+    expect(again.retrying).toBe(true)
+    await wait(290_000)
+    expect(script.logins).toHaveLength(1)
+    script.outcome.delete(t)
+    await wait(20_000)
+    expect(hub.statusOf(id).link).toBe('online')
+    hub.release(id, 'm')
+    await settle(hub.acquire(id, 'm', t))
+    expect(script.logins).toHaveLength(3)
+  })
+
+  it('Quest Farm et Onliner : ni profil ni début de token au journal', async () => {
+    vi.stubGlobal('fetch', async (url: string) =>
+      url.endsWith('/users/@me')
+        ? response({ status: 200, body: { id: idOf(33), email: 'factice@example.test' } })
+        : response({ status: 401, body: { code: 0 } })
+    )
+    const m = new QuestManager(tok(idOf(33)))
+    const msgs: string[] = []
+    m.on('log', (l: { msg: string }) => msgs.push(l.msg))
+    await settle(m.fetchQuests(), 60_000)
+    await settle(m.ensureUserId(), 60_000)
+    expect(msgs.join(' ')).not.toContain('factice@')
+    const t = tok(idOf(34))
+    const id = add(t)
+    script.outcome.set(t, tokenInvalid())
+    const o = new Onliner()
+    const texts: string[] = []
+    o.on('log', (l: { text: string }) => texts.push(l.text))
+    await settle(o.connect(id, t, null))
+    expect(texts.join(' ')).toContain('compte ' + id.slice(0, 8))
+    expect(texts.join(' ')).not.toContain(t.slice(0, 12))
+  })
+
+  it('token collé refusé par Discord : l’ancien est gardé', async () => {
+    const t = tok(idOf(35), 'A')
+    const id = add(t)
+    stubMe(() => response({ status: 401, body: { code: 0 } }))
+    await expect(pasteToken(id, tok(idOf(35), 'B'))).rejects.toThrow('invalid-token')
+    expect(revealEntry(id)).toBe(t)
+    for (const lang of ['fr', 'en'] as const) expect(translate(lang, 'tok.err.tokenRefused')).not.toBe('tok.err.tokenRefused')
   })
 })

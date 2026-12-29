@@ -440,12 +440,20 @@ export function revealEntry(id: string): string | null {
   return r.ok ? r.token : null
 }
 
+const removals: ((id: string) => void)[] = []
+
+/** For what still holds a removed account (its live login, a planned retry). */
+export function onEntryRemoved(cb: (id: string) => void): void {
+  removals.push(cb)
+}
+
 export function removeEntry(id: string): VaultEntryMeta[] {
   const all = disk.open()
   const gone = all.find((e) => e.id === id)
   const entries = all.filter((e) => e.id !== id)
   disk.write(entries)
   check(entries)
+  for (const cb of removals) cb(id)
   // the watch ignores an empty list: here it is a real one
   if (!entries.length) secretsSaved(vaultPath)
   // Wipe the account's persistent web session from disk too, so a removed
