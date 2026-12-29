@@ -13,6 +13,15 @@ export interface CommandDef {
 
 const loc = (fr: string): Record<string, string> => ({ fr })
 
+const help = (name: string, fr: string): CommandDef => ({
+  name,
+  name_localizations: loc(fr),
+  description: 'How to use the reading bot',
+  description_localizations: loc('Comment utiliser le bot de lecture')
+})
+/** The help command: the second name is used when another tool already has the first. */
+export const helpDefs: CommandDef[] = [help('help', 'aide'), help('tts-help', 'tts-aide')]
+
 export function commandDefs(withSay: boolean): CommandDef[] {
   const say: CommandDef = {
     name: 'tts',
@@ -70,7 +79,8 @@ export function commandDefs(withSay: boolean): CommandDef[] {
       name: 'tts-stop',
       description: 'Stop reading and empty the queue',
       description_localizations: loc('Arrêter la lecture et vider la file')
-    }
+    },
+    helpDefs[0]
   ]
   return withSay ? [say, ...rest] : rest
 }
@@ -81,27 +91,27 @@ export type Reply =
   | 'joined' | 'already' | 'elsewhere' | 'left' | 'not-connected'
   | 'skipped' | 'nothing' | 'stopped' | 'voice-set' | 'language-set' | 'voice-reset' | 'voice-unknown' | 'voice-none' | 'voice-only' | 'member-full'
 
-/** French then English; {x} is a channel, a voice or a language. */
+/** French then English; {x} is a channel, a voice, a language or what to do next; {help} points to the help. */
 const REPLIES: Record<Reply, [string, string]> = {
   queued: ['Ajouté à la file de lecture.', 'Added to the reading queue.'],
-  busy: ['Le bot lit déjà dans un autre salon vocal.', 'The bot is already reading in another voice channel.'],
+  busy: ['Le bot lit déjà dans un autre salon vocal : rejoins-le, ou attends qu’il soit libre. {help}', 'The bot is already reading in another voice channel: join it, or wait until it is free. {help}'],
   full: ['La file de lecture est pleine, réessaie dans un instant.', 'The queue is full, try again in a moment.'],
   empty: ['Il n’y a rien à lire dans ce texte.', 'There is nothing to read in that text.'],
-  off: ['Cette commande est désactivée ici.', 'This command is turned off here.'],
-  'not-in-voice': ['Rejoins d’abord un salon vocal.', 'Join a voice channel first.'],
-  'not-with-bot': ['Il faut être dans le même salon vocal que le bot.', 'You need to be in the same voice channel as the bot.'],
-  'no-view': ['Le bot ne voit pas ton salon vocal.', 'The bot cannot see your voice channel.'],
-  'no-connect': ['Le bot n’a pas le droit de se connecter à ton salon vocal.', 'The bot is not allowed to connect to your voice channel.'],
-  'no-speak': ['Le bot n’a pas le droit de parler dans ton salon vocal.', 'The bot is not allowed to speak in your voice channel.'],
-  unsupported: ['Les salons de conférence ne sont pas pris en charge.', 'Stage channels are not supported.'],
-  'channel-full': ['Ton salon vocal est plein.', 'Your voice channel is full.'],
-  afk: ['Le bot ne lit pas dans le salon AFK.', 'The bot does not read in the AFK channel.'],
-  failed: ['Impossible de lire pour le moment.', 'Cannot read right now.'],
-  joined: ['J’arrive.', 'On my way.'],
-  already: ['Je suis déjà dans ton salon vocal.', 'I am already in your voice channel.'],
-  elsewhere: ['Je suis déjà dans « {x} » avec du monde.', 'I am already in “{x}” with people.'],
+  off: ['Cette commande est désactivée ici. {help}', 'This command is turned off here. {help}'],
+  'not-in-voice': ['Rejoins d’abord un salon vocal, puis réessaie. {help}', 'Join a voice channel first, then try again. {help}'],
+  'not-with-bot': ['Il faut être dans le même salon vocal que le bot : rejoins-le, puis réessaie. {help}', 'You need to be in the same voice channel as the bot: join it, then try again. {help}'],
+  'no-view': ['Le bot ne voit pas ton salon vocal : change de salon, ou demande à un modérateur de lui donner accès.', 'The bot cannot see your voice channel: switch channels, or ask a moderator to give it access.'],
+  'no-connect': ['Le bot n’a pas le droit de se connecter à ton salon vocal : demande à un modérateur de l’autoriser.', 'The bot is not allowed to connect to your voice channel: ask a moderator to allow it.'],
+  'no-speak': ['Le bot n’a pas le droit de parler dans ton salon vocal : demande à un modérateur de l’autoriser.', 'The bot is not allowed to speak in your voice channel: ask a moderator to allow it.'],
+  unsupported: ['Les salons de conférence ne sont pas pris en charge : va dans un salon vocal classique.', 'Stage channels are not supported: use a regular voice channel.'],
+  'channel-full': ['Ton salon vocal est plein : libère une place ou change de salon.', 'Your voice channel is full: free a spot or switch channels.'],
+  afk: ['Le bot ne lit pas dans le salon AFK : va dans un autre salon vocal.', 'The bot does not read in the AFK channel: use another voice channel.'],
+  failed: ['Impossible de lire pour le moment, réessaie dans un instant. {help}', 'Cannot read right now, try again in a moment. {help}'],
+  joined: ['J’arrive. {x}', 'On my way. {x}'],
+  already: ['Je suis déjà dans ton salon vocal. {help}', 'I am already in your voice channel. {help}'],
+  elsewhere: ['Je suis déjà dans {x} avec du monde : rejoins-nous, ou attends que je sois libre. {help}', 'I am already in {x} with people: join us, or wait until I am free. {help}'],
   left: ['Je quitte le salon vocal.', 'Leaving the voice channel.'],
-  'not-connected': ['Je ne suis dans aucun salon vocal.', 'I am not in a voice channel.'],
+  'not-connected': ['Je ne suis dans aucun salon vocal : fais-moi venir avec /join.', 'I am not in a voice channel: bring me in with /join.'],
   skipped: ['Message passé.', 'Skipped.'],
   nothing: ['Rien n’est en cours de lecture.', 'Nothing is being read.'],
   stopped: ['Lecture arrêtée et file vidée.', 'Stopped, and the queue is empty.'],
@@ -114,5 +124,90 @@ const REPLIES: Record<Reply, [string, string]> = {
   'voice-none': ['Choisis une langue, une voix, ou la voix par défaut.', 'Pick a language, a voice, or the default voice.']
 }
 
-export const replyText = (r: Reply, locale: string, x = ''): string =>
-  REPLIES[r][locale.startsWith('fr') ? 0 : 1].replace('{x}', () => x)
+const pointer = (help: string, fr: boolean): string => (help ? `${fr ? 'Aide : ' : 'Help: '}/${help}` : '')
+
+/** `help` is the name of the help command as the reader sees it, when this server has it. */
+export const replyText = (r: Reply, locale: string, x = '', help = ''): string => {
+  const fr = locale.startsWith('fr')
+  return REPLIES[r][fr ? 0 : 1].replace('{x}', () => x).replace('{help}', pointer(help, fr)).trim()
+}
+
+/** What a server really offers, as its settings stand. */
+export interface Usage {
+  /** Names under which this module's commands exist here. */
+  commands: ReadonlySet<string>
+  /** The text channel that is read, when one is. */
+  channelId?: string
+  voiceChat: boolean
+  /** Writing is enough to bring the bot. */
+  joinsAuthor: boolean
+  /** It joins some chosen members on its own. */
+  follows: boolean
+}
+
+/** The help command's name as the reader sees it, or nothing when this server has none. */
+export const helpName = (commands: ReadonlySet<string>, locale: string): string => {
+  const def = helpDefs.find((d) => commands.has(d.name))
+  if (!def) return ''
+  return (locale.startsWith('fr') && def.name_localizations?.['fr']) || def.name
+}
+
+const places = (u: Usage, fr: boolean): string =>
+  [u.channelId ? `<#${u.channelId}>` : '', u.voiceChat ? (fr ? 'le chat du vocal' : 'the voice channel chat') : '']
+    .filter(Boolean)
+    .join(fr ? ' ou ' : ' or ')
+
+/** One sentence after /join: what to do now. */
+export const nextStep = (u: Usage, locale: string): string => {
+  const fr = locale.startsWith('fr')
+  const where = places(u, fr)
+  if (where) return fr ? `Écris dans ${where} et je lis.` : `Write in ${where} and I will read it.`
+  if (u.commands.has('tts')) return fr ? 'Utilise /tts pour me faire lire un texte.' : 'Use /tts to have me read a text.'
+  return pointer(helpName(u.commands, locale), fr)
+}
+
+/** The whole /help answer, in French or English. */
+export function helpText(u: Usage, locale: string): string {
+  const fr = locale.startsWith('fr')
+  const t = (french: string, english: string): string => (fr ? french : english)
+  const where = places(u, fr)
+  const say = u.commands.has('tts')
+  const join = u.commands.has('join')
+  const write = where
+    ? t(`Écris dans ${where}`, `Write in ${where}`) + (say ? t(' (ou utilise /tts)', ' (or use /tts)') : '') + t(' : je lis à voix haute.', ': I read it aloud.')
+    : say
+      ? t('Utilise /tts : je lis ton texte à voix haute.', 'Use /tts: I read your text aloud.')
+      : t('Pour l’instant, aucun message n’est lu sur ce serveur.', 'No message is read on this server for now.')
+  const steps = [t('Rejoins un salon vocal.', 'Join a voice channel.'), join ? t('Tape /join pour me faire venir.', 'Type /join to bring me in.') : '', write].filter(Boolean)
+  const line = (name: string, shown: string, french: string, english: string): string =>
+    u.commands.has(name) ? `• ${shown}${t(' : ', ': ')}${t(french, english)}` : ''
+  const commands = [
+    line('join', '/join', 'je viens dans ton vocal.', 'I come to your voice channel.'),
+    line('leave', '/leave', 'je pars.', 'I leave.'),
+    line('tts', t('/tts texte:Salut tout le monde', '/tts text:Hi everyone'), 'je lis ce texte, sans l’écrire dans un salon.', 'I read that text, without posting it in a channel.'),
+    line('tts-voice', t('/tts-voix langue:Anglais', '/tts-voice language:English'), 'choisis la langue et la voix qui te lisent.', 'choose the language and voice that read you.'),
+    line('tts-skip', t('/tts-passer', '/tts-skip'), 'passe le message en cours.', 'skips the current message.'),
+    line('tts-stop', '/tts-stop', 'arrête la lecture et vide la file.', 'stops reading and empties the queue.')
+  ].filter(Boolean)
+  const notes = [
+    where ? t('Je ne lis que les personnes présentes dans mon salon vocal.', 'I only read people who are in my voice channel.') : '',
+    where && u.joinsAuthor ? t('Pas besoin de /join : écrire depuis un vocal me fait venir.', 'No need for /join: writing while in voice brings me in.') : '',
+    u.follows ? t('Je rejoins aussi tout seul certains membres choisis.', 'I also join some chosen members on my own.') : '',
+    t('Je pars seul quand il n’y a plus personne.', 'I leave on my own once nobody is left.')
+  ].filter(Boolean)
+  return [
+    t('**Je lis des messages à voix haute dans ton salon vocal.**', '**I read messages aloud in your voice channel.**'),
+    '',
+    t('**Pour commencer**', '**Getting started**'),
+    ...steps.map((s, i) => `${i + 1}. ${s}`),
+    ...notes,
+    '',
+    t('**Commandes**', '**Commands**'),
+    ...commands,
+    '',
+    t('**Ça ne marche pas ?**', '**Not working?**'),
+    t('• Tu n’es pas en vocal : rejoins-en un d’abord.', '• You are not in voice: join a channel first.'),
+    t('• Je suis dans un autre vocal avec du monde : rejoins-nous ou attends.', '• I am in another voice channel with people: join us or wait.'),
+    t('• Je ne viens pas ou je reste muet : un modérateur doit m’autoriser à voir le salon vocal, à m’y connecter et à y parler.', '• I do not come or stay silent: a moderator must allow me to see the voice channel, connect and speak there.')
+  ].join('\n')
+}

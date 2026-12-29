@@ -31,7 +31,7 @@ import {
 } from '../../../shared/ttsbot'
 import type { BotCommand, BotHandlers, BotLink, BotMessage, BotVoiceState } from '../../bots/hub'
 import { shape, toOpusFrames } from './audio'
-import { commandDefs, replyText, type Reply } from './commands'
+import { commandDefs, helpDefs, helpName, helpText, nextStep, replyText, type Reply, type Usage } from './commands'
 import { onlineVoices, type TtsEngines } from './engines'
 import { defaultCode, languageName, languageOf, plain } from '../../../shared/ttsLanguages'
 import { spokenText, withName } from './text'
@@ -877,7 +877,15 @@ export function createTtsCore(deps: CoreDeps) {
         // A global command of the same name would show up twice next to ours.
         const global = await json<Command[]>(botId, `/applications/${appId}/commands`)
         const mine = { ...deps.store().commands[key] }
-        const wanted = commandDefs(profile.sources.command)
+        // Another tool's help is left alone: ours then goes by its second name.
+      const [first, second] = helpDefs
+      const names = [first.name, first.name_localizations?.['fr']]
+      const foreign = (c: Command): boolean => (c.type ?? 1) === 1 && names.includes(c.name)
+      const overwritten = existing.find((c) => foreign(c) && c.description !== first.description)
+      // Ours under that id was rewritten by someone else: it is theirs now.
+      if (overwritten && overwritten.id === mine[first.name]) delete mine[first.name]
+      const helpTaken = !!overwritten || global.some(foreign)
+      const wanted = commandDefs(profile.sources.command).map((def) => (helpTaken && def.name === first.name ? second : def))
         clearProblems(botId, guildId, 'command-conflict', 'command-denied')
         for (const def of wanted) {
           const there = existing.find((c) => c.name === def.name && (c.type ?? 1) === 1)
@@ -925,10 +933,31 @@ export function createTtsCore(deps: CoreDeps) {
   }
   const botAppIds = new Map<string, string>()
 
+  /** The server each command being answered comes from. */
+  const asked = new WeakMap<BotCommand, string>()
+  const owned = (key: string): Set<string> => new Set(Object.keys(deps.store().commands[key] ?? {}))
+  const text = (c: BotCommand, r: Reply, detail?: string): string =>
+    replyText(r, c.locale, detail, helpName(owned(asked.get(c) ?? ''), c.locale))
+
+  /** What the help and /join may promise on this server. */
+  const usage = (botId: string, profile: TtsProfile): Usage => {
+    const commands = owned(keyOf(botId, profile.guildId))
+    if (!profile.sources.command) commands.delete('tts')
+    // Without the Message Content Intent no message is read at all.
+    const reads = content.get(botId) === true
+    return {
+      commands,
+      channelId: reads && profile.sources.channel ? profile.textChannelId || undefined : undefined,
+      voiceChat: reads && profile.sources.voiceChat,
+      joinsAuthor: profile.joinAuthor,
+      follows: profile.follow && profile.followed.length > 0
+    }
+  }
+
   const answer = (c: BotCommand, type: number, data?: unknown): Promise<unknown> =>
     rest('', `/interactions/${c.id}/${c.token}/callback`, 'POST', { type, data }, false).catch(() => {})
   const say = (c: BotCommand, r: Reply, detail?: string): Promise<unknown> =>
-    answer(c, 4, { content: replyText(r, c.locale, detail), flags: 64, allowed_mentions: { parse: [] } })
+    answer(c, 4, { content: text(c, r, detail), flags: 64, allowed_mentions: { parse: [] } })
 
   /** /join: comes to the member, but does not abandon people without their say. */
   const summon = (botId: string, guildId: string, c: BotCommand): Promise<void> =>
@@ -938,10 +967,10 @@ export function createTtsCore(deps: CoreDeps) {
       if (!where) return void (await say(c, 'not-in-voice'))
       let s = sessions.get(key)
       if (s?.channelId === where) return void (await say(c, 'already'))
-      if (s && humans(s) && !c.canMove) return void (await say(c, 'elsewhere', s.channelName))
+      if (s && humans(s) && !c.canMove) return void (await say(c, 'elsewhere', `<#${s.channelId}>`))
       await answer(c, 5, { flags: 64 })
-      const reply = async (r: Reply): Promise<void> => {
-        await rest(botId, `/webhooks/${c.appId}/${c.token}/messages/@original`, 'PATCH', { content: replyText(r, c.locale) }, false).catch(() => {})
+      const reply = async (r: Reply, detail?: string): Promise<void> => {
+        await rest(botId, `/webhooks/${c.appId}/${c.token}/messages/@original`, 'PATCH', { content: text(c, r, detail), allowed_mentions: { parse: [] } }, false).catch(() => {})
       }
       let info: GuildInfo
       try {
@@ -955,7 +984,8 @@ export function createTtsCore(deps: CoreDeps) {
         problem(botId, guildId, why, name)
         return reply(why === 'stage' ? 'unsupported' : why === 'full' ? 'channel-full' : (why as Reply))
       }
-      if (closed || !profileOf(botId, guildId)) return reply('off')
+      const profile = profileOf(botId, guildId)
+      if (closed || !profile) return reply('off')
       dismissed.delete(key)
       blocked.delete(`${key}:${where}`)
       s = sessions.get(key)
@@ -967,7 +997,7 @@ export function createTtsCore(deps: CoreDeps) {
         move(s, where, name)
       }
       deps.changed()
-      await reply('joined')
+      await reply('joined', nextStep(usage(botId, profile), c.locale))
     })
 
   const autocomplete = async (c: BotCommand, profile: TtsProfile | undefined): Promise<void> => {
@@ -1030,9 +1060,13 @@ export function createTtsCore(deps: CoreDeps) {
     // Only commands this module created: another tool's command is not ours to answer.
     const mine = deps.store().commands[keyOf(botId, guildId)]
     if (!mine || mine[c.name] !== c.commandId) return
+    asked.set(c, keyOf(botId, guildId))
     const profile = profileOf(botId, guildId)
     if (c.autocomplete) return autocomplete(c, profile)
     if (!profile) return void (await say(c, 'off'))
+    if (helpDefs.some((d) => d.name === c.name)) {
+      return void (await answer(c, 4, { content: helpText(usage(botId, profile), c.locale), flags: 64, allowed_mentions: { parse: [] } }))
+    }
     if (c.name === 'join') return summon(botId, guildId, c)
     const where = deps.hub.voiceStatesOf(botId, guildId).get(c.userId)?.channelId
     const s = sessions.get(keyOf(botId, guildId))
@@ -1044,7 +1078,7 @@ export function createTtsCore(deps: CoreDeps) {
       const r = await enqueue(botId, guildId, {
         userId: c.userId, name: c.displayName, raw: c.options['text'] ?? '', channelId: where, source: 'command'
       })
-      await rest(botId, `/webhooks/${c.appId}/${c.token}/messages/@original`, 'PATCH', { content: replyText(r, c.locale) }, false).catch(() => {})
+      await rest(botId, `/webhooks/${c.appId}/${c.token}/messages/@original`, 'PATCH', { content: text(c, r) }, false).catch(() => {})
       return
     }
     if (c.name === 'tts-voice') return chooseVoice(c, guildId, profile)
