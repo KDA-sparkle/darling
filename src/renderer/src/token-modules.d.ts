@@ -5,6 +5,7 @@ import type { TwApi } from '@shared/twitch'
 import type { DsApi } from '@shared/dbsearch'
 import type { GrApi } from '@shared/greeter'
 import type { TtsApi } from '@shared/ttsbot'
+import type { TtsLocalApi } from '@shared/ttsLocal'
 import type { ServerModApi } from '@shared/servermod'
 import type { LinkApi } from '@shared/link'
 import type { CkApi } from '@shared/checker'
@@ -95,6 +96,7 @@ declare global {
     dbsearch: DsApi
     greeter: GrApi
     ttsbot: TtsApi
+    ttsvoice: TtsLocalApi
     servermod: ServerModApi
     link: LinkApi
     checker: CkApi

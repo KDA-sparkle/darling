@@ -9,6 +9,7 @@ import { TW, type TwApi, type TwState } from '@shared/twitch'
 import { DS, type DsApi, type DsProgress } from '@shared/dbsearch'
 import { GR, type GrApi, type GrState } from '@shared/greeter'
 import { TTS, type TtsApi, type TtsState } from '@shared/ttsbot'
+import { TTS_LOCAL, type TtsLocalApi, type TtsLocalState } from '@shared/ttsLocal'
 import { SVM, type ServerModApi, type SvmState } from '@shared/servermod'
 import { LINK, type LinkApi, type LinkUiState } from '@shared/link'
 import { CK, type CkApi, type CkState } from '@shared/checker'
@@ -387,6 +388,19 @@ const ttsbot: TtsApi = {
   }
 }
 safeExpose('ttsbot', ttsbot)
+
+const ttsvoice: TtsLocalApi = {
+  state: () => ipcRenderer.invoke(TTS_LOCAL.state),
+  download: (id) => ipcRenderer.invoke(TTS_LOCAL.download, id),
+  cancel: (id) => ipcRenderer.invoke(TTS_LOCAL.cancel, id),
+  remove: (id) => ipcRenderer.invoke(TTS_LOCAL.remove, id),
+  onEvent: (cb) => {
+    const handler = (_e: IpcRendererEvent, s: TtsLocalState[]): void => cb(s)
+    ipcRenderer.on(TTS_LOCAL.event, handler)
+    return () => ipcRenderer.removeListener(TTS_LOCAL.event, handler)
+  }
+}
+safeExpose('ttsvoice', ttsvoice)
 
 const servermod: ServerModApi = {
   getState: () => ipcRenderer.invoke(SVM.getState),

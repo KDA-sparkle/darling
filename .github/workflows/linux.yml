@@ -38,6 +38,7 @@ jobs:
         run: |
           npm ci
           npm run build
+          node scripts/fetch-pocket-tts.mjs linux
 
       - name: Package (release, publish to the release)
         if: github.event_name == 'release'

@@ -21,11 +21,18 @@ extraResources:
     to: secret.ico
   - from: resources/secret500k.ico
     to: secret500k.ico
+  # Licences of the code shipped or downloaded with the app.
+  - from: THIRD_PARTY_NOTICES.md
+    to: THIRD_PARTY_NOTICES.md
 win:
   target:
     - target: nsis
       arch: [x64]
   icon: build/icon.ico
+  # The local voice program (scripts/fetch-pocket-tts.mjs), one per system.
+  extraResources:
+    - from: resources/pocket-tts/win
+      to: pocket-tts
   artifactName: Darling-Setup-${version}-x64.${ext}
 linux:
   # .deb (Debian/Ubuntu/Mint), .pacman (Arch/Manjaro), and a portable AppImage
@@ -36,6 +43,9 @@ linux:
     - deb
     - pacman
   icon: resources/icon.png
+  extraResources:
+    - from: resources/pocket-tts/linux
+      to: pocket-tts
   category: Utility
   maintainer: KDA-sparkle <darling@users.noreply.github.com>
   synopsis: Darling

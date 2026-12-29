@@ -1,4 +1,6 @@
 node_modules/
+# Fetched before packaging by scripts/fetch-pocket-tts.mjs
+resources/pocket-tts/
 out/
 dist/
 *.log

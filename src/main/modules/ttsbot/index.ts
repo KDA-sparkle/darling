@@ -23,6 +23,7 @@ import { documentFile, parseObject } from '../../vaultFile'
 import { encodeWav, shape } from './audio'
 import { createTtsCore, emptyTtsStore, type TtsStore } from './core'
 import { createEngines, runProcess } from './engines'
+import { setupLocalVoice } from './localVoice'
 
 const API = 'https://discord.com/api/v10'
 /** Problems that keep the bot from doing its job, shown on its Bot Hub card. */
@@ -59,7 +60,8 @@ export function setupTtsBot(getWindow: () => BrowserWindow | null): () => void {
     disk.save(store)
   }
 
-  const engines = createEngines({ fetch, run: runProcess, platform: process.platform })
+  const local = setupLocalVoice(getWindow, (level, text) => flog.write(level, text))
+  const engines = createEngines({ fetch, run: runProcess, platform: process.platform, local: local.engines })
   let changedTimer: ReturnType<typeof setTimeout> | null = null
 
   const core = createTtsCore({
@@ -253,7 +255,7 @@ export function setupTtsBot(getWindow: () => BrowserWindow | null): () => void {
     try {
       const q = cleanProfile({ voice: p?.voice, speed: p?.speed, volume: p?.volume })
       const pcm = await engines.synthesize(String(p?.text ?? '').slice(0, TTS_MAX_CHARS), q.voice, p?.online === true)
-      return { ok: true, wav: new Uint8Array(encodeWav(await shape(pcm, q.speed, q.volume))), fallback: pcm.fallback }
+      return { ok: true, wav: new Uint8Array(encodeWav(await shape(pcm, q.speed, q.volume))), fallback: pcm.fallback, reason: pcm.reason }
     } catch {
       return { ok: false }
     }
@@ -278,6 +280,7 @@ export function setupTtsBot(getWindow: () => BrowserWindow | null): () => void {
   return () => {
     offRemoved()
     core.close()
+    local.dispose()
     if (changedTimer) clearTimeout(changedTimer)
     botRegistry.unregister('ttsbot')
     for (const channel of Object.values(TTS)) if (channel !== TTS.event) ipcMain.removeHandler(channel)

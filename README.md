@@ -145,6 +145,12 @@ are generated from that list. Selfbot modules share one connection per account t
 hub; real-bot modules share the bots hub. Each module keeps its own IPC namespace and preload
 bridge; the suite owns the title bar, sidebar, theme, accent and language.
 
+### 🙏 Credits
+
+TTS Bot local voice: **Pocket TTS**, © Kyutai. Model under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), engine under MIT,
+Estelle and Javert voices under CC0. Numbers written out by **verbalis** (Software Mansion, MIT).
+Details: [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
+
 ### 📄 License & disclaimer
 
 Source-available, but **not open source**: the code is public so you can read and audit it, yet
@@ -273,6 +279,12 @@ tableau de bord et le routage sont générés à partir de cette liste. Les modu
 une connexion par compte via le hub selfbot ; les modules de vrais bots partagent le hub Bots. Chaque
 module garde son propre namespace IPC et pont preload ; la suite possède la barre de titre, la barre
 latérale, le thème, l'accent et la langue.
+
+### 🙏 Crédits
+
+Voix locale du Bot TTS : **Pocket TTS**, © Kyutai. Modèle sous [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), moteur sous MIT,
+voix Estelle et Javert en CC0. Nombres écrits en toutes lettres par **verbalis** (Software Mansion, MIT).
+Détails : [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
 
 ### 📄 Licence & avertissement
 

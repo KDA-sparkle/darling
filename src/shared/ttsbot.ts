@@ -77,7 +77,7 @@ export interface TtsVoice {
   id: string
   label: string
   lang: string
-  kind: 'online' | 'system'
+  kind: 'online' | 'system' | 'neural'
 }
 
 export interface TtsBotInfo {
@@ -130,6 +130,9 @@ export type TtsProblemCode =
   | 'synth-failed'
   | 'fallback'
   | 'voice-fallback'
+  | 'local-missing'
+  | 'local-failed'
+  | 'local-slow'
   | 'other-intent'
   | 'gateway-lost'
   | 'too-many-connections'
@@ -180,7 +183,7 @@ export interface TtsApi {
   /** By name, or by id when the query is one. */
   searchMembers(botId: string, guildId: string, query: string): Promise<TtsMember[]>
   /** WAV bytes to play locally, or an error code. */
-  preview(p: { voice: string; speed: number; volume: number; text: string; online: boolean }): Promise<{ ok: boolean; wav?: Uint8Array; fallback?: boolean }>
+  preview(p: { voice: string; speed: number; volume: number; text: string; online: boolean }): Promise<{ ok: boolean; wav?: Uint8Array; fallback?: boolean; reason?: string }>
   control(botId: string, guildId: string, action: TtsControl): Promise<TtsState>
   /** Replaces the pronunciation list of one bot. */
   saveWords(botId: string, words: TtsWord[]): Promise<TtsState>

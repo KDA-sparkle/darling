@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Bot, Plus, ShieldCheck, SkipForward, Trash2, Volume2, X } from 'lucide-react'
 import { useApp } from '../lib/store'
+import { TtsLocalVoice } from './TtsLocalVoice'
 import { TtsPronunciation } from './TtsPronunciation'
 import { cx } from '../lib/format'
 import { Card, Field, Row, SectionTitle, Toggle } from './ui'
@@ -141,9 +142,9 @@ function VoiceCard({ p, voices, save }: { p: TtsProfile; voices: TtsVoice[]; sav
   }, [p.botId, p.guildId])
   useEffect(() => () => void audio.current?.close(), [])
 
-  const usable = voices.filter((v) => p.online || v.kind === 'system')
+  const usable = voices.filter((v) => p.online || v.kind !== 'online')
   const current = voices.find((v) => v.id === p.voice)
-  const lang = languageOf(current?.lang ?? p.voice.slice(2))
+  const lang = languageOf(current?.lang ?? (p.voice.startsWith('n:') ? 'fr-FR' : p.voice.slice(2)))
   const langs = [...new Set(usable.map((v) => languageOf(v.lang)))]
     .map((code) => ({ code, name: languageName(code, ui) }))
     .sort((a, b) => a.name.localeCompare(b.name, ui))
@@ -203,7 +204,7 @@ function VoiceCard({ p, voices, save }: { p: TtsProfile; voices: TtsVoice[]; sav
             {!inLang.some((v) => v.id === p.voice) && <option value={p.voice}>{current?.label ?? p.voice.slice(2)}</option>}
             {inLang.map((v) => (
               <option key={v.id} value={v.id}>
-                {v.kind === 'online' ? `${languageName(v.lang, ui)} · ${t('tts.voice.online')}` : `${v.label} · ${t('tts.voice.local')}`}
+                {v.kind === 'online' ? `${languageName(v.lang, ui)} · ${t('tts.voice.online')}` : `${v.label} · ${t(v.kind === 'neural' ? 'tts.voice.neural' : 'tts.voice.local')}`}
               </option>
             ))}
           </select>
@@ -375,8 +376,20 @@ export function useTts(): { s: TtsState | null; setS: (s: TtsState) => void; voi
   const [voices, setVoices] = useState<TtsVoice[]>([])
   useEffect(() => {
     void window.ttsbot.getState().then(setS)
-    void window.ttsbot.listVoices().then(setVoices)
-    return window.ttsbot.onEvent(setS)
+    const load = (): void => void window.ttsbot.listVoices().then(setVoices)
+    load()
+    // A voice downloaded or deleted changes the list; progress alone does not.
+    let installed = ''
+    const offLocal = window.ttsvoice.onEvent((engines) => {
+      const now = engines.map((e) => e.status).join()
+      if (now !== installed) load()
+      installed = now
+    })
+    const off = window.ttsbot.onEvent(setS)
+    return () => {
+      off()
+      offLocal()
+    }
   }, [])
   return { s, setS, voices }
 }
@@ -528,6 +541,7 @@ export function TtsProfilePanel({
         </Card>
         <Followed p={p} save={save} />
         <VoiceCard p={p} voices={voices} save={save} />
+        <TtsLocalVoice p={p} save={save} />
         <TtsPronunciation p={p} words={s.words[p.botId] ?? []} onState={onState} />
         <button
           className="btn-ghost hover:!text-danger"

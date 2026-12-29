@@ -15,6 +15,7 @@ const root = process.argv[2] ?? process.cwd()
 const LEFT_OUT = new Set([
   'fakegames/games', // generated stub programs
   'fakegames/stub.cfg', // rewritten at each launch
+  'ttsbot/voices', // downloaded voice files, fetched again on demand
   'activity', // the folder itself; its files are listed
   'tracker', // same
   'profile.json' // the last linked Discord profile of this install: never exported or restored

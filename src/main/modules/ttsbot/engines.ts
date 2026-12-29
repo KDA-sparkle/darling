@@ -3,7 +3,9 @@
 // Text goes through stdin, never a command line or a file, and never into an error.
 import { spawn } from 'node:child_process'
 import type { TtsVoice } from '../../../shared/ttsbot'
+import type { TtsLocalFailure } from '../../../shared/ttsLocal'
 import { decodeMp3, decodeWav, type Pcm } from './audio'
+import { LocalVoiceError, type LocalEngine } from './neuralVoice'
 import { ONLINE_CODES, languageName, languageOf } from '../../../shared/ttsLanguages'
 
 export const onlineVoices = (): TtsVoice[] =>
@@ -14,6 +16,8 @@ export interface Engines {
   /** Runs a system speech command and returns what it printed. */
   run: (cmd: string, args: string[], input: string) => Promise<Buffer>
   platform: NodeJS.Platform
+  /** Downloaded voices that run on this computer. */
+  local?: LocalEngine[]
 }
 
 const TIMEOUT_MS = 8000
@@ -152,7 +156,7 @@ export function createEngines(deps: Engines) {
    * other engine, or else with the closest local voice. `fallback` tells that the
    * asked voice was not the one heard, or even the asked language.
    */
-  const synthesize = async (
+  const other = async (
     text: string,
     voiceId: string,
     allowOnline: boolean,
@@ -166,8 +170,8 @@ export function createEngines(deps: Engines) {
       local ??
       locals.find((v) => v.lang.toLowerCase() === lang.toLowerCase()) ??
       locals.find((v) => languageOf(v.lang) === languageOf(lang))
-    const other = (): TtsVoice | undefined =>
-      [languageOf(serverVoice.slice(2)), 'en', 'fr']
+    const closest = (): TtsVoice | undefined =>
+      [serverVoice.startsWith('n:') ? 'fr' : languageOf(serverVoice.slice(2)), 'en', 'fr']
         .map((l) => locals.find((v) => v.id === serverVoice) ?? locals.find((v) => languageOf(v.lang) === l))
         .find(Boolean) ?? locals[0]
     const viaOnline = async (): Promise<Pcm> => {
@@ -194,12 +198,34 @@ export function createEngines(deps: Engines) {
         if (!locals.length) throw e
       }
     }
-    const backup = same ?? other()
+    const backup = same ?? closest()
     if (!backup) throw new Error('no-voice')
     return { ...(await system(text, backup.id.slice(2))), fallback: same ? 'engine' : 'language' }
   }
 
-  return { synthesize, systemVoices }
+  /** A local voice first; if it cannot read, the others do and `reason` says why. */
+  const synthesize = async (
+    text: string,
+    voiceId: string,
+    allowOnline: boolean,
+    serverVoice = 'g:fr-FR'
+  ): Promise<Pcm & { fallback: false | 'engine' | 'language'; reason?: TtsLocalFailure }> => {
+    if (!voiceId.startsWith('n:')) return other(text, voiceId, allowOnline, serverVoice)
+    let reason: TtsLocalFailure = 'local-missing'
+    const engine = deps.local?.find((e) => e.handles(voiceId))
+    if (engine) {
+      try {
+        return { ...(await engine.synthesize(text, voiceId)), fallback: false }
+      } catch (e) {
+        reason = e instanceof LocalVoiceError ? e.code : 'local-failed'
+      }
+    }
+    return { ...(await other(text, voiceId, allowOnline, serverVoice)), reason }
+  }
+
+  const localVoices = (): TtsVoice[] => (deps.local ?? []).flatMap((e) => e.voices())
+
+  return { synthesize, systemVoices, localVoices }
 }
 
 export type TtsEngines = ReturnType<typeof createEngines>

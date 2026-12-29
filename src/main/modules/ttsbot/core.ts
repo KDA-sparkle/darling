@@ -335,7 +335,8 @@ export function createTtsCore(deps: CoreDeps) {
   // ------------------------------------------------------------------ voices
   const voices = async (online = true): Promise<TtsVoice[]> => [
     ...(online ? onlineVoices() : []),
-    ...(await deps.engines.systemVoices())
+    ...(await deps.engines.systemVoices()),
+    ...deps.engines.localVoices()
   ]
 
   /** The voice and its language a member is read with. */
@@ -343,6 +344,7 @@ export function createTtsCore(deps: CoreDeps) {
     const choice = deps.store().memberVoices[`${profile.guildId}:${userId}`]
     const voice = choice ? (choice.voice ?? `g:${defaultCode(choice.lang)}`) : profile.voice
     if (voice.startsWith('g:')) return { voice, lang: voice.slice(2) }
+    if (voice.startsWith('n:')) return { voice, lang: 'fr-FR' }
     const lang = (await deps.engines.systemVoices()).find((v) => v.id === voice)?.lang ?? choice?.lang ?? 'fr'
     return { voice, lang }
   }
@@ -743,9 +745,10 @@ export function createTtsCore(deps: CoreDeps) {
         const pcm = await deps.engines.synthesize(item.say, item.voice, profile.online, profile.voice)
         if (stale()) return
         // Another language than asked: said in the journal, the choice is kept.
-        if (pcm.fallback === 'language') problem(s.botId, s.guildId, 'voice-fallback', languageName(item.lang, 'fr'))
+        if (pcm.reason) problem(s.botId, s.guildId, pcm.reason)
+        else if (pcm.fallback === 'language') problem(s.botId, s.guildId, 'voice-fallback', languageName(item.lang, 'fr'))
         else if (pcm.fallback) problem(s.botId, s.guildId, 'fallback')
-        else clearProblems(s.botId, s.guildId, 'fallback', 'synth-failed')
+        else clearProblems(s.botId, s.guildId, 'fallback', 'synth-failed', 'local-missing', 'local-failed', 'local-slow')
         item.frames = await toOpusFrames(await shape(pcm, profile.speed, profile.volume))
         if (stale()) return
       }
@@ -1107,7 +1110,7 @@ export function createTtsCore(deps: CoreDeps) {
       found.sort((a, b) => a.name.localeCompare(b.name, fr ? 'fr' : 'en'))
     } else {
       const lang = c.options['language']
-      for (const v of all) {
+      for (const v of [...all].sort((a, b) => Number(b.kind === 'neural') - Number(a.kind === 'neural'))) {
         if (lang && lang !== 'auto' && languageOf(v.lang) !== lang) continue
         const kind = v.kind === 'online' ? (fr ? 'en ligne' : 'online') : fr ? 'locale' : 'local'
         const label = v.kind === 'online' ? languageName(v.lang, c.locale) : v.label

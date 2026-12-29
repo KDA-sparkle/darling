@@ -36,6 +36,11 @@ const DONATE = {
   kofi: 'https://ko-fi.com/kda_sparkle',
   paypal: 'https://paypal.me/supportdarling'
 }
+const CREDITS = [
+  { key: 'about.credits.model', href: 'https://huggingface.co/kyutai/pocket-tts-without-voice-cloning' },
+  { key: 'about.credits.licence', href: 'https://creativecommons.org/licenses/by/4.0/' },
+  { key: 'about.credits.all', href: 'https://github.com/KDA-sparkle/darling/blob/main/THIRD_PARTY_NOTICES.md' }
+] as const
 // Public receiving addresses. Transcribed exactly as given; one wrong character
 // loses funds, so edit with care. Ethereum is one EVM address good on every EVM
 // chain (ETH, BSC, Polygon, Arbitrum, ...).
@@ -420,6 +425,19 @@ export function AboutPage(): ReactNode {
           <LinkRow icon={Github} label={t('about.link.github')} desc={t('about.link.github.desc')} href={LINKS.github} soon={t('about.dons.soon')} />
           <LinkRow icon={Globe} label={t('about.link.valyrix')} desc={t('about.link.valyrix.desc')} href={LINKS.valyrix} soon={t('about.dons.soon')} />
           <LinkRow icon={MessageCircle} label={t('about.link.discord')} desc={t('about.link.discord.desc')} href={LINKS.discord} soon={t('about.dons.soon')} />
+        </div>
+      </Card>
+
+      {/* Third-party credits */}
+      <Card className="space-y-3">
+        <SectionTitle title={t('about.credits')} />
+        <p className="text-[12.5px] leading-relaxed text-muted">{t('about.credits.voice')}</p>
+        <div className="flex flex-wrap gap-2">
+          {CREDITS.map((c) => (
+            <a key={c.key} className="btn-quiet" href={c.href} target="_blank" rel="noreferrer">
+              <ExternalLink className="size-4" /> {t(c.key)}
+            </a>
+          ))}
         </div>
       </Card>
 
