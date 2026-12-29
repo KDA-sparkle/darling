@@ -109,9 +109,9 @@ export const POCKET_FRENCH: LocalEngineSpec = {
   args: (path, voice) => ['generate', '--quiet', '--config', path('voice.yaml'), '--voice', path(voice), '--text', '-', '--output-path', '-'],
   probe: ['--help'],
   prepare: sayFrench,
-// Written to a pipe, the program cannot go back to its header: it announces no
-  // data, then sends a second, complete header after the sound. Read as sound,
-  // those 44 bytes are the click heard when the voice stops.
+  // Written to a pipe, the program cannot go back to its header: it announces no
+  // data, and on Windows only it then sends a second, complete header after the
+  // sound. Read as sound, those 44 bytes are the click heard when the voice stops.
   repair: (wav) => {
     const end = wav.length - 44
     if (end >= 44 && wav.toString('ascii', end, end + 4) === 'RIFF' && wav.toString('ascii', end + 36, end + 40) === 'data') wav = wav.subarray(0, end)
