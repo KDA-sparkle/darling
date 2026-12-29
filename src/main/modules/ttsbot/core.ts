@@ -36,6 +36,7 @@ import { commandDefs, helpDefs, helpName, helpText, nextStep, replyText, type Re
 import { onlineVoices, type TtsEngines } from './engines'
 import { defaultCode, languageName, languageOf, plain } from '../../../shared/ttsLanguages'
 import { pronounce } from './pronunciation'
+import { engineOf, isLockedVoice, needsSpokenNotice } from '../../../shared/ttsCatalogue'
 import { spokenText, withName } from './text'
 import { botRuns, type BotSwitches } from '../../../shared/botmodules'
 
@@ -85,6 +86,8 @@ export interface TtsStore {
   /** `guildId:userId` → what the member chose with /tts-voice. */
   memberVoices: Record<string, MemberVoice>
   /** `botId:guildId` → command name → id, for the commands this module created. */
+  /** Engine id → when its licence was accepted. */
+  licences?: Record<string, string>
   commands: Record<string, Record<string, string>>
   /** `botId:guildId` → command name → what was sent, to recognise it later. */
   prints: Record<string, Record<string, string>>
@@ -127,6 +130,9 @@ export interface CoreDeps {
   recheckMs?: number
 }
 
+/** Said before the first message someone hears from a voice that must announce itself. */
+const NOTICE = 'Voix générée par ordinateur.'
+
 interface Item extends TtsQueueItem {
   say: string
   voice: string
@@ -141,9 +147,13 @@ interface Item extends TtsQueueItem {
   sayLocal?: string
   /** Times the encrypted connection failed this message. */
   tries: number
+  /** Those this reading tells that the voice is computer-generated. */
+  informs?: string[]
 }
 
 interface Session {
+  /** Who has been told, since the bot arrived, that the voice is computer-generated. */
+  told: Set<string>
   key: string
   botId: string
   guildId: string
@@ -345,8 +355,12 @@ export function createTtsCore(deps: CoreDeps) {
 
   /** The voice and its language a member is read with. */
   const voiceOf = async (profile: TtsProfile, userId: string): Promise<{ voice: string; lang: string }> => {
-    const choice = deps.store().memberVoices[`${profile.guildId}:${userId}`]
-    const voice = choice ? (choice.voice ?? `g:${defaultCode(choice.lang)}`) : profile.voice
+    const saved = deps.store().memberVoices[`${profile.guildId}:${userId}`]
+    // An old or hand-written choice of a locked voice counts for nothing.
+    const choice = isLockedVoice(saved?.voice) ? undefined : saved
+    // Without the online voice, a member who only chose French keeps the server's local French voice.
+    const kept = !profile.online && choice?.lang === 'fr' && engineOf(profile.voice) !== 'default'
+    const voice = choice ? (choice.voice ?? (kept ? profile.voice : `g:${defaultCode(choice.lang)}`)) : profile.voice
     if (voice.startsWith('g:')) return { voice, lang: voice.slice(2) }
     if (voice.startsWith('n:')) return { voice, lang: 'fr-FR' }
     const lang = (await deps.engines.systemVoices()).find((v) => v.id === voice)?.lang ?? choice?.lang ?? 'fr'
@@ -354,13 +368,15 @@ export function createTtsCore(deps: CoreDeps) {
   }
 
   // ----------------------------------------------------------------- sessions
-  const humans = (s: Session): number => {
+  const humans = (s: Session): number => listeners(s).length
+
+  const listeners = (s: Session): string[] => {
     const selfId = deps.hub.selfOf(s.botId)?.id
-    let n = 0
+    const found: string[] = []
     for (const [userId, v] of deps.hub.voiceStatesOf(s.botId, s.guildId)) {
-      if (v.channelId === s.channelId && userId !== selfId && !(v.bot ?? knownBots.has(userId))) n++
+      if (v.channelId === s.channelId && userId !== selfId && !(v.bot ?? knownBots.has(userId))) found.push(userId)
     }
-    return n
+    return found
   }
 
   /** Forgets the outage timer of a bot once none of its sessions is waiting. */
@@ -580,7 +596,7 @@ export function createTtsCore(deps: CoreDeps) {
     const s = {
       key, botId, guildId, channelId, channelName, player,
       queue: [], current: null, leaving: null, watchdog: null, gone: false, drops: [], away: false, answered: false, ousted: null,
-      voiceSession: '', stale: new Set<string>()
+      voiceSession: '', stale: new Set<string>(), told: new Set<string>()
     } as unknown as Session
     sessions.set(key, s)
     player.on('error', () => problem(botId, guildId, 'synth-failed'))
@@ -753,7 +769,17 @@ export function createTtsCore(deps: CoreDeps) {
       if (!profile) return destroy(s)
       if (!item.frames) {
         item.halt = new AbortController()
-        const pcm = await deps.engines.synthesize(item.say, item.voice, profile.online, profile.voice, item.halt.signal, item.sayLocal)
+        const heard = needsSpokenNotice(item.voice) ? listeners(s) : []
+        item.informs = heard.some((id) => !s.told.has(id)) ? heard : undefined
+        const open = (words: string): string => (item.informs ? `${NOTICE} ${words}` : words)
+        const pcm = await deps.engines.synthesize(
+          open(item.say),
+          item.voice,
+          profile.online,
+          profile.voice,
+          item.halt.signal,
+          item.sayLocal === undefined ? undefined : open(item.sayLocal)
+        )
         if (stale()) return
         // Another language than asked: said in the journal, the choice is kept.
         if (pcm.reason) problem(s.botId, s.guildId, pcm.reason)
@@ -787,7 +813,10 @@ export function createTtsCore(deps: CoreDeps) {
       }
       if (stale()) return
       // Cut on the way: it is not "read", it is said again from the start.
-      if (!broken) clearProblems(s.botId, s.guildId, 'not-secure')
+      if (!broken) {
+        for (const id of item.informs ?? []) s.told.add(id)
+        clearProblems(s.botId, s.guildId, 'not-secure')
+      }
       else if (++item.tries <= 3) s.queue.unshift(item)
       else problem(s.botId, s.guildId, 'not-secure', s.channelName)
     } catch {
@@ -856,8 +885,9 @@ export function createTtsCore(deps: CoreDeps) {
       s ??= join(botId, guildId, req.channelId, channel?.name ?? req.channelId)
       // What is shown stays as written; only the voice gets the pronunciation.
       const spoken = spokenText(pronounce(req.raw, lang, deps.store().words[botId]), names, lang)
-      // A local voice reads English words better: it is given fewer rewrites, the backups all of them.
-      const own = voice.startsWith('n:') ? spokenText(pronounce(req.raw, lang, deps.store().words[botId], true), names, lang) : undefined
+      // Each local engine has its own rewrites; the backups are given the full table.
+      const engine = engineOf(voice)
+      const own = engine === 'default' ? undefined : spokenText(pronounce(req.raw, lang, deps.store().words[botId], engine), names, lang)
       s.queue.push({
         id: String(++messageSeq),
         name: req.name,
@@ -1146,6 +1176,7 @@ export function createTtsCore(deps: CoreDeps) {
       return void (await say(c, 'voice-reset'))
     }
     const all = await voices(profile.online)
+    if (isLockedVoice(voice)) return void (await say(c, 'voice-locked'))
     if (voice) {
       const v = all.find((x) => x.id === voice)
       if (!v || (language && languageOf(v.lang) !== language)) return void (await say(c, 'voice-unknown'))
@@ -1159,7 +1190,8 @@ export function createTtsCore(deps: CoreDeps) {
     // voice, the local one of that language is kept by name.
     const mine = all.filter((x) => languageOf(x.lang) === language)
     const only = mine.length === 1
-    const local = only || !profile.online ? mine[0].id : undefined
+    // The voice of the server comes before the first one listed, which is a system voice.
+    const local = only || !profile.online ? (mine.find((x) => x.id === profile.voice) ?? mine[0]).id : undefined
     st.memberVoices[who] = { lang: language, ...(local ? { voice: local } : {}) }
     deps.save()
     await say(c, only ? 'voice-only' : 'language-set', languageName(language, c.locale))

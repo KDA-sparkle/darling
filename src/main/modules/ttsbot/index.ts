@@ -14,6 +14,7 @@ import {
   type TtsState,
   type TtsVoice
 } from '../../../shared/ttsbot'
+import { isLockedVoice } from '../../../shared/ttsCatalogue'
 import { botHub } from '../../bots/hub'
 import { botRegistry } from '../../bots/registry'
 import { botModule, botRuns, botSwitchOn, turnBot } from '../../../shared/botmodules'
@@ -47,7 +48,7 @@ export function setupTtsBot(getWindow: () => BrowserWindow | null): () => void {
   const disk = documentFile<TtsStore>(join(app.getPath('userData'), 'ttsbot', 'store.json'), {
     name: 'ttsbot',
     parse: (text) =>
-      parseObject(text, (o) => (o.profiles === undefined || Array.isArray(o.profiles)) && isRecord(o.memberVoices) && isRecord(o.commands) && isRecord(o.words) && isRecord(o.prints)),
+      parseObject(text, (o) => (o.profiles === undefined || Array.isArray(o.profiles)) && isRecord(o.memberVoices) && isRecord(o.commands) && isRecord(o.words) && isRecord(o.prints) && isRecord(o.licences)),
     empty: emptyTtsStore
   })
   const loaded: TtsStore = { ...emptyTtsStore(), ...disk.load() }
@@ -60,7 +61,13 @@ export function setupTtsBot(getWindow: () => BrowserWindow | null): () => void {
     disk.save(store)
   }
 
-  const local = setupLocalVoice(getWindow, (level, text) => flog.write(level, text))
+  const local = setupLocalVoice(getWindow, (level, text) => flog.write(level, text), {
+    accepted: (engine) => typeof store.licences?.[engine] === 'string',
+    accept: (engine) => {
+      store.licences = { ...store.licences, [engine]: new Date().toISOString() }
+      save()
+    }
+  })
   const engines = createEngines({ fetch, run: runProcess, platform: process.platform, local: local.engines })
   let changedTimer: ReturnType<typeof setTimeout> | null = null
 
@@ -223,6 +230,8 @@ export function setupTtsBot(getWindow: () => BrowserWindow | null): () => void {
     const p = cleanProfile(raw ?? {})
     if (!p.botId || !p.guildId) return state()
     const at = store.profiles.findIndex((x) => x.botId === p.botId && x.guildId === p.guildId)
+    // A locked voice cannot be chosen: the one of the server stays.
+    if (isLockedVoice(raw.voice) && at >= 0) p.voice = store.profiles[at].voice
     if (at < 0) store.profiles.push(p)
     else store.profiles[at] = p
     save()
@@ -252,6 +261,7 @@ export function setupTtsBot(getWindow: () => BrowserWindow | null): () => void {
   })
 
   ipcMain.handle(TTS.preview, async (_e, p: { voice: string; speed: number; volume: number; text: string; online: boolean }) => {
+    if (isLockedVoice(p?.voice)) return { ok: false, reason: 'voice-locked' }
     try {
       const q = cleanProfile({ voice: p?.voice, speed: p?.speed, volume: p?.volume })
       const pcm = await engines.synthesize(String(p?.text ?? '').slice(0, TTS_MAX_CHARS), q.voice, p?.online === true)

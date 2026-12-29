@@ -1,6 +1,8 @@
 node_modules/
 # Fetched before packaging by scripts/fetch-pocket-tts.mjs
 resources/pocket-tts/
+# Fetched before packaging by scripts/fetch-supertonic.mjs
+resources/supertonic/
 out/
 dist/
 *.log

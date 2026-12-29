@@ -89,7 +89,7 @@ export type Reply =
   | 'queued' | 'busy' | 'full' | 'empty' | 'off' | 'not-in-voice' | 'not-with-bot'
   | 'no-view' | 'no-connect' | 'no-speak' | 'unsupported' | 'channel-full' | 'afk' | 'failed'
   | 'joined' | 'already' | 'elsewhere' | 'left' | 'not-connected'
-  | 'skipped' | 'nothing' | 'stopped' | 'voice-set' | 'language-set' | 'voice-reset' | 'voice-unknown' | 'voice-none' | 'voice-only' | 'member-full'
+  | 'skipped' | 'nothing' | 'stopped' | 'voice-set' | 'language-set' | 'voice-reset' | 'voice-unknown' | 'voice-none' | 'voice-only' | 'member-full' | 'voice-locked'
 
 /** French then English; {x} is a channel, a voice, a language or what to do next; {help} points to the help and {join} names /join when it is ours. */
 const REPLIES: Record<Reply, [string, string]> = {
@@ -107,7 +107,7 @@ const REPLIES: Record<Reply, [string, string]> = {
   'channel-full': ['Ton salon vocal est plein : libère une place ou change de salon.', 'Your voice channel is full: free a spot or switch channels.'],
   afk: ['Le bot ne lit pas dans le salon AFK : va dans un autre salon vocal.', 'The bot does not read in the AFK channel: use another voice channel.'],
   failed: ['Impossible de lire pour le moment, réessaie dans un instant. {help}', 'Cannot read right now, try again in a moment. {help}'],
-  joined: ['J’arrive. {x}', 'On my way. {x}'],
+  joined: ['J’arrive. Ma voix est générée par ordinateur. {x}', 'On my way. My voice is computer-generated. {x}'],
   already: ['Je suis déjà dans ton salon vocal. {help}', 'I am already in your voice channel. {help}'],
   elsewhere: ['Je suis déjà dans {x} avec du monde : rejoins-nous, ou attends que je sois libre. {help}', 'I am already in {x} with people: join us, or wait until I am free. {help}'],
   left: ['Je quitte le salon vocal.', 'Leaving the voice channel.'],
@@ -121,7 +121,8 @@ const REPLIES: Record<Reply, [string, string]> = {
   'member-full': ['Tu as déjà 5 messages en attente, laisse le bot les lire.', 'You already have 5 messages waiting, let the bot read them.'],
   'voice-reset': ['Tu utilises de nouveau la voix par défaut du serveur.', 'You are back to the server default voice.'],
   'voice-unknown': ['Choix inconnu, prends-en un dans la liste.', 'Unknown choice, pick one from the list.'],
-  'voice-none': ['Choisis une langue, une voix, ou la voix par défaut.', 'Pick a language, a voice, or the default voice.']
+  'voice-none': ['Choisis une langue, une voix, ou la voix par défaut.', 'Pick a language, a voice, or the default voice.'],
+  'voice-locked': ['Cette voix est verrouillée, prends-en une dans la liste.', 'This voice is locked, pick one from the list.']
 }
 
 const pointer = (help: string, fr: boolean): string => (help ? `${fr ? 'Aide : ' : 'Help: '}/${help}` : '')
@@ -204,7 +205,8 @@ export function helpText(u: Usage, locale: string): string {
           : '')
       : '',
     u.follows ? t('Je rejoins aussi tout seul certains membres choisis.', 'I also join some chosen members on my own.') : '',
-    t('Je pars seul quand il n’y a plus personne.', 'I leave on my own once nobody is left.')
+    t('Je pars seul quand il n’y a plus personne.', 'I leave on my own once nobody is left.'),
+    t('Ma voix est générée par ordinateur.', 'My voice is computer-generated.')
   ].filter(Boolean)
   return [
     t('**Je lis des messages à voix haute dans ton salon vocal.**', '**I read messages aloud in your voice channel.**'),

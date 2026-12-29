@@ -39,6 +39,7 @@ const DONATE = {
 const CREDITS = [
   { key: 'about.credits.model', href: 'https://huggingface.co/kyutai/pocket-tts-without-voice-cloning' },
   { key: 'about.credits.licence', href: 'https://creativecommons.org/licenses/by/4.0/' },
+  { key: 'about.credits.supertonic.model', href: 'https://huggingface.co/supertone-oss-archive/supertonic-3' },
   { key: 'about.credits.all', href: 'https://github.com/KDA-sparkle/darling/blob/main/THIRD_PARTY_NOTICES.md' }
 ] as const
 // Public receiving addresses. Transcribed exactly as given; one wrong character
@@ -432,6 +433,7 @@ export function AboutPage(): ReactNode {
       <Card className="space-y-3">
         <SectionTitle title={t('about.credits')} />
         <p className="text-[12.5px] leading-relaxed text-muted">{t('about.credits.voice')}</p>
+        <p className="text-[12.5px] leading-relaxed text-muted">{t('about.credits.supertonic')}</p>
         <div className="flex flex-wrap gap-2">
           {CREDITS.map((c) => (
             <a key={c.key} className="btn-quiet" href={c.href} target="_blank" rel="noreferrer">

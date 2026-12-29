@@ -1,5 +1,6 @@
 // Contract for the TTS Bot module: a real Discord *bot* joins a voice channel and
 // reads messages aloud. Message text only ever lives in memory.
+import { isLockedVoice } from './ttsCatalogue'
 
 /** Fixed technical bounds, deliberately not user settings. */
 export const TTS_MAX_QUEUE = 30
@@ -213,7 +214,8 @@ export function cleanProfile(raw: Partial<TtsProfile>, defVoice = 'g:fr-FR'): Tt
     enabled: raw.enabled !== false,
     textChannelId: str(raw.textChannelId),
     sources: { channel: s.channel !== false, voiceChat: s.voiceChat !== false, command: s.command !== false },
-    voice: str(raw.voice, 200) || defVoice,
+    // A locked voice written by hand or restored from a file is not kept.
+    voice: (!isLockedVoice(raw.voice) && str(raw.voice, 200)) || defVoice,
     speed: num(raw.speed, 0.75, 1.75, 1),
     volume: num(raw.volume, 0, 1.5, 1),
     sayName: raw.sayName !== false,

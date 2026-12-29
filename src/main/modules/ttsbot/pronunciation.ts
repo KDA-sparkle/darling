@@ -1,6 +1,7 @@
 // How a French voice should say what it would otherwise misread: Discord and game
 // English, and chat abbreviations. A word that can mean something else stays out.
 import { wordKey, type TtsWord } from '../../../shared/ttsbot'
+import type { TtsEngineId } from '../../../shared/ttsCatalogue'
 
 const ENGLISH: Record<string, string> = {
   bot: 'botte', bots: 'bottes',
@@ -25,11 +26,17 @@ const SHORT: Record<string, string> = {
 export const BUILT_IN: Record<string, string> = { ...ENGLISH, ...SHORT }
 
 /**
- * The local voice already says most English words: only those a transcription
- * heard better rewritten, in two series of the real engine, are kept for it.
+ * Each engine has its own English rewrites. Pocket already says most English words:
+ * only those a transcription heard better rewritten, in two series of the real
+ * engine, are kept for it. Supertonic needs them all ("bot" is heard "beau"
+ * without), except "team", understood better as written.
  */
-const LOCAL_ENGLISH = ['loot', 'loots', 'build', 'builds', 'cheat', 'cheater', 'cheaters']
-const LOCAL: Record<string, string> = { ...Object.fromEntries(LOCAL_ENGLISH.map((w) => [w, ENGLISH[w]])), ...SHORT }
+const POCKET_ENGLISH = ['loot', 'loots', 'build', 'builds', 'cheat', 'cheater', 'cheaters']
+const TABLES: Record<'default' | TtsEngineId, Record<string, string>> = {
+  default: BUILT_IN,
+  'pocket-french': { ...Object.fromEntries(POCKET_ENGLISH.map((w) => [w, ENGLISH[w]])), ...SHORT },
+  'supertonic-3': Object.fromEntries(Object.entries(BUILT_IN).filter(([w]) => w !== 'team' && w !== 'teams'))
+}
 
 /** Left exactly as typed: code blocks, links, Discord tokens (mentions, emojis) and @handles. */
 const KEPT = /(```[\s\S]*?(?:```|$)|<?\b(?:https?:\/\/|www\.)[^\s>)\]]+>?|\b[\w-]+(?:\.[\w-]+)+\/\S*|<[^<>\n]*>|@[^\s@]+)/gi
@@ -37,9 +44,9 @@ const KEPT = /(```[\s\S]*?(?:```|$)|<?\b(?:https?:\/\/|www\.)[^\s>)\]]+>?|\b[\w-
 const WORD = /[\p{L}\p{M}\p{N}]+(?:[_-]+[\p{L}\p{M}\p{N}]+)*/gu
 
 /** The text as a voice of `lang` should be given it. The server's own words come first. */
-export function pronounce(raw: string, lang: string, own: readonly TtsWord[] = [], localVoice = false): string {
+export function pronounce(raw: string, lang: string, own: readonly TtsWord[] = [], engine: TtsEngineId | 'default' = 'default'): string {
   if (!lang.toLowerCase().startsWith('fr')) return raw
-  const table = new Map(Object.entries(localVoice ? LOCAL : BUILT_IN))
+  const table = new Map(Object.entries(TABLES[engine]))
   for (const w of own) table.set(wordKey(w.word), w.say)
   const say = (word: string): string => {
     const whole = table.get(wordKey(word))

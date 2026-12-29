@@ -5,6 +5,7 @@ import { spawn } from 'node:child_process'
 import type { TtsVoice } from '../../../shared/ttsbot'
 import type { TtsLocalFailure } from '../../../shared/ttsLocal'
 import { decodeMp3, decodeWav, type Pcm } from './audio'
+import { isLockedVoice } from '../../../shared/ttsCatalogue'
 import { LocalVoiceError, chunks, type LocalEngine } from './neuralVoice'
 import { ONLINE_CODES, languageName, languageOf } from '../../../shared/ttsLanguages'
 
@@ -200,6 +201,8 @@ export function createEngines(deps: Engines) {
     /** What the local voice is given; `text` is for the others. */
     localText = text
   ): Promise<Pcm & { fallback: false | 'engine' | 'language'; reason?: TtsLocalFailure }> => {
+    // Last net: a locked voice is refused, never read by another one.
+    if (isLockedVoice(voiceId)) throw new Error('voice-locked')
     if (!voiceId.startsWith('n:')) return other(text, voiceId, allowOnline, serverVoice)
     if (allowOnline && Date.now() >= onlineDownUntil && unreadable(text)) {
       // A failure here says nothing about the online voice: the local one reads instead.

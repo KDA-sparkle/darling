@@ -394,6 +394,9 @@ const ttsvoice: TtsLocalApi = {
   download: (id) => ipcRenderer.invoke(TTS_LOCAL.download, id),
   cancel: (id) => ipcRenderer.invoke(TTS_LOCAL.cancel, id),
   remove: (id) => ipcRenderer.invoke(TTS_LOCAL.remove, id),
+  accept: (id) => ipcRenderer.invoke(TTS_LOCAL.accept, id),
+  licence: (id) => ipcRenderer.invoke(TTS_LOCAL.licence, id),
+  listen: (voiceId) => ipcRenderer.invoke(TTS_LOCAL.listen, voiceId),
   onEvent: (cb) => {
     const handler = (_e: IpcRendererEvent, s: TtsLocalState[]): void => cb(s)
     ipcRenderer.on(TTS_LOCAL.event, handler)

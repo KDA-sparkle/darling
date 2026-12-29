@@ -149,6 +149,8 @@ bridge; the suite owns the title bar, sidebar, theme, accent and language.
 
 TTS Bot local voice: **Pocket TTS**, © Kyutai. Model under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), engine under MIT,
 Estelle and Javert voices under CC0. Numbers written out by **verbalis** (Software Mansion, MIT).
+Jeanne, Lison, Odile, Robin, Gustave and Timothée voices: **Supertonic 3**, © 2026 Supertone Inc., [Open RAIL-M](licences/supertonic-3-OpenRAIL-M.txt)
+(files converted and compressed by k2-fsa), run by **ONNX Runtime** (Microsoft, MIT). Voices are computer-generated.
 Details: [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
 
 ### 📄 License & disclaimer
@@ -284,6 +286,8 @@ latérale, le thème, l'accent et la langue.
 
 Voix locale du Bot TTS : **Pocket TTS**, © Kyutai. Modèle sous [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), moteur sous MIT,
 voix Estelle et Javert en CC0. Nombres écrits en toutes lettres par **verbalis** (Software Mansion, MIT).
+Voix Jeanne, Lison, Odile, Robin, Gustave et Timothée : **Supertonic 3**, © 2026 Supertone Inc., [Open RAIL-M](licences/supertonic-3-OpenRAIL-M.txt)
+(fichiers convertis et compressés par k2-fsa), exécuté par **ONNX Runtime** (Microsoft, MIT). Les voix sont générées par ordinateur.
 Détails : [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
 
 ### 📄 Licence & avertissement

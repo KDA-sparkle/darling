@@ -13,6 +13,8 @@ import { decodeWav, type Pcm } from './audio'
 export interface LocalFile {
   name: string
   url: string
+  /** Second address of the same file, tried when the first one fails. */
+  mirror?: string
   size: number
   sha256: string
 }
@@ -21,18 +23,45 @@ export interface LocalFile {
 export interface LocalEngineSpec {
   id: string
   dir: string
-  /** Name of the program shipped with the app, without extension. */
-  binary: string
+  /** `binary`: a program shipped with the app. `electron-node`: the app's own executable running a script as Node. */
+  program: 'binary' | 'electron-node'
   files: LocalFile[]
   voices: { id: string; label: string; lang: string; file: string }[]
   env: Record<string, string>
-  config: { name: string; text: (path: (name: string) => string) => string }
+  /** A settings file the program reads, written before each run. */
+  config?: { name: string; text: (path: (name: string) => string) => string }
   /** It reads the text on stdin and writes a WAV on stdout. */
   args: (path: (name: string) => string, voiceFile: string) => string[]
   prepare: (text: string) => Promise<string>
   repair: (wav: Buffer) => Buffer
   /** Arguments that make the program start and leave at once, to know that it can run. */
   probe: string[]
+  /** Nothing is downloaded until its licence has been accepted. */
+  licence?: boolean
+}
+
+interface Turn {
+  owner: object
+  run: () => Promise<void>
+  fail: (e: Error) => void
+}
+
+/** The turns of the programs: engines that share a line never run two programs at once. */
+export interface Line {
+  waiting: Turn[]
+  running: Turn | null
+}
+
+export const createLine = (): Line => ({ waiting: [], running: null })
+
+const advance = (line: Line): void => {
+  if (line.running) return
+  const turn = (line.running = line.waiting.shift() ?? null)
+  if (!turn) return
+  void turn.run().finally(() => {
+    line.running = null
+    advance(line)
+  })
 }
 
 export interface LocalEngineDeps {
@@ -40,6 +69,12 @@ export interface LocalEngineDeps {
   root: string
   /** The program, or null where it cannot run. */
   binary: string | null
+  /** Arguments that come before the engine's own: the script `electron-node` runs. */
+  lead?: string[]
+  /** Shared by the engines that must take turns; its own when absent. */
+  line?: Line
+  /** Whether the licence of this engine was accepted. */
+  accepted?: () => boolean
   fetch: typeof fetch
   changed: () => void
   log: (level: 'info' | 'warn', text: string) => void
@@ -119,9 +154,12 @@ export function createLocalEngine(spec: LocalEngineSpec, deps: LocalEngineDeps) 
   let error: TtsLocalError | null = null
   let told = 0
   let child: ChildProcess | null = null
-  /** Turns waiting for the program, then the one that has it. */
-  const waiting: Turn[] = []
-  let running: Turn | null = null
+  const line = deps.line ?? createLine()
+  const lead = deps.lead ?? []
+  /** Marks this engine's turns in the line. */
+  const me = {}
+  const licensed = (): boolean => !spec.licence || deps.accepted?.() === true
+  /** Settles once the program of this engine has left. */
   let busy: Promise<void> = Promise.resolve()
   let removing = false
   let probing: Promise<void> | null = null
@@ -153,7 +191,8 @@ export function createLocalEngine(spec: LocalEngineSpec, deps: LocalEngineDeps) 
       received: have,
       total,
       error,
-      voices: spec.voices.map(({ id, label }) => ({ id, label }))
+      voices: spec.voices.map(({ id, label }) => ({ id, label })),
+      ...(spec.licence ? { licence: licensed() ? ('accepted' as const) : ('needed' as const) } : {})
     }
   }
 
@@ -164,7 +203,7 @@ export function createLocalEngine(spec: LocalEngineSpec, deps: LocalEngineDeps) 
   }
 
   /** One file into `.partial`, resumed when the server allows it, renamed once its sum is right. */
-  const fetchFile = async (f: LocalFile, signal: AbortSignal, before: number): Promise<void> => {
+  const fetchFrom = async (url: string, f: LocalFile, signal: AbortSignal, before: number): Promise<void> => {
     const final = path(f.name)
     const partial = `${final}.partial`
     if (sizeOf(final) === f.size && (await hashFile(final)).digest('hex') === f.sha256) return
@@ -185,7 +224,7 @@ export function createLocalEngine(spec: LocalEngineSpec, deps: LocalEngineDeps) 
     }
     try {
       alive()
-      const res = await deps.fetch(f.url, {
+      const res = await deps.fetch(url, {
         headers: from ? { Range: `bytes=${from}-` } : {},
         signal: AbortSignal.any([signal, cut.signal])
       })
@@ -232,11 +271,17 @@ export function createLocalEngine(spec: LocalEngineSpec, deps: LocalEngineDeps) 
     }
   }
 
+  const fetchFile = (f: LocalFile, signal: AbortSignal, before: number): Promise<void> =>
+    fetchFrom(f.url, f, signal, before).catch((e: unknown) => {
+      if (!f.mirror || signal.aborted) throw e
+      return fetchFrom(f.mirror, f, signal, before)
+    })
+
   /** Starts the program once, so that nobody downloads a voice this system cannot run. */
   const ready = (): Promise<void> =>
     (probing ??= new Promise((done) => {
       if (deps.binary === null) return done()
-      const proc = spawn(deps.binary, spec.probe, { windowsHide: true, stdio: 'ignore', env: { ...process.env, ...spec.env } })
+      const proc = spawn(deps.binary, [...lead, ...spec.probe], { windowsHide: true, stdio: 'ignore', env: { ...process.env, ...spec.env } })
       // A slow start (antivirus) is not a refusal: killed by the timer, it stays allowed.
       const timer = setTimeout(() => proc.kill('SIGKILL'), PROBE_MS)
       const end = (ok: boolean): void => {
@@ -273,7 +318,7 @@ export function createLocalEngine(spec: LocalEngineSpec, deps: LocalEngineDeps) 
 
   /** Never rejects: the outcome is in `state()`. */
   const download = (): Promise<void> => {
-    if (job || disposed || removing || deps.binary === null) return job ?? Promise.resolve()
+    if (job || disposed || removing || deps.binary === null || !licensed()) return job ?? Promise.resolve()
     error = null
     received = onDisk()
     const ctl = (abort = new AbortController())
@@ -316,7 +361,10 @@ export function createLocalEngine(spec: LocalEngineSpec, deps: LocalEngineDeps) 
 
   /** Turns still waiting are given up at once; only the running program is waited for. */
   const giveUp = (): void => {
-    for (const turn of waiting.splice(0)) turn.fail(new LocalVoiceError('local-missing'))
+    for (const turn of line.waiting.filter((t) => t.owner === me)) {
+      line.waiting.splice(line.waiting.indexOf(turn), 1)
+      turn.fail(new LocalVoiceError('local-missing'))
+    }
     child?.kill('SIGKILL')
   }
 
@@ -356,7 +404,7 @@ export function createLocalEngine(spec: LocalEngineSpec, deps: LocalEngineDeps) 
 
   const run = (binary: string, voiceFile: string, text: string): Promise<Buffer> =>
     new Promise((resolve, reject) => {
-      const proc = (child = spawn(binary, spec.args(path, voiceFile), {
+      const proc = (child = spawn(binary, [...lead, ...spec.args(path, voiceFile)], {
         windowsHide: true,
         stdio: ['pipe', 'pipe', 'ignore'],
         env: { ...process.env, ...spec.env }
@@ -388,38 +436,29 @@ export function createLocalEngine(spec: LocalEngineSpec, deps: LocalEngineDeps) 
       proc.stdin!.end(text)
     })
 
-  const advance = (): void => {
-    if (running) return
-    running = waiting.shift() ?? null
-    if (!running) return
-    busy = running.run().finally(() => {
-      running = null
-      advance()
-    })
-  }
-
   /** `work` when the program is free. Aborting takes it out of the line, or kills the program. */
   const inTurn = <T>(work: () => Promise<T>, signal?: AbortSignal): Promise<T> =>
     new Promise<T>((resolve, reject) => {
       const settle = (): void => signal?.removeEventListener('abort', abort)
-      const turn: Turn = {
-        run: () => work().then(resolve, reject).finally(settle),
-        fail: (e) => {
+      const turn = {
+        owner: me,
+        run: (): Promise<void> => (busy = work().then(resolve, reject).finally(settle)),
+        fail: (e: Error): void => {
           settle()
           reject(e)
         }
       }
       const abort = (): void => {
-        const at = waiting.indexOf(turn)
+        const at = line.waiting.indexOf(turn)
         if (at >= 0) {
-          waiting.splice(at, 1)
+          line.waiting.splice(at, 1)
           turn.fail(new Error('cancelled'))
-        } else if (running === turn) child?.kill('SIGKILL')
+        } else if (line.running === turn) child?.kill('SIGKILL')
       }
       if (signal?.aborted) return reject(new Error('cancelled'))
       signal?.addEventListener('abort', abort, { once: true })
-      waiting.push(turn)
-      advance()
+      line.waiting.push(turn)
+      advance(line)
     })
 
   const speak = async (text: string, voiceId: string, signal?: AbortSignal): Promise<Pcm> => {
@@ -441,7 +480,7 @@ export function createLocalEngine(spec: LocalEngineSpec, deps: LocalEngineDeps) 
         const part = await inTurn(async () => {
           check()
           if (!(await verified())) throw new LocalVoiceError('local-missing')
-          await writeFile(path(spec.config.name), spec.config.text(path))
+          if (spec.config) await writeFile(path(spec.config.name), spec.config.text(path))
           check()
           return decodeWav(spec.repair(await run(deps.binary!, voice!.file, piece)))
         }, signal)

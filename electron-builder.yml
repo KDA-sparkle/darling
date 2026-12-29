@@ -24,6 +24,8 @@ extraResources:
   # Licences of the code shipped or downloaded with the app.
   - from: THIRD_PARTY_NOTICES.md
     to: THIRD_PARTY_NOTICES.md
+  - from: licences
+    to: licences
 win:
   target:
     - target: nsis
@@ -33,6 +35,10 @@ win:
   extraResources:
     - from: resources/pocket-tts/win
       to: pocket-tts
+    # The Supertonic engine (scripts/fetch-supertonic.mjs), node_modules included.
+    - from: resources/supertonic/win
+      to: supertonic
+      filter: ["**/*"]
   artifactName: Darling-Setup-${version}-x64.${ext}
 linux:
   # .deb (Debian/Ubuntu/Mint), .pacman (Arch/Manjaro), and a portable AppImage
@@ -46,6 +52,9 @@ linux:
   extraResources:
     - from: resources/pocket-tts/linux
       to: pocket-tts
+    - from: resources/supertonic/linux
+      to: supertonic
+      filter: ["**/*"]
   category: Utility
   maintainer: KDA-sparkle <darling@users.noreply.github.com>
   synopsis: Darling

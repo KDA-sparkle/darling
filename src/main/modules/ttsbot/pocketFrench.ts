@@ -1,5 +1,5 @@
-// Pocket TTS (Kyutai), French. Another local engine is one more LocalEngineSpec in
-// LOCAL_ENGINES. Every address is pinned and every file is checked by SHA-256.
+// Pocket TTS (Kyutai), French. Every address is pinned and every file is checked by SHA-256.
+import { FREE_VOICES } from '../../../shared/ttsCatalogue'
 import { sayFrench } from './frenchSpeech'
 import type { LocalEngineSpec } from './neuralVoice'
 
@@ -91,17 +91,14 @@ const quoted = (path: string): string => JSON.stringify(path.replace(/\\/g, '/')
 export const POCKET_FRENCH: LocalEngineSpec = {
   id: 'pocket-french',
   dir: 'pocket-french-1e08e6a',
-  binary: 'pocket-tts',
+  program: 'binary',
   files: [
     { name: 'model.safetensors', url: BASE + 'model.safetensors', size: 219029196, sha256: '56366cfed6c25bfcd3bf4c61e66e06efaf52e78a5d06e1dcade1c588495bc699' },
     { name: 'tokenizer.json', url: BASE + 'tokenizer.json', size: 246403, sha256: '6211acffe9cb95172f71f0051f18e26ea305b2b32ea00b331ee976551c70887f' },
     { name: 'estelle.safetensors', url: BASE + 'embeddings/estelle.safetensors', size: 7571256, sha256: 'd9efd55657f74ba9483caec23f9fd1d155e121b058feef86af3760d54ea8aa15' },
     { name: 'javert.safetensors', url: BASE + 'embeddings/javert.safetensors', size: 6145848, sha256: 'de53da3263a749289bfed884faab4aba87541133828af506412f88becd3adbc1' }
   ],
-  voices: [
-    { id: 'n:estelle', label: 'Estelle', lang: 'fr-FR', file: 'estelle.safetensors' },
-    { id: 'n:javert', label: 'Javert (accent)', lang: 'fr-FR', file: 'javert.safetensors' }
-  ],
+  voices: FREE_VOICES.filter((v) => v.engine === 'pocket-french').map((v) => ({ id: v.id, label: v.label ?? v.name, lang: 'fr-FR', file: v.file })),
   env: { HF_HUB_OFFLINE: '1' },
   config: {
     name: 'voice.yaml',
@@ -118,5 +115,3 @@ export const POCKET_FRENCH: LocalEngineSpec = {
     return wav
   }
 }
-
-export const LOCAL_ENGINES: LocalEngineSpec[] = [POCKET_FRENCH]

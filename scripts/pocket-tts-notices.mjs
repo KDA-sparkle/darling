@@ -143,6 +143,17 @@ async function gitLibrary({ name, version, owner, repo, sha }) {
   return { name, version, licence, texts, from: 'git', origin }
 }
 
+/** Supertonic: the inference code adapted in supertonic-worker.cjs, and ONNX Runtime shipped with the app. */
+const remote = async (url) => {
+  const data = await get(url)
+  if (!data) throw new Error(`missing: ${url}`)
+  return clean(data.toString('utf8'))
+}
+const supertonicMit = await remote('https://raw.githubusercontent.com/supertone-oss-archive/supertonic/1e9799e964ea4c0dad7cde993b65c3c813a7b373/LICENSE')
+const ORT = 'https://raw.githubusercontent.com/microsoft/onnxruntime/v1.31.1/'
+const ortLicence = await remote(ORT + 'LICENSE')
+const ortNotices = await remote(ORT + 'ThirdPartyNotices.txt')
+
 const lock = await get(LOCK)
 const packages = lock
   .toString('utf8')
@@ -190,7 +201,7 @@ writeFileSync(
   join(root, 'THIRD_PARTY_NOTICES.md'),
   `# Third-party notices / Licences tierces
 
-Local voice of the TTS Bot. Voix locale du Bot TTS.
+Local voices of the TTS Bot. Voix locales du Bot TTS.
 Written by scripts/pocket-tts-notices.mjs; do not edit by hand.
 
 ## Pocket TTS — program shipped with Darling
@@ -217,6 +228,30 @@ https://huggingface.co/kyutai/tts-voices
 ## verbalis 0.2.2 — numbers written out in words
 
 ${fence(own('node_modules/verbalis/LICENSE'))}
+
+## Supertonic 3 voice model — downloaded only when the user asks and accepts the licence
+
+Supertonic 3, © 2026 Supertone Inc., BigScience Open RAIL-M licence (18 August 2022).
+Model: https://huggingface.co/supertone-oss-archive/supertonic-3
+The files Darling downloads are modified: vector_estimator and vocoder are compressed
+to int8, and the voices and the character index converted, by k2-fsa (sherpa-onnx).
+Les fichiers téléchargés ont été modifiés (compression int8 et conversion) par k2-fsa.
+https://huggingface.co/csukuangfj2/sherpa-onnx-supertonic-3-tts-int8-2026-05-11
+The use-based restrictions of Attachment A apply to every user of these voices.
+
+${fence(own('licences/supertonic-3-OpenRAIL-M.txt'))}
+
+## Supertonic inference code, adapted in supertonic-worker.cjs
+
+${fence(supertonicMit)}
+
+## ONNX Runtime 1.31.1 — shipped with Darling (onnxruntime-node, onnxruntime-common)
+
+${fence(ortLicence)}
+
+### Third-party notices of ONNX Runtime
+
+${fence(ortNotices)}
 
 ## Rust libraries inside the Pocket TTS program
 

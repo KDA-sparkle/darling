@@ -39,6 +39,7 @@ jobs:
           npm ci
           npm run build
           node scripts/fetch-pocket-tts.mjs linux
+          node scripts/fetch-supertonic.mjs linux
 
       - name: Package (release, publish to the release)
         if: github.event_name == 'release'

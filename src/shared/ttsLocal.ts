@@ -19,6 +19,8 @@ export interface TtsLocalState {
   total: number
   error: TtsLocalError | null
   voices: { id: string; label: string }[]
+  /** Only for an engine whose licence must be accepted before its download. */
+  licence?: 'needed' | 'accepted'
 }
 
 export const TTS_LOCAL = {
@@ -26,6 +28,9 @@ export const TTS_LOCAL = {
   download: 'ttsvoice:download',
   cancel: 'ttsvoice:cancel',
   remove: 'ttsvoice:remove',
+  accept: 'ttsvoice:accept',
+  licence: 'ttsvoice:licence',
+  listen: 'ttsvoice:listen',
   event: 'ttsvoice:event'
 } as const
 
@@ -35,5 +40,11 @@ export interface TtsLocalApi {
   download(id: string): Promise<TtsLocalState[]>
   cancel(id: string): Promise<TtsLocalState[]>
   remove(id: string): Promise<TtsLocalState[]>
+  /** The user accepted the licence of this engine. */
+  accept(id: string): Promise<TtsLocalState[]>
+  /** Full text of that licence, shipped with the app. */
+  licence(id: string): Promise<string>
+  /** Opens the official page of a locked voice in the browser; false for anything else. */
+  listen(voiceId: string): Promise<boolean>
   onEvent(cb: (s: TtsLocalState[]) => void): () => void
 }
