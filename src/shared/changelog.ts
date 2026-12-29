@@ -43,6 +43,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.121.4',
+    date: '2026-12-30',
+    items: [
+      { kind: 'fix', fr: 'Ghost Ping et Honeypot disent « Webhook refusé » quand le webhook est mauvais ou supprimé, au lieu d’un simple « HTTP 401 » qui laissait croire à un souci de token.', en: 'Ghost Ping and Honeypot say "Webhook refused" when the webhook is wrong or deleted, instead of a bare "HTTP 401" that looked like a token problem.' }
+    ]
+  },
+  {
     version: '1.121.3',
     date: '2026-12-30',
     items: [

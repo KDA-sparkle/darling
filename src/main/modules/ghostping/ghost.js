@@ -55,7 +55,7 @@ class GhostPingDriver extends EventEmitter {
         body: JSON.stringify(payload)
       })
       if (res.status === 200 || res.status === 204) return { ok: true }
-      return { ok: false, error: `HTTP ${res.status}` }
+      return { ok: false, error: `Webhook refusé (HTTP ${res.status})` }
     } catch (err) {
       return { ok: false, error: err && err.message ? err.message : String(err) }
     }
