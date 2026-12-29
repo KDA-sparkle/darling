@@ -308,7 +308,15 @@ export function setupTwitch(getWindow: () => BrowserWindow | null): () => void {
     }
   })
 
-  const offRemoved = onBotRemoved(releaseBot)
+  // Removed from the hub or from any page: nothing of this bot keeps running.
+  const offRemoved = onBotRemoved((botId) => {
+    releaseBot(botId)
+    delete store.botPrefs[botId]
+    for (const w of store.watches) if (w.botId === botId) w.enabled = false
+    persist()
+    startLoop()
+    emit()
+  })
 
   const state = (): TwState => ({
     encryptionOk: encOk(),
@@ -474,6 +482,7 @@ export function setupTwitch(getWindow: () => BrowserWindow | null): () => void {
       image: { url: thumb }
     }
     let sent = 0
+    let refused = false
     for (const channelId of w.channelIds) {
       try {
         const r = await discord(token, `/channels/${channelId}/messages`, {
@@ -481,11 +490,18 @@ export function setupTwitch(getWindow: () => BrowserWindow | null): () => void {
           body: { content: content.trim(), embeds: [embed], allowed_mentions: allowed }
         })
         if (r.ok) sent++
-        else log('warn', `salon ${channelId} → HTTP ${r.status}`, w.twitchLogin)
+        else {
+          if (r.status === 401 || r.status === 403) refused = true
+          log('warn', `salon ${channelId} → HTTP ${r.status}`, w.twitchLogin)
+        }
       } catch (e) {
         log('error', `salon ${channelId} : ${(e as Error).message}`, w.twitchLogin)
       }
     }
+    w.lastError =
+      sent === w.channelIds.length ? null : sent ? 'bh.err.discordPartial' : refused ? 'bh.err.discordRefused' : 'bh.err.discordFailed'
+    persist()
+    emit()
     if (sent) log('love', `live annoncé dans ${sent} salon(s) · ${s.title || '-'}`, w.twitchLogin)
   }
 
@@ -510,6 +526,14 @@ export function setupTwitch(getWindow: () => BrowserWindow | null): () => void {
     log('info', 'stream terminé', w.twitchLogin)
   }
 
+  /** Puts a Twitch failure on the alerts it stops, for the page and the Bot Hub card. */
+  const markTwitch = (message: string): void => {
+    const note = /^twitch-(auth|credentials|400|401|403)/.test(message) ? 'bh.err.twitchAuth' : 'bh.err.twitchDown'
+    for (const w of store.watches) if (w.enabled) w.lastError = note
+    persist()
+    emit()
+  }
+
   // --------------------------------------------------------------- poll loop
   const poll = async (): Promise<void> => {
     if (polling) return
@@ -522,10 +546,13 @@ export function setupTwitch(getWindow: () => BrowserWindow | null): () => void {
       const live = await fetchStreams(logins)
       for (const w of active) {
         const s = live.get(w.twitchLogin.toLowerCase())
-        w.lastError = null
+        // Helix answered: what was wrong with Twitch is over.
+        if (w.lastError?.startsWith('bh.err.twitch')) w.lastError = null
         if (s) {
           // live now
-          if (!w.live || w.lastStreamId !== s.id) {
+          // Once per stream, even switched off and on; a failed announcement is tried again.
+          const failed = w.lastError === 'bh.err.discordRefused' || w.lastError === 'bh.err.discordFailed'
+          if (w.lastStreamId !== s.id || (!w.live && failed)) {
             w.live = true
             w.lastStreamId = s.id
             w.lastTitle = s.title
@@ -536,6 +563,7 @@ export function setupTwitch(getWindow: () => BrowserWindow | null): () => void {
             w.lastNotifiedAt = Date.now()
             await sendLive(w, s)
           } else {
+            w.live = true
             // still live: refresh light stats for the dashboard
             w.lastViewers = s.viewer_count
             w.lastTitle = s.title
@@ -550,6 +578,7 @@ export function setupTwitch(getWindow: () => BrowserWindow | null): () => void {
       persist()
       emit()
     } catch (e) {
+      markTwitch((e as Error).message)
       log('error', `vérification : ${(e as Error).message}`)
     } finally {
       polling = false
@@ -589,14 +618,7 @@ export function setupTwitch(getWindow: () => BrowserWindow | null): () => void {
 
   ipcMain.handle(TW.removeBot, (_e, id: string) => {
     const botId = String(id)
-    vaultRemoveBot(botId) // first: if the vault refuses, nothing else changes
-    releaseBot(botId)
-    delete store.botPrefs[botId]
-    // Disable watches that referenced it.
-    for (const w of store.watches) if (w.botId === botId) w.enabled = false
-    persist()
-    startLoop()
-    emit()
+    vaultRemoveBot(botId) // the listener above stops what this bot was doing
     return state()
   })
 
@@ -613,8 +635,11 @@ export function setupTwitch(getWindow: () => BrowserWindow | null): () => void {
     // Validate by requesting an app token.
     try {
       await twitchAppToken()
+      for (const w of store.watches) if (w.lastError?.startsWith('bh.err.twitch')) w.lastError = null
+      persist()
       log('ok', 'identifiants Twitch validés')
     } catch (e) {
+      markTwitch((e as Error).message)
       log('warn', `Twitch : ${(e as Error).message}`)
       emit()
       return { ok: false, error: (e as Error).message }

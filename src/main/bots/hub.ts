@@ -231,6 +231,10 @@ interface Conn {
   jitterTimer: ReturnType<typeof setTimeout> | null
   reconnectTimer: ReturnType<typeof setTimeout> | null
   stopped: boolean
+  /** A lasting cause (refused intents or token, daily limit), kept until a connection succeeds. */
+  problem: string | null
+  /** Discord refused this token: not tried again on its own. */
+  refused: boolean
   /** When the current socket became ready, 0 before that. */
   readyAt: number
   /** guildId → userId → who sits in which voice channel (needs GUILD_VOICE_STATES). */
@@ -352,7 +356,8 @@ class BotHub extends EventEmitter {
 
   statusOf(botId: string): { link: BotLink; detail: string | null } {
     const c = this.conns.get(botId)
-    return c ? { link: c.link, detail: c.detail } : { link: 'offline', detail: null }
+    if (!c) return { link: 'offline', detail: null }
+    return c.problem ? { link: 'error', detail: c.problem } : { link: c.link, detail: c.detail }
   }
 
   guildCount(botId: string): number {
@@ -451,16 +456,20 @@ class BotHub extends EventEmitter {
         jitterTimer: null,
           reconnectTimer: null,
         readyAt: 0,
-        stopped: false
+        stopped: false,
+        problem: null,
+        refused: false
       }
       this.conns.set(botId, c)
     }
+    // A new token, or a script switched on again, is worth another try.
+    if (c.refused && (token !== c.token || !c.consumers.has(consumerId))) c.refused = false
     c.token = token
     c.stopped = false
     c.consumers.set(consumerId, { intents, handlers, presence })
 
     const needed = this.unionIntents(c)
-    if (!c.ws && c.link !== 'connecting') {
+    if (!c.ws && !c.refused && c.link !== 'connecting') {
       this.connect(botId)
     } else if (c.ws && (needed & ~c.connectedIntents) !== 0) {
       // A new consumer needs intents the live socket did not identify with.
@@ -511,6 +520,8 @@ class BotHub extends EventEmitter {
   private setStatus(c: Conn, link: BotLink, detail: string | null): void {
     c.link = link
     c.detail = detail
+    if (link === 'live') c.problem = null
+    else if (link === 'error') c.problem = detail
     this.fan(c, (h) => h.onStatus?.(link, detail))
     this.emitChange()
   }
@@ -893,6 +904,12 @@ class BotHub extends EventEmitter {
       // 4014 = disallowed (privileged) intents not enabled in the dev portal.
       if (code === 4014) {
         this.setStatus(c, 'error', 'intents-privilegies-desactives')
+      }
+      // 4004 = the token is no longer accepted: retrying it cannot work.
+      if (code === 4004) {
+        c.refused = true
+        this.setStatus(c, 'error', 'token-refuse')
+        return
       }
       this.scheduleReconnect(botId)
     })

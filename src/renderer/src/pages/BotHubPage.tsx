@@ -19,7 +19,7 @@ import { ModuleIcon } from '../components/ModuleIcon'
 import { BotCustomize } from '../components/BotCustomize'
 import { ModuleChips, ModuleList } from '../components/BotModules'
 import { MODULE_BY_ID } from '@shared/modules'
-import { BOT_MODULE_IDS } from '@shared/botmodules'
+import { BOT_MODULE_IDS, CAUSES } from '@shared/botmodules'
 import type { BhLink, BhState } from '@shared/bots'
 import type { TwState } from '@shared/twitch'
 
@@ -263,7 +263,7 @@ export function BotHubPage(): ReactNode {
                         <Trash2 className="size-4" />
                       </button>
                     </div>
-                    {link === 'error' && lv?.detail && <div className="w-full text-[11px] text-danger">{lv.detail}</div>}
+                    {link === 'error' && lv?.detail && <div className="w-full text-[11px] text-danger">{t(CAUSES[lv.detail] ?? lv.detail)}</div>}
                   </div>
                   {removing === b.id && (
                     <div className="flex flex-wrap items-center gap-2 border-t border-danger/30 bg-danger/5 p-3" role="alertdialog"

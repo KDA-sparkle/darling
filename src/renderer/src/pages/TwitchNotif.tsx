@@ -393,7 +393,7 @@ function WatchRow({ w, s, onEdit }: { w: TwWatch; s: TwState; onEdit: () => void
           {w.live && w.lastViewers !== null && ` · ${t('tw.watch.viewers', { n: w.lastViewers })}`}
         </div>
         {w.live && w.lastTitle && <div className="truncate text-[11px] text-muted">{w.lastTitle}</div>}
-        {w.lastError && <div className="truncate text-[11px] text-danger">{w.lastError}</div>}
+        {w.lastError && <div className="truncate text-[11px] text-danger">{t(w.lastError)}</div>}
       </div>
       <button className="btn-ghost !px-2 !py-1.5" title={t('tw.watch.test')} onClick={() => window.twitch.testWatch(w.id)}>
         <Send className="size-4 text-accent" />

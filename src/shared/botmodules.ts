@@ -58,10 +58,16 @@ export function botModule(
   const on = botSwitchOn(f.running, f.switches, f.botId, f.configured)
   const held = f.configured && !botRuns(f.switches, f.botId)
   const link = f.link ?? 'live'
-  const error = f.error ?? (link === 'error' ? linkNote(f.detail) : null)
+  // A connection Discord refuses explains whatever else went wrong.
+  const cause = link === 'error' ? CAUSES[f.detail ?? ''] : undefined
+  const error = cause ?? f.error ?? (link === 'error' ? f.detail || 'bh.err.link' : null)
   const status: BotModuleStatus = !on ? 'off' : error ? 'error' : f.missing ? 'setup' : link === 'live' ? 'active' : 'connecting'
   return { id, on, held, status, note: status === 'error' ? error : status === 'setup' ? (f.missing ?? null) : null }
 }
 
-const linkNote = (detail: string | null | undefined): string =>
-  detail === 'intents-privilegies-desactives' ? 'bh.err.intents' : detail || 'bh.err.link'
+/** Connection causes the user can act on: hub code -> i18n key. */
+export const CAUSES: Record<string, string> = {
+  'intents-privilegies-desactives': 'bh.err.intents',
+  'token-refuse': 'bh.err.revoked',
+  'trop-de-connexions': 'bh.err.limit'
+}
