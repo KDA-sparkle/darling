@@ -4,7 +4,7 @@
 const MESSAGES = {
   fr: {
     stopRequested: 'Arrêt demandé…',
-    fetchFailed: 'Impossible de récupérer les quêtes (token invalide ?)',
+    fetchFailed: 'Impossible de récupérer les quêtes (détail ci-dessous)',
     enrollBlocked: "Inscriptions bloquées par Discord jusqu'au {date}",
     dryEnroll: '[dry] inscription, {name}',
     enrollSkip: 'skip {name} (inscription {status})',
@@ -50,7 +50,7 @@ const MESSAGES = {
   },
   en: {
     stopRequested: 'Stop requested…',
-    fetchFailed: 'Could not fetch quests (invalid token?)',
+    fetchFailed: 'Could not fetch quests (details below)',
     enrollBlocked: 'Enrollment blocked by Discord until {date}',
     dryEnroll: '[dry] enroll, {name}',
     enrollSkip: 'skip {name} (enroll {status})',

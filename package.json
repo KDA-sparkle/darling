@@ -1,7 +1,7 @@
 {
   "name": "darling",
   "productName": "Darling",
-  "version": "1.120.1",
+  "version": "1.121.0",
   "description": "All-in-one desktop suite bundling the Discord quest, badge, activity and bump tools behind one unified, themeable shell.",
   "author": "kaddourdylan",
   "license": "SEE LICENSE IN LICENSE",
@@ -11,6 +11,7 @@
     "dev": "electron-vite dev",
     "build": "npm run typecheck && electron-vite build",
     "preview": "electron-vite preview",
+    "test:auth": "node mobile/node_modules/vitest/vitest.mjs run --config vitest.auth.config.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json && npm run check:backup",
     "check:backup": "node scripts/check-backup-files.mjs",
     "dist": "npm run build && node scripts/fetch-pocket-tts.mjs win && node scripts/fetch-supertonic.mjs win && electron-builder --win --x64",

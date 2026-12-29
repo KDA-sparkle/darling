@@ -43,7 +43,8 @@ export type TokenResult =
   | { ok: false; error: string }
 
 export type TokenScanResult =
-  | { ok: true; users: CapturedUser[] }
+  /** truncated: Discord asked to slow down, the scan stopped before the end. */
+  | { ok: true; users: CapturedUser[]; truncated?: boolean }
   | { ok: false; error: string }
 
 export interface TokenApi {

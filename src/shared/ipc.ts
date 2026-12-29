@@ -15,6 +15,14 @@ export interface VaultEntryMeta {
   /** Whether this account has a persistent web session that can refresh its
    *  token silently (no password re-entry) when Discord invalidates it. */
   hasSession: boolean
+  /** When the token was last set (ms), when known. */
+  mintedAt?: number
+  /** Last successful login with this token (ms), when known. */
+  lastOkAt?: number
+  /** Discord refused this token and no fresh one could be obtained. */
+  revoked?: boolean
+  /** The entry no longer reads correctly; it is kept as it is. */
+  corrupt?: boolean
 }
 
 export type VaultName = 'accounts' | 'bots'

@@ -3,18 +3,25 @@ import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { TOKEN, type CapturedUser, type TokenResult, type TokenScanResult } from '@shared/token'
+import { USER_AGENT } from './discord/clientIdentity'
+import { classifyError, classifyResponse, verdictText, type Verdict } from './auth/classify'
+import { USER_TOKEN_RE, userIdFromToken } from './auth/tokenShape'
+import { guarded } from './auth/sender'
+import { authEvent, newCorr, verdictFields } from './auth/diagnostics'
+import { fp, uaHash } from './auth/fingerprint'
 
 const DISCORD_LOGIN = 'https://discord.com/login'
-// A recent desktop-Chrome UA so Discord serves the normal login (it blocks
-// unknown/embedded browsers otherwise).
-const CHROME_UA =
-  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
+// The login and refresh windows present the SAME user-agent as every API call
+// of the app (the Discord desktop client's). Cloudflare binds cf_clearance to
+// the UA it was issued under: a cookie harvested under a different browser UA
+// is worthless once replayed with the desktop UA.
+const SESSION_UA = USER_AGENT
+const IDENTIFY_TIMEOUT_MS = 10000
+// Pause entre deux vérifications du scan local, pour ne pas enchaîner les
+// requêtes sur /users/@me.
+const SCAN_DELAY_MS = 250
 
-// Discord user tokens: either an `mfa.<...>` blob, or three dot-separated
-// base64url segments. Deliberately loose but enough to reject Bot/Bearer junk.
-const USER_TOKEN_RE = /^(mfa\.[\w-]{20,}|[\w-]{23,28}\.[\w-]{6,7}\.[\w-]{25,})$/
-
-interface RawLocalToken {
+export interface RawLocalToken {
   token: string
   origin: string
 }
@@ -43,34 +50,123 @@ function loadLocalImporter(): LocalImporter | null {
   return null
 }
 
-// Resolve the account behind a token (also the implicit validity check).
-async function identify(token: string): Promise<Omit<CapturedUser, 'source' | 'origin'> | null> {
+type Identity = Omit<CapturedUser, 'source' | 'origin'>
+export interface IdentifyResult {
+  verdict: Verdict
+  /** Statut HTTP, null quand la requête n'a pas abouti (réseau, délai). */
+  status: number | null
+  discordCode: string | null
+  retryAfterMs: number | null
+  /** Le compte, seulement quand verdict.kind === 'OK'. */
+  user: Identity | null
+}
+
+// Resolve the account behind a token (also the implicit validity check). Only a
+// 401 means the token is refused: a 429, a 5xx, a Cloudflare 403 or a timeout
+// say nothing about the token itself, so they come back with their own verdict.
+// Every verdict is logged, with the token's fingerprint only.
+export async function identify(token: string, corr: string = newCorr(), accountId: string | null = null): Promise<IdentifyResult> {
+  let res: IdentifyResult
   try {
     const r = await fetch('https://discord.com/api/v10/users/@me', {
-      headers: { Authorization: token }
+      headers: { Authorization: token, 'User-Agent': USER_AGENT },
+      signal: AbortSignal.timeout(IDENTIFY_TIMEOUT_MS)
     })
-    if (!r.ok) return null
-    const u = (await r.json()) as { id?: string; username?: string; avatar?: string | null }
-    return {
-      token,
-      username: u.username ?? null,
-      userId: u.id ?? null,
-      avatar: u.avatar ?? null
+    if (r.ok) {
+      const u = (await r.json()) as { id?: string; username?: string; avatar?: string | null }
+      res = {
+        verdict: { kind: 'OK' },
+        status: r.status,
+        discordCode: null,
+        retryAfterMs: null,
+        user: { token, username: u.username ?? null, userId: u.id ?? null, avatar: u.avatar ?? null }
+      }
+    } else {
+      const verdict = await classifyResponse(r, true)
+      const f = verdictFields(verdict, r.status)
+      res = { verdict, status: r.status, discordCode: f.discordCode ?? null, retryAfterMs: f.retryAfterMs ?? null, user: null }
     }
+  } catch (err) {
+    const verdict = classifyError(err)
+    const f = verdictFields(verdict)
+    res = { verdict, status: null, discordCode: f.discordCode ?? null, retryAfterMs: f.retryAfterMs ?? null, user: null }
+  }
+  authEvent({
+    severity: res.verdict.kind === 'OK' ? 'info' : 'warn',
+    component: 'token-login',
+    operation: 'identify',
+    corr,
+    accountId,
+    fp: fp(token),
+    ...verdictFields(res.verdict, res.status),
+    uaHash: uaHash(USER_AGENT)
+  })
+  return res
+}
+
+// A token Discord's own web client just used is real even when the check above
+// could not run (429, network): keep it, with what the token itself says.
+function identityWithoutCheck(token: string): Identity {
+  return { token, username: null, userId: userIdFromToken(token), avatar: null }
+}
+
+// The device cookies Discord sets, under the four names every consumer accepts.
+// One shape for every path (login, refresh, hidden clearance window), so the
+// stored secret never depends on which flow produced it.
+const COOKIE_NAMES = ['cf_clearance', '__dcfduid', '__sdcfduid', '__cfruid']
+async function readDiscordCookies(ses: Electron.Session): Promise<{ str: string | null; hasCf: boolean }> {
+  try {
+    const cookies = await ses.cookies.get({ url: 'https://discord.com' })
+    const parts = cookies.filter((c) => COOKIE_NAMES.includes(c.name)).map((c) => `${c.name}=${c.value}`)
+    return { str: parts.length ? parts.join('; ') : null, hasCf: parts.some((p) => p.startsWith('cf_clearance=')) }
   } catch {
-    return null
+    return { str: null, hasCf: false }
   }
 }
 
-// Read the cf_clearance cookie from the (still authenticated) temp session so a
-// captured account can be device-bound without the user pasting it by hand.
-async function readClearance(ses: Electron.Session): Promise<string | null> {
-  try {
-    const cookies = await ses.cookies.get({ name: 'cf_clearance' })
-    const c = cookies.find((x) => (x.domain ?? '').includes('discord'))
-    return c?.value ? `cf_clearance=${c.value}` : null
-  } catch {
-    return null
+// Read the clearance + device cookies from the (still authenticated) session so
+// a captured account can be device-bound without the user pasting it by hand.
+// hasCf false = no Cloudflare clearance among them: said to the caller, which
+// records it, instead of returning the device cookies as if they were enough.
+async function readClearance(ses: Electron.Session): Promise<{ cookie: string | null; hasCf: boolean }> {
+  const { str, hasCf } = await readDiscordCookies(ses)
+  return { cookie: str, hasCf }
+}
+
+// Watch a partition's API requests for the user token its web client sends.
+// webRequest keeps ONE listener per session, and fromPartition returns the same
+// Session each time: so the listener is wired once per partition and fans out
+// to every current watcher. Each watcher gets a disposer; two operations on the
+// same partition both see the token, neither replaces the other.
+const sniffers = new Map<string, Set<(auth: string) => void>>()
+const wired = new Set<string>()
+
+export function sniffAuth(partition: string, onToken: (auth: string) => void): () => void {
+  let set = sniffers.get(partition)
+  if (!set) {
+    set = new Set()
+    sniffers.set(partition, set)
+  }
+  set.add(onToken)
+  if (!wired.has(partition)) {
+    wired.add(partition)
+    session.fromPartition(partition, { cache: true }).webRequest.onBeforeSendHeaders(
+      { urls: ['https://discord.com/api/*', 'https://*.discord.com/api/*'] },
+      (d, cb) => {
+        const h = d.requestHeaders
+        const a = (h['Authorization'] ?? h['authorization']) as string | undefined
+        if (typeof a === 'string' && a && !/^(Bot |Bearer )/i.test(a) && USER_TOKEN_RE.test(a)) {
+          for (const s of sniffers.get(partition) ?? []) s(a)
+        }
+        cb({ requestHeaders: d.requestHeaders })
+      }
+    )
+  }
+  return () => {
+    const cur = sniffers.get(partition)
+    if (!cur) return
+    cur.delete(onToken)
+    if (!cur.size) sniffers.delete(partition)
   }
 }
 
@@ -86,6 +182,21 @@ export async function fetchClearance(
   parent: BrowserWindow | null,
   userAgent: string
 ): Promise<string | null> {
+  const corr = newCorr()
+  // The clearance came back without cf_clearance: recorded, not silent.
+  const clearanceEvent = (result: string, message: string): void => {
+    authEvent({
+      severity: 'warn',
+      component: 'token-login',
+      operation: 'clearance',
+      corr,
+      uaHash: uaHash(userAgent),
+      verdict: 'BLOCKED',
+      recoveryAction: 'harvest-clearance',
+      recoveryResult: result,
+      message: `${message} (mitigated: false)`
+    })
+  }
   const partition = `temp-cf-${Date.now()}-${Math.random().toString(36).slice(2)}`
   const ses = session.fromPartition(partition, { cache: false })
   const win = new BrowserWindow({
@@ -102,21 +213,7 @@ export async function fetchClearance(
     }
   })
 
-  const COOKIE_NAMES = ['cf_clearance', '__dcfduid', '__sdcfduid', '__cfruid']
-  const buildCookieString = async (): Promise<{ str: string | null; hasCf: boolean }> => {
-    try {
-      const cookies = await ses.cookies.get({ url: 'https://discord.com' })
-      const parts = cookies
-        .filter((c) => COOKIE_NAMES.includes(c.name))
-        .map((c) => `${c.name}=${c.value}`)
-      return {
-        str: parts.length ? parts.join('; ') : null,
-        hasCf: parts.some((p) => p.startsWith('cf_clearance='))
-      }
-    } catch {
-      return { str: null, hasCf: false }
-    }
-  }
+  const buildCookieString = (): Promise<{ str: string | null; hasCf: boolean }> => readDiscordCookies(ses)
   const wipe = async (): Promise<void> => {
     try {
       await ses.clearStorageData()
@@ -149,8 +246,13 @@ export async function fetchClearance(
         if (hasCf) finish(str)
         // Otherwise, after a short grace, the device cookies (__dcfduid…) are
         // enough browser context, no challenge means none is needed anyway.
-        else if (str && elapsed > 8000) finish(str)
-        else if (elapsed > 20000) finish(str)
+        else if (str && elapsed > 8000) {
+          clearanceEvent('device-cookies-only', 'pas de cf_clearance après 8 s, aucun défi Cloudflare')
+          finish(str)
+        } else if (elapsed > 20000) {
+          clearanceEvent(str ? 'device-cookies-only' : 'none', 'délai dépassé')
+          finish(str)
+        }
       })
     }, 500)
     win.loadURL('https://discord.com/app', { userAgent }).catch(() => finish(null))
@@ -161,8 +263,12 @@ interface LoginCapture {
   ok: boolean
   token?: string
   cookie?: string | null
+  /** Whether the cookie holds a Cloudflare clearance (false = device cookies only). */
+  hasCf?: boolean
   partition?: string
   error?: string
+  /** Verdict of the check of the captured token, when one ran. */
+  verdict?: Verdict
 }
 
 // Wipe a session's storage + cache from disk. Used only when a login is
@@ -188,20 +294,9 @@ async function captureViaLogin(parent: BrowserWindow | null): Promise<LoginCaptu
   const partition = `persist:acct-${randomUUID()}`
   const ses = session.fromPartition(partition, { cache: true })
   let captured: string | null = null
-
-  ses.webRequest.onBeforeSendHeaders(
-    { urls: ['https://discord.com/api/*', 'https://*.discord.com/api/*'] },
-    (details, cb) => {
-      if (!captured) {
-        const h = details.requestHeaders
-        const auth = (h['Authorization'] ?? h['authorization']) as string | undefined
-        if (typeof auth === 'string' && auth && !/^(Bot |Bearer )/i.test(auth) && USER_TOKEN_RE.test(auth)) {
-          captured = auth
-        }
-      }
-      cb({ requestHeaders: details.requestHeaders })
-    }
-  )
+  const stopSniff = sniffAuth(partition, (auth) => {
+    captured ??= auth
+  })
 
   const win = new BrowserWindow({
     parent: parent ?? undefined,
@@ -227,6 +322,7 @@ async function captureViaLogin(parent: BrowserWindow | null): Promise<LoginCaptu
       if (settled) return
       settled = true
       clearInterval(poll)
+      stopSniff()
       if (!win.isDestroyed()) win.destroy()
       resolve({ ...res, partition })
     }
@@ -235,26 +331,29 @@ async function captureViaLogin(parent: BrowserWindow | null): Promise<LoginCaptu
       if (settled) return
       settled = true
       clearInterval(poll)
+      stopSniff()
       void wipeSession(ses).finally(() => {
         if (!win.isDestroyed()) win.destroy()
         resolve({ ok: false, error })
       })
     }
     const poll = setInterval(() => {
-      if (captured) {
+      const token = captured
+      if (token) {
         clearInterval(poll)
-        void readClearance(ses).then((cookie) => succeed({ ok: true, token: captured!, cookie }))
+        void readClearance(ses).then(({ cookie, hasCf }) => succeed({ ok: true, token, cookie, hasCf }))
       }
     }, 250)
     win.on('closed', () => {
       if (!settled) {
         settled = true
         clearInterval(poll)
+        stopSniff()
         void wipeSession(ses)
         resolve({ ok: false, error: 'cancelled' })
       }
     })
-    win.loadURL(DISCORD_LOGIN, { userAgent: CHROME_UA }).catch(() => fail('load-failed'))
+    win.loadURL(DISCORD_LOGIN, { userAgent: SESSION_UA }).catch(() => fail('load-failed'))
   })
 }
 
@@ -265,29 +364,60 @@ async function captureViaLogin(parent: BrowserWindow | null): Promise<LoginCaptu
 // password is asked. If the stored session has itself expired (the web login is
 // gone), there is nothing to capture and this reports 'session-expired', so the
 // caller falls back to a full login. The session is never wiped here.
-export async function refreshViaSession(
+//
+// One refresh per partition at a time: a second caller (the Reconnect button
+// while the hub heals the same account) joins the running one instead of
+// replacing its sniffer, which used to end in a false 'session-expired'.
+// `expectedUserId`, when known, refuses a token minted for another account.
+const refreshing = new Map<string, Promise<LoginCapture>>()
+
+export function refreshViaSession(
   partition: string,
-  parent: BrowserWindow | null
+  parent: BrowserWindow | null,
+  expectedUserId: string | null = null,
+  corr: string = newCorr(),
+  accountId: string | null = null
 ): Promise<LoginCapture> {
   if (!partition || !partition.startsWith('persist:')) {
-    return { ok: false, error: 'no-session' }
+    return Promise.resolve({ ok: false, error: 'no-session' })
   }
+  let p = refreshing.get(partition)
+  if (!p) {
+    const run: Promise<LoginCapture> = runRefresh(partition, parent, expectedUserId, corr, accountId).finally(() => {
+      if (refreshing.get(partition) === run) refreshing.delete(partition)
+    })
+    refreshing.set(partition, run)
+    p = run
+  }
+  return p
+}
+
+async function runRefresh(
+  partition: string,
+  parent: BrowserWindow | null,
+  expectedUserId: string | null,
+  corr: string,
+  accountId: string | null
+): Promise<LoginCapture> {
   const ses = session.fromPartition(partition, { cache: true })
   let captured: string | null = null
-
-  ses.webRequest.onBeforeSendHeaders(
-    { urls: ['https://discord.com/api/*', 'https://*.discord.com/api/*'] },
-    (details, cb) => {
-      if (!captured) {
-        const h = details.requestHeaders
-        const auth = (h['Authorization'] ?? h['authorization']) as string | undefined
-        if (typeof auth === 'string' && auth && !/^(Bot |Bearer )/i.test(auth) && USER_TOKEN_RE.test(auth)) {
-          captured = auth
-        }
-      }
-      cb({ requestHeaders: details.requestHeaders })
-    }
-  )
+  const stopSniff = sniffAuth(partition, (auth) => {
+    captured ??= auth
+  })
+  const step = (severity: 'info' | 'warn', recoveryResult: string, extra: Record<string, unknown> = {}): void => {
+    authEvent({
+      severity,
+      component: 'token-login',
+      operation: 'refresh',
+      corr,
+      accountId,
+      partitionPresent: true,
+      uaHash: uaHash(SESSION_UA),
+      recoveryAction: 'session-refresh',
+      recoveryResult,
+      ...extra
+    })
+  }
 
   const win = new BrowserWindow({
     parent: parent ?? undefined,
@@ -303,20 +433,22 @@ export async function refreshViaSession(
     }
   })
 
-  return await new Promise<LoginCapture>((resolve) => {
+  const sniffed = await new Promise<LoginCapture>((resolve) => {
     let settled = false
     const started = Date.now()
     const finish = (res: LoginCapture): void => {
       if (settled) return
       settled = true
       clearInterval(poll)
+      stopSniff()
       if (!win.isDestroyed()) win.destroy()
       resolve(res)
     }
     const poll = setInterval(() => {
-      if (captured) {
+      const token = captured
+      if (token) {
         clearInterval(poll)
-        void readClearance(ses).then((cookie) => finish({ ok: true, token: captured!, cookie, partition }))
+        void readClearance(ses).then(({ cookie, hasCf }) => finish({ ok: true, token, cookie, hasCf, partition }))
         return
       }
       // The session loads discord.com/app; if it is still logged in, an
@@ -324,25 +456,87 @@ export async function refreshViaSession(
       // the timeout, the web session is dead and a full re-login is needed.
       if (Date.now() - started > 30000) finish({ ok: false, error: 'session-expired' })
     }, 250)
-    win.loadURL('https://discord.com/app', { userAgent: CHROME_UA }).catch(() => finish({ ok: false, error: 'load-failed' }))
+    win.loadURL('https://discord.com/app', { userAgent: SESSION_UA }).catch(() => finish({ ok: false, error: 'load-failed' }))
   })
+  if (!sniffed.ok || !sniffed.token) {
+    step('warn', sniffed.error ?? 'refresh-failed')
+    return sniffed
+  }
+  if (!sniffed.hasCf) step('warn', 'no-clearance', { fp: fp(sniffed.token), message: 'cookies sans cf_clearance (mitigated: false)' })
+
+  // Never store a token blindly: it must belong to this account, and Discord
+  // must accept it. Any verdict other than OK refuses it, with that verdict as
+  // the reason; the stored token is left untouched.
+  const mintedFor = userIdFromToken(sniffed.token)
+  if (expectedUserId && mintedFor && mintedFor !== expectedUserId) {
+    step('warn', 'account-mismatch', { fp: fp(sniffed.token) })
+    return { ok: false, error: 'account-mismatch' }
+  }
+  const check = await identify(sniffed.token, corr, accountId)
+  if (check.verdict.kind !== 'OK') {
+    step('warn', 'verify-failed', { fp: fp(sniffed.token), ...verdictFields(check.verdict, check.status) })
+    return { ok: false, error: check.verdict.kind, verdict: check.verdict }
+  }
+  if (expectedUserId && check.user?.userId && check.user.userId !== expectedUserId) {
+    step('warn', 'account-mismatch', { fp: fp(sniffed.token) })
+    return { ok: false, error: 'account-mismatch' }
+  }
+  step('info', 'ok', { fp: fp(sniffed.token), verdict: 'OK' })
+  return { ...sniffed, verdict: check.verdict }
+}
+
+// Validate + dedupe local tokens, one probe at a time with a pause between
+// them; stops at the first 429 and returns what is already checked.
+export async function scanTokens(
+  raw: RawLocalToken[],
+  probe: (token: string) => Promise<IdentifyResult>,
+  delayMs: number
+): Promise<TokenScanResult> {
+  const seen = new Set<string>()
+  const users: CapturedUser[] = []
+  let unchecked: Verdict | null = null
+  let truncated = false
+  for (const { token, origin } of raw) {
+    if (seen.has(token)) continue
+    if (seen.size) await new Promise((r) => setTimeout(r, delayMs))
+    seen.add(token)
+    const who = await probe(token)
+    if (who.user) users.push({ ...who.user, source: 'local', origin })
+    else if (who.verdict.kind !== 'INVALID_CREDENTIAL') unchecked ??= who.verdict
+    // Discord asks to slow down: stop here, with what is already checked.
+    if (who.verdict.kind === 'RATE_LIMITED') {
+      truncated = true
+      break
+    }
+  }
+  // Nothing usable because Discord could not be asked: say why, instead of
+  // claiming there is no valid token on this PC.
+  if (!users.length) return { ok: false, error: unchecked ? verdictText(unchecked) : 'no-valid-token' }
+  return truncated ? { ok: true, users, truncated: true } : { ok: true, users }
 }
 
 export function setupTokenLogin(getWindow: () => BrowserWindow | null): () => void {
-  ipcMain.handle(TOKEN.loginCapture, async (): Promise<TokenResult> => {
+  ipcMain.handle(TOKEN.loginCapture, guarded(async (): Promise<TokenResult> => {
+    const corr = newCorr()
     const res = await captureViaLogin(getWindow())
     if (!res.ok || !res.token) return { ok: false, error: res.error ?? 'cancelled' }
-    const who = await identify(res.token)
-    if (!who) return { ok: false, error: 'invalid-token' }
+    const who = await identify(res.token, corr)
+    // Only a refusal discards the capture: a 429, a 5xx, a block or a network
+    // cut keep the token Discord's own web client was using a moment ago.
+    if (who.verdict.kind === 'INVALID_CREDENTIAL') return { ok: false, error: 'invalid-token' }
+    const user = who.user ?? identityWithoutCheck(res.token)
+    if (!res.hasCf) {
+      authEvent({ severity: 'warn', component: 'token-login', operation: 'login', corr, fp: fp(res.token), recoveryResult: 'no-clearance', message: 'cookies sans cf_clearance (mitigated: false)' })
+    }
     return {
       ok: true,
-      user: { ...who, source: 'login', cookie: res.cookie ?? null, partition: res.partition ?? null }
+      user: { ...user, source: 'login', cookie: res.cookie ?? null, partition: res.partition ?? null }
     }
-  })
+  }))
 
-  ipcMain.handle(TOKEN.localAvailable, (): boolean => !!loadLocalImporter())
+  ipcMain.handle(TOKEN.localAvailable, guarded((): boolean => !!loadLocalImporter()))
 
-  ipcMain.handle(TOKEN.localScan, async (): Promise<TokenScanResult> => {
+  ipcMain.handle(TOKEN.localScan, guarded(async (): Promise<TokenScanResult> => {
     const importer = loadLocalImporter()
     if (!importer) return { ok: false, error: 'unavailable' }
     let raw: RawLocalToken[]
@@ -352,17 +546,9 @@ export function setupTokenLogin(getWindow: () => BrowserWindow | null): () => vo
       return { ok: false, error: (err as Error).message }
     }
     // Validate + dedupe by resolved account.
-    const seen = new Set<string>()
-    const users: CapturedUser[] = []
-    for (const { token, origin } of raw) {
-      if (seen.has(token)) continue
-      seen.add(token)
-      const who = await identify(token)
-      if (who) users.push({ ...who, source: 'local', origin })
-    }
-    if (!users.length) return { ok: false, error: 'no-valid-token' }
-    return { ok: true, users }
-  })
+    const corr = newCorr()
+    return scanTokens(raw, (token) => identify(token, corr), SCAN_DELAY_MS)
+  }))
 
   return () => {
     ipcMain.removeHandler(TOKEN.loginCapture)

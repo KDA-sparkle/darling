@@ -29,7 +29,9 @@ export interface HubProfile {
 
 export interface SelfbotHub extends EventEmitter {
   /** Wire the silent token-refresh used to auto-reconnect a dead login. */
-  setRefresher(fn: ((accountId: string) => Promise<string | null>) | null): void
+  setRefresher(
+    fn: ((accountId: string) => Promise<string | null | { token: string | null; error?: string }>) | null
+  ): void
   snapshot(): HubSnapshotEntry[]
   statusOf(accountId: string): { link: HubLink; tag: string | null; error: string | null }
   get(accountId: string): unknown | null
@@ -38,6 +40,8 @@ export interface SelfbotHub extends EventEmitter {
   release(accountId: string, consumerId: string): void
   disconnectAll(): void
   on(event: 'change', cb: (snapshot: HubSnapshotEntry[]) => void): this
+  /** A login outcome for one account: lands on its vault entry. */
+  on(event: 'auth', cb: (ev: { accountId: string; outcome: 'ok' | 'fail' | 'revoked' }) => void): this
   off(event: 'change', cb: (snapshot: HubSnapshotEntry[]) => void): this
 }
 

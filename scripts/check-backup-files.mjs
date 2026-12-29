@@ -18,7 +18,8 @@ const LEFT_OUT = new Set([
   'ttsbot/voices', // downloaded voice files, fetched again on demand
   'activity', // the folder itself; its files are listed
   'tracker', // same
-  'profile.json' // the last linked Discord profile of this install: never exported or restored
+  'profile.json', // the last linked Discord profile of this install: never exported or restored
+  'data/revoked.json' // fingerprints of tokens Discord refused: restoring an old copy must not roll it back
 ])
 
 const { outputFiles } = await build({

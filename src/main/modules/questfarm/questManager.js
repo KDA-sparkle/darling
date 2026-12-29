@@ -297,7 +297,8 @@ class QuestManager extends EventEmitter {
         msg:
           `échec /quests/@me → HTTP ${st}${body ? ' · ' + body : ''}` +
           `${this.api.cookie ? '' : ' · AUCUN cookie cf_clearance'}` +
-          `${st === 401 ? ' · 401 fréquent sur un compte MINEUR (Discord réserve les quêtes aux comptes adultes)' : ''}`,
+          // Le token vient de passer /users/@me : ce 401 vise les quêtes, pas le token.
+          `${st === 401 ? ' · le token est valide, c\'est l\'accès aux quêtes que Discord refuse à ce compte (âge non vérifié, compte mineur ou restreint)' : ''}`,
         at: Date.now(),
       });
       return [];

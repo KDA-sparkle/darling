@@ -43,6 +43,19 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.121.0',
+    date: '2026-12-29',
+    items: [
+      { kind: 'fix', fr: 'Une limite de Discord, un blocage Cloudflare, une coupure réseau ou une panne de Discord ne sont plus affichés comme « token invalide ». Le compte réessaie seul après 30 s, 2 min puis 10 min, sans se reconnecter.', en: 'A Discord rate limit, a Cloudflare block, a network cut or a Discord outage is no longer shown as "invalid token". The account retries on its own after 30 s, 2 min then 10 min, without logging in again.' },
+      { kind: 'fix', fr: 'Reconnecter un compte deux fois de suite n’ouvre plus deux fenêtres et ne finit plus en « Session expirée » à tort.', en: 'Reconnecting an account twice in a row no longer opens two windows or ends in a false "Session expired".' },
+      { kind: 'fix', fr: 'Plus de reconnexion en boucle quand la session web rend le même token mort, et la limite de reconnexions tient même si tu coupes et rallumes un module.', en: 'No more reconnect loop when the web session hands back the same dead token, and the reconnect limit holds even if you turn a module off and on.' },
+      { kind: 'fix', fr: 'Quand le renouvellement échoue, le message dit pourquoi (réseau, Cloudflare, révoquée, limite Discord).', en: 'When the renewal fails, the message says why (network, Cloudflare, revoked, Discord limit).' },
+      { kind: 'fix', fr: 'Un nouveau token est vérifié auprès de Discord avant d’être enregistré, et refusé s’il appartient à un autre compte. Le token et son cookie sont enregistrés ensemble.', en: 'A new token is checked with Discord before it is saved, and refused if it belongs to another account. The token and its cookie are saved together.' },
+      { kind: 'fix', fr: 'Coffre : un compte abîmé est signalé sans gêner les autres, et un token révoqué ne revient plus comme valide après une restauration.', en: 'Vault: a damaged account is flagged without affecting the others, and a revoked token no longer comes back as valid after a restore.' },
+      { kind: 'fix', fr: 'Quest Farm : un refus des quêtes par Discord n’est plus présenté comme un token invalide.', en: 'Quest Farm: Discord refusing quests is no longer shown as an invalid token.' }
+    ]
+  },
+  {
     version: '1.120.1',
     date: '2026-12-29',
     items: [

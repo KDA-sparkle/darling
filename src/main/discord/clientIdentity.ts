@@ -3,9 +3,13 @@
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { randomUUID } from 'node:crypto'
+import { BrowserWindow } from 'electron'
+import { onSevereVerdict, setBuildNumberSource } from '../auth/diagnostics'
 
 const API_PROPS = 'https://cordapi.dolfi.es/api/v2/properties/windows'
-const CACHE_TTL_MS = 24 * 60 * 60 * 1000
+// 6 h : un build qui avance est repris dans la journée, sans interroger cordapi
+// à chaque requête.
+const CACHE_TTL_MS = 6 * 60 * 60 * 1000
 
 // Valeurs du vrai client stable au 2026-12-25 (alignées sur cordapi, que le REST
 // interroge en direct). À rafraîchir quand cordapi avance, pour que la gateway
@@ -16,8 +20,34 @@ export const NATIVE_BUILD_NUMBER = 101988
 export const OS_VERSION = '10.0.26100'
 export const OS_SDK_VERSION = '26100'
 export const BROWSER_VERSION = '44.13.2'
-export const LOCALE = 'en-US'
-export const TIMEZONE = 'Europe/Paris'
+// Langue et fuseau du système, comme le vrai client, au lieu d'un couple figé.
+// La langue est ramenée à un code que Discord connaît (fr-FR -> fr, en -> en-US).
+const DISCORD_LOCALES = new Set([
+  'id', 'da', 'de', 'en-GB', 'en-US', 'es-ES', 'es-419', 'fr', 'hr', 'it', 'lt', 'hu', 'nl', 'no', 'pl',
+  'pt-BR', 'ro', 'fi', 'sv-SE', 'vi', 'tr', 'cs', 'el', 'bg', 'ru', 'uk', 'hi', 'th', 'zh-CN', 'ja', 'zh-TW', 'ko'
+])
+function systemIntl(): { locale: string; timeZone: string } {
+  try {
+    const o = Intl.DateTimeFormat().resolvedOptions()
+    return { locale: o.locale || 'en-US', timeZone: o.timeZone || 'Europe/Paris' }
+  } catch {
+    return { locale: 'en-US', timeZone: 'Europe/Paris' }
+  }
+}
+export function toDiscordLocale(locale: string): string {
+  if (DISCORD_LOCALES.has(locale)) return locale
+  const lang = locale.split('-')[0]
+  if (DISCORD_LOCALES.has(lang)) return lang
+  if (lang === 'en') return 'en-US'
+  if (lang === 'es') return 'es-ES'
+  if (lang === 'pt') return 'pt-BR'
+  if (lang === 'zh') return 'zh-CN'
+  if (lang === 'sv') return 'sv-SE'
+  return 'en-US'
+}
+const SYSTEM = systemIntl()
+export const LOCALE = toDiscordLocale(SYSTEM.locale)
+export const TIMEZONE = SYSTEM.timeZone
 
 export const USER_AGENT =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 ' +
@@ -49,6 +79,28 @@ export const IDENTIFY_PROPERTIES = Object.freeze({
 const FALLBACK_PROPS: Record<string, unknown> = { ...IDENTIFY_PROPERTIES }
 
 const LAUNCH_SIGNATURE = randomUUID()
+// Un lancement = un client_launch_id, comme le vrai client : il ne change qu'au
+// redémarrage. En tirer un nouveau à chaque requête faisait de chaque appel REST
+// un « lancement » différent.
+const LAUNCH_ID = randomUUID()
+
+// Un INVALID_CREDENTIAL ou un BLOCKED peut venir d'un build devenu trop vieux :
+// le prochain appel ignore alors le cache et redemande le tuple à cordapi.
+let revalidate = false
+onSevereVerdict(() => {
+  revalidate = true
+  expiresAt = 0
+})
+setBuildNumberSource(() => {
+  const b = Number(lastProps?.client_build_number)
+  return Number.isFinite(b) && b > 0 ? b : CLIENT_BUILD_NUMBER
+})
+
+/** Ce que le diagnostic montre de l'identité courante : date du tuple et build. */
+export function clientPropsInfo(): { at: number | null; buildNumber: number } {
+  const b = Number(lastProps?.client_build_number)
+  return { at: lastAt, buildNumber: Number.isFinite(b) && b > 0 ? b : CLIENT_BUILD_NUMBER }
+}
 
 let cachePath = ''
 
@@ -84,6 +136,13 @@ function writeCache(props: Record<string, unknown>): void {
 const RETRY_MS = 5 * 60 * 1000
 let inflight: Promise<Record<string, unknown>> | null = null
 let expiresAt = 0
+let lastProps: Record<string, unknown> | null = null
+let lastAt: number | null = null
+const keep = (props: Record<string, unknown>, at: number | null): Record<string, unknown> => {
+  lastProps = props
+  lastAt = at
+  return props
+}
 
 /**
  * Tuple complet pour le REST. Toujours atomique : distant, sinon dernier connu
@@ -94,7 +153,14 @@ export function resolveClientProps(): Promise<Record<string, unknown>> {
     expiresAt = Date.now() + CACHE_TTL_MS
     inflight = (async () => {
       const cached = readCache()
-      if (cached && Date.now() - cached.at < CACHE_TTL_MS) return cached.props
+      const force = revalidate
+      revalidate = false
+      if (!force && cached && Date.now() - cached.at < CACHE_TTL_MS) {
+        // le cache disque expire 24 h après SA date, pas 24 h après sa lecture :
+        // sinon un cache vieux de 23 h restait servi jusqu'à 47 h
+        expiresAt = cached.at + CACHE_TTL_MS
+        return keep(cached.props, cached.at)
+      }
 
       try {
         const r = await fetch(API_PROPS, {
@@ -106,7 +172,7 @@ export function resolveClientProps(): Promise<Record<string, unknown>> {
         const j = (await r.json()) as { properties?: Record<string, unknown> }
         if (j.properties && typeof j.properties === 'object') {
           writeCache(j.properties)
-          return j.properties
+          return keep(j.properties, Date.now())
         }
       } catch {
         /* on retombe sur le cache */
@@ -115,7 +181,7 @@ export function resolveClientProps(): Promise<Record<string, unknown>> {
       // distant KO : on garde le dernier connu même expiré, sinon le fallback,
       // et on retente dans quelques minutes
       expiresAt = Date.now() + RETRY_MS
-      return cached?.props ?? { ...FALLBACK_PROPS }
+      return cached ? keep(cached.props, cached.at) : keep({ ...FALLBACK_PROPS }, null)
     })()
   }
   return inflight
@@ -135,7 +201,7 @@ export function buildSuperProperties(
 ): string {
   const out: Record<string, unknown> = {
     ...props,
-    client_launch_id: randomUUID(),
+    client_launch_id: LAUNCH_ID,
     launch_signature: opts.launchSignature ?? LAUNCH_SIGNATURE
   }
 
@@ -156,6 +222,16 @@ export function buildSuperProperties(
  * aujourd'hui, avec seulement la version et le build mis à jour. En cas d'échec
  * du résolveur, on retombe sur le set figé.
  */
+// L'état de l'app au moment de l'IDENTIFY, comme le vrai client : 'focused'
+// quand une de ses fenêtres a le focus, 'unfocused' sinon.
+function appState(): 'focused' | 'unfocused' {
+  try {
+    return BrowserWindow.getAllWindows().some((w) => !w.isDestroyed() && w.isFocused()) ? 'focused' : 'unfocused'
+  } catch {
+    return 'focused'
+  }
+}
+
 export async function resolveIdentifyProperties(): Promise<Record<string, unknown>> {
   try {
     const live = await resolveClientProps()
@@ -163,8 +239,9 @@ export async function resolveIdentifyProperties(): Promise<Record<string, unknow
     for (const [k, frozen] of Object.entries(IDENTIFY_PROPERTIES)) {
       out[k] = live[k] !== undefined && live[k] !== null ? live[k] : frozen
     }
+    out.client_app_state = appState()
     return out
   } catch {
-    return { ...IDENTIFY_PROPERTIES }
+    return { ...IDENTIFY_PROPERTIES, client_app_state: appState() }
   }
 }
