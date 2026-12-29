@@ -46,7 +46,9 @@ export const CHANGELOG: ChangeEntry[] = [
     version: '1.121.1',
     date: '2026-12-29',
     items: [
-      { kind: 'feat', fr: 'Le Coffre montre l’état de chaque compte : actif (avec « vu OK il y a… »), à reconnecter quand Discord a invalidé le token, ou illisible. Plus simple de voir quel compte replugger.', en: 'The vault shows each account’s state: active (with "last OK …"), reconnect needed when Discord invalidated the token, or unreadable. Easier to see which account to re-plug.' }
+      { kind: 'feat', fr: 'Le Coffre montre l’état de chaque compte : actif (avec « vu OK il y a… »), à reconnecter quand Discord a invalidé le token, ou illisible. Plus simple de voir quel compte replugger.', en: 'The vault shows each account’s state: active (with "last OK …"), reconnect needed when Discord invalidated the token, or unreadable. Easier to see which account to re-plug.' },
+      { kind: 'fix', fr: 'Des comptes qui vont bien pouvaient être refusés après la restauration d’une sauvegarde sur une nouvelle installation, ou après un retour à une ancienne version. Ils sont de nouveau acceptés et leur entrée est réparée toute seule : rien à ressaisir.', en: 'Healthy accounts could be rejected after restoring a backup on a new installation, or after going back to an older version. They are accepted again and their entry repairs itself: nothing to type again.' },
+      { kind: 'fix', fr: 'Un compte marqué « révoqué » retrouve son état normal dès qu’il se reconnecte.', en: 'An account marked as “revoked” goes back to normal as soon as it signs in again.' }
     ]
   },
   {
