@@ -1094,6 +1094,8 @@ export function createTtsCore(deps: CoreDeps) {
       const o = ownOf(key)
       // The echo of one of our own departures, however late.
       if (o.leaves > 0) return void o.leaves--
+      // With no session here, it is the echo of the doubtful departure itself.
+      if (!s && o.doubt > 0) o.doubt--
       o.present = false
     }
     const profile = profileOf(botId, v.guildId)
