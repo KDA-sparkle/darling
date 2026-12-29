@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Bot, Plus, ShieldCheck, SkipForward, Trash2, Volume2, X } from 'lucide-react'
 import { useApp } from '../lib/store'
+import { TtsPronunciation } from './TtsPronunciation'
 import { cx } from '../lib/format'
 import { Card, Field, Row, SectionTitle, Toggle } from './ui'
 import { cleanProfile, type TtsGuild, type TtsMember, type TtsProfile, type TtsSession, type TtsState, type TtsVoice } from '@shared/ttsbot'
@@ -527,6 +528,7 @@ export function TtsProfilePanel({
         </Card>
         <Followed p={p} save={save} />
         <VoiceCard p={p} voices={voices} save={save} />
+        <TtsPronunciation p={p} words={s.words[p.botId] ?? []} onState={onState} />
         <button
           className="btn-ghost hover:!text-danger"
           onClick={() => void window.ttsbot.removeProfile(p.botId, p.guildId).then(onState)}
