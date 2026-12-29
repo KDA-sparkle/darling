@@ -47,6 +47,8 @@ const GUILD_PRESENCES = 1 << 8
 const STALE_MS = 2 * 60_000
 /** How long Discord has to move the voice state to the new gateway session. */
 const CLAIM_MS = 4000
+/** How long the answer to a join may follow the echo of an earlier, unanswered one. */
+const ECHO_MS = 3000
 /** Longest wait between two checks of the intents while Discord does not answer. */
 const MAX_RECHECK_MS = 15 * 60_000
 /** Reconnections in one minute before the bot gives up on a channel. */
@@ -143,9 +145,19 @@ interface Session {
   away: boolean
   /** Discord has answered our last join. */
   answered: boolean
+  /** A departure told by Discord, waiting to see whether it was only an old echo. */
+  ousted: ReturnType<typeof setTimeout> | null
   /** The voice session our voice state belongs to, and those from before an outage. */
   voiceSession: string
   stale: Set<string>
+}
+
+/** See `own` in createTtsCore. */
+interface Own {
+  present: boolean
+  asked: boolean
+  leaves: number
+  doubt: number
 }
 
 interface GuildInfo {
@@ -222,10 +234,12 @@ export function createTtsCore(deps: CoreDeps) {
   /** Channels that turned a followed member's call down, until that member moves again. */
   const blocked = new Set<string>()
   /**
-   * What our own voice requests leave behind, per server: whether Discord has or
-   * will have us in a channel, and how many departures it has yet to echo.
+   * What our own voice requests leave behind, per server: whether Discord has us
+   * in a channel, whether a join awaits its answer, how many departures it has yet
+   * to echo, and how many were sent before knowing (`doubt`): those are echoed
+   * only if the join was honoured.
    */
-  const own = new Map<string, { present: boolean; leaves: number }>()
+  const own = new Map<string, Own>()
   let arrivalSeq = 0
   const knownBots = new Set<string>()
   /** Whether each bot's Message Content Intent is enabled in the portal. */
@@ -329,9 +343,9 @@ export function createTtsCore(deps: CoreDeps) {
     offline.delete(botId)
   }
 
-  const ownOf = (key: string): { present: boolean; leaves: number } => {
+  const ownOf = (key: string): Own => {
     let o = own.get(key)
-    if (!o) own.set(key, (o = { present: false, leaves: 0 }))
+    if (!o) own.set(key, (o = { present: false, asked: false, leaves: 0, doubt: 0 }))
     return o
   }
 
@@ -342,12 +356,13 @@ export function createTtsCore(deps: CoreDeps) {
     const joining = !!(payload['d'] as Record<string, unknown>)['channel_id']
     const s = sessions.get(key)
     if (joining && s) s.answered = false
-    // Only Discord's answer puts us in a channel (`present`): leaving a join it
-    // never answered is not echoed.
+    // Only Discord's answer puts us in a channel (`present`).
     if (!joining) {
       if (o.present) o.leaves++
+      else if (o.asked) o.doubt++
       o.present = false
     }
+    o.asked = joining
     return true
   }
 
@@ -356,6 +371,7 @@ export function createTtsCore(deps: CoreDeps) {
     s.gone = true
     if (s.leaving) clearTimeout(s.leaving)
     if (s.watchdog) clearTimeout(s.watchdog)
+    if (s.ousted) clearTimeout(s.ousted)
     s.queue = []
     s.current = null
     sessions.delete(s.key)
@@ -371,7 +387,7 @@ export function createTtsCore(deps: CoreDeps) {
     const o = ownOf(s.key)
     // A join refused without a word: nothing to wait for, and leaving it is not echoed.
     o.leaves = 0
-    if (!s.answered) o.present = false
+    if (!s.answered) o.present = o.asked = false
     problem(s.botId, s.guildId, code, s.channelName)
     destroy(s)
   }
@@ -530,7 +546,7 @@ export function createTtsCore(deps: CoreDeps) {
     const player = createAudioPlayer({ behaviors: { noSubscriber: NoSubscriberBehavior.Pause, maxMissedFrames: 250 } })
     const s = {
       key, botId, guildId, channelId, channelName, player,
-      queue: [], current: null, leaving: null, watchdog: null, gone: false, drops: [], away: false, answered: false,
+      queue: [], current: null, leaving: null, watchdog: null, gone: false, drops: [], away: false, answered: false, ousted: null,
       voiceSession: '', stale: new Set<string>()
     } as unknown as Session
     sessions.set(key, s)
@@ -543,14 +559,15 @@ export function createTtsCore(deps: CoreDeps) {
   /** The sessions wait for the gateway; a long wait is only told. */
   const goAway = (botId: string): void => {
     // Echoes of the lost gateway session will never arrive.
-    for (const [key, o] of own) if (key.startsWith(`${botId}:`)) o.leaves = 0
+    for (const [key, o] of own) if (key.startsWith(`${botId}:`)) o.leaves = o.doubt = 0
     for (const s of sessions.values()) {
       if (s.botId !== botId || s.away) continue
       s.away = true
       if (s.voiceSession) s.stale.add(s.voiceSession)
       if (s.watchdog) clearTimeout(s.watchdog)
       if (s.leaving) clearTimeout(s.leaving)
-      s.watchdog = s.leaving = null
+      if (s.ousted) clearTimeout(s.ousted)
+      s.watchdog = s.leaving = s.ousted = null
     }
     if (offline.has(botId) || !Array.from(sessions.values()).some((s) => s.away && s.botId === botId)) return
     offline.set(
@@ -591,7 +608,7 @@ export function createTtsCore(deps: CoreDeps) {
     if (!profileOf(s.botId, s.guildId)) return destroy(s)
     const mine = deps.hub.voiceStatesOf(s.botId, s.guildId).get(deps.hub.selfOf(s.botId)?.id ?? '')
     const moved = !!mine && mine.channelId !== s.channelId
-    ownOf(s.key).present = !!mine
+    Object.assign(ownOf(s.key), { present: !!mine, asked: false })
     if (moved) {
       s.channelId = mine.channelId
       s.channelName = guildCache.get(s.key)?.channels.find((c) => c.id === mine.channelId)?.name ?? mine.channelId
@@ -1095,10 +1112,23 @@ export function createTtsCore(deps: CoreDeps) {
         }
         // Discord had not yet answered our last join: this is about an earlier state.
         if (!s.answered) return
-        return dismiss(s) // disconnected by a moderator
+        if (!ownOf(key).doubt) return dismiss(s) // disconnected by a moderator
+        // Maybe the echo of a departure from an unanswered join: then the answer
+        // to the join sent after it is right behind.
+        s.ousted ??= setTimeout(() => dismiss(s), ECHO_MS)
+        return
       }
       s.answered = true
-      if (!ownOf(key).leaves) ownOf(key).present = true
+      const o = ownOf(key)
+      if (s.ousted) {
+        clearTimeout(s.ousted)
+        s.ousted = null
+        o.doubt--
+      }
+      if (!o.leaves) {
+        o.present = true
+        o.asked = false
+      }
       if (v.sessionId) {
         s.voiceSession = v.sessionId
         s.stale.delete(v.sessionId)
