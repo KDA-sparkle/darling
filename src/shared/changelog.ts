@@ -43,6 +43,16 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.118.0',
+    date: '2026-12-29',
+    items: [
+      { kind: 'feat', fr: 'Bot Hub : chaque bot a sa section Modules, avec un interrupteur par module (Gestion, Greeter, Tickets, Twitch, Bot TTS), son état réel et un bouton Régler.', en: 'Bot Hub: each bot has its own Modules section, with a switch for each module (Management, Greeter, Tickets, Twitch, TTS Bot), its real state and a Configure button.' },
+      { kind: 'feat', fr: 'Les réglages du Bot TTS s’ouvrent directement sur la carte du bot.', en: 'TTS Bot settings open right on the bot’s card.' },
+      { kind: 'fix', fr: 'Les pannes disent pourquoi et quoi faire : token refusé, droits manquants, annonce Twitch refusée.', en: 'Failures now say why and what to do: token rejected, missing permissions, Twitch announcement refused.' },
+      { kind: 'fix', fr: 'Retirer un bot arrête tous ses modules, et le même live Twitch n’est pas annoncé une deuxième fois.', en: 'Removing a bot stops all its modules, and the same Twitch live is not announced a second time.' }
+    ]
+  },
+  {
     version: '1.117.0',
     date: '2026-12-29',
     items: [
