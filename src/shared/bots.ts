@@ -6,6 +6,8 @@
 // so there is no ToS/ban risk. Several scripts sharing one bot share ONE gateway
 // connection through the hub, instead of each opening its own.
 
+import type { BotModule, BotModuleId } from './botmodules'
+
 export type BhLink = 'offline' | 'connecting' | 'live' | 'error'
 
 /** A bot identity in the shared vault. The token lives encrypted on disk. */
@@ -30,38 +32,20 @@ export interface BhBotLive {
   previewing: boolean
 }
 
-/** A bot script wired into the hub, with a global on/off switch. */
-export interface BhFeature {
-  id: string
-  /** i18n key for the display name (e.g. 'mod.greeter.name'). */
-  nameKey: string
-  enabled: boolean
-  link: BhLink
-  detail: string | null
-}
-
-/** A bot script not yet wired into the hub: listed with a link to its page. */
-export interface BhCatalogItem {
-  id: string
-  nameKey: string
-  descKey: string
-  icon: string
-}
-
 export interface BhState {
   encryptionOk: boolean
   bots: BhBotRef[]
   /** botId -> live connection, only for bots currently connected. */
   live: Record<string, BhBotLive>
-  features: BhFeature[]
-  catalog: BhCatalogItem[]
+  /** botId -> the state of each module for this bot. */
+  modules: Record<string, BotModule[]>
 }
 
 export const BH = {
   getState: 'bh:getState',
   addBot: 'bh:addBot',
   removeBot: 'bh:removeBot',
-  setEnabled: 'bh:setEnabled',
+  setModule: 'bh:setModule',
   preview: 'bh:preview',
   unpreview: 'bh:unpreview',
   event: 'bh:event'
@@ -71,8 +55,8 @@ export interface BhApi {
   getState(): Promise<BhState>
   addBot(label: string, token: string): Promise<{ ok: boolean; error?: string; bot?: BhBotRef }>
   removeBot(id: string): Promise<BhState>
-  /** Switch a wired bot script on or off. */
-  setEnabled(featureId: string, on: boolean): Promise<BhState>
+  /** Switch a module on or off for one bot. */
+  setModule(moduleId: BotModuleId, botId: string, on: boolean): Promise<BhState>
   /** Connect a bot on the panel's own hold, to show its live profile card. */
   preview(botId: string): Promise<BhState>
   /** Release the panel's preview hold on a bot. */

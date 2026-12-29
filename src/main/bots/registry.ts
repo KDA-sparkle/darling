@@ -1,48 +1,55 @@
 import { EventEmitter } from 'node:events'
 import type { BhLink } from '@shared/bots'
+import { BOT_MODULE_IDS, type BotModule, type BotModuleId } from '@shared/botmodules'
 
 /**
- * The list of bot scripts the Bot Hub can switch on and off. Each migrated bot
- * module registers itself here at setup; the panel reads the list and flips a
- * script on/off through this registry, so there is one control surface for all
- * the bots. A script keeps its own page for detailed config; this only covers
- * the global on/off and a coarse live status.
+ * The bot modules the Bot Hub can switch on and off, bot by bot (and the phone
+ * remote as a whole). Each one
+ * registers itself here at setup and keeps its own settings and switches.
  */
-export interface BhFeatureState {
-  id: string
-  nameKey: string
-  enabled: boolean
-  link: BhLink
-  detail: string | null
-}
-
-export interface BhFeatureEntry {
-  id: string
-  nameKey: string
-  get: () => BhFeatureState
+export interface BotModuleEntry {
+  id: BotModuleId
+  /** The whole module, for the phone remote. */
+  get: () => { enabled: boolean; link: BhLink }
   setEnabled: (on: boolean) => Promise<void> | void
+  of: (botId: string) => BotModule
+  setBot: (botId: string, on: boolean) => Promise<void> | void
 }
 
 class BotRegistry extends EventEmitter {
-  private entries = new Map<string, BhFeatureEntry>()
+  private entries = new Map<BotModuleId, BotModuleEntry>()
 
-  register(entry: BhFeatureEntry): void {
+  register(entry: BotModuleEntry): void {
     this.entries.set(entry.id, entry)
     this.emit('change')
   }
 
-  unregister(id: string): void {
+  unregister(id: BotModuleId): void {
     if (this.entries.delete(id)) this.emit('change')
   }
 
-  list(): BhFeatureState[] {
-    return Array.from(this.entries.values()).map((e) => e.get())
+  list(): { id: BotModuleId; nameKey: string; enabled: boolean; link: BhLink }[] {
+    return BOT_MODULE_IDS.flatMap((id) => {
+      const e = this.entries.get(id)
+      return e ? { id, nameKey: `mod.${id}.name`, ...e.get() } : []
+    })
   }
 
   async setEnabled(id: string, on: boolean): Promise<void> {
-    const e = this.entries.get(id)
+    const e = this.entries.get(id as BotModuleId)
     if (!e) return
     await e.setEnabled(on)
+    this.emit('change')
+  }
+
+  modulesOf(botId: string): BotModule[] {
+    return BOT_MODULE_IDS.flatMap((id) => this.entries.get(id)?.of(botId) ?? [])
+  }
+
+  async setBot(id: string, botId: string, on: boolean): Promise<void> {
+    const e = this.entries.get(id as BotModuleId)
+    if (!e) return
+    await e.setBot(botId, on)
     this.emit('change')
   }
 

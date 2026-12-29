@@ -1,16 +1,15 @@
-import type { ReactNode } from 'react'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import {
   ArrowRight,
   Bot,
+  ChevronDown,
   Plug,
   PlugZap,
   Plus,
   Search,
   Server,
-  ShieldCheck,
-  SlidersHorizontal,
   Trash2,
+  UserCog,
   X
 } from 'lucide-react'
 import { useApp } from '../lib/store'
@@ -18,17 +17,17 @@ import { cx } from '../lib/format'
 import { Card, SectionTitle, Row, Toggle, EmptyState, Field } from '../components/ui'
 import { ModuleIcon } from '../components/ModuleIcon'
 import { BotCustomize } from '../components/BotCustomize'
-import type { ModuleId } from '@shared/modules'
+import { ModuleChips, ModuleList } from '../components/BotModules'
+import { MODULE_BY_ID } from '@shared/modules'
+import { BOT_MODULE_IDS } from '@shared/botmodules'
 import type { BhLink, BhState } from '@shared/bots'
-import type { SvmState } from '@shared/servermod'
 import type { TwState } from '@shared/twitch'
 
 const EMPTY: BhState = {
   encryptionOk: true,
   bots: [],
   live: {},
-  features: [],
-  catalog: []
+  modules: {}
 }
 
 const LINK_STYLE: Record<BhLink, string> = {
@@ -96,21 +95,25 @@ function AddBot({ onAdded }: { onAdded: () => void }): ReactNode {
   )
 }
 
+let keptOpen: Record<string, boolean> = {}
+
 export function BotHubPage(): ReactNode {
   const { t, navigate } = useApp()
   const [state, setState] = useState<BhState>(EMPTY)
-  const [svm, setSvm] = useState<SvmState | null>(null)
   const [tw, setTw] = useState<TwState | null>(null)
   const [query, setQuery] = useState('')
   const [openBot, setOpenBot] = useState<string | null>(null)
+  const [removing, setRemoving] = useState<string | null>(null)
+  // Kept while the app runs, so coming back from a module page finds the card as it was.
+  const [expanded, setExpandedState] = useState(keptOpen)
+  const setExpanded = (next: Record<string, boolean>): void => {
+    keptOpen = next
+    setExpandedState(next)
+  }
 
   useEffect(() => {
     void window.bothub.getState().then(setState)
     return window.bothub.onEvent(setState)
-  }, [])
-  useEffect(() => {
-    void window.servermod.getState().then(setSvm)
-    return window.servermod.onEvent(setSvm)
   }, [])
   useEffect(() => {
     void window.twitch.getState().then(setTw)
@@ -120,14 +123,10 @@ export function BotHubPage(): ReactNode {
   const refreshTw = (): void => void window.twitch.getState().then(setTw)
   const setKeepOnline = (on: boolean): void => void window.twitch.setKeepOnline(on).then(setTw)
 
-  const svmBot = (id: string): { enabled: boolean } | undefined => svm?.bots.find((b) => b.id === id)
-  const openGestion = (id: string): void => void window.servermod.setBot(id).then(() => navigate('servermod' as ModuleId))
-  const toggleGestion = (id: string, on: boolean): void => void window.servermod.setBotEnabled(id, on).then(setSvm)
-
-  const setEnabled = (id: string, on: boolean): void => {
-    void window.bothub.setEnabled(id, on).then(setState)
+  const removeBot = (id: string): void => {
+    setRemoving(null)
+    void window.bothub.removeBot(id).then(setState)
   }
-  const removeBot = (id: string): void => void window.bothub.removeBot(id).then(setState)
   const preview = (id: string): void => void window.bothub.preview(id).then(setState)
   const unpreview = (id: string): void => void window.bothub.unpreview(id).then(setState)
 
@@ -142,19 +141,6 @@ export function BotHubPage(): ReactNode {
       ),
     [state.bots, q]
   )
-  const features = useMemo(
-    () => state.features.filter((f) => !q || t(f.nameKey).toLowerCase().includes(q)),
-    [state.features, q, t]
-  )
-  const catalog = useMemo(
-    () =>
-      state.catalog.filter(
-        (c) => !q || t(c.nameKey).toLowerCase().includes(q) || t(c.descKey).toLowerCase().includes(q)
-      ),
-    [state.catalog, q, t]
-  )
-
-  const activeScripts = state.features.filter((f) => f.enabled).length
   const hasBots = state.bots.length > 0
 
   return (
@@ -178,88 +164,134 @@ export function BotHubPage(): ReactNode {
       {/* Shared bot vault: one card per bot, with live status + servers + preview */}
       <Card>
         <SectionTitle title={t('bh.bots.title')} hint={t('bh.bots.hint')} />
-        {hasBots && (
-          <Row label={t('tw.keep.title')} hint={t('tw.keep.hint')}>
-            <Toggle on={tw?.keepOnline ?? false} onChange={setKeepOnline} label={t('bh.enable')} />
-          </Row>
-        )}
+        <Row label={t('tw.keep.title')} hint={t('tw.keep.hint')}>
+          <Toggle on={tw?.keepOnline ?? false} onChange={setKeepOnline} label={t('tw.keep.title')} />
+        </Row>
         {!hasBots ? (
           <EmptyState icon={<Bot className="size-6" />} text={t('bh.bots.none')} />
         ) : (
-          <div className="space-y-2">
+          <div className="space-y-3">
+            {hasBots && state.bots.length > 1 && (
+              <div className="relative">
+                <Search className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-faint" />
+                <input
+                  className="input !pl-10 !pr-9"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder={t('bh.search')}
+                  aria-label={t('bh.search')}
+                />
+                {query && (
+                  <button
+                    className="btn-ghost absolute right-1.5 top-1/2 grid size-7 -translate-y-1/2 place-items-center !px-0"
+                    onClick={() => setQuery('')}
+                    aria-label={t('bh.search.clear')}
+                  >
+                    <X className="size-4" />
+                  </button>
+                )}
+              </div>
+            )}
+            {!bots.length && <EmptyState icon={<Bot className="size-6" />} text={t('bh.search.empty')} />}
             {bots.map((b) => {
               const lv = state.live[b.id]
               const link: BhLink = lv?.link ?? 'offline'
               const online = link === 'live'
               const twBot = tw?.bots.find((x) => x.id === b.id)
+              const modules = state.modules[b.id] ?? []
+              const unfolded = expanded[b.id] ?? false
+              const stopping = modules.filter((m) => m.on)
               return (
                 <div key={b.id} className="panel overflow-hidden">
                   <div className="flex flex-wrap items-center gap-3 p-3">
-                  <div className="relative shrink-0">
-                    {b.botAvatar ? (
-                      <img src={b.botAvatar} alt="" className="size-10 rounded-full border border-accent/20 object-cover" />
-                    ) : (
-                      <span className="grid size-10 place-items-center rounded-full bg-accent/15 text-accent">
-                        <Bot className="size-5" />
-                      </span>
-                    )}
-                    <span className={cx('absolute -bottom-0.5 -right-0.5 size-3 rounded-full border-2 border-surface', DOT[link])} />
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="truncate text-[13.5px] font-semibold text-ink">{b.label}</div>
-                    <div className="truncate text-[11px] text-faint">
-                      {b.botName ? `@${b.botName}` : t('bh.bots.unknown')}
-                      {b.botUserId ? ` · ${b.botUserId}` : ''}
+                    <div className="relative shrink-0">
+                      {b.botAvatar ? (
+                        <img src={b.botAvatar} alt="" className="size-10 rounded-full border border-accent/20 object-cover" />
+                      ) : (
+                        <span className="grid size-10 place-items-center rounded-full bg-accent/15 text-accent">
+                          <Bot className="size-5" />
+                        </span>
+                      )}
+                      <span className={cx('absolute -bottom-0.5 -right-0.5 size-3 rounded-full border-2 border-surface', DOT[link])} />
                     </div>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    {lv && online && (
-                      <span className="chip flex items-center gap-1 text-[11px]">
-                        <Server className="size-3" /> {lv.guilds}
+                    <div className="min-w-[120px] flex-1">
+                      <div className="truncate text-[13.5px] font-semibold text-ink">{b.label}</div>
+                      <div className="truncate text-[11px] text-faint">
+                        {b.botName ? `@${b.botName}` : t('bh.bots.unknown')}
+                        {b.botUserId ? ` · ${b.botUserId}` : ''}
+                      </div>
+                    </div>
+                    <div className="ml-auto flex items-center gap-2">
+                      {lv && online && (
+                        <span className="chip flex items-center gap-1 text-[11px]">
+                          <Server className="size-3" /> {lv.guilds}
+                        </span>
+                      )}
+                      <span className={cx('rounded-full px-2.5 py-0.5 text-[10.5px] font-medium ring-1', LINK_STYLE[link])}>
+                        {t(`bh.link.${link}`)}
                       </span>
-                    )}
-                    <span className={cx('rounded-full px-2.5 py-0.5 text-[10.5px] font-medium ring-1', LINK_STYLE[link])}>
-                      {t(`bh.link.${link}`)}
-                    </span>
-                    {svmBot(b.id) && (
-                      <span className="flex items-center gap-1.5 rounded-lg border border-line/10 px-2 py-1" title={t('bh.gestion.hint')}>
-                        <button className="flex items-center gap-1 text-[11.5px] font-medium text-ink/80 transition hover:text-accent" onClick={() => openGestion(b.id)}>
-                          <ShieldCheck className="size-3.5" /> {t('bh.gestion')}
+                      {twBot && (
+                        <button
+                          className={cx('btn-quiet !py-1.5 text-[12px]', openBot === b.id && '!text-accent')}
+                          onClick={() => setOpenBot(openBot === b.id ? null : b.id)}
+                          title={t('tw.cust.title')}
+                          aria-label={t('tw.cust.title')}
+                          aria-expanded={openBot === b.id}
+                        >
+                          <UserCog className="size-4" />
                         </button>
-                        <Toggle on={svmBot(b.id)?.enabled ?? false} onChange={(v) => toggleGestion(b.id, v)} />
-                      </span>
-                    )}
-                    {twBot && (
+                      )}
                       <button
-                        className={cx('btn-quiet !py-1.5 text-[12px]', openBot === b.id && '!text-accent')}
-                        onClick={() => setOpenBot(openBot === b.id ? null : b.id)}
-                        title={t('tw.cust.title')}
+                        className="btn-quiet !py-1.5 text-[12px]"
+                        onClick={() => (lv?.previewing ? unpreview(b.id) : preview(b.id))}
+                        title={t(lv?.previewing ? 'bh.preview.stop' : 'bh.preview')}
                       >
-                        <SlidersHorizontal className="size-4" />
+                        {lv?.previewing ? <PlugZap className="size-4" /> : <Plug className="size-4" />}
+                        {t(lv?.previewing ? 'bh.preview.stop' : 'bh.preview')}
                       </button>
-                    )}
-                    {lv?.previewing ? (
-                      <button className="btn-quiet !py-1.5 text-[12px]" onClick={() => unpreview(b.id)} title={t('bh.preview.stop')}>
-                        <PlugZap className="size-4" /> {t('bh.preview.stop')}
+                      <button
+                        className="btn-ghost !px-2 !py-1.5 hover:!text-danger"
+                        title={t('bh.bots.remove')}
+                        aria-label={`${t('bh.bots.remove')} ${b.label}`}
+                        onClick={() => setRemoving(b.id)}
+                      >
+                        <Trash2 className="size-4" />
                       </button>
-                    ) : (
-                      <button className="btn-quiet !py-1.5 text-[12px]" onClick={() => preview(b.id)} title={t('bh.preview')}>
-                        <Plug className="size-4" /> {t('bh.preview')}
-                      </button>
-                    )}
-                    <button
-                      className="btn-ghost !px-2 !py-1.5 hover:!text-danger"
-                      title={t('bh.bots.remove')}
-                      onClick={() => removeBot(b.id)}
-                    >
-                      <Trash2 className="size-4" />
-                    </button>
+                    </div>
+                    {link === 'error' && lv?.detail && <div className="w-full text-[11px] text-danger">{lv.detail}</div>}
                   </div>
-                  {link === 'error' && lv?.detail && (
-                    <div className="w-full text-[11px] text-rose-300/80">{lv.detail}</div>
+                  {removing === b.id && (
+                    <div className="flex flex-wrap items-center gap-2 border-t border-danger/30 bg-danger/5 p-3" role="alertdialog">
+                      <span className="min-w-[200px] flex-1 text-[12.5px] text-ink">
+                        {stopping.length
+                          ? t('bh.remove.stops', { bot: b.label, names: stopping.map((m) => t(`bh.m.${m.id}`)).join(', ') })
+                          : t('bh.remove.confirm', { bot: b.label })}
+                      </span>
+                      <button className="btn-ghost" autoFocus onClick={() => setRemoving(null)}>
+                        {t('tts.cancel')}
+                      </button>
+                      <button className="btn-quiet !text-danger" onClick={() => removeBot(b.id)}>
+                        <Trash2 className="size-4" /> {t('bh.bots.remove')}
+                      </button>
+                    </div>
                   )}
-                  </div>
                   {openBot === b.id && twBot && <BotCustomize b={twBot} refresh={refreshTw} />}
+                  <button
+                    className="flex min-h-10 w-full flex-wrap items-center gap-2 border-t border-line/10 px-3 py-2 text-left transition hover:bg-accent/5"
+                    onClick={() => setExpanded({ ...expanded, [b.id]: !unfolded })}
+                    aria-expanded={unfolded}
+                  >
+                    <span className="text-[12.5px] font-semibold text-ink">{t('bh.modules')}</span>
+                    <span className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
+                      <ModuleChips modules={modules} />
+                    </span>
+                    <ChevronDown className={cx('size-4 shrink-0 text-faint transition', unfolded && 'rotate-180')} />
+                  </button>
+                  {unfolded && (
+                    <div className="border-t border-line/10 px-3">
+                      <ModuleList botId={b.id} botName={b.label} modules={modules} />
+                    </div>
+                  )}
                 </div>
               )
             })}
@@ -268,69 +300,25 @@ export function BotHubPage(): ReactNode {
         <AddBot onAdded={() => window.bothub.getState().then(setState)} />
       </Card>
 
-      {/* Search */}
-      <div className="relative">
-        <Search className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-faint" />
-        <input
-          className="input !pl-10 !pr-9"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder={t('bh.search')}
-          aria-label={t('bh.search')}
-        />
-        {query && (
-          <button
-            className="btn-ghost absolute right-1.5 top-1/2 grid size-7 -translate-y-1/2 place-items-center !px-0"
-            onClick={() => setQuery('')}
-            aria-label={t('bh.search.clear')}
-          >
-            <X className="size-4" />
-          </button>
-        )}
-      </div>
-
-      {/* Bot scripts wired into the hub */}
-      <Card>
-        <SectionTitle title={t('bh.features')} hint={t('bh.features.active', { n: activeScripts })} />
-        {features.length === 0 ? (
-          <EmptyState icon={<Bot className="size-6" />} text={q ? t('bh.search.empty') : t('bh.noFeature')} />
-        ) : (
-          <div className="space-y-1">
-            {features.map((f) => (
-              <Row key={f.id} label={t(f.nameKey)} hint={f.link === 'error' && f.detail ? f.detail : t(`bh.link.${f.link}`)}>
-                <div className="flex items-center gap-2.5">
-                  <span className={cx('size-2.5 shrink-0 rounded-full', DOT[f.link])} title={t(`bh.link.${f.link}`)} />
-                  <Toggle on={f.enabled} onChange={(v) => setEnabled(f.id, v)} label={t('bh.enable')} />
-                </div>
-              </Row>
-            ))}
-          </div>
-        )}
-      </Card>
-
-      {/* Every other bot script, with a shortcut to its own page */}
-      <Card>
-        <SectionTitle title={t('bh.catalog')} hint={t('bh.catalog.hint')} />
-        {catalog.length === 0 ? (
-          <EmptyState icon={<Bot className="size-6" />} text={q ? t('bh.search.empty') : t('bh.catalog.empty')} />
-        ) : (
+      {/* With no bot yet, the module pages stay one click away. */}
+      {!hasBots && (
+        <Card>
+          <SectionTitle title={t('bh.pages')} hint={t('bh.pages.hint')} />
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-            {catalog.map((c) => (
+            {BOT_MODULE_IDS.map((id) => (
               <button
-                key={c.id}
-                onClick={() => navigate(c.id as ModuleId)}
-                className="group flex items-center gap-3 rounded-xl border border-line/10 bg-black/10 px-3.5 py-2.5 text-left transition hover:border-accent/40 hover:bg-white/[0.04]"
+                key={id}
+                onClick={() => navigate(id)}
+                className="panel flex min-h-12 items-center gap-3 px-3.5 py-2.5 text-left transition hover:border-accent/40"
               >
-                <span className="glyph-tile size-9 shrink-0">
-                  <ModuleIcon name={c.icon} className="size-[18px]" />
-                </span>
-                <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-ink">{t(c.nameKey)}</span>
-                <ArrowRight className="size-4 shrink-0 text-faint transition group-hover:translate-x-0.5 group-hover:text-accent" />
+                <ModuleIcon name={MODULE_BY_ID[id].icon} className="size-[18px] shrink-0 text-accent" />
+                <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-ink">{t(`bh.m.${id}`)}</span>
+                <ArrowRight className="size-4 shrink-0 text-faint" />
               </button>
             ))}
           </div>
-        )}
-      </Card>
+        </Card>
+      )}
 
       <p className="px-1 text-[11.5px] leading-relaxed text-faint">{t('bh.note')}</p>
     </div>

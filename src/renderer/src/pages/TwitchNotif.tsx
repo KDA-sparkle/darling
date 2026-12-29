@@ -13,6 +13,8 @@ import {
   Twitch as TwitchIcon
 } from 'lucide-react'
 import { useApp } from '../lib/store'
+import { botFirst, useFocusBot } from '../lib/focusBot'
+import { HeldBots } from '../components/HeldBots'
 import { cx } from '../lib/format'
 import { Card, ConsoleBox, Field, PageHeader, SectionTitle, Toggle } from '../components/ui'
 import { BotCustomize } from '../components/BotCustomize'
@@ -211,17 +213,19 @@ function TwitchAppCard({ s, refresh }: { s: TwState; refresh: () => void }): Rea
 const MENTIONS: TwMentionKind[] = ['none', 'everyone', 'here', 'role', 'user']
 
 function WatchForm({
+  preferred,
   s,
   edit,
   onDone
 }: {
+  preferred: string | null
   s: TwState
   edit: TwWatch | null
   onDone: () => void
 }): ReactNode {
   const { t } = useApp()
   const [login, setLogin] = useState(edit?.twitchLogin ?? '')
-  const [botId, setBotId] = useState(edit?.botId ?? s.bots[0]?.id ?? '')
+  const [botId, setBotId] = useState(edit?.botId ?? preferred ?? s.bots[0]?.id ?? '')
   const [guilds, setGuilds] = useState<TwGuildChannels[]>([])
   const [channelIds, setChannelIds] = useState<string[]>(edit?.channelIds ?? [])
   const [mentionKind, setMentionKind] = useState<TwMentionKind>(edit?.mentionKind ?? 'none')
@@ -418,6 +422,7 @@ export function TwitchNotif(): ReactNode {
   const [adding, setAdding] = useState(false)
   const [editing, setEditing] = useState<TwWatch | null>(null)
   const logRef = useRef<HTMLDivElement | null>(null)
+  const focusBot = useFocusBot()
 
   const refresh = (): void => {
     window.twitch.getState().then(setS)
@@ -430,6 +435,11 @@ export function TwitchNotif(): ReactNode {
   useEffect(() => {
     if (logRef.current) logRef.current.scrollTop = logRef.current.scrollHeight
   }, [s?.logs.length])
+
+  // Opened from a bot card: a bot with nothing here yet gets the form straight away.
+  useEffect(() => {
+    if (focusBot && s && !s.watches.some((x) => x.botId === focusBot)) setAdding(true)
+  }, [focusBot, !s])
 
   if (!s) return null
   const ready = s.twitch.clientId && s.twitch.hasSecret && s.bots.length > 0
@@ -445,6 +455,8 @@ export function TwitchNotif(): ReactNode {
       {!s.encryptionOk && (
         <div className="panel border border-danger/30 p-4 text-[12.5px] text-danger">{t('tw.encWarn')}</div>
       )}
+
+      <HeldBots module="twitch" />
 
       <div className="grid gap-6 lg:grid-cols-2">
         <BotsCard s={s} refresh={refresh} />
@@ -469,6 +481,7 @@ export function TwitchNotif(): ReactNode {
 
             {(adding || editing) && (
               <WatchForm
+                preferred={focusBot}
                 s={s}
                 edit={editing}
                 onDone={() => {
@@ -484,7 +497,7 @@ export function TwitchNotif(): ReactNode {
               </Card>
             ) : (
               <div className="space-y-2">
-                {s.watches.map((w) => (
+                {botFirst(s.watches, focusBot).map((w) => (
                   <WatchRow key={w.id} w={w} s={s} onEdit={() => setEditing(w)} />
                 ))}
               </div>

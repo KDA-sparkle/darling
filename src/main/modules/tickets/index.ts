@@ -21,7 +21,8 @@ import {
   type BotLink
 } from '../../bots/hub'
 import { botRegistry } from '../../bots/registry'
-import { addBotValidated, importLegacyBots, listBots, revealBot, removeBot as vaultRemoveBot } from '../../bots/vault'
+import { botModule, botRuns, botSwitchOn, turnBot, type BotSwitches } from '@shared/botmodules'
+import { onBotRemoved, addBotValidated, importLegacyBots, listBots, revealBot, removeBot as vaultRemoveBot } from '../../bots/vault'
 import { moduleLog } from '../../logging'
 import { notifyLog } from '../notifications'
 import { documentFile, parseObject } from '../../vaultFile'
@@ -55,6 +56,8 @@ interface Store {
   panels: TkPanel[]
   open: TkOpenTicket[]
   running: boolean
+  /** The Bot Hub switches, one per bot. */
+  botSwitches?: BotSwitches
   botsMigrated?: boolean
   bots?: LegacyBot[]
 }
@@ -316,7 +319,9 @@ export function setupTickets(getWindow: () => BrowserWindow | null): () => void 
 
   const startGateways = (): void => {
     // Release bots no longer needed, then connect every bot with an enabled panel.
-    const needed = new Set(store.panels.filter((p) => p.enabled).map((p) => p.botId))
+    const needed = new Set(
+      store.panels.filter((x) => x.enabled && botRuns(store.botSwitches, x.botId)).map((x) => x.botId)
+    )
     for (const botId of Array.from(connected)) {
       if (!needed.has(botId)) {
         botHub.release(botId, 'tickets')
@@ -344,15 +349,7 @@ export function setupTickets(getWindow: () => BrowserWindow | null): () => void 
     }
   }
 
-  // --------------------------------------------------------------- feature toggle
-  const featureLink = (): BhLink => {
-    if (!store.running) return 'offline'
-    const vals = Array.from(linkState.values())
-    if (vals.some((v) => v.link === 'live')) return 'live'
-    if (vals.some((v) => v.link === 'connecting')) return 'connecting'
-    return 'live'
-  }
-
+  // --------------------------------------------------------------- per-bot switch
   const startRunning = (): void => {
     store.running = true
     persist()
@@ -368,20 +365,47 @@ export function setupTickets(getWindow: () => BrowserWindow | null): () => void 
     emit()
   }
 
+  const hasSettings = (botId: string): boolean => store.panels.some((x) => x.botId === botId)
+
   botRegistry.register({
     id: 'tickets',
-    nameKey: 'mod.tickets.name',
-    get: () => ({
-      id: 'tickets',
-      nameKey: 'mod.tickets.name',
-      enabled: store.running,
-      link: featureLink(),
-      detail: null
-    }),
-    setEnabled: (on: boolean) => {
-      if (on) startRunning()
-      else stopRunning()
+    get: () => {
+      const links = Array.from(linkState.values(), (v) => v.link)
+      const link = !store.running ? 'offline' : links.includes('live') || !links.includes('connecting') ? 'live' : 'connecting'
+      return { enabled: store.running, link }
+    },
+    setEnabled: (on) => (on ? startRunning() : stopRunning()),
+    of: (botId) => {
+      const mine = store.panels.filter((x) => x.botId === botId)
+      const active = mine.filter((x) => x.enabled)
+      const link = connected.has(botId) ? botHub.statusOf(botId) : null
+      return botModule('tickets', {
+        running: store.running,
+        switches: store.botSwitches,
+        botId,
+        configured: mine.length > 0,
+        missing: !mine.length ? 'bh.need.tickets' : !active.length ? 'bh.need.paused' : null,
+        error: active.length && !revealBot(botId) ? 'bh.err.token' : (active.find((x) => x.lastError)?.lastError ?? null),
+        link: active.length ? (link?.link ?? 'connecting') : 'live',
+        detail: link?.detail
+      })
+    },
+    setBot: (botId, on) => {
+      const wakes = listBots()
+        .map((b) => b.id)
+        .filter((id) => botSwitchOn(true, store.botSwitches, id, hasSettings(id)))
+      const next = turnBot(store.running, store.botSwitches, botId, on, wakes)
+      store.botSwitches = next.switches
+      if (next.running !== store.running) return startRunning()
+      persist()
+      if (store.running) startGateways()
+      emit()
     }
+  })
+
+  const offRemoved = onBotRemoved((botId) => {
+    if (connected.delete(botId)) botHub.release(botId, 'tickets')
+    linkState.delete(botId)
   })
 
   // --------------------------------------------------------------- handlers
@@ -581,6 +605,7 @@ export function setupTickets(getWindow: () => BrowserWindow | null): () => void 
   return () => {
     stopGateways()
     botRegistry.unregister('tickets')
+    offRemoved()
     for (const ch of Object.values(TK)) {
       if (ch !== TK.event) ipcMain.removeHandler(ch)
     }

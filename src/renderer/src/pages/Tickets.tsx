@@ -12,6 +12,8 @@ import {
   Trash2
 } from 'lucide-react'
 import { useApp } from '../lib/store'
+import { botFirst, useFocusBot } from '../lib/focusBot'
+import { HeldBots } from '../components/HeldBots'
 import { cx } from '../lib/format'
 import { Card, ConsoleBox, Field, PageHeader, SectionTitle, Toggle } from '../components/ui'
 import { TK_DEFAULTS, type TkGuildChannels, type TkPanel, type TkState } from '@shared/tickets'
@@ -107,8 +109,8 @@ function BotsCard({ s, refresh }: { s: TkState; refresh: () => void }): ReactNod
 }
 
 // ------------------------------------------------------------------ panel form
-function PanelForm({ s, edit, onDone }: { s: TkState; edit: TkPanel | null; onDone: () => void }): ReactNode {
-  const [botId, setBotId] = useState(edit?.botId ?? s.bots[0]?.id ?? '')
+function PanelForm({ preferred, s, edit, onDone }: { preferred: string | null; s: TkState; edit: TkPanel | null; onDone: () => void }): ReactNode {
+  const [botId, setBotId] = useState(edit?.botId ?? preferred ?? s.bots[0]?.id ?? '')
   const [guilds, setGuilds] = useState<TkGuildChannels[]>([])
   const [guildId, setGuildId] = useState(edit?.guildId ?? '')
   const [panelChannelId, setPanelChannelId] = useState(edit?.panelChannelId ?? '')
@@ -335,6 +337,7 @@ export function Tickets(): ReactNode {
   const [adding, setAdding] = useState(false)
   const [editing, setEditing] = useState<TkPanel | null>(null)
   const logRef = useRef<HTMLDivElement | null>(null)
+  const focusBot = useFocusBot()
 
   const refresh = (): void => {
     window.tickets.getState().then(setS)
@@ -347,6 +350,11 @@ export function Tickets(): ReactNode {
   useEffect(() => {
     if (logRef.current) logRef.current.scrollTop = logRef.current.scrollHeight
   }, [s?.logs.length])
+
+  // Opened from a bot card: a bot with nothing here yet gets the form straight away.
+  useEffect(() => {
+    if (focusBot && s && !s.panels.some((x) => x.botId === focusBot)) setAdding(true)
+  }, [focusBot, !s])
 
   if (!s) return null
   const ready = s.bots.length > 0
@@ -366,6 +374,8 @@ export function Tickets(): ReactNode {
           {t('tk.noCrypto')}
         </div>
       )}
+
+      <HeldBots module="tickets" />
 
       <BotsCard s={s} refresh={refresh} />
 
@@ -403,6 +413,7 @@ export function Tickets(): ReactNode {
 
             {(adding || editing) && (
               <PanelForm
+                preferred={focusBot}
                 s={s}
                 edit={editing}
                 onDone={() => {
@@ -421,7 +432,7 @@ export function Tickets(): ReactNode {
               </Card>
             ) : (
               <div className="space-y-2">
-                {s.panels.map((p) => (
+                {botFirst(s.panels, focusBot).map((p) => (
                   <PanelRow key={p.id} p={p} s={s} onEdit={() => setEditing(p)} />
                 ))}
               </div>

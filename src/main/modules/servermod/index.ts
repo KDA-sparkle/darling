@@ -37,7 +37,8 @@ import {
   type BotVoiceState
 } from '../../bots/hub'
 import { botRegistry } from '../../bots/registry'
-import { addBotValidated, listBots, revealBot, removeBot as vaultRemoveBot } from '../../bots/vault'
+import { botModule } from '@shared/botmodules'
+import { addBotValidated, listBots, onBotRemoved, revealBot, removeBot as vaultRemoveBot } from '../../bots/vault'
 import { moduleLog } from '../../logging'
 import { notifyLog } from '../notifications'
 import { documentFile, parseObject } from '../../vaultFile'
@@ -4267,19 +4268,58 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
     emit()
   }
 
-  const featureLink = (): BhLink => {
-    if (!store.running) return 'offline'
-    const vals = Array.from(linkByBot.values())
-    if (vals.some((v) => v.link === 'live')) return 'live'
-    if (vals.some((v) => v.link === 'connecting')) return 'connecting'
-    return 'live'
+  /** One switch, shared by the Bot Hub and this module's page. */
+  const setBotOn = (id: string, enabled: boolean): void => {
+    // Starting a stopped module for one bot must not wake the others.
+    if (enabled && !store.running) for (const b of listBots()) if (b.id !== id) botOf(b.id).enabled = false
+    botOf(id).enabled = enabled
+    if (enabled) store.running = true
+    persist()
+    if (enabled) {
+      acquire(id)
+      armScheduled(id)
+    } else {
+      disarmScheduled(id)
+      if (connected.has(id)) {
+        botHub.release(id, 'servermod')
+        connected.delete(id)
+        linkByBot.delete(id)
+      }
+    }
+    log(enabled ? 'ok' : 'info', `Gestion ${enabled ? 'activée' : 'désactivée'} pour ce bot`)
+    emit()
   }
 
   botRegistry.register({
     id: 'servermod',
-    nameKey: 'mod.servermod.name',
-    get: () => ({ id: 'servermod', nameKey: 'mod.servermod.name', enabled: store.running, link: featureLink(), detail: null }),
-    setEnabled: (on: boolean) => (on ? startRunning() : stopRunning())
+    get: () => {
+      const links = Array.from(linkByBot.values(), (v) => v.link)
+      const link = !store.running ? 'offline' : links.includes('live') || !links.includes('connecting') ? 'live' : 'connecting'
+      return { enabled: store.running, link }
+    },
+    setEnabled: (on) => (on ? startRunning() : stopRunning()),
+    of: (botId) => {
+      const unreadable = store.running && botEnabled(botId) && !connected.has(botId) && !revealBot(botId)
+      const link = connected.has(botId) ? botHub.statusOf(botId) : null
+      return botModule('servermod', {
+        // A bot that is not connected is not running, whatever the settings say.
+        running: unreadable || (store.running && connected.has(botId)),
+        switches: { [botId]: botEnabled(botId) },
+        botId,
+        configured: true,
+        missing: Object.keys(store.bots[botId]?.guilds ?? {}).length ? null : 'bh.need.servermod',
+        error: unreadable ? 'bh.err.token' : null,
+        link: link?.link ?? 'live',
+        detail: link?.detail
+      })
+    },
+    setBot: setBotOn
+  })
+
+  const offRemoved = onBotRemoved((id) => {
+    disarmScheduled(id)
+    if (connected.delete(id)) botHub.release(id, 'servermod')
+    linkByBot.delete(id)
   })
 
   // ---- IPC -------------------------------------------------------------------
@@ -4331,26 +4371,7 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
   ipcMain.handle(SVM.setBotEnabled, (_e, botId: string, enabled: boolean) => {
     const id = String(botId)
     if (!listBots().some((b) => b.id === id)) return state()
-    botOf(id).enabled = !!enabled
-    persist()
-    // Enabling a bot starts the subsystem if it was off; apply the change live.
-    if (enabled) {
-      if (!store.running) {
-        store.running = true
-        persist()
-      }
-      acquire(id)
-      armScheduled(id)
-    } else {
-      disarmScheduled(id)
-    }
-    if (!enabled && connected.has(id)) {
-      botHub.release(id, 'servermod')
-      connected.delete(id)
-      linkByBot.delete(id)
-    }
-    log(enabled ? 'ok' : 'info', `Gestion ${enabled ? 'activée' : 'désactivée'} pour ce bot`)
-    emit()
+    setBotOn(id, !!enabled)
     return state()
   })
 
@@ -4584,6 +4605,7 @@ export function setupServerMod(getWindow: () => BrowserWindow | null): () => voi
     stopAll()
     servermodBridge = null
     botRegistry.unregister('servermod')
+    offRemoved()
     ipcMain.removeHandler(SVM.getState)
     ipcMain.removeHandler(SVM.setBot)
     ipcMain.removeHandler(SVM.addBot)

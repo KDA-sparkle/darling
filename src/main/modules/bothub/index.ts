@@ -1,12 +1,5 @@
 import { BrowserWindow, ipcMain } from 'electron'
-import {
-  BH,
-  type BhBotLive,
-  type BhCatalogItem,
-  type BhFeature,
-  type BhState
-} from '@shared/bots'
-import { MODULE_BY_ID, type ModuleId } from '@shared/modules'
+import { BH, type BhBotLive, type BhState } from '@shared/bots'
 import { moduleLog } from '../../logging'
 import { botHub } from '../../bots/hub'
 import { botRegistry } from '../../bots/registry'
@@ -23,14 +16,9 @@ const PREVIEW = 'panel:preview'
 // GUILDS intent: enough to learn the bot's servers for the profile card.
 const PREVIEW_INTENTS = 1 << 0
 
-// Bot scripts that are not yet wired into the hub as toggles. Listed in the
-// catalog with a shortcut to their own page, so every bot script is reachable
-// from here even before it is migrated.
-const BOT_SCRIPTS: ModuleId[] = ['greeter', 'tickets', 'twitch', 'servermod', 'ttsbot']
-
 /**
  * Backend for the Bot Hub panel: the shared bot vault + each bot's live gateway
- * connection + the switchable bot scripts. Mirrors the Selfbot Hub, but for real
+ * connection + the per-bot module switches. Mirrors the Selfbot Hub, but for real
  * bot tokens (no ToS risk) sharing one gateway per bot through botHub.
  */
 export function setupBotHub(getWindow: () => BrowserWindow | null): () => void {
@@ -55,29 +43,11 @@ export function setupBotHub(getWindow: () => BrowserWindow | null): () => void {
     return out
   }
 
-  const features = (): BhFeature[] =>
-    botRegistry.list().map((f) => ({
-      id: f.id,
-      nameKey: f.nameKey,
-      enabled: f.enabled,
-      link: f.link,
-      detail: f.detail
-    }))
-
-  const catalog = (): BhCatalogItem[] => {
-    const wired = new Set(botRegistry.list().map((f) => f.id))
-    return BOT_SCRIPTS.filter((id) => !wired.has(id))
-      .map((id) => MODULE_BY_ID[id])
-      .filter(Boolean)
-      .map((m) => ({ id: m.id, nameKey: m.nameKey, descKey: m.descKey, icon: m.icon }))
-  }
-
   const state = (): BhState => ({
     encryptionOk: encryptionAvailable(),
     bots: listBots(),
     live: live(),
-    features: features(),
-    catalog: catalog()
+    modules: Object.fromEntries(listBots().map((b) => [b.id, botRegistry.modulesOf(b.id)]))
   })
 
   const push = (): void => {
@@ -110,8 +80,9 @@ export function setupBotHub(getWindow: () => BrowserWindow | null): () => void {
     return state()
   })
 
-  ipcMain.handle(BH.setEnabled, async (_e, featureId: string, on: boolean): Promise<BhState> => {
-    await botRegistry.setEnabled(String(featureId), !!on)
+  ipcMain.handle(BH.setModule, async (_e, moduleId: string, botId: string, on: boolean): Promise<BhState> => {
+    const id = String(botId)
+    if (listBots().some((b) => b.id === id)) await botRegistry.setBot(String(moduleId), id, !!on)
     return state()
   })
 
@@ -144,7 +115,7 @@ export function setupBotHub(getWindow: () => BrowserWindow | null): () => void {
     ipcMain.removeHandler(BH.getState)
     ipcMain.removeHandler(BH.addBot)
     ipcMain.removeHandler(BH.removeBot)
-    ipcMain.removeHandler(BH.setEnabled)
+    ipcMain.removeHandler(BH.setModule)
     ipcMain.removeHandler(BH.preview)
     ipcMain.removeHandler(BH.unpreview)
   }

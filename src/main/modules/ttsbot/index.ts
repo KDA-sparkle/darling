@@ -9,12 +9,14 @@ import {
   type TtsControl,
   type TtsGuild,
   type TtsMember,
+  type TtsProblemCode,
   type TtsProfile,
   type TtsState,
   type TtsVoice
 } from '../../../shared/ttsbot'
 import { botHub } from '../../bots/hub'
 import { botRegistry } from '../../bots/registry'
+import { botModule, botRuns, botSwitchOn, turnBot } from '../../../shared/botmodules'
 import { addBotValidated, listBots, onBotRemoved, revealBot } from '../../bots/vault'
 import { moduleLog } from '../../logging'
 import { documentFile, parseObject } from '../../vaultFile'
@@ -23,6 +25,20 @@ import { createTtsCore, emptyTtsStore, type TtsStore } from './core'
 import { createEngines, runProcess } from './engines'
 
 const API = 'https://discord.com/api/v10'
+/** Problems that keep the bot from doing its job, shown on its Bot Hub card. */
+const TTS_BLOCKING = new Set<TtsProblemCode>([
+  'intents',
+  'command-denied',
+  'command-conflict',
+  'no-view',
+  'no-connect',
+  'no-speak',
+  'join-failed',
+  'synth-failed',
+  'gateway-lost',
+  'too-many-connections',
+  'not-secure'
+])
 
 export function setupTtsBot(getWindow: () => BrowserWindow | null): () => void {
   const flog = moduleLog('ttsbot')
@@ -61,7 +77,8 @@ export function setupTtsBot(getWindow: () => BrowserWindow | null): () => void {
     running: store.running,
     bots: listBots().map((b) => {
       const link = botHub.statusOf(b.id)
-      const used = store.running && store.profiles.some((p) => p.enabled && p.botId === b.id)
+      const used =
+          store.running && botRuns(store.botSwitches, b.id) && store.profiles.some((p) => p.enabled && p.botId === b.id)
       return {
         id: b.id,
         label: b.label,
@@ -95,18 +112,50 @@ export function setupTtsBot(getWindow: () => BrowserWindow | null): () => void {
 
   botRegistry.register({
     id: 'ttsbot',
-    nameKey: 'mod.ttsbot.name',
     get: () => {
-      const links = store.profiles.filter((p) => p.enabled).map((p) => botHub.statusOf(p.botId).link)
-      return {
-        id: 'ttsbot',
-        nameKey: 'mod.ttsbot.name',
-        enabled: store.running,
-        link: !store.running ? 'offline' : links.includes('live') || !links.length ? 'live' : 'connecting',
-        detail: null
-      }
+      const links = store.profiles.filter((p) => p.enabled && botRuns(store.botSwitches, p.botId)).map((p) => botHub.statusOf(p.botId).link)
+      return { enabled: store.running, link: !store.running ? 'offline' : links.includes('live') || !links.length ? 'live' : 'connecting' }
     },
-    setEnabled: setRunning
+    setEnabled: setRunning,
+    of: (botId) => {
+      const mine = store.profiles.filter((p) => p.botId === botId)
+      const active = mine.filter((p) => p.enabled)
+      const link = active.length && store.running ? botHub.statusOf(botId) : null
+      const problem = core
+        .problems()
+        .filter((x) => x.botId === botId && TTS_BLOCKING.has(x.code))
+        .sort((a, b) => b.at - a.at)[0]
+      const noChannel = (p: TtsProfile): boolean => p.sources.channel && !p.textChannelId && !p.sources.voiceChat && !p.sources.command
+      return botModule('ttsbot', {
+        running: store.running,
+        switches: store.botSwitches,
+        botId,
+        configured: mine.length > 0,
+        missing: !mine.length
+          ? 'bh.need.tts'
+          : !active.length
+            ? 'bh.need.paused'
+            : active.every((p) => !p.sources.channel && !p.sources.voiceChat && !p.sources.command)
+              ? 'bh.need.ttsSource'
+              : active.every(noChannel)
+                ? 'bh.need.ttsChannel'
+                : null,
+        error: active.length && !revealBot(botId) ? 'bh.err.token' : problem ? `tts.problem.${problem.code}` : null,
+        link: link?.link ?? 'live',
+        detail: link?.detail
+      })
+    },
+    setBot: (botId, on) => {
+      const wakes = listBots()
+        .map((b) => b.id)
+        .filter((id) => botSwitchOn(true, store.botSwitches, id, store.profiles.some((p) => p.botId === id)))
+      const next = turnBot(store.running, store.botSwitches, botId, on, wakes)
+      store.botSwitches = next.switches
+      store.running = next.running
+      save()
+      core.apply(true)
+      changed()
+    }
   })
 
   const get = async <T>(botId: string, path: string): Promise<T | null> => {

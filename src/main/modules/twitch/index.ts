@@ -18,7 +18,9 @@ import {
 import type { BhLink } from '@shared/bots'
 import { botHub, type BotLink, type BotPresence } from '../../bots/hub'
 import { botRegistry } from '../../bots/registry'
+import { botModule, botRuns, type BotSwitches } from '@shared/botmodules'
 import {
+  onBotRemoved,
   addBotValidated,
   importLegacyBots,
   listBots,
@@ -74,6 +76,8 @@ interface Store {
   checkIntervalSec: number
   keepOnline: boolean
   presenceText: string
+  /** The Bot Hub switches of the alerts, one per bot. */
+  botSwitches?: BotSwitches
   botsMigrated?: boolean
   bots?: LegacyBot[]
 }
@@ -269,28 +273,42 @@ export function setupTwitch(getWindow: () => BrowserWindow | null): () => void {
     }
   }
 
+  // The hub switches the alerts of a bot; "keep online" stays a setting of its own.
   botRegistry.register({
     id: 'twitch',
-    nameKey: 'mod.twitch.name',
     get: () => {
-      const live = Array.from(connected).some((id) => isOnline(id))
-      const linkVal: BhLink = !store.keepOnline
-        ? 'offline'
-        : live
-          ? 'live'
-          : connected.size > 0
-            ? 'connecting'
-            : 'live'
-      return {
-        id: 'twitch',
-        nameKey: 'mod.twitch.name',
-        enabled: store.keepOnline,
-        link: linkVal,
-        detail: null
-      }
+      const online = Array.from(connected).some((id) => isOnline(id))
+      return { enabled: store.keepOnline, link: !store.keepOnline ? 'offline' : online || !connected.size ? 'live' : 'connecting' }
     },
-    setEnabled: (on: boolean) => setKeepOnlineState(on)
+    setEnabled: (on) => setKeepOnlineState(on),
+    of: (botId) => {
+      const mine = store.watches.filter((w) => w.botId === botId)
+      const active = mine.filter((w) => w.enabled)
+      return botModule('twitch', {
+        running: true,
+        switches: store.botSwitches,
+        botId,
+        configured: mine.length > 0,
+        missing: !mine.length
+          ? 'bh.need.twitch'
+          : !active.length
+            ? 'bh.need.paused'
+            : !store.twitch.clientId || !store.twitch.secretEnc
+              ? 'bh.need.twitchApp'
+              : null,
+        error: active.length && !revealBot(botId) ? 'bh.err.token' : (active.find((w) => w.lastError)?.lastError ?? null)
+      })
+    },
+    setBot: (botId, on) => {
+      store.botSwitches = { ...store.botSwitches, [botId]: on }
+      if (!on) for (const w of store.watches) if (w.botId === botId) w.live = false
+      persist()
+      startLoop()
+      emit()
+    }
   })
+
+  const offRemoved = onBotRemoved(releaseBot)
 
   const state = (): TwState => ({
     encryptionOk: encOk(),
@@ -495,7 +513,7 @@ export function setupTwitch(getWindow: () => BrowserWindow | null): () => void {
   // --------------------------------------------------------------- poll loop
   const poll = async (): Promise<void> => {
     if (polling) return
-    const active = store.watches.filter((w) => w.enabled)
+    const active = store.watches.filter((w) => w.enabled && botRuns(store.botSwitches, w.botId))
     if (!active.length) return
     if (!store.twitch.clientId || !store.twitch.secretEnc) return
     polling = true
@@ -547,7 +565,7 @@ export function setupTwitch(getWindow: () => BrowserWindow | null): () => void {
   const startLoop = (): void => {
     stopLoop()
     const hasWork =
-      store.watches.some((w) => w.enabled) && store.twitch.clientId && !!store.twitch.secretEnc
+      store.watches.some((w) => w.enabled && botRuns(store.botSwitches, w.botId)) && store.twitch.clientId && !!store.twitch.secretEnc
     if (!hasWork) return
     timer = setInterval(() => void poll(), Math.max(MIN_INTERVAL, store.checkIntervalSec) * 1000)
     void poll()
@@ -995,6 +1013,7 @@ export function setupTwitch(getWindow: () => BrowserWindow | null): () => void {
     twitchBridge = null
     for (const id of Array.from(connected)) releaseBot(id)
     botRegistry.unregister('twitch')
+    offRemoved()
     ipcMain.removeHandler(TW.getState)
     ipcMain.removeHandler(TW.setKeepOnline)
     ipcMain.removeHandler(TW.addBot)

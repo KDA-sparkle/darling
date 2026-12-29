@@ -37,6 +37,7 @@ import { onlineVoices, type TtsEngines } from './engines'
 import { defaultCode, languageName, languageOf, plain } from '../../../shared/ttsLanguages'
 import { pronounce } from './pronunciation'
 import { spokenText, withName } from './text'
+import { botRuns, type BotSwitches } from '../../../shared/botmodules'
 
 export const CONSUMER = 'ttsbot'
 /** Portal switches as GET /applications/@me reports them (full or limited). */
@@ -78,6 +79,8 @@ export interface MemberVoice {
 
 export interface TtsStore {
   running: boolean
+  /** The Bot Hub switches, one per bot. */
+  botSwitches?: BotSwitches
   profiles: TtsProfile[]
   /** `guildId:userId` → what the member chose with /tts-voice. */
   memberVoices: Record<string, MemberVoice>
@@ -271,7 +274,9 @@ export function createTtsCore(deps: CoreDeps) {
   const keyOf = (botId: string, guildId: string): string => `${botId}:${guildId}`
   const profileOf = (botId: string, guildId: string): TtsProfile | undefined => {
     const st = deps.store()
-    return st.running ? st.profiles.find((p) => p.enabled && p.botId === botId && p.guildId === guildId) : undefined
+    return st.running && botRuns(st.botSwitches, botId)
+      ? st.profiles.find((p) => p.enabled && p.botId === botId && p.guildId === guildId)
+      : undefined
   }
 
   const problem = (botId: string, guildId: string, code: TtsProblemCode, detail?: string): void => {
@@ -1035,8 +1040,16 @@ export function createTtsCore(deps: CoreDeps) {
     }
   }
 
+  /** A reply Discord did not take. Never the URL: it carries the interaction token. */
+  const replied = (botId: string, c: BotCommand, sent: Promise<Response>): Promise<void> =>
+    sent.then(
+      (r) => {
+        if (!r.ok) deps.log('warn', `réponse à /${c.name} refusée (bot ${botId}, HTTP ${r.status})`)
+      },
+      (e: unknown) => deps.log('warn', `réponse à /${c.name} non envoyée (bot ${botId}, ${e instanceof Error ? e.name : 'erreur'})`)
+    )
   const answer = (c: BotCommand, type: number, data?: unknown): Promise<unknown> =>
-    rest('', `/interactions/${c.id}/${c.token}/callback`, 'POST', { type, data }, false).catch(() => {})
+    replied((asked.get(c) ?? '').split(':')[0], c, rest('', `/interactions/${c.id}/${c.token}/callback`, 'POST', { type, data }, false))
   const say = (c: BotCommand, r: Reply, detail?: string): Promise<unknown> =>
     answer(c, 4, { content: text(c, r, detail), flags: 64, allowed_mentions: { parse: [] } })
 
@@ -1051,7 +1064,7 @@ export function createTtsCore(deps: CoreDeps) {
       if (s && humans(s) && !c.canMove) return void (await say(c, 'elsewhere', `<#${s.channelId}>`))
       await answer(c, 5, { flags: 64 })
       const reply = async (r: Reply, detail?: string): Promise<void> => {
-        await rest(botId, `/webhooks/${c.appId}/${c.token}/messages/@original`, 'PATCH', { content: text(c, r, detail), allowed_mentions: { parse: [] } }, false).catch(() => {})
+        await replied(botId, c, rest(botId, `/webhooks/${c.appId}/${c.token}/messages/@original`, 'PATCH', { content: text(c, r, detail), allowed_mentions: { parse: [] } }, false))
       }
       let info: GuildInfo
       try {
@@ -1160,7 +1173,7 @@ export function createTtsCore(deps: CoreDeps) {
       const r = await enqueue(botId, guildId, {
         userId: c.userId, name: c.displayName, raw: c.options['text'] ?? '', channelId: where, source: 'command'
       })
-      await rest(botId, `/webhooks/${c.appId}/${c.token}/messages/@original`, 'PATCH', { content: text(c, r) }, false).catch(() => {})
+      await replied(botId, c, rest(botId, `/webhooks/${c.appId}/${c.token}/messages/@original`, 'PATCH', { content: text(c, r) }, false))
       return
     }
     if (c.name === 'tts-voice') return chooseVoice(c, guildId, profile)
@@ -1305,7 +1318,7 @@ export function createTtsCore(deps: CoreDeps) {
   // ------------------------------------------------------------------ intents
   const activeProfiles = (): TtsProfile[] => {
     const st = deps.store()
-    return st.running ? st.profiles.filter((p) => p.enabled) : []
+    return st.running ? st.profiles.filter((p) => p.enabled && botRuns(st.botSwitches, p.botId)) : []
   }
   const readsMessages = (botId: string): boolean =>
     activeProfiles().some((p) => p.botId === botId && (p.sources.channel || p.sources.voiceChat))
