@@ -47,6 +47,8 @@ const GUILD_PRESENCES = 1 << 8
 const STALE_MS = 2 * 60_000
 /** How long Discord has to move the voice state to the new gateway session. */
 const CLAIM_MS = 4000
+/** Longest an answer waits to hear whether the command is still ours. */
+const CHECK_MS = 500
 /** How long the answer to a join may follow the echo of an earlier, unanswered one. */
 const ECHO_MS = 3000
 /** Longest wait between two checks of the intents while Discord does not answer. */
@@ -77,9 +79,11 @@ export interface TtsStore {
   memberVoices: Record<string, MemberVoice>
   /** `botId:guildId` → command name → id, for the commands this module created. */
   commands: Record<string, Record<string, string>>
+  /** `botId:guildId` → command name → what was sent, to recognise it later. */
+  prints: Record<string, Record<string, string>>
 }
 
-export const emptyTtsStore = (): TtsStore => ({ running: false, profiles: [], memberVoices: {}, commands: {} })
+export const emptyTtsStore = (): TtsStore => ({ running: false, profiles: [], memberVoices: {}, commands: {}, prints: {} })
 
 export interface HubLike {
   acquire(botId: string, consumer: string, token: string, intents: number, handlers: BotHandlers): void
@@ -151,6 +155,12 @@ interface Session {
   voiceSession: string
   stale: Set<string>
 }
+
+type Command = { id: string; name: string; description: string; type?: number; options?: { name?: unknown }[] }
+
+/** What tells a command apart: another tool rewriting it keeps its id, not this. */
+const printOf = (c: { description: string; options?: { name?: unknown }[] }): string =>
+  JSON.stringify([c.description, (c.options ?? []).map((o) => o.name)])
 
 /** See `own` in createTtsCore. */
 interface Own {
@@ -861,6 +871,37 @@ export function createTtsCore(deps: CoreDeps) {
   }
 
   // --------------------------------------------------------------- commands
+  /** Ours only when the id and the content both say so: in doubt it is not. */
+  const isOurs = (key: string, c: Command): boolean => {
+    if (deps.store().commands[key]?.[c.name] !== c.id) return false
+    const def = [...commandDefs(true), ...helpDefs].find((d) => d.name === c.name)
+    const sent = deps.store().prints[key]?.[c.name] ?? (def && printOf(def))
+    return printOf(c) === sent
+  }
+  /** Stops counting a command as ours. Nothing is deleted on Discord. */
+  const forget = (key: string, name: string): void => {
+    delete deps.store().commands[key]?.[name]
+    delete deps.store().prints[key]?.[name]
+  }
+  const keep = (key: string, name: string, c: Command): void => {
+    ;(deps.store().commands[key] ??= {})[name] = c.id
+    ;(deps.store().prints[key] ??= {})[name] = printOf(c)
+    deps.save()
+  }
+  /** Forgets every command of ours that Discord now shows as someone else's. */
+  const review = (key: string, listed: Command[]): number => {
+    let lost = 0
+    for (const [name, id] of Object.entries(deps.store().commands[key] ?? {})) {
+      const there = listed.find((c) => c.id === id)
+      if (there && !isOurs(key, there)) {
+        forget(key, name)
+        lost++
+      }
+    }
+    if (lost) deps.save()
+    return lost
+  }
+
   const syncCommands = (botId: string, guildId: string): Promise<void> =>
     serial(`c:${keyOf(botId, guildId)}`, async () => {
       const profile = profileOf(botId, guildId)
@@ -872,40 +913,45 @@ export function createTtsCore(deps: CoreDeps) {
       synced.set(key, signature)
       const base = `/applications/${appId}/guilds/${guildId}/commands`
       try {
-        type Command = { id: string; name: string; description: string; type?: number }
         const existing = await json<Command[]>(botId, base)
         // A global command of the same name would show up twice next to ours.
         const global = await json<Command[]>(botId, `/applications/${appId}/commands`)
-        const mine = { ...deps.store().commands[key] }
+        const slash = (c: Command): boolean => (c.type ?? 1) === 1
+        review(key, existing)
+        // A recorded command that is gone is made again.
+        for (const [name, id] of Object.entries(deps.store().commands[key] ?? {})) {
+          if (!existing.some((c) => c.id === id)) forget(key, name)
+        }
+        /** Someone else's: not recorded as ours, and not saying what we would say. */
+        const foreign = (c: Command, print: string): boolean => slash(c) && !isOurs(key, c) && printOf(c) !== print
         // Another tool's help is left alone: ours then goes by its second name.
-      const [first, second] = helpDefs
-      const names = [first.name, first.name_localizations?.['fr']]
-      const foreign = (c: Command): boolean => (c.type ?? 1) === 1 && names.includes(c.name)
-      const overwritten = existing.find((c) => foreign(c) && c.description !== first.description)
-      // Ours under that id was rewritten by someone else: it is theirs now.
-      if (overwritten && overwritten.id === mine[first.name]) delete mine[first.name]
-      const helpTaken = !!overwritten || global.some(foreign)
-      const wanted = commandDefs(profile.sources.command).map((def) => (helpTaken && def.name === first.name ? second : def))
+        const [first, second] = helpDefs
+        const names = [first.name, first.name_localizations?.['fr']]
+        const helpTaken =
+          global.some((c) => slash(c) && names.includes(c.name)) ||
+          existing.some((c) => names.includes(c.name) && foreign(c, printOf(first)))
+        const wanted = commandDefs(profile.sources.command).map((def) => (helpTaken && def.name === first.name ? second : def))
         clearProblems(botId, guildId, 'command-conflict', 'command-denied')
         for (const def of wanted) {
-          const there = existing.find((c) => c.name === def.name && (c.type ?? 1) === 1)
-          // A command of that name made by someone else is left as it is.
-          const taken = global.some((c) => c.name === def.name && (c.type ?? 1) === 1)
-          if (taken || (there && there.id !== mine[def.name] && there.description !== def.description)) {
-            delete mine[def.name]
+          const taken =
+            global.some((c) => slash(c) && c.name === def.name) ||
+            existing.some((c) => c.name === def.name && foreign(c, printOf(def)))
+          if (taken) {
+            forget(key, def.name)
             problem(botId, guildId, 'command-conflict', def.name)
             continue
           }
           const r = await rest(botId, base, 'POST', { type: 1, ...def })
           if (!r.ok) throw new Error(`http-${r.status}`)
-          mine[def.name] = ((await r.json()) as { id: string }).id
+          // Recorded at once: a later refusal must not lose those already made.
+          keep(key, def.name, (await r.json()) as Command)
         }
-        for (const [name, id] of Object.entries(mine)) {
+        // What is left and no longer wanted was checked above to be ours.
+        for (const [name, id] of Object.entries(deps.store().commands[key] ?? {})) {
           if (wanted.some((d) => d.name === name)) continue
-          await rest(botId, `${base}/${id}`, 'DELETE')
-          delete mine[name]
+          if (existing.some((c) => c.id === id)) await rest(botId, `${base}/${id}`, 'DELETE')
+          forget(key, name)
         }
-        deps.store().commands[key] = mine
         deps.save()
         deps.changed()
       } catch {
@@ -914,22 +960,46 @@ export function createTtsCore(deps: CoreDeps) {
       }
     })
 
-  /** Removes this module's own commands from a server, one by one. */
+  /** Removes this module's own commands from a server, one by one, after looking at each. */
   const dropCommands = (botId: string, guildId: string): Promise<void> => {
     const key = keyOf(botId, guildId)
     synced.delete(key)
     return serial(`c:${key}`, async () => {
-      const mine = deps.store().commands[key]
       const appId = deps.hub.selfOf(botId)?.id ?? botAppIds.get(botId)
-      if (!mine || !appId) return
+      if (!deps.store().commands[key] || !appId) return
+      const base = `/applications/${appId}/guilds/${guildId}/commands`
       try {
-        for (const id of Object.values(mine)) await rest(botId, `/applications/${appId}/guilds/${guildId}/commands/${id}`, 'DELETE')
+        const listed = await json<Command[]>(botId, base)
+        for (const c of listed) if (isOurs(key, c)) await rest(botId, `${base}/${c.id}`, 'DELETE')
         delete deps.store().commands[key]
+        delete deps.store().prints[key]
         deps.save()
       } catch {
+        // Unable to look: nothing is removed, the next occasion tries again.
         deps.log('warn', `commandes non retirées (bot ${botId}, serveur ${guildId})`)
       }
     })
+  }
+
+  /**
+   * Another tool may have rewritten a command since the last sync, under the same
+   * id: look before answering. A slow or silent Discord does not hold the answer.
+   */
+  const stillOurs = async (botId: string, guildId: string, c: BotCommand): Promise<boolean> => {
+    const key = keyOf(botId, guildId)
+    const look = json<Command[]>(botId, `/applications/${c.appId}/guilds/${guildId}/commands`).then(
+      (listed) => {
+        if (review(key, listed)) {
+          synced.delete(key)
+          void syncCommands(botId, guildId)
+        }
+        return !listed.some((x) => x.id === c.commandId) || deps.store().commands[key]?.[c.name] === c.commandId
+      },
+      () => true
+    )
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const late = new Promise<boolean>((resolve) => (timer = setTimeout(() => resolve(true), CHECK_MS)))
+    return Promise.race([look, late]).finally(() => clearTimeout(timer))
   }
   const botAppIds = new Map<string, string>()
 
@@ -937,7 +1007,7 @@ export function createTtsCore(deps: CoreDeps) {
   const asked = new WeakMap<BotCommand, string>()
   const owned = (key: string): Set<string> => new Set(Object.keys(deps.store().commands[key] ?? {}))
   const text = (c: BotCommand, r: Reply, detail?: string): string =>
-    replyText(r, c.locale, detail, helpName(owned(asked.get(c) ?? ''), c.locale))
+    replyText(r, c.locale, detail, helpName(owned(asked.get(c) ?? ''), c.locale), owned(asked.get(c) ?? '').has('join'))
 
   /** What the help and /join may promise on this server. */
   const usage = (botId: string, profile: TtsProfile): Usage => {
@@ -949,7 +1019,8 @@ export function createTtsCore(deps: CoreDeps) {
       commands,
       channelId: reads && profile.sources.channel ? profile.textChannelId || undefined : undefined,
       voiceChat: reads && profile.sources.voiceChat,
-      joinsAuthor: profile.joinAuthor,
+      // After a /leave a plain message no longer brings the bot.
+      joinsAuthor: profile.joinAuthor && dismissed.get(keyOf(botId, profile.guildId)) !== 'leave',
       follows: profile.follow && profile.followed.length > 0
     }
   }
@@ -1059,7 +1130,7 @@ export function createTtsCore(deps: CoreDeps) {
     if (!guildId) return
     // Only commands this module created: another tool's command is not ours to answer.
     const mine = deps.store().commands[keyOf(botId, guildId)]
-    if (!mine || mine[c.name] !== c.commandId) return
+    if (!mine || mine[c.name] !== c.commandId || !(await stillOurs(botId, guildId, c))) return
     asked.set(c, keyOf(botId, guildId))
     const profile = profileOf(botId, guildId)
     if (c.autocomplete) return autocomplete(c, profile)

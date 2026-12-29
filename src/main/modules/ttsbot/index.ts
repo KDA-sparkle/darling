@@ -29,7 +29,7 @@ export function setupTtsBot(getWindow: () => BrowserWindow | null): () => void {
   const disk = documentFile<TtsStore>(join(app.getPath('userData'), 'ttsbot', 'store.json'), {
     name: 'ttsbot',
     parse: (text) =>
-      parseObject(text, (o) => (o.profiles === undefined || Array.isArray(o.profiles)) && isRecord(o.memberVoices) && isRecord(o.commands)),
+      parseObject(text, (o) => (o.profiles === undefined || Array.isArray(o.profiles)) && isRecord(o.memberVoices) && isRecord(o.commands) && isRecord(o.prints)),
     empty: emptyTtsStore
   })
   const loaded: TtsStore = { ...emptyTtsStore(), ...disk.load() }

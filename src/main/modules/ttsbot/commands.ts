@@ -91,7 +91,7 @@ export type Reply =
   | 'joined' | 'already' | 'elsewhere' | 'left' | 'not-connected'
   | 'skipped' | 'nothing' | 'stopped' | 'voice-set' | 'language-set' | 'voice-reset' | 'voice-unknown' | 'voice-none' | 'voice-only' | 'member-full'
 
-/** French then English; {x} is a channel, a voice, a language or what to do next; {help} points to the help. */
+/** French then English; {x} is a channel, a voice, a language or what to do next; {help} points to the help and {join} names /join when it is ours. */
 const REPLIES: Record<Reply, [string, string]> = {
   queued: ['Ajouté à la file de lecture.', 'Added to the reading queue.'],
   busy: ['Le bot lit déjà dans un autre salon vocal : rejoins-le, ou attends qu’il soit libre. {help}', 'The bot is already reading in another voice channel: join it, or wait until it is free. {help}'],
@@ -111,7 +111,7 @@ const REPLIES: Record<Reply, [string, string]> = {
   already: ['Je suis déjà dans ton salon vocal. {help}', 'I am already in your voice channel. {help}'],
   elsewhere: ['Je suis déjà dans {x} avec du monde : rejoins-nous, ou attends que je sois libre. {help}', 'I am already in {x} with people: join us, or wait until I am free. {help}'],
   left: ['Je quitte le salon vocal.', 'Leaving the voice channel.'],
-  'not-connected': ['Je ne suis dans aucun salon vocal : fais-moi venir avec /join.', 'I am not in a voice channel: bring me in with /join.'],
+  'not-connected': ['Je ne suis dans aucun salon vocal{join}. {help}', 'I am not in a voice channel{join}. {help}'],
   skipped: ['Message passé.', 'Skipped.'],
   nothing: ['Rien n’est en cours de lecture.', 'Nothing is being read.'],
   stopped: ['Lecture arrêtée et file vidée.', 'Stopped, and the queue is empty.'],
@@ -127,9 +127,13 @@ const REPLIES: Record<Reply, [string, string]> = {
 const pointer = (help: string, fr: boolean): string => (help ? `${fr ? 'Aide : ' : 'Help: '}/${help}` : '')
 
 /** `help` is the name of the help command as the reader sees it, when this server has it. */
-export const replyText = (r: Reply, locale: string, x = '', help = ''): string => {
+export const replyText = (r: Reply, locale: string, x = '', help = '', join = false): string => {
   const fr = locale.startsWith('fr')
-  return REPLIES[r][fr ? 0 : 1].replace('{x}', () => x).replace('{help}', pointer(help, fr)).trim()
+  return REPLIES[r][fr ? 0 : 1]
+    .replace('{x}', () => x)
+    .replace('{join}', join ? (fr ? ' : fais-moi venir avec /join' : ': bring me in with /join') : '')
+    .replace('{help}', pointer(help, fr))
+    .trim()
 }
 
 /** What a server really offers, as its settings stand. */
@@ -191,7 +195,14 @@ export function helpText(u: Usage, locale: string): string {
   ].filter(Boolean)
   const notes = [
     where ? t('Je ne lis que les personnes présentes dans mon salon vocal.', 'I only read people who are in my voice channel.') : '',
-    where && u.joinsAuthor ? t('Pas besoin de /join : écrire depuis un vocal me fait venir.', 'No need for /join: writing while in voice brings me in.') : '',
+    where && u.joinsAuthor
+      ? (join
+          ? t('Pas besoin de /join : écrire depuis un vocal me fait venir.', 'No need for /join: writing while in voice brings me in.')
+          : t('Écrire depuis un vocal me fait venir.', 'Writing while in voice brings me in.')) +
+        (u.commands.has('leave')
+          ? t(' Après un /leave, ça ne suffit plus', ' After a /leave, that is no longer enough') + (join ? t(' : refais /join.', ': use /join again.') : '.')
+          : '')
+      : '',
     u.follows ? t('Je rejoins aussi tout seul certains membres choisis.', 'I also join some chosen members on my own.') : '',
     t('Je pars seul quand il n’y a plus personne.', 'I leave on my own once nobody is left.')
   ].filter(Boolean)
