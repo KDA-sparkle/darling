@@ -137,6 +137,8 @@ interface Item extends TtsQueueItem {
   frames?: Buffer[]
   /** Stops the voice being computed for it. */
   halt?: AbortController
+  /** What a local voice is given, when it differs. */
+  sayLocal?: string
   /** Times the encrypted connection failed this message. */
   tries: number
 }
@@ -751,7 +753,7 @@ export function createTtsCore(deps: CoreDeps) {
       if (!profile) return destroy(s)
       if (!item.frames) {
         item.halt = new AbortController()
-        const pcm = await deps.engines.synthesize(item.say, item.voice, profile.online, profile.voice, item.halt.signal)
+        const pcm = await deps.engines.synthesize(item.say, item.voice, profile.online, profile.voice, item.halt.signal, item.sayLocal)
         if (stale()) return
         // Another language than asked: said in the journal, the choice is kept.
         if (pcm.reason) problem(s.botId, s.guildId, pcm.reason)
@@ -854,12 +856,15 @@ export function createTtsCore(deps: CoreDeps) {
       s ??= join(botId, guildId, req.channelId, channel?.name ?? req.channelId)
       // What is shown stays as written; only the voice gets the pronunciation.
       const spoken = spokenText(pronounce(req.raw, lang, deps.store().words[botId]), names, lang)
+      // A local voice reads English words better: it is given fewer rewrites, the backups all of them.
+      const own = voice.startsWith('n:') ? spokenText(pronounce(req.raw, lang, deps.store().words[botId], true), names, lang) : undefined
       s.queue.push({
         id: String(++messageSeq),
         name: req.name,
         text,
         source: req.source,
         say: profile.sayName ? withName(req.name, spoken, lang) : spoken,
+        sayLocal: own === undefined ? undefined : profile.sayName ? withName(req.name, own, lang) : own,
         voice,
         lang,
         userId: req.userId,

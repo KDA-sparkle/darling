@@ -196,7 +196,9 @@ export function createEngines(deps: Engines) {
     allowOnline: boolean,
     serverVoice = 'g:fr-FR',
     /** Aborted when nobody wants the message any more: nothing else is then tried. */
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    /** What the local voice is given; `text` is for the others. */
+    localText = text
   ): Promise<Pcm & { fallback: false | 'engine' | 'language'; reason?: TtsLocalFailure }> => {
     if (!voiceId.startsWith('n:')) return other(text, voiceId, allowOnline, serverVoice)
     if (allowOnline && Date.now() >= onlineDownUntil && unreadable(text)) {
@@ -209,7 +211,7 @@ export function createEngines(deps: Engines) {
     const engine = deps.local?.find((e) => e.handles(voiceId))
     if (engine) {
       try {
-        return { ...(await engine.synthesize(text, voiceId, signal)), fallback: false }
+        return { ...(await engine.synthesize(localText, voiceId, signal)), fallback: false }
       } catch (e) {
         if (signal?.aborted) throw e
         reason = e instanceof LocalVoiceError ? e.code : 'local-failed'
