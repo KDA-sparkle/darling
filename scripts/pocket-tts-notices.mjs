@@ -12,6 +12,11 @@ import { gunzipSync } from 'node:zlib'
 
 const root = fileURLToPath(new URL('..', import.meta.url))
 const LOCK = 'https://raw.githubusercontent.com/kyutai-labs/pocket-tts/v4.0.2/rust/Cargo.lock'
+const CRATES_IO = 'registry+https://github.com/rust-lang/crates.io-index'
+// A Git dependency is read at the commit the lock file names.
+const GIT = /^git\+https:\/\/github\.com\/([\w.-]+)\/([\w.-]+?)(?:\.git)?(?:\?[^#]*)?#([0-9a-f]{40})$/
+// The one entry of the lock file that has no source: the program itself.
+const PROGRAM = 'pocket-tts'
 const SPDX = 'https://raw.githubusercontent.com/spdx/license-list-data/v3.25.0/text/'
 const cache = join(tmpdir(), 'darling-crates')
 mkdirSync(cache, { recursive: true })
@@ -113,20 +118,54 @@ async function crate({ name, version, checksum }) {
   return { name, version, licence, texts, from }
 }
 
+/** A library taken from a GitHub repository: the files of that commit. */
+async function gitLibrary({ name, version, owner, repo, sha }) {
+  const archive = await get(`https://codeload.github.com/${owner}/${repo}/tar.gz/${sha}`)
+  if (!archive) throw new Error(`no archive for ${name} ${version}: ${owner}/${repo} ${sha}`)
+  const files = new Map()
+  for (const [path, body] of untar(gunzipSync(archive))) files.set(path.split('/').slice(1).join('/'), body.toString('utf8'))
+  const manifest = [...files.keys()].find(
+    (path) => /(^|\/)Cargo\.toml$/.test(path) && /^\[package\][^[]*?^name\s*=\s*"([^"]+)"/m.exec(files.get(path))?.[1] === name
+  )
+  if (!manifest) throw new Error(`no package ${name} in ${owner}/${repo} ${sha}`)
+  const folder = manifest.slice(0, -'Cargo.toml'.length)
+  // A field may be inherited from the workspace, at the root.
+  const toml = `${files.get(manifest)}\n${files.get('Cargo.toml') ?? ''}`
+  const licence = field(toml, 'license')
+  const texts = [...files.keys()]
+    .filter((path) => [folder, ''].includes(path.slice(0, path.lastIndexOf('/') + 1)))
+    .filter((path) => NOTICE_FILE.test(path.slice(folder.length)) || NOTICE_FILE.test(path))
+    .sort()
+    .map((path) => ({ path, text: clean(files.get(path)) }))
+    .filter((t) => t.text)
+  if (!licence || !texts.length) throw new Error(`no licence for ${name} ${version} in ${owner}/${repo} ${sha}`)
+  const origin = { url: `https://github.com/${owner}/${repo}/tree/${sha}`, repository: field(toml, 'repository') }
+  return { name, version, licence, texts, from: 'git', origin }
+}
+
 const lock = await get(LOCK)
 const packages = lock
   .toString('utf8')
   .split('[[package]]')
   .flatMap((block) => {
     const [name, version, source, checksum] = ['name', 'version', 'source', 'checksum'].map((k) => field(block, k))
-    return source.includes('crates.io') ? [{ name, version, checksum }] : []
+    if (!name) return []
+    if (source === CRATES_IO) return [{ name, version, checksum }]
+    const git = GIT.exec(source)
+    if (git) return [{ name, version, owner: git[1], repo: git[2], sha: git[3] }]
+    // Anything left out would be missing from the notices without a word.
+    if (!source && name === PROGRAM) return []
+    throw new Error(`unknown source for ${name} ${version}: ${source || 'none'}`)
   })
 
 const crates = []
 let next = 0
 await Promise.all(
   Array.from({ length: 8 }, async () => {
-    while (next < packages.length) crates.push(await crate(packages[next++]))
+    while (next < packages.length) {
+      const entry = packages[next++]
+      crates.push(await (entry.sha ? gitLibrary(entry) : crate(entry)))
+    }
   })
 )
 const order = (a, b) => (a < b ? -1 : a > b ? 1 : 0)
@@ -144,7 +183,8 @@ for (const c of crates) {
 const fence = (text) => `~~~~~~text\n${text}\n~~~~~~`
 const own = (path) => clean(readFileSync(join(root, path), 'utf8'))
 const mpl = crates.filter((c) => c.licence.includes('MPL'))
-const page = (c) => `https://crates.io/crates/${c.name}/${c.version}`
+const page = (c) => c.origin?.url ?? `https://crates.io/crates/${c.name}/${c.version}`
+const fromGit = crates.filter((c) => c.origin)
 
 writeFileSync(
   join(root, 'THIRD_PARTY_NOTICES.md'),
@@ -183,6 +223,14 @@ ${fence(own('node_modules/verbalis/LICENSE'))}
 Every library of the release's Cargo.lock (${crates.length}), some used only to build it
 or on other systems. The Rust standard library, also inside the program, is
 © The Rust Project Contributors, MIT or Apache-2.0 (https://github.com/rust-lang/rust).
+
+### Libraries taken from a Git repository
+
+Not published on crates.io, read at the commit the program was built from.
+
+${fromGit
+  .map((c) => `- ${c.name} ${c.version} (${c.licence}) — ${c.origin.url}${c.origin.repository ? ` (repository it names: ${c.origin.repository})` : ''}`)
+  .join('\n')}
 
 ### Mozilla Public License 2.0
 

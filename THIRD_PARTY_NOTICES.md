@@ -76,9 +76,15 @@ SOFTWARE.
 
 ## Rust libraries inside the Pocket TTS program
 
-Every library of the release's Cargo.lock (458), some used only to build it
+Every library of the release's Cargo.lock (459), some used only to build it
 or on other systems. The Rust standard library, also inside the program, is
 © The Rust Project Contributors, MIT or Apache-2.0 (https://github.com/rust-lang/rust).
+
+### Libraries taken from a Git repository
+
+Not published on crates.io, read at the commit the program was built from.
+
+- ptts 0.4.0-rc.3 (MIT OR Apache-2.0) — https://github.com/gabrieldemarmiesse/xn-ptts/tree/7efa26973f81bba42cf2ace8da2c1eb9b605d54d (repository it names: https://github.com/gradium-ai/xn-ptts)
 
 ### Mozilla Public License 2.0
 
@@ -343,6 +349,7 @@ Their source code is available at the addresses below.
 | proc-macro2 | 1.0.107 | MIT OR Apache-2.0 |
 | prost | 0.14.4 | Apache-2.0 |
 | prost-derive | 0.14.4 | Apache-2.0 |
+| ptts | 0.4.0-rc.3 | MIT OR Apache-2.0 |
 | pulp | 0.22.3 | MIT |
 | pulp-wasm-simd-flag | 0.1.1 | MIT |
 | quinn | 0.11.12 | MIT OR Apache-2.0 |
@@ -1049,7 +1056,7 @@ TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
 END OF TERMS AND CONDITIONS
 ~~~~~~
 
-#### allocator-api2 0.2.21, anyhow 1.0.104, async-trait 0.1.92, atomic-waker 1.1.2, daachorse 3.0.3, dary_heap 0.3.9, displaydoc 0.2.7, fastrand 2.5.0, hermit-abi 0.5.3, itoa 1.0.18, lazy_static 1.5.1, linux-raw-sys 0.12.1, minimal-lexical 0.2.1, monostate 0.1.18, monostate-impl 0.1.18, once_cell 1.21.4, oneshot 0.1.13, paste 1.0.15, pastey 0.2.3, pathdiff 0.2.3, pin-project 1.1.13, pin-project-internal 1.1.13, pin-project-lite 0.2.17, prettyplease 0.3.0, proc-macro2 1.0.107, quote 1.0.47, rustc-hash 2.1.3, rustix 1.1.5, rustversion 1.0.23, semver 1.0.28, sentencepiece 0.14.0, seq-macro 0.3.6, serde 1.0.229, serde_core 1.0.229, serde_derive 1.0.229, serde_json 1.0.154, serde_path_to_error 0.1.20, serde_repr 0.1.21, serde_yaml 0.9.34+deprecated, simd_cesu8 1.2.0, syn 2.0.119, syn 3.0.9, thiserror 1.0.69, thiserror 2.0.21, thiserror-impl 1.0.69, thiserror-impl 2.0.21, unicode-ident 1.0.27, unsafe-libyaml 0.2.11, wasi 0.11.1+wasi-snapshot-preview1, wasi 0.14.7+wasi-0.2.4, wasip2 1.0.4+wasi-0.2.12, wasm-streams 0.5.0, wit-bindgen 0.57.1, xn 0.2.12, zmij 1.0.23
+#### allocator-api2 0.2.21, anyhow 1.0.104, async-trait 0.1.92, atomic-waker 1.1.2, daachorse 3.0.3, dary_heap 0.3.9, displaydoc 0.2.7, fastrand 2.5.0, hermit-abi 0.5.3, itoa 1.0.18, lazy_static 1.5.1, linux-raw-sys 0.12.1, minimal-lexical 0.2.1, monostate 0.1.18, monostate-impl 0.1.18, once_cell 1.21.4, oneshot 0.1.13, paste 1.0.15, pastey 0.2.3, pathdiff 0.2.3, pin-project 1.1.13, pin-project-internal 1.1.13, pin-project-lite 0.2.17, prettyplease 0.3.0, proc-macro2 1.0.107, ptts 0.4.0-rc.3, quote 1.0.47, rustc-hash 2.1.3, rustix 1.1.5, rustversion 1.0.23, semver 1.0.28, sentencepiece 0.14.0, seq-macro 0.3.6, serde 1.0.229, serde_core 1.0.229, serde_derive 1.0.229, serde_json 1.0.154, serde_path_to_error 0.1.20, serde_repr 0.1.21, serde_yaml 0.9.34+deprecated, simd_cesu8 1.2.0, syn 2.0.119, syn 3.0.9, thiserror 1.0.69, thiserror 2.0.21, thiserror-impl 1.0.69, thiserror-impl 2.0.21, unicode-ident 1.0.27, unsafe-libyaml 0.2.11, wasi 0.11.1+wasi-snapshot-preview1, wasi 0.14.7+wasi-0.2.4, wasip2 1.0.4+wasi-0.2.12, wasm-streams 0.5.0, wit-bindgen 0.57.1, xn 0.2.12, zmij 1.0.23
 
 ~~~~~~text
 Permission is hereby granted, free of charge, to any
@@ -1350,7 +1357,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ~~~~~~
 
-#### approx 0.5.1, encoding_rs 0.8.42, esaxx-rs 0.1.10, hf-hub 1.0.0, hf-xet 1.7.0, lru-slab 0.1.3, more-asserts 0.3.1, multiversion_no_op 1.0.0, ntapi 0.4.3, quinn 0.11.12, quinn-proto 0.11.19, quinn-udp 0.5.16, redb 3.1.3, rustls-platform-verifier 0.7.1, safetensors 0.7.0, sentencepiece-sys 0.14.0, spm_precompiled 0.1.4, static_assertions 1.1.0, tinyvec 1.13.3, tokenizers 0.23.2, utf8_iter 1.0.4, xet-client 1.7.0, xet-core-structures 1.7.0, xet-data 1.7.0, xet-runtime 1.7.0, xn 0.2.12, zeroize 1.9.1
+#### approx 0.5.1, encoding_rs 0.8.42, esaxx-rs 0.1.10, hf-hub 1.0.0, hf-xet 1.7.0, lru-slab 0.1.3, more-asserts 0.3.1, multiversion_no_op 1.0.0, ntapi 0.4.3, ptts 0.4.0-rc.3, quinn 0.11.12, quinn-proto 0.11.19, quinn-udp 0.5.16, redb 3.1.3, rustls-platform-verifier 0.7.1, safetensors 0.7.0, sentencepiece-sys 0.14.0, spm_precompiled 0.1.4, static_assertions 1.1.0, tinyvec 1.13.3, tokenizers 0.23.2, utf8_iter 1.0.4, xet-client 1.7.0, xet-core-structures 1.7.0, xet-data 1.7.0, xet-runtime 1.7.0, xn 0.2.12, zeroize 1.9.1
 
 ~~~~~~text
 Apache License
