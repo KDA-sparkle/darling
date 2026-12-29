@@ -9,7 +9,11 @@ export interface TtsLocalState {
   /** False where the engine cannot run (system or processor). */
   supported: boolean
   /** `partial`: a download was cut and can go on. */
-  status: 'absent' | 'partial' | 'downloading' | 'installed'
+  status: 'absent' | 'partial' | 'downloading' | 'installed' | 'removing'
+  /** The program shipped with the app does not start on this system. */
+  broken: boolean
+  /** Free bytes the download asks for, margin included. */
+  needed: number
   /** Bytes. */
   received: number
   total: number

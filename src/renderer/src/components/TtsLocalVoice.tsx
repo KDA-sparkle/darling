@@ -56,7 +56,7 @@ export function TtsLocalVoice({ p, save }: { p: TtsProfile; save: (patch: Partia
                     <div className="text-[13px] font-semibold text-ink">{v.label.split(' ')[0]}</div>
                     <div className="text-[11.5px] leading-relaxed text-muted">{t(`tts.local.about.${v.id.slice(2)}`)}</div>
                   </div>
-                  {e.status === 'installed' && (
+                  {e.supported && e.status === 'installed' && (
                     <>
                       <button className="btn-quiet" disabled={!!trying} onClick={() => void listen(v.id)}>
                         <Volume2 className="size-4" /> {t(trying === v.id ? 'tts.loading' : 'tts.local.try')}
@@ -76,7 +76,8 @@ export function TtsLocalVoice({ p, save }: { p: TtsProfile; save: (patch: Partia
               ))}
             </ul>
 
-            {!e.supported && <p className="text-[12px] text-warn">{t('tts.local.unsupported')}</p>}
+            {!e.supported && <p className="text-[12px] text-warn">{t(e.broken ? 'tts.local.broken' : 'tts.local.unsupported')}</p>}
+            {e.status === 'removing' && <p className="text-[12px] text-muted">{t('tts.local.removing')}</p>}
             {e.supported && e.status === 'downloading' && (
               <div className="space-y-2">
                 <div className="h-2 overflow-hidden rounded-full bg-line/10" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}>
@@ -107,7 +108,7 @@ export function TtsLocalVoice({ p, save }: { p: TtsProfile; save: (patch: Partia
                 )}
               </div>
             )}
-            {e.error && <p className="text-[12px] text-danger">{t(`tts.local.error.${e.error}`, { n: mb(e.total) })}</p>}
+            {e.error && <p className="text-[12px] text-danger">{t(`tts.local.error.${e.error}`, { n: mb(e.needed) })}</p>}
             {e.status === 'installed' && (
               <button className="btn-quiet hover:!text-danger" onClick={() => void window.ttsvoice.remove(e.id).then(setEngines)}>
                 <Trash2 className="size-4" /> {t('tts.local.remove', { n: mb(e.total) })}

@@ -5,7 +5,7 @@ import { spawn } from 'node:child_process'
 import type { TtsVoice } from '../../../shared/ttsbot'
 import type { TtsLocalFailure } from '../../../shared/ttsLocal'
 import { decodeMp3, decodeWav, type Pcm } from './audio'
-import { LocalVoiceError, type LocalEngine } from './neuralVoice'
+import { LocalVoiceError, chunks, type LocalEngine } from './neuralVoice'
 import { ONLINE_CODES, languageName, languageOf } from '../../../shared/ttsLanguages'
 
 export const onlineVoices = (): TtsVoice[] =>
@@ -62,22 +62,8 @@ const psArgs = (script: string): string[] => [
   Buffer.from(script, 'utf16le').toString('base64')
 ]
 
-/** Pieces of at most `max` characters, cut at a sentence or a word. */
-export function chunks(text: string, max = 180): string[] {
-  const out: string[] = []
-  let rest = text.trim()
-  while (rest.length > max) {
-    const head = rest.slice(0, max + 1)
-    let cut = Math.max(...['. ', '! ', '? ', ', ', ' : '].map((s) => head.lastIndexOf(s)))
-    if (cut < max / 3) cut = head.lastIndexOf(' ')
-    else cut += 1
-    if (cut <= 0) cut = max
-    out.push(rest.slice(0, cut).trim())
-    rest = rest.slice(cut).trim()
-  }
-  if (rest) out.push(rest)
-  return out
-}
+/** Neither a Latin letter nor a digit, but something: a French voice would make noise of it. */
+const unreadable = (text: string): boolean => !/[\p{Script=Latin}\p{N}]/u.test(text) && /[\p{L}\p{Extended_Pictographic}]/u.test(text)
 
 export function createEngines(deps: Engines) {
   let systemList: Promise<TtsVoice[]> | null = null
@@ -208,18 +194,28 @@ export function createEngines(deps: Engines) {
     text: string,
     voiceId: string,
     allowOnline: boolean,
-    serverVoice = 'g:fr-FR'
+    serverVoice = 'g:fr-FR',
+    /** Aborted when nobody wants the message any more: nothing else is then tried. */
+    signal?: AbortSignal
   ): Promise<Pcm & { fallback: false | 'engine' | 'language'; reason?: TtsLocalFailure }> => {
     if (!voiceId.startsWith('n:')) return other(text, voiceId, allowOnline, serverVoice)
+    if (allowOnline && Date.now() >= onlineDownUntil && unreadable(text)) {
+      // A failure here says nothing about the online voice: the local one reads instead.
+      const read = await online(text, 'fr-FR').catch(() => null)
+      if (read) return { ...read, fallback: false }
+      signal?.throwIfAborted()
+    }
     let reason: TtsLocalFailure = 'local-missing'
     const engine = deps.local?.find((e) => e.handles(voiceId))
     if (engine) {
       try {
-        return { ...(await engine.synthesize(text, voiceId)), fallback: false }
+        return { ...(await engine.synthesize(text, voiceId, signal)), fallback: false }
       } catch (e) {
+        if (signal?.aborted) throw e
         reason = e instanceof LocalVoiceError ? e.code : 'local-failed'
       }
     }
+    signal?.throwIfAborted()
     return { ...(await other(text, voiceId, allowOnline, serverVoice)), reason }
   }
 

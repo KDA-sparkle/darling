@@ -110,6 +110,7 @@ export const POCKET_FRENCH: LocalEngineSpec = {
   },
   // The text goes through stdin: never a command line, never a file.
   args: (path, voice) => ['generate', '--quiet', '--config', path('voice.yaml'), '--voice', path(voice), '--text', '-', '--output-path', '-'],
+  probe: ['--help'],
   prepare: sayFrench,
   // Streamed output announces no data: the real size is written in its place.
   repair: (wav) => {

@@ -30,7 +30,10 @@ export function setupLocalVoice(
   )
   const find = (id: unknown): LocalEngine | undefined => engines.find((e) => e.id === id)
 
-  ipcMain.handle(TTS_LOCAL.state, () => state())
+  ipcMain.handle(TTS_LOCAL.state, async () => {
+    await Promise.all(engines.map((e) => e.ready()))
+    return state()
+  })
   ipcMain.handle(TTS_LOCAL.download, (_e, id: string) => {
     void find(id)?.download()
     return state()

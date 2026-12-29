@@ -31,6 +31,8 @@ export interface LocalEngineSpec {
   args: (path: (name: string) => string, voiceFile: string) => string[]
   prepare: (text: string) => Promise<string>
   repair: (wav: Buffer) => Buffer
+  /** Arguments that make the program start and leave at once, to know that it can run. */
+  probe: string[]
 }
 
 export interface LocalEngineDeps {
@@ -55,6 +57,35 @@ export class LocalVoiceError extends Error {
 const MAX_OUTPUT = 40_000_000
 const DISK_MARGIN = 100_000_000
 const PAUSE_MS = 60_000
+/** Longest text read, counted once numbers are spelled out: about 35 s of speech. */
+const MAX_SPOKEN = 600
+/** A message is read in pieces of this size, and other messages take their turn in between. */
+const PIECE = 200
+const PROBE_MS = 20_000
+/** A WAV that never gets louder than this is not speech. */
+const SILENCE = 0.001
+
+/** Pieces of at most `max` characters, cut at a sentence or a word. */
+export function chunks(text: string, max = 180): string[] {
+  const out: string[] = []
+  let rest = text.trim()
+  while (rest.length > max) {
+    const head = rest.slice(0, max + 1)
+    let cut = Math.max(...['. ', '! ', '? ', ', ', ' : '].map((s) => head.lastIndexOf(s)))
+    if (cut < max / 3) cut = head.lastIndexOf(' ')
+    else cut += 1
+    if (cut <= 0) cut = max
+    out.push(rest.slice(0, cut).trim())
+    rest = rest.slice(cut).trim()
+  }
+  if (rest) out.push(rest)
+  return out
+}
+
+interface Turn {
+  run: () => Promise<void>
+  fail: (e: Error) => void
+}
 
 const sizeOf = (path: string): number => {
   try {
@@ -88,7 +119,14 @@ export function createLocalEngine(spec: LocalEngineSpec, deps: LocalEngineDeps) 
   let error: TtsLocalError | null = null
   let told = 0
   let child: ChildProcess | null = null
-  let queue: Promise<unknown> = Promise.resolve()
+  /** Turns waiting for the program, then the one that has it. */
+  const waiting: Turn[] = []
+  let running: Turn | null = null
+  let busy: Promise<void> = Promise.resolve()
+  let removing = false
+  let probing: Promise<void> | null = null
+  /** False once the program was found unable to start here. */
+  let starts = true
   let disposed = false
   let failures = 0
   let pausedUntil = 0
@@ -108,8 +146,10 @@ export function createLocalEngine(spec: LocalEngineSpec, deps: LocalEngineDeps) 
     const have = job ? received : onDisk()
     return {
       id: spec.id,
-      supported: deps.binary !== null,
-      status: job ? 'downloading' : installed() ? 'installed' : have > 0 ? 'partial' : 'absent',
+      supported: deps.binary !== null && starts,
+      broken: !starts,
+      status: removing ? 'removing' : job ? 'downloading' : installed() ? 'installed' : have > 0 ? 'partial' : 'absent',
+      needed: Math.max(0, total - onDisk()) + DISK_MARGIN,
       received: have,
       total,
       error,
@@ -192,7 +232,29 @@ export function createLocalEngine(spec: LocalEngineSpec, deps: LocalEngineDeps) 
     }
   }
 
+  /** Starts the program once, so that nobody downloads a voice this system cannot run. */
+  const ready = (): Promise<void> =>
+    (probing ??= new Promise((done) => {
+      if (deps.binary === null) return done()
+      const proc = spawn(deps.binary, spec.probe, { windowsHide: true, stdio: 'ignore', env: { ...process.env, ...spec.env } })
+      // A slow start (antivirus) is not a refusal: killed by the timer, it stays allowed.
+      const timer = setTimeout(() => proc.kill('SIGKILL'), PROBE_MS)
+      const end = (ok: boolean): void => {
+        clearTimeout(timer)
+        if (!ok && starts) {
+          starts = false
+          deps.log('warn', 'le programme de la voix locale ne démarre pas sur ce système')
+          deps.changed()
+        }
+        done()
+      }
+      proc.on('error', () => end(false))
+      proc.on('exit', (code, signal) => end(code === 0 || signal !== null))
+    }))
+
   const fetchAll = async (signal: AbortSignal): Promise<void> => {
+    await ready()
+    if (!starts) return
     await mkdir(dir, { recursive: true })
     const free = deps.freeBytes
       ? await deps.freeBytes(dir)
@@ -211,7 +273,7 @@ export function createLocalEngine(spec: LocalEngineSpec, deps: LocalEngineDeps) 
 
   /** Never rejects: the outcome is in `state()`. */
   const download = (): Promise<void> => {
-    if (job || disposed || deps.binary === null) return job ?? Promise.resolve()
+    if (job || disposed || removing || deps.binary === null) return job ?? Promise.resolve()
     error = null
     received = onDisk()
     const ctl = (abort = new AbortController())
@@ -245,20 +307,35 @@ export function createLocalEngine(spec: LocalEngineSpec, deps: LocalEngineDeps) 
 
   /** Stops a download and throws away what it had fetched. */
   const cancel = async (): Promise<void> => {
-    if (!job && installed()) return
+    if (removing || (!job && installed())) return
     await stop()
     error = null
     await erase()
     deps.changed()
   }
 
-  const remove = async (): Promise<void> => {
-    await stop()
+  /** Turns still waiting are given up at once; only the running program is waited for. */
+  const giveUp = (): void => {
+    for (const turn of waiting.splice(0)) turn.fail(new LocalVoiceError('local-missing'))
     child?.kill('SIGKILL')
-    error = null
-    // After the message being read, so that no file is still open.
-    await (queue = queue.then(erase))
-    deps.changed()
+  }
+
+  const remove = async (): Promise<void> => {
+    if (removing) return
+    removing = true
+    try {
+      giveUp()
+      deps.changed()
+      await stop()
+      await busy
+      error = null
+      failures = 0
+      pausedUntil = 0
+      await erase()
+    } finally {
+      removing = false
+      deps.changed()
+    }
   }
 
   const verified = async (): Promise<boolean> => {
@@ -311,33 +388,85 @@ export function createLocalEngine(spec: LocalEngineSpec, deps: LocalEngineDeps) 
       proc.stdin!.end(text)
     })
 
-  const speak = async (text: string, voiceId: string): Promise<Pcm> => {
+  const advance = (): void => {
+    if (running) return
+    running = waiting.shift() ?? null
+    if (!running) return
+    busy = running.run().finally(() => {
+      running = null
+      advance()
+    })
+  }
+
+  /** `work` when the program is free. Aborting takes it out of the line, or kills the program. */
+  const inTurn = <T>(work: () => Promise<T>, signal?: AbortSignal): Promise<T> =>
+    new Promise<T>((resolve, reject) => {
+      const settle = (): void => signal?.removeEventListener('abort', abort)
+      const turn: Turn = {
+        run: () => work().then(resolve, reject).finally(settle),
+        fail: (e) => {
+          settle()
+          reject(e)
+        }
+      }
+      const abort = (): void => {
+        const at = waiting.indexOf(turn)
+        if (at >= 0) {
+          waiting.splice(at, 1)
+          turn.fail(new Error('cancelled'))
+        } else if (running === turn) child?.kill('SIGKILL')
+      }
+      if (signal?.aborted) return reject(new Error('cancelled'))
+      signal?.addEventListener('abort', abort, { once: true })
+      waiting.push(turn)
+      advance()
+    })
+
+  const speak = async (text: string, voiceId: string, signal?: AbortSignal): Promise<Pcm> => {
     const voice = spec.voices.find((v) => v.id === voiceId)
-    if (disposed || !voice || deps.binary === null || job || !installed() || !(await verified())) {
-      throw new LocalVoiceError('local-missing')
+    const check = (): void => {
+      signal?.throwIfAborted()
+      if (disposed || removing || !voice || deps.binary === null || job || !installed()) throw new LocalVoiceError('local-missing')
     }
+    check()
+    await ready()
+    if (!starts) throw new LocalVoiceError('local-failed')
     // After two failures in a row the engine rests, instead of failing at every message.
     if (Date.now() < pausedUntil) throw new LocalVoiceError(pausedFor)
     try {
-      await writeFile(path(spec.config.name), spec.config.text(path))
-      const wav = await run(deps.binary, voice.file, await spec.prepare(text))
-      const pcm = decodeWav(spec.repair(wav))
+      let spoken = await spec.prepare(text)
+      if (spoken.length > MAX_SPOKEN) spoken = spoken.slice(0, MAX_SPOKEN).replace(/\s+\S*$/, '')
+      const parts: Pcm[] = []
+      for (const piece of chunks(spoken, PIECE)) {
+        const part = await inTurn(async () => {
+          check()
+          if (!(await verified())) throw new LocalVoiceError('local-missing')
+          await writeFile(path(spec.config.name), spec.config.text(path))
+          check()
+          return decodeWav(spec.repair(await run(deps.binary!, voice!.file, piece)))
+        }, signal)
+        parts.push(part)
+      }
+      const samples = new Float32Array(parts.reduce((n, x) => n + x.samples.length, 0))
+      let at = 0
+      for (const x of parts) {
+        samples.set(x.samples, at)
+        at += x.samples.length
+      }
+      if (!samples.some((v) => Math.abs(v) > SILENCE)) throw new LocalVoiceError('local-failed')
       failures = 0
-      return pcm
+      return { samples, rate: parts[0].rate }
     } catch (e) {
+      // An abandoned message or a deleted voice says nothing about the engine.
+      if (signal?.aborted) throw new Error('cancelled')
+      if (removing) throw new LocalVoiceError('local-missing')
       const code = e instanceof LocalVoiceError ? e.code : 'local-failed'
-      if (++failures >= 2) {
+      if (code !== 'local-missing' && ++failures >= 2) {
         pausedUntil = Date.now() + PAUSE_MS
         pausedFor = code
       }
       throw new LocalVoiceError(code)
     }
-  }
-
-  const synthesize = (text: string, voiceId: string): Promise<Pcm> => {
-    const next = queue.then(() => speak(text, voiceId))
-    queue = next.catch(() => {})
-    return next
   }
 
   const kill = (): void => {
@@ -351,17 +480,18 @@ export function createLocalEngine(spec: LocalEngineSpec, deps: LocalEngineDeps) 
     download,
     cancel,
     remove,
-    synthesize,
+    synthesize: speak,
+    ready,
     handles: (voiceId: string): boolean => spec.voices.some((v) => v.id === voiceId),
     voices: (): TtsVoice[] =>
-      deps.binary !== null && !job && installed()
+      deps.binary !== null && starts && !job && !removing && installed()
         ? spec.voices.map(({ id, label, lang }) => ({ id, label, lang, kind: 'neural' as const }))
         : [],
     /** On quit: nothing keeps running; a cut download goes on next time. */
     dispose: (): void => {
       disposed = true
       abort?.abort()
-      kill()
+      giveUp()
       process.off('exit', kill)
     }
   }

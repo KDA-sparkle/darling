@@ -135,6 +135,8 @@ interface Item extends TtsQueueItem {
   /** When it was asked for: too old after an outage, it is not read. */
   at: number
   frames?: Buffer[]
+  /** Stops the voice being computed for it. */
+  halt?: AbortController
   /** Times the encrypted connection failed this message. */
   tries: number
 }
@@ -389,6 +391,12 @@ export function createTtsCore(deps: CoreDeps) {
     return true
   }
 
+  /** The message being read or computed is given up, and so is its computing. */
+  const drop = (s: Session): void => {
+    s.current?.halt?.abort()
+    s.current = null
+  }
+
   const destroy = (s: Session): void => {
     if (s.gone) return
     s.gone = true
@@ -396,7 +404,7 @@ export function createTtsCore(deps: CoreDeps) {
     if (s.watchdog) clearTimeout(s.watchdog)
     if (s.ousted) clearTimeout(s.ousted)
     s.queue = []
-    s.current = null
+    drop(s)
     sessions.delete(s.key)
     endOutage(s.botId)
     s.player.stop(true)
@@ -625,7 +633,7 @@ export function createTtsCore(deps: CoreDeps) {
     const old = (i: Item): boolean => Date.now() - i.at > STALE_MS
     s.queue = s.queue.filter((i) => !old(i))
     if (s.current && old(s.current)) {
-      s.current = null
+      drop(s)
       s.player.stop(true)
     }
     if (!profileOf(s.botId, s.guildId)) return destroy(s)
@@ -742,7 +750,8 @@ export function createTtsCore(deps: CoreDeps) {
       const profile = profileOf(s.botId, s.guildId)
       if (!profile) return destroy(s)
       if (!item.frames) {
-        const pcm = await deps.engines.synthesize(item.say, item.voice, profile.online, profile.voice)
+        item.halt = new AbortController()
+        const pcm = await deps.engines.synthesize(item.say, item.voice, profile.online, profile.voice, item.halt.signal)
         if (stale()) return
         // Another language than asked: said in the journal, the choice is kept.
         if (pcm.reason) problem(s.botId, s.guildId, pcm.reason)
@@ -837,7 +846,7 @@ export function createTtsCore(deps: CoreDeps) {
       if (s && s.channelId !== req.channelId) {
         if (humans(s)) return 'busy'
         s.queue = []
-        s.current = null
+        drop(s)
         s.player.stop(true)
         move(s, req.channelId, channel?.name ?? req.channelId)
       }
@@ -871,12 +880,12 @@ export function createTtsCore(deps: CoreDeps) {
       deps.changed()
     } else if (action === 'stop') {
       s.queue = []
-      s.current = null
+      drop(s)
       s.player.stop(true)
       deps.changed()
     } else {
       if (!s.current) return false
-      s.current = null
+      drop(s)
       s.player.stop(true)
       void pump(s)
     }
@@ -1089,7 +1098,7 @@ export function createTtsCore(deps: CoreDeps) {
       if (!s) stayOrLeave(join(botId, guildId, where, name))
       else {
         s.queue = []
-        s.current = null
+        drop(s)
         s.player.stop(true)
         move(s, where, name)
       }
