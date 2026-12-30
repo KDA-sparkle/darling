@@ -66,6 +66,10 @@ const GUILD_VOICE_STATES = 1 << 7
 const GUILD_MESSAGES = 1 << 9
 const MESSAGE_CONTENT = 1 << 15
 
+/** An emoji alone, or for a French local voice no Latin letter nor digit. */
+const onlineAlone = (say: string, voice: string): boolean =>
+  !/[\p{L}\p{N}]/u.test(say) || (voice.startsWith('n:') && !/[\p{Script=Latin}\p{N}]/u.test(say))
+
 const VIEW = 1n << 10n
 const CONNECT = 1n << 20n
 const SPEAK = 1n << 21n
@@ -882,15 +886,23 @@ export function createTtsCore(deps: CoreDeps) {
         const text = (say: string): string => (named ? withName(item.name, say, item.lang) : say)
         item.halt = new AbortController()
         const heard = needsSpokenNotice(item.voice) ? listeners(s) : []
-        const pcm = await deps.engines.synthesize(
-          text(item.say),
-          item.voice,
-          profile.online,
-          profile.voice,
-          item.halt.signal,
-          item.sayLocal === undefined ? undefined : text(item.sayLocal),
-          heard.some((id) => !s.told.has(id)) ? NOTICE : undefined
-        )
+        let pcm: Awaited<ReturnType<TtsEngines['synthesize']>>
+        if (!item.about && onlineAlone(item.say, item.voice)) {
+          const read = profile.online ? await deps.engines.onlineOnly(text(item.say), item.voice) : null
+          if (!read) return
+          pcm = { ...read, fallback: false }
+        } else {
+          pcm = await deps.engines.synthesize(
+            text(item.say),
+            item.voice,
+            profile.online,
+            profile.voice,
+            item.halt.signal,
+            item.sayLocal === undefined ? undefined : text(item.sayLocal),
+            heard.some((id) => !s.told.has(id)) ? NOTICE : undefined
+          )
+        }
+        if (!pcm.samples.length) return
         // Told only when the voice that announces itself is the one that spoke.
         item.informs = pcm.noticed ? heard : undefined
         if (stale()) return
@@ -987,7 +999,12 @@ export function createTtsCore(deps: CoreDeps) {
         role: (id: string) => info.roles.find((r) => r.id === id)?.name
       }
       const text = spokenText(req.raw, names, lang)
-      if (!text) return 'empty'
+      // Each local engine has its own rewrites; the backups are given the full table.
+      const engine = engineOf(voice)
+      const spoken = spokenText(pronounce(req.raw, lang, deps.store().words[botId]), names, lang)
+      const own = engine === 'default' ? undefined : spokenText(pronounce(req.raw, lang, deps.store().words[botId], engine), names, lang)
+      // Nothing to read, or only the online voice could and it is not allowed: silence.
+      if (!spoken || (!profile.online && onlineAlone(spoken, voice))) return 'empty'
 
       // Things may have changed while waiting.
       if (closed || profileOf(botId, guildId) !== profile) return 'off'
@@ -1003,14 +1020,10 @@ export function createTtsCore(deps: CoreDeps) {
       dismissed.delete(key)
       s ??= join(botId, guildId, req.channelId, channel?.name ?? req.channelId)
       // What is shown stays as written; only the voice gets the pronunciation.
-      const spoken = spokenText(pronounce(req.raw, lang, deps.store().words[botId]), names, lang)
-      // Each local engine has its own rewrites; the backups are given the full table.
-      const engine = engineOf(voice)
-      const own = engine === 'default' ? undefined : spokenText(pronounce(req.raw, lang, deps.store().words[botId], engine), names, lang)
       s.queue.push({
         id: String(++messageSeq),
         name: req.name,
-        text,
+        text: text || spoken,
         source: req.source,
         say: spoken,
         sayLocal: own,

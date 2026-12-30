@@ -102,6 +102,50 @@ const PROBE_MS = 20_000
 /** A WAV that never gets louder than this is not speech. */
 const SILENCE = 0.001
 
+/** Frame of 20 ms louder than this: something is heard. */
+const AUDIBLE = 0.01
+/** A silence this long ends a sentence; shorter ones are inside the speech. */
+const PAUSE_S = 0.5
+
+/**
+ * The model may go on mumbling after the text. Sound that starts again after more
+ * silences than the punctuation explains is cut off, and so is what passes the
+ * longest time this text can take. Null: too long, with no silence to cut at.
+ * Limits set from Estelle: at most 0.08 s of speech a character, pauses aside.
+ */
+export function trimSpeech({ samples, rate }: Pcm, text: string): Pcm | null {
+  const step = Math.round(rate / 50)
+  const runs: [start: number, end: number][] = []
+  for (let at = 0; at < samples.length; at += step) {
+    const end = Math.min(at + step, samples.length)
+    let sum = 0
+    for (let i = at; i < end; i++) sum += samples[i] * samples[i]
+    if (Math.sqrt(sum / (end - at)) <= AUDIBLE) continue
+    const last = runs[runs.length - 1]
+    if (last && at - last[1] < rate / 5) last[1] = end
+    else runs.push([at, end])
+  }
+  if (!runs.length) return { samples, rate }
+  const breaks = text.match(/[.,;:!?…\n]+(?=.*[\p{L}\p{N}])/gsu)?.length ?? 0
+  const limit = (1.8 + text.length * 0.11 + breaks * 0.6) * rate
+  /** Less speech than this cannot hold the whole text. */
+  const least = text.length * 0.035 * rate
+  let kept = runs.length
+  let pauses = 0
+  for (let i = 1; i < runs.length; i++) {
+    if (runs[i][0] - runs[i - 1][1] < PAUSE_S * rate) continue
+    if (++pauses > breaks && runs[i - 1][1] >= least) {
+      kept = i
+      break
+    }
+  }
+  while (kept && runs[kept - 1][1] > limit) kept--
+  if (kept === runs.length) return { samples, rate }
+  // Cutting before the text can have been said would lose words.
+  if (!kept || runs[kept - 1][1] < least) return null
+  return { samples: samples.slice(0, runs[kept - 1][1] + Math.round(rate / 5)), rate }
+}
+
 /** Pieces of at most `max` characters, cut at a sentence or a word. */
 export function chunks(text: string, max = 180): string[] {
   const out: string[] = []
@@ -484,7 +528,13 @@ export function createLocalEngine(spec: LocalEngineSpec, deps: LocalEngineDeps) 
           if (!(await verified())) throw new LocalVoiceError('local-missing')
           if (spec.config) await writeFile(path(spec.config.name), spec.config.text(path))
           check()
-          return decodeWav(spec.repair(await run(deps.binary!, voice!.file, piece)))
+          // One new try for speech that never ends, then the backup voice.
+            for (let tries = 0; tries < 2; tries++) {
+              const said = trimSpeech(decodeWav(spec.repair(await run(deps.binary!, voice!.file, piece))), piece)
+              if (said) return said
+              deps.log('warn', 'voix locale trop longue pour le texte')
+            }
+            throw new LocalVoiceError('local-failed')
         }, signal)
         parts.push(part)
       }

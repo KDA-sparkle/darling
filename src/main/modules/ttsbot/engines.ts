@@ -5,6 +5,7 @@ import { spawn } from 'node:child_process'
 import type { TtsVoice } from '../../../shared/ttsbot'
 import type { TtsLocalFailure } from '../../../shared/ttsLocal'
 import { decodeMp3, decodeWav, type Pcm } from './audio'
+import { unsymbolled } from './text'
 import { isLockedVoice } from '../../../shared/ttsCatalogue'
 import { LocalVoiceError, chunks, type LocalEngine } from './neuralVoice'
 import { ONLINE_CODES, languageName, languageOf } from '../../../shared/ttsLanguages'
@@ -126,7 +127,11 @@ export function createEngines(deps: Engines) {
     return { samples, rate: parts[0].rate }
   }
 
-  const system = async (text: string, voice: string): Promise<Pcm> => {
+  const silence = (): Pcm => ({ samples: new Float32Array(0), rate: 24000 })
+
+  const system = async (raw: string, voice: string): Promise<Pcm> => {
+    const text = unsymbolled(raw)
+    if (!/[\p{L}\p{N}]/u.test(text)) return silence()
     if (deps.platform === 'win32') {
       const input = Buffer.from(JSON.stringify({ voice, text }), 'utf8').toString('base64')
       const out = await deps.run(powershell(), psArgs(PS_SPEAK), input)
@@ -216,7 +221,10 @@ export function createEngines(deps: Engines) {
     const engine = deps.local?.find((e) => e.handles(voiceId))
     if (engine) {
       try {
-        const spoken = notice ? `${notice} ${localText}` : localText
+        // Its voices are French: letters of other scripts are not given to them.
+        const said = unsymbolled(localText.replace(/(?!\p{Script=Latin})\p{L}/gu, ' '))
+        if (!/[\p{L}\p{N}]/u.test(said)) return { ...silence(), fallback: false }
+        const spoken = notice ? `${notice} ${said}` : said
         return { ...(await engine.synthesize(spoken, voiceId, signal)), fallback: false, noticed: !!notice }
       } catch (e) {
         if (signal?.aborted) throw e
@@ -227,9 +235,13 @@ export function createEngines(deps: Engines) {
     return { ...(await other(text, voiceId, allowOnline, serverVoice)), reason }
   }
 
+  /** For a message no local voice can read: the online voice or nothing at all. */
+  const onlineOnly = (text: string, voiceId: string): Promise<Pcm | null> =>
+    online(text, voiceId.startsWith('g:') ? voiceId.slice(2) : 'fr-FR').catch(() => null)
+
   const localVoices = (): TtsVoice[] => (deps.local ?? []).flatMap((e) => e.voices())
 
-  return { synthesize, systemVoices, localVoices }
+  return { synthesize, onlineOnly, systemVoices, localVoices }
 }
 
 export type TtsEngines = ReturnType<typeof createEngines>
