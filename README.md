@@ -63,6 +63,8 @@ rate-limited). Everything runs locally on your machine, no data is sent anywhere
   anti-loop guard). Pasting a raw token stays available as an option.
 - **Selfbot hub**: one live connection per account, shared by every selfbot module, with an on/off
   panel per module. **Bots hub**: real Discord bots with a shared vault and one gateway per bot.
+- **TTS Bot** (beta): your bot reads messages aloud in the voice channel, with 9 free French voices computed on your computer
+  (Estelle HD included), optional arrival and departure announcements and `/help` for members.
 - **My Profile**: sign in with your real Discord account (OAuth) to show your badges and presence;
   the owner gets a moderation panel.
 - **Cross-platform**: Windows installer and Linux builds (AppImage, .deb, .pacman), plus a **web
@@ -207,6 +209,8 @@ Discord (agressif vis-à-vis des CGU, ton IP peut être temporairement limitée)
 - **Coffre à tokens chiffré** : ajouter / révéler / supprimer des tokens Discord, chiffrés avec le
   trousseau de l'OS (`safeStorage` → DPAPI sous Windows). Le blob est inutilisable sans ta session
   Windows.
+- **Bot TTS** (bêta) : ton bot lit les messages dans le salon vocal, avec 9 voix françaises gratuites calculées sur ton ordinateur
+  (dont Estelle HD), l’annonce des arrivées et départs au choix et `/help` pour les membres.
 - **Connexion durable** : connecte un compte une seule fois via une fenêtre de connexion Discord
   intégrée ; la session est conservée (chiffrée, par compte), ce qui permet à l'app de **re-générer
   un token mort en silence**, sans mot de passe. Si Discord invalide un token en cours de session,

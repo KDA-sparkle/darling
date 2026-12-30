@@ -67,8 +67,8 @@
       '<span class="ok">[ok]</span>   hub selfbot ........... online',
       '<span class="ok">[ok]</span>   hub bots .............. online',
       '<span class="ok">[ok]</span>   gestion (180 cmds) .... online',
-      '<span class="wait">[..]</span>   lien mobile ........... chiffre E2E',
-      '<span class="ok">[ok]</span>   themes vivants ........ 7 charges',
+      '<span class="wait">[..]</span>   lien mobile ........... chiffré E2E',
+      '<span class="ok">[ok]</span>   thèmes vivants ........ 7 chargés',
       '<span class="hb">&#10084; heart.exe</span> ................ running'
     ];
     var html = lines.map(function (l) { return '<span class="l">' + l + '</span>'; }).join('\n');
