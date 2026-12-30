@@ -147,6 +147,10 @@ interface Item extends TtsQueueItem {
   halt?: AbortController
   /** What a local voice is given, when it differs. */
   sayLocal?: string
+  /** "Say the name" was on when it was asked for. */
+  sayName?: boolean
+  /** Whether the voice computed in `frames` says the name. */
+  named?: boolean
   /** Times the encrypted connection failed this message. */
   tries: number
   /** Those this reading tells that the voice is computer-generated. */
@@ -167,6 +171,8 @@ interface Session {
   player: AudioPlayer
   queue: Item[]
   current: Item | null
+  /** Who wrote the last message heard to the end in this channel. */
+  heard?: string
   leaving: ReturnType<typeof setTimeout> | null
   watchdog: ReturnType<typeof setTimeout> | null
   gone: boolean
@@ -558,6 +564,7 @@ export function createTtsCore(deps: CoreDeps) {
     s.channelId = channelId
     s.channelName = channelName
     s.drops = [] // a move asked for is not a failure
+    s.heard = undefined
     rebase(s)
     if (s.away) return
     s.conn.rejoin({ channelId, selfDeaf: true, selfMute: false })
@@ -754,6 +761,7 @@ export function createTtsCore(deps: CoreDeps) {
       s.channelName = guildCache.get(s.key)?.channels.find((c) => c.id === mine.channelId)?.name ?? mine.channelId
     }
     if (!humans(s)) return destroy(s)
+    if (!mine || moved) s.heard = undefined
     rebase(s)
     if (!mine || moved || s.conn.state.status !== VoiceConnectionStatus.Ready) fresh(s)
     else if (s.stale.has(s.voiceSession)) claim(s)
@@ -867,16 +875,20 @@ export function createTtsCore(deps: CoreDeps) {
         item.name = lang.toLowerCase().startsWith('fr') ? 'Annonce' : 'Announcement'
         item.say = item.text = announcement(spoken(item.about.joined), spoken(item.about.left), lang)
       }
-      if (!item.frames) {
+      // Decided now, not when queued: only what was heard counts.
+      const needsName = (): boolean => !!item.sayName && s.heard !== item.userId
+      const named = needsName()
+      if (!item.frames || item.named !== named) {
+        const text = (say: string): string => (named ? withName(item.name, say, item.lang) : say)
         item.halt = new AbortController()
         const heard = needsSpokenNotice(item.voice) ? listeners(s) : []
         const pcm = await deps.engines.synthesize(
-          item.say,
+          text(item.say),
           item.voice,
           profile.online,
           profile.voice,
           item.halt.signal,
-          item.sayLocal,
+          item.sayLocal === undefined ? undefined : text(item.sayLocal),
           heard.some((id) => !s.told.has(id)) ? NOTICE : undefined
         )
         // Told only when the voice that announces itself is the one that spoke.
@@ -889,6 +901,7 @@ export function createTtsCore(deps: CoreDeps) {
         else clearProblems(s.botId, s.guildId, 'fallback', 'synth-failed', 'local-missing', 'local-failed', 'local-slow')
         item.frames = await toOpusFrames(await shape(pcm, profile.speed, profile.volume))
         if (stale()) return
+        item.named = named
       }
       const ready = await untilSecure(s, stale)
       if (stale()) return
@@ -901,6 +914,9 @@ export function createTtsCore(deps: CoreDeps) {
         return
       }
       if (item.about && !holds(s, item.about)) return
+      // The bot changed channel meanwhile: computed again, with the name.
+      if (needsName() !== named) return void s.queue.unshift(item)
+      const channel = s.channelId
       let broken = false
       const guard = setInterval(() => {
         if (secure(s, false)) return
@@ -917,6 +933,7 @@ export function createTtsCore(deps: CoreDeps) {
       // Cut on the way: it is not "read", it is said again from the start.
       if (!broken) {
         for (const id of item.informs ?? []) s.told.add(id)
+        if (item.userId && s.channelId === channel) s.heard = item.userId
         clearProblems(s.botId, s.guildId, 'not-secure')
       }
       else if (++item.tries <= 3) s.queue.unshift(item)
@@ -995,8 +1012,9 @@ export function createTtsCore(deps: CoreDeps) {
         name: req.name,
         text,
         source: req.source,
-        say: profile.sayName ? withName(req.name, spoken, lang) : spoken,
-        sayLocal: own === undefined ? undefined : profile.sayName ? withName(req.name, own, lang) : own,
+        say: spoken,
+        sayLocal: own,
+        sayName: profile.sayName,
         voice,
         lang,
         userId: req.userId,
@@ -1393,6 +1411,7 @@ export function createTtsCore(deps: CoreDeps) {
           const held = s.stale.has(s.voiceSession) && s.conn.state.status === VoiceConnectionStatus.Ready
           if (held && !s.away) {
             ownOf(key).present = false
+            s.heard = undefined
             fresh(s)
           }
           return
@@ -1423,6 +1442,7 @@ export function createTtsCore(deps: CoreDeps) {
       if (v.channelId !== s.channelId) {
         s.channelId = v.channelId
         s.channelName = guildCache.get(s.key)?.channels.find((c) => c.id === v.channelId)?.name ?? v.channelId
+        s.heard = undefined
         rebase(s)
         deps.changed()
       }
