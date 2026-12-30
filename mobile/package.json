@@ -21,13 +21,13 @@
     "@capacitor/barcode-scanner": "^4.0.1",
     "@capacitor/core": "^9.2.0",
     "lucide-react": "^0.462.0",
-    "react": "^18.3.1",
+    "react": "^19.3.1",
     "react-dom": "^18.3.1"
   },
   "devDependencies": {
     "@capacitor/cli": "^9.2.0",
     "@types/node": "^26.6.12",
-    "@types/react": "^18.3.33",
+    "@types/react": "^19.3.4",
     "@types/react-dom": "^18.3.7",
     "@vitejs/plugin-react": "^6.3.1",
     "typescript": "^5.9.3",
