@@ -100,14 +100,33 @@ Notification Center
 
 **Customization** (2): Profiles, Theme Workshop
 
-### 🔒 Token safety
+### 🔒 Security & privacy
 
-The token-based modules read the token from the encrypted vault only for the current session; it is
-never persisted in module state. The **"import from installed Discord"** extractor is deliberately
-**not** shipped with the source: it lives in `token-local-import.cjs` at the project root, is
-**git-ignored**, and is loaded at runtime only if present. Keeping it out of the repository is the
-real safeguard against handing token-grabber code to others; source obfuscation is not. If the file
-is absent, the "import from Discord" button is simply hidden.
+**Where credentials live.** Your account tokens are stored locally in an encrypted vault
+(`%AppData%/Darling/data/vault.json`), each one sealed with the OS key store (`safeStorage` → DPAPI on
+Windows), written atomically with a `.bak` and `0600` permissions. A DPAPI blob is tied to your
+Windows session: copied to another machine or another Windows user, it is unreadable. Session cookies
+live in a per-account encrypted Electron partition. Real-bot tokens use a **separate** vault
+(`%AppData%/Darling/bots/vault.json`), and bot modules never read the selfbot vault.
+
+**What never leaks.** Tokens are never written in plaintext, never returned to the UI (except an
+explicit "reveal" you trigger), never sent over the phone link (only states and toggles cross it,
+end-to-end encrypted), and are stripped from logs. Everything runs on your machine; the only thing
+that leaves it is the optional Discord sign-in for "My Profile", handled by an external backend that
+lives outside this repository. Token-based modules read a token only for the account they act on, and
+only while they run.
+
+**Honest limits.** A token has to be decrypted in the main process while an account is connected, as
+in any app that uses it; it stays in that process, out of reach of the renderer and other devices.
+DPAPI protects against another machine or Windows user, not against malware already running under your
+own session, exactly like Discord itself or your browser. Modules share one process, so the barrier
+between them is architectural (each reads only what it needs), not an OS sandbox.
+
+**Token import extractor.** The **"import from installed Discord"** extractor is deliberately **not**
+shipped with the source: it lives in `token-local-import.cjs` at the project root, is **git-ignored**,
+and is loaded at runtime only if present. Keeping it out of the repository is the real safeguard
+against handing token-grabber code to others; source obfuscation is not. If the file is absent, the
+"import from Discord" button is simply hidden.
 
 ### 🛠️ Develop
 
@@ -235,12 +254,33 @@ réactions †, Centre de notifications
 
 **Personnalisation** (2) : Profils, Theme Workshop
 
-### 🔒 Sécurité du token
+### 🔒 Sécurité & vie privée
 
-Les modules à token ne lisent le token depuis le coffre chiffré que pour la session en cours ; il
-n'est jamais conservé dans l'état d'un module. L'extracteur **« importer depuis Discord installé »**
-n'est **volontairement pas** livré avec le code source : il se trouve dans `token-local-import.cjs` à
-la racine du projet, est **ignoré par git**, et n'est chargé à l'exécution que s'il est présent. Le
+**Où vivent les identifiants.** Tes tokens de compte sont stockés en local dans un coffre chiffré
+(`%AppData%/Darling/data/vault.json`), chacun scellé par le trousseau de l'OS (`safeStorage` → DPAPI
+sous Windows), écrit de façon atomique avec un `.bak` et des droits `0600`. Un blob DPAPI est lié à ta
+session Windows : copié sur une autre machine ou vers un autre compte Windows, il est illisible. Les
+cookies de session vivent dans une partition Electron chiffrée, par compte. Les tokens de vrais bots
+utilisent un coffre **séparé** (`%AppData%/Darling/bots/vault.json`), et les modules de bots ne lisent
+jamais le coffre selfbot.
+
+**Ce qui ne fuite jamais.** Les tokens ne sont jamais écrits en clair, jamais renvoyés à l'interface
+(sauf un « révéler » que tu déclenches toi-même), jamais envoyés par le lien téléphone (seuls des
+états et des boutons y transitent, chiffrés de bout en bout), et ils sont retirés des journaux. Tout
+tourne sur ta machine ; la seule chose qui en sort est la connexion Discord optionnelle de « Mon
+profil », gérée par un backend externe situé hors de ce dépôt. Un module à token ne lit le token que
+du compte qu'il fait tourner, et seulement pendant qu'il tourne.
+
+**Les limites, honnêtement.** Un token doit être déchiffré dans le processus principal tant qu'un
+compte est connecté, comme dans toute app qui l'utilise ; il reste dans ce processus, hors de portée
+de l'interface et des autres appareils. Le DPAPI protège contre une autre machine ou un autre compte
+Windows, pas contre un malware déjà lancé sous ta propre session, exactement comme Discord lui-même
+ou ton navigateur. Les modules partagent un seul processus : la séparation entre eux est
+architecturale (chacun ne lit que ce dont il a besoin), pas une sandbox OS.
+
+**Extracteur d'import de token.** L'extracteur **« importer depuis Discord installé »** n'est
+**volontairement pas** livré avec le code source : il se trouve dans `token-local-import.cjs` à la
+racine du projet, est **ignoré par git**, et n'est chargé à l'exécution que s'il est présent. Le
 garder hors du dépôt est la vraie protection contre le fait de distribuer du code de vol de token ;
 l'obfuscation du code, non. Si le fichier est absent, le bouton « importer depuis Discord » est
 simplement masqué.
