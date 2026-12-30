@@ -43,6 +43,8 @@ export interface TtsProfile {
   /** Join the followed members as soon as they are in voice. */
   follow: boolean
   followed: TtsMember[]
+  /** Say who joins or leaves the voice channel. */
+  announce: boolean
 }
 
 /** A word of a bot's own list, and how to say it. */
@@ -226,6 +228,7 @@ export function cleanProfile(raw: Partial<TtsProfile>, defVoice = 'g:fr-FR'): Tt
     online: raw.online !== false,
     joinAuthor: raw.joinAuthor === true,
     follow: raw.follow === true,
-    followed: cleanMembers(raw.followed)
+    followed: cleanMembers(raw.followed),
+    announce: raw.announce === true
   }
 }

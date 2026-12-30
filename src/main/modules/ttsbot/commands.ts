@@ -148,6 +148,7 @@ export interface Usage {
   joinsAuthor: boolean
   /** It joins some chosen members on its own. */
   follows: boolean
+  announces?: boolean
 }
 
 /** The help command's name as the reader sees it, or nothing when this server has none. */
@@ -205,6 +206,7 @@ export function helpText(u: Usage, locale: string): string {
           : '')
       : '',
     u.follows ? t('Je rejoins aussi tout seul certains membres choisis.', 'I also join some chosen members on my own.') : '',
+    u.announces ? t('J’annonce qui rejoint ou quitte mon salon vocal.', 'I announce who joins or leaves my voice channel.') : '',
     t('Je pars seul quand il n’y a plus personne.', 'I leave on my own once nobody is left.'),
     t('Ma voix est générée par ordinateur.', 'My voice is computer-generated.')
   ].filter(Boolean)

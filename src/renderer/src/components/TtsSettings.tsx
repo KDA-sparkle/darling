@@ -536,6 +536,9 @@ export function TtsProfilePanel({
             <Row label={t('tts.joinAuthor')} hint={t('tts.joinAuthor.hint')}>
               <Toggle on={p.joinAuthor} onChange={(v) => save({ joinAuthor: v })} label={t('tts.joinAuthor')} />
             </Row>
+            <Row label={t('tts.announce')} hint={t('tts.announce.hint')}>
+              <Toggle on={p.announce} onChange={(v) => save({ announce: v })} label={t('tts.announce')} />
+            </Row>
           </div>
           <p className="rounded-lg bg-base/50 p-3 text-[11.5px] leading-relaxed text-muted">{t('tts.commands')}</p>
         </Card>

@@ -37,7 +37,7 @@ import { onlineVoices, type TtsEngines } from './engines'
 import { defaultCode, languageName, languageOf, plain } from '../../../shared/ttsLanguages'
 import { pronounce } from './pronunciation'
 import { engineOf, isLockedVoice, needsSpokenNotice } from '../../../shared/ttsCatalogue'
-import { spokenText, withName } from './text'
+import { announcement, spokenText, withName } from './text'
 import { botRuns, type BotSwitches } from '../../../shared/botmodules'
 
 export const CONSUMER = 'ttsbot'
@@ -128,6 +128,8 @@ export interface CoreDeps {
   offlineMs?: number
   /** How often a missing Message Content Intent is looked at again. */
   recheckMs?: number
+  /** Quiet time before arrivals and departures are said. */
+  announceMs?: number
 }
 
 /** Said before the first message someone hears from a voice that must announce itself. */
@@ -149,6 +151,8 @@ interface Item extends TtsQueueItem {
   tries: number
   /** Those this reading tells that the voice is computer-generated. */
   informs?: string[]
+  /** Set on an announcement: what it says, checked again before it is heard. */
+  about?: { channelId: string; joined: string[]; left: string[] }
 }
 
 interface Session {
@@ -177,6 +181,13 @@ interface Session {
   /** The voice session our voice state belongs to, and those from before an outage. */
   voiceSession: string
   stale: Set<string>
+  /** The humans here, as far as what was announced goes. */
+  known: Set<string>
+  /** The change waiting to be announced, since when, and whether its time has come. */
+  sig: string
+  since: number
+  timer: ReturnType<typeof setTimeout> | null
+  due: boolean
 }
 
 type Command = { id: string; name: string; description: string; type?: number; options?: { name?: unknown }[] }
@@ -250,6 +261,9 @@ export function createTtsCore(deps: CoreDeps) {
   const joinTimeout = deps.joinTimeoutMs ?? 15_000
   const offlineMs = deps.offlineMs ?? 90_000
   const recheckMs = deps.recheckMs ?? 60_000
+  const announceMs = deps.announceMs ?? 4000
+  /** `guildId:userId` → the name last seen in a voice state. */
+  const nicknames = new Map<string, string>()
   const sessions = new Map<string, Session>()
   const acquired = new Set<string>()
   const adapters = new Map<string, DiscordGatewayAdapterLibraryMethods>()
@@ -379,6 +393,79 @@ export function createTtsCore(deps: CoreDeps) {
     return found
   }
 
+  // ------------------------------------------------------------ announcements
+  const hush = (s: Session): void => {
+    if (s.timer) clearTimeout(s.timer)
+    s.timer = null
+    s.due = false
+    s.sig = ''
+  }
+
+  /** Whoever is here now is taken as known: nothing is said about them. */
+  const rebase = (s: Session): void => {
+    hush(s)
+    s.known = new Set(listeners(s))
+    s.queue = s.queue.filter((i) => !i.about)
+  }
+
+  const changes = (s: Session): { channelId: string; joined: string[]; left: string[] } => {
+    const now = new Set(listeners(s))
+    return {
+      channelId: s.channelId,
+      joined: [...now].filter((id) => !s.known.has(id)),
+      left: [...s.known].filter((id) => !now.has(id) && !knownBots.has(id))
+    }
+  }
+
+  /** Waits for the comings and goings to settle, but not for ever. */
+  const note = (s: Session): void => {
+    if (s.gone || s.away) return
+    if (!profileOf(s.botId, s.guildId)?.announce) return rebase(s)
+    // Nobody to tell: the bot is about to leave, or someone is coming back.
+    if (!humans(s)) return hush(s)
+    const { joined, left } = changes(s)
+    if (!joined.length && !left.length) return hush(s)
+    const sig = `${joined.sort()}/${left.sort()}`
+    if (sig === s.sig && s.timer) return
+    if (!s.timer) s.since = Date.now()
+    else clearTimeout(s.timer)
+    s.sig = sig
+    s.timer = setTimeout(
+      () => {
+        s.timer = null
+        s.due = true
+        void pump(s)
+      },
+      Math.max(0, Math.min(announceMs, s.since + announceMs * 2.5 - Date.now()))
+    )
+  }
+
+  /** The announcement owed right now, ahead of the queue. It never takes a place in it. */
+  const announce = (s: Session): Item | undefined => {
+    s.due = false
+    const profile = profileOf(s.botId, s.guildId)
+    if (!profile?.announce || !humans(s)) return
+    const about = changes(s)
+    if (!about.joined.length && !about.left.length) return
+    for (const id of about.joined) s.known.add(id)
+    for (const id of about.left) s.known.delete(id)
+    return {
+      id: String(++messageSeq), name: '', text: '', source: 'voiceChat', say: '', voice: profile.voice,
+      lang: '', userId: '', at: Date.now(), tries: 0, about
+    }
+  }
+
+  /** Still true? If not it is taken back, and what remains true is waited on again. */
+  const holds = (s: Session, { channelId, joined, left }: NonNullable<Item['about']>): boolean => {
+    if (channelId !== s.channelId) return false
+    const now = new Set(listeners(s))
+    if (now.size && joined.every((id) => now.has(id)) && left.every((id) => !now.has(id))) return true
+    for (const id of joined) s.known.delete(id)
+    for (const id of left) s.known.add(id)
+    note(s)
+    return false
+  }
+
   /** Forgets the outage timer of a bot once none of its sessions is waiting. */
   const endOutage = (botId: string): void => {
     if (Array.from(sessions.values()).some((x) => x.away && x.botId === botId)) return
@@ -418,6 +505,7 @@ export function createTtsCore(deps: CoreDeps) {
   const destroy = (s: Session): void => {
     if (s.gone) return
     s.gone = true
+    hush(s)
     if (s.leaving) clearTimeout(s.leaving)
     if (s.watchdog) clearTimeout(s.watchdog)
     if (s.ousted) clearTimeout(s.ousted)
@@ -470,6 +558,7 @@ export function createTtsCore(deps: CoreDeps) {
     s.channelId = channelId
     s.channelName = channelName
     s.drops = [] // a move asked for is not a failure
+    rebase(s)
     if (s.away) return
     s.conn.rejoin({ channelId, selfDeaf: true, selfMute: false })
     deps.changed()
@@ -596,8 +685,9 @@ export function createTtsCore(deps: CoreDeps) {
     const s = {
       key, botId, guildId, channelId, channelName, player,
       queue: [], current: null, leaving: null, watchdog: null, gone: false, drops: [], away: false, answered: false, ousted: null,
-      voiceSession: '', stale: new Set<string>(), told: new Set<string>()
+      voiceSession: '', stale: new Set<string>(), told: new Set<string>(), sig: '', since: 0, timer: null, due: false
     } as unknown as Session
+    s.known = new Set(listeners(s))
     sessions.set(key, s)
     player.on('error', () => problem(botId, guildId, 'synth-failed'))
     connect(s)
@@ -612,6 +702,7 @@ export function createTtsCore(deps: CoreDeps) {
     for (const s of sessions.values()) {
       if (s.botId !== botId || s.away) continue
       s.away = true
+      hush(s)
       if (s.voiceSession) s.stale.add(s.voiceSession)
       if (s.watchdog) clearTimeout(s.watchdog)
       if (s.leaving) clearTimeout(s.leaving)
@@ -663,6 +754,7 @@ export function createTtsCore(deps: CoreDeps) {
       s.channelName = guildCache.get(s.key)?.channels.find((c) => c.id === mine.channelId)?.name ?? mine.channelId
     }
     if (!humans(s)) return destroy(s)
+    rebase(s)
     if (!mine || moved || s.conn.state.status !== VoiceConnectionStatus.Ready) fresh(s)
     else if (s.stale.has(s.voiceSession)) claim(s)
     deps.changed()
@@ -756,7 +848,7 @@ export function createTtsCore(deps: CoreDeps) {
 
   const pump = async (s: Session): Promise<void> => {
     if (s.gone || s.current) return
-    const item = s.queue.shift()
+    const item = (s.due ? announce(s) : undefined) ?? s.queue.shift()
     if (!item) {
       deps.changed()
       return
@@ -767,6 +859,14 @@ export function createTtsCore(deps: CoreDeps) {
     try {
       const profile = profileOf(s.botId, s.guildId)
       if (!profile) return destroy(s)
+      if (item.about && !item.say) {
+        const { lang } = await voiceOf(profile, '')
+        if (stale()) return
+        const spoken = (ids: string[]): string[] => ids.map((id) => nicknames.get(`${s.guildId}:${id}`) ?? '')
+        item.lang = lang
+        item.name = lang.toLowerCase().startsWith('fr') ? 'Annonce' : 'Announcement'
+        item.say = item.text = announcement(spoken(item.about.joined), spoken(item.about.left), lang)
+      }
       if (!item.frames) {
         item.halt = new AbortController()
         const heard = needsSpokenNotice(item.voice) ? listeners(s) : []
@@ -800,6 +900,7 @@ export function createTtsCore(deps: CoreDeps) {
         fresh(s)
         return
       }
+      if (item.about && !holds(s, item.about)) return
       let broken = false
       const guard = setInterval(() => {
         if (secure(s, false)) return
@@ -912,9 +1013,11 @@ export function createTtsCore(deps: CoreDeps) {
     if (!s) return false
     if (action === 'leave') dismiss(s, 'leave')
     else if (action === 'clear') {
+      rebase(s)
       s.queue = []
       deps.changed()
     } else if (action === 'stop') {
+      rebase(s)
       s.queue = []
       drop(s)
       // Not forced: the player closes with its silence packets, so the cut does not click.
@@ -1085,7 +1188,8 @@ export function createTtsCore(deps: CoreDeps) {
       voiceChat: reads && profile.sources.voiceChat,
       // After a /leave a plain message no longer brings the bot.
       joinsAuthor: profile.joinAuthor && dismissed.get(keyOf(botId, profile.guildId)) !== 'leave',
-      follows: profile.follow && profile.followed.length > 0
+      follows: profile.follow && profile.followed.length > 0,
+      announces: profile.announce
     }
   }
 
@@ -1266,6 +1370,7 @@ export function createTtsCore(deps: CoreDeps) {
   const onVoiceState = (botId: string, v: BotVoiceState): void => {
     if (v.bot) knownBots.add(v.userId)
     if (!v.guildId) return
+    if (v.name) nicknames.set(`${v.guildId}:${v.userId}`, v.name)
     const key = keyOf(botId, v.guildId)
     const s = sessions.get(key)
     const self = v.userId === deps.hub.selfOf(botId)?.id
@@ -1318,6 +1423,7 @@ export function createTtsCore(deps: CoreDeps) {
       if (v.channelId !== s.channelId) {
         s.channelId = v.channelId
         s.channelName = guildCache.get(s.key)?.channels.find((c) => c.id === v.channelId)?.name ?? v.channelId
+        rebase(s)
         deps.changed()
       }
     }
@@ -1326,8 +1432,10 @@ export function createTtsCore(deps: CoreDeps) {
       if (arrivals.get(key)?.get(v.userId)?.channelId !== v.channelId) dismissed.delete(key)
     }
     calls(botId, v.guildId)
-    if (s) stayOrLeave(s)
-    else if (!self) void follow(botId, v.guildId)
+    if (s) {
+      stayOrLeave(s)
+      note(s)
+    } else if (!self) void follow(botId, v.guildId)
   }
 
   /**

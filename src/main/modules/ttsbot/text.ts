@@ -54,6 +54,29 @@ export function spokenText(raw: string, names: SpokenNames, lang: string): strin
   return out.length > TTS_MAX_CHARS ? out.slice(0, TTS_MAX_CHARS).replace(/\s+\S*$/, '') : out
 }
 
+/** A name as said in an announcement: never an id, a link or a mention. */
+function sayable(name: string, nobody: string): string {
+  const clean = spokenName(name.replace(/(https?:\/\/|www\.|discord\.gg)\S*|\S+\.\S+\/\S*|<[^>]*>|\d{15,}/gi, ' '))
+  return /[\p{L}\p{N}]/u.test(clean) ? clean.trim() : nobody
+}
+
+/** « Alice, Bob et 3 autres ont rejoint le salon. » */
+export function announcement(joined: string[], left: string[], lang: string): string {
+  const fr = spokenLang(lang) === 'fr'
+  const list = (names: string[]): string => {
+    const all = names.map((n) => sayable(n, WORDS[fr ? 'fr' : 'en'].user))
+    const shown = all.length > 3 ? [...all.slice(0, 2), `${all.length - 2} ${fr ? 'autres' : 'others'}`] : all
+    const last = shown.pop() as string
+    const out = shown.length ? `${shown.join(', ')} ${fr ? 'et' : 'and'} ${last}` : last
+    return out[0].toUpperCase() + out.slice(1)
+  }
+  const line = (names: string[], one: string, many: string): string => (names.length ? `${list(names)} ${names.length > 1 ? many : one} le salon.` : '')
+  return [
+    fr ? line(joined, 'a rejoint', 'ont rejoint') : joined.length ? `${list(joined)} joined the channel.` : '',
+    fr ? line(left, 'a quitté', 'ont quitté') : left.length ? `${list(left)} left the channel.` : ''
+  ].filter(Boolean).join(' ')
+}
+
 export function withName(name: string, text: string, lang: string): string {
   const says = SAYS[lang.slice(0, 2).toLowerCase()]
   return `${spokenName(name)}${says ? ` ${says}` : ''} : ${text}`

@@ -148,6 +148,8 @@ export interface BotVoiceState {
   bot?: boolean | null
   /** The voice session the state belongs to. */
   sessionId?: string
+  /** Server nickname, else global name, else username. */
+  name?: string
 }
 
 /** A slash command (or its autocomplete), op 0 INTERACTION_CREATE types 2 and 4. */
@@ -780,6 +782,7 @@ class BotHub extends EventEmitter {
         userId: user,
         channelId: typeof d['channel_id'] === 'string' ? (d['channel_id'] as string) : null,
         bot: who ? who['bot'] === true : null,
+        name: who ? displayNameOf(d['member'] as Json, who) : undefined,
         sessionId: typeof d['session_id'] === 'string' ? (d['session_id'] as string) : undefined
       }
       if (vs.guildId) {
