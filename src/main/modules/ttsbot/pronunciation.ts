@@ -32,9 +32,11 @@ export const BUILT_IN: Record<string, string> = { ...ENGLISH, ...SHORT }
  * without), except "team", understood better as written.
  */
 const POCKET_ENGLISH = ['loot', 'loots', 'build', 'builds', 'cheat', 'cheater', 'cheaters']
+const POCKET = { ...Object.fromEntries(POCKET_ENGLISH.map((w) => [w, ENGLISH[w]])), ...SHORT }
 const TABLES: Record<'default' | TtsEngineId, Record<string, string>> = {
   default: BUILT_IN,
-  'pocket-french': { ...Object.fromEntries(POCKET_ENGLISH.map((w) => [w, ENGLISH[w]])), ...SHORT },
+  'pocket-french': POCKET,
+  'pocket-french-hd': POCKET,
   'supertonic-3': Object.fromEntries(Object.entries(BUILT_IN).filter(([w]) => w !== 'team' && w !== 'teams'))
 }
 

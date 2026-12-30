@@ -1,13 +1,12 @@
 // Pocket TTS (Kyutai), French. Every address is pinned and every file is checked by SHA-256.
-import { FREE_VOICES } from '../../../shared/ttsCatalogue'
+import { FREE_VOICES, type TtsEngineId } from '../../../shared/ttsCatalogue'
 import { sayFrench } from './frenchSpeech'
 import type { LocalEngineSpec } from './neuralVoice'
 
-const BASE =
-  'https://huggingface.co/kyutai/pocket-tts-without-voice-cloning/resolve/1e08e6a23401048648a9fdcfde2f89348215c2a7/languages/french/'
+const BASE = 'https://huggingface.co/kyutai/pocket-tts-without-voice-cloning/resolve/1e08e6a23401048648a9fdcfde2f89348215c2a7/languages/'
 
-/** pocket_tts/config/french.yaml of v4.0.2, with local files instead of hf:// ones. */
-const CONFIG = `weights_path: __MODEL__
+/** pocket_tts/config/french.yaml of v4.0.2, with local files instead of hf:// ones; french_24l only has more layers. */
+const config = (layers: number): string => `weights_path: __MODEL__
 weights_path_without_voice_cloning: __MODEL__
 
 remove_semicolons: true
@@ -39,7 +38,7 @@ flow_lm:
     hidden_scale: 4
     max_period: 10000
     num_heads: 16
-    num_layers: 6
+    num_layers: ${layers}
   lookup_table:
     dim: 1024
     n_bins: 4000
@@ -88,22 +87,20 @@ mimi:
 /** A quoted YAML string with forward slashes, so that any folder name works. */
 const quoted = (path: string): string => JSON.stringify(path.replace(/\\/g, '/'))
 
-export const POCKET_FRENCH: LocalEngineSpec = {
-  id: 'pocket-french',
-  dir: 'pocket-french-1e08e6a',
+type Pinned = [name: string, size: number, sha256: string]
+
+/** One French model of Pocket TTS: `folder` in the repository, its transformer depth and its files. */
+const pocket = (id: TtsEngineId, folder: string, layers: number, files: Pinned[]): LocalEngineSpec => ({
+  id,
+  dir: `${id}-1e08e6a`,
   program: 'binary',
-  files: [
-    { name: 'model.safetensors', url: BASE + 'model.safetensors', size: 219029196, sha256: '56366cfed6c25bfcd3bf4c61e66e06efaf52e78a5d06e1dcade1c588495bc699' },
-    { name: 'tokenizer.json', url: BASE + 'tokenizer.json', size: 246403, sha256: '6211acffe9cb95172f71f0051f18e26ea305b2b32ea00b331ee976551c70887f' },
-    { name: 'estelle.safetensors', url: BASE + 'embeddings/estelle.safetensors', size: 7571256, sha256: 'd9efd55657f74ba9483caec23f9fd1d155e121b058feef86af3760d54ea8aa15' },
-    { name: 'javert.safetensors', url: BASE + 'embeddings/javert.safetensors', size: 6145848, sha256: 'de53da3263a749289bfed884faab4aba87541133828af506412f88becd3adbc1' }
-  ],
-  voices: FREE_VOICES.filter((v) => v.engine === 'pocket-french').map((v) => ({ id: v.id, label: v.label ?? v.name, lang: 'fr-FR', file: v.file })),
+  files: files.map(([name, size, sha256]) => ({ name, size, sha256, url: `${BASE}${folder}/${/^(model|tokenizer)\./.test(name) ? '' : 'embeddings/'}${name}` })),
+  voices: FREE_VOICES.filter((v) => v.engine === id).map((v) => ({ id: v.id, label: v.label ?? v.name, lang: 'fr-FR', file: v.file })),
   env: { HF_HUB_OFFLINE: '1' },
   config: {
     name: 'voice.yaml',
     text: (path) =>
-      CONFIG.replace(/__MODEL__/g, () => quoted(path('model.safetensors'))).replace('__TOKENIZER__', () => quoted(path('tokenizer.json')))
+      config(layers).replace(/__MODEL__/g, () => quoted(path('model.safetensors'))).replace('__TOKENIZER__', () => quoted(path('tokenizer.json')))
   },
   // The text goes through stdin: never a command line, never a file.
   args: (path, voice) => ['generate', '--quiet', '--config', path('voice.yaml'), '--voice', path(voice), '--text', '-', '--output-path', '-'],
@@ -118,4 +115,24 @@ export const POCKET_FRENCH: LocalEngineSpec = {
     if (wav.length > 44 && wav.toString('ascii', 36, 40) === 'data') wav.writeUInt32LE(wav.length - 44, 40)
     return wav
   }
+})
+
+const TOKENIZER: Pinned = ['tokenizer.json', 246403, '6211acffe9cb95172f71f0051f18e26ea305b2b32ea00b331ee976551c70887f']
+
+export const POCKET_FRENCH = pocket('pocket-french', 'french', 6, [
+  ['model.safetensors', 219029196, '56366cfed6c25bfcd3bf4c61e66e06efaf52e78a5d06e1dcade1c588495bc699'],
+  TOKENIZER,
+  ['estelle.safetensors', 7571256, 'd9efd55657f74ba9483caec23f9fd1d155e121b058feef86af3760d54ea8aa15'],
+  ['javert.safetensors', 6145848, 'de53da3263a749289bfed884faab4aba87541133828af506412f88becd3adbc1']
+])
+
+/** The 24-layer model: more natural, 2 to 3 times slower, about 2 GB of memory. */
+export const POCKET_FRENCH_HD: LocalEngineSpec = {
+  ...pocket('pocket-french-hd', 'french_24l', 24, [
+    ['model.safetensors', 672178676, 'f1d2ac7f063b54b08f8fef5a6c10cd38bc10c3768adaab8c56ab7f7d411ac6e4'],
+    TOKENIZER,
+    ['estelle.safetensors', 30285152, '67e6a77965ff80c91755f29319521069ee3f41e70753afd1a64d7a35b54f48af']
+  ]),
+  // Per piece of 200 characters: the usual limit would call a slow PC a failure.
+  timeoutMs: (chars) => 30_000 + chars * 100
 }

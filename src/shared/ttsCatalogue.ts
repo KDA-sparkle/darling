@@ -3,7 +3,7 @@
 // main process and the interface. A new voice is one line here and its description
 // in i18n.ts (tts.local.about.<name> or tts.locked.about.<name>).
 
-export type TtsEngineId = 'pocket-french' | 'supertonic-3'
+export type TtsEngineId = 'pocket-french' | 'pocket-french-hd' | 'supertonic-3'
 
 export interface FreeVoice {
   id: `n:${string}`
@@ -26,6 +26,7 @@ export interface LockedVoice {
 export const FREE_VOICES: readonly FreeVoice[] = [
   { id: 'n:estelle', name: 'Estelle', engine: 'pocket-french', file: 'estelle.safetensors' },
   { id: 'n:javert', name: 'Javert', label: 'Javert (accent)', engine: 'pocket-french', file: 'javert.safetensors' },
+  { id: 'n:estelle-hd', name: 'Estelle HD', engine: 'pocket-french-hd', file: 'estelle.safetensors' },
   { id: 'n:jeanne', name: 'Jeanne', engine: 'supertonic-3', file: '0' },
   { id: 'n:lison', name: 'Lison', engine: 'supertonic-3', file: '1' },
   { id: 'n:odile', name: 'Odile', engine: 'supertonic-3', file: '4' },

@@ -38,6 +38,8 @@ export interface LocalEngineSpec {
   probe: string[]
   /** Nothing is downloaded until its licence has been accepted. */
   licence?: boolean
+  /** How long one piece may take, when this engine is slower than the others. */
+  timeoutMs?: (chars: number) => number
 }
 
 interface Turn {
@@ -146,7 +148,7 @@ export function createLocalEngine(spec: LocalEngineSpec, deps: LocalEngineDeps) 
   const path = (name: string): string => join(dir, name)
   const total = spec.files.reduce((n, f) => n + f.size, 0)
   const stall = deps.stallMs ?? 30_000
-  const timeoutOf = deps.timeoutMs ?? ((chars: number) => 10_000 + chars * 40)
+  const timeoutOf = deps.timeoutMs ?? spec.timeoutMs ?? ((chars: number) => 10_000 + chars * 40)
 
   let job: Promise<void> | null = null
   let abort: AbortController | null = null
