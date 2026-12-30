@@ -1,6 +1,6 @@
 import { EventEmitter } from 'node:events'
 import { Client } from 'discord.js-selfbot-v13'
-import { classifyHttp, verdictText } from '../../auth/classify'
+import { classifyResponse, verdictText } from '../../auth/classify'
 
 const CONNECT_TIMEOUT_MS = 75000
 const API = 'https://discord.com/api/v9'
@@ -68,13 +68,10 @@ class UserSearchDriver extends EventEmitter {
       })
       if (!res.ok) {
         if (res.status === 404) return { ok: false, error: 'Utilisateur introuvable' }
-        let body = null
-        try {
-          body = await res.json()
-        } catch {
-          /* pas de corps JSON */
-        }
-        return { ok: false, error: verdictText(classifyHttp(res.status, res.headers, body)) }
+        const verdict = await classifyResponse(res)
+        // Un 401 nu peut aussi venir d'un token mort depuis la connexion : ne rien affirmer.
+        if (res.status === 401 && verdict.kind === 'RESTRICTED') return { ok: false, error: 'Accès refusé par Discord (HTTP 401). Si ça continue, reconnecte le compte.' }
+        return { ok: false, error: verdictText(verdict) }
       }
       const data = await res.json()
       const user = data.user || {}

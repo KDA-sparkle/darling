@@ -1,6 +1,6 @@
 import { EventEmitter } from 'node:events'
 import { Client } from 'discord.js-selfbot-v13'
-import { classifyHttp, verdictText } from '../../auth/classify'
+import { classifyResponse, verdictText } from '../../auth/classify'
 
 const CONNECT_TIMEOUT_MS = 75000
 const API = 'https://discord.com/api/v9'
@@ -51,14 +51,13 @@ class GuildTagDriver extends EventEmitter {
         })
       })
       if (res.ok) return { ok: true }
-      let body = null
-      try {
-        body = await res.json()
-      } catch {
-        /* pas de corps JSON */
-      }
-      const detail = body && body.message ? body.message : verdictText(classifyHttp(res.status, res.headers, body))
-      return { ok: false, error: detail }
+      // Le message de Discord ne sert que pour un refus précis (400, ou 403 qui en a un).
+      const copy = res.status === 400 || res.status === 403 ? res.clone() : null
+      const verdict = await classifyResponse(res)
+      // Un 401 nu peut aussi venir d'un token mort depuis la connexion : ne rien affirmer.
+      if (res.status === 401 && verdict.kind === 'RESTRICTED') return { ok: false, error: 'Accès refusé par Discord (HTTP 401). Si ça continue, reconnecte le compte.' }
+      const body = copy && verdict.kind !== 'BLOCKED' ? await copy.json().catch(() => null) : null
+      return { ok: false, error: (body && body.message) || verdictText(verdict) }
     } catch (err) {
       return { ok: false, error: err && err.message ? err.message : String(err) }
     }
