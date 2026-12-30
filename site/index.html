@@ -1,27 +1,23 @@
 <!doctype html>
-<html lang="fr">
+<html lang="fr" class="no-js">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>Darling, le hub tout-en-un pour Discord</title>
-  <meta name="description" content="Darling réunit tes hubs selfbot et bots, la gestion de serveurs et une télécommande mobile chiffrée, dans une app soignée aux thèmes vivants. Windows, Linux, Android et iPhone." />
+  <meta name="description" content="Darling réunit tes hubs selfbot et bots, la gestion de serveurs, un bot qui lit le chat à voix haute et une télécommande mobile chiffrée. Windows, Linux, Android et iPhone." />
   <meta name="theme-color" content="#0c0a0d" />
   <link rel="icon" type="image/png" href="./logo.png" />
   <link rel="apple-touch-icon" href="./logo.png" />
-
   <meta property="og:type" content="website" />
   <meta property="og:title" content="Darling, le hub tout-en-un pour Discord" />
-  <meta property="og:description" content="Hubs selfbot et bots, gestion de serveurs, télécommande mobile chiffrée et thèmes vivants. Windows, Linux, Android, iPhone." />
-  <meta property="og:image" content="./og.png" />
+  <meta property="og:description" content="Hubs selfbot et bots, gestion de serveurs, Bot TTS, télécommande mobile chiffrée. Windows, Linux, Android, iPhone." />
+  <meta property="og:image" content="https://kda-sparkle.github.io/darling/og.png" />
   <meta name="twitter:card" content="summary_large_image" />
-
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500;1,600&family=JetBrains+Mono:wght@400;500&family=Manrope:wght@400;500;600;700;800&display=swap" />
+  <link rel="stylesheet" href="./fonts.css" />
   <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
-  <!-- Ambient layers -->
+  <a class="skip" href="#main" data-en="Skip to content">Aller au contenu</a>
   <div class="bg-ink" aria-hidden="true"></div>
   <div class="bg-grain" aria-hidden="true"></div>
   <div class="bg-veil" aria-hidden="true"></div>
@@ -29,64 +25,38 @@
   <div class="petals" id="petals" aria-hidden="true"></div>
   <div class="cursor-glow" id="cursorGlow" aria-hidden="true"></div>
 
-  <!-- Hero cracks -->
-  <svg class="cracks" viewBox="0 0 1440 900" preserveAspectRatio="xMidYMin slice" aria-hidden="true">
-    <path d="M980 0 L1010 120 L970 210 L1030 300 L990 430" />
-    <path d="M1180 60 L1120 150 L1175 250 L1110 360" />
-    <path d="M250 0 L210 90 L260 180 L205 280 L250 380" />
-    <path d="M60 140 L140 210 L90 320" />
-    <path class="red" d="M1010 120 L1095 160 L1060 240" />
-    <path class="red" d="M210 90 L120 130" />
-  </svg>
-
-  <!-- NAV -->
   <header class="nav" id="top">
     <a class="brand" href="#top">
-      <span class="brand-heart">
-        <img src="./logo.png" alt="" width="34" height="34" />
-      </span>
+      <span class="brand-heart"><img src="./logo.png" alt="" width="34" height="34" /></span>
       <span class="brand-name">Darling</span>
     </a>
     <nav class="nav-links">
-      <a href="#features"><span class="slash">//</span> fonctions</a>
-      <a href="#themes"><span class="slash">//</span> thèmes</a>
-      <a href="#platforms"><span class="slash">//</span> plateformes</a>
-      <a href="#download" class="btn btn-sm" data-glitch="télécharger">télécharger</a>
+      <a href="#features"><span class="slash">//</span> <span data-en="features">fonctions</span></a>
+      <a href="#voices"><span class="slash">//</span> <span data-en="voices">voix</span></a>
+      <a href="#themes"><span class="slash">//</span> <span data-en="themes">thèmes</span></a>
+      <a href="#faq"><span class="slash">//</span> faq</a>
+      <button type="button" class="lang" id="lang" hidden>EN</button>
+      <a href="#download" class="btn btn-sm" data-en="download">télécharger</a>
     </nav>
   </header>
 
-  <main>
-    <!-- HERO -->
-    <section class="hero">
+  <main id="main">
+    <section class="hero hero-app">
       <div class="hero-copy reveal">
-        <p class="eyebrow">~/darling <span class="dim">$</span> suite discord tout-en-un</p>
-        <h1 class="display">
-          Tout ton <span class="glitch" data-text="Discord">Discord</span>,<br>
-          <em>une seule app.</em>
-        </h1>
-        <p class="lede">
-          Hubs selfbot et bots, gestion complète de tes serveurs, et une
-          télécommande mobile chiffrée pour tout piloter depuis ton téléphone.
-          Soignée jusqu'au moindre détail, avec des thèmes qui ont une âme.
-        </p>
+        <p class="eyebrow">~/darling <span class="dim">$</span> <span data-en="all-in-one Discord suite">suite Discord tout-en-un</span></p>
+        <h1 class="display" data-en="All your Discord,<br><em>one single app.</em>">Tout ton Discord,<br><em>une seule app.</em></h1>
+        <p class="lede" data-en="Selfbot and bot hubs, server management, a bot that reads the chat aloud and an encrypted mobile remote. Free, with visible source code.">Hubs selfbot et bots, gestion de serveurs, un bot qui lit le chat à voix haute et une télécommande mobile chiffrée. Gratuit, code source visible.</p>
         <div class="hero-cta">
-          <a href="#download" class="btn btn-lg" data-glitch="télécharger">Télécharger gratuitement</a>
-          <a href="https://github.com/KDA-sparkle/darling" target="_blank" rel="noreferrer" class="btn btn-ghost btn-lg" data-glitch="le code">Voir le code</a>
+          <a class="btn btn-lg" data-dl href="https://github.com/KDA-sparkle/darling/releases/latest" data-en="Download for free">Télécharger gratuitement</a>
+          <a href="https://github.com/KDA-sparkle/darling" target="_blank" rel="noreferrer" class="btn btn-ghost btn-lg" data-en="See the code">Voir le code</a>
         </div>
-        <p class="hero-note">Windows <span class="sep">/</span> Linux <span class="sep">/</span> Android <span class="sep">/</span> iPhone <span class="sep">/</span> code source visible</p>
+        <p class="hero-note" data-dl-info data-en="Windows / Linux / Android / iPhone">Windows / Linux / Android / iPhone</p>
       </div>
-
-      <!-- Terminal console centerpiece -->
-      <div class="console reveal" aria-hidden="true">
-        <div class="console-bar">
-          <span class="cdot"></span><span class="cdot"></span><span class="cdot"></span>
-          <span class="console-title">darling - zsh</span>
-        </div>
-        <pre class="console-body" id="consoleBody"></pre>
-      </div>
+      <figure class="win reveal">
+        <img src="./img/home-crimson.webp" width="1280" height="800" alt="Accueil de Darling avec la liste des modules" data-en-alt="Darling home screen with the module list" fetchpriority="high" />
+      </figure>
     </section>
 
-    <!-- ECG heartbeat divider -->
     <div class="ecg reveal" aria-hidden="true">
       <span class="ecg-label">heart.exe <i>//</i> 72 bpm</span>
       <svg class="ecg-svg" viewBox="0 0 1200 60" preserveAspectRatio="none">
@@ -95,132 +65,158 @@
       </svg>
     </div>
 
-    <!-- STATS -->
     <section class="stats reveal">
-      <div><b>89</b><span>modules</span></div>
-      <div><b>180+</b><span>commandes de gestion</span></div>
-      <div><b>E2E</b><span>lien mobile chiffré</span></div>
-      <div><b>7</b><span>thèmes et ambiances</span></div>
+      <div><b>89</b><span data-en="modules">modules</span></div>
+      <div><b>180+</b><span data-en="management commands">commandes de gestion</span></div>
+      <div><b>9</b><span data-en="free French voices">voix françaises gratuites</span></div>
+      <div><b>7</b><span data-en="themes">thèmes</span></div>
     </section>
 
-    <!-- FEATURES -->
     <section id="features" class="section">
-      <p class="sec-eyebrow reveal">// ce que darling fait pour toi</p>
-      <h2 class="display reveal">Chaque brique, à ta main</h2>
-      <p class="section-sub reveal">Tout est un module que tu allumes ou éteins. Rien d'imposé, rien de caché.</p>
+      <p class="sec-eyebrow reveal" data-en="// three strong points">// trois points forts</p>
+      <h2 class="display reveal" data-en="What Darling does best">Ce que Darling fait de mieux</h2>
 
-      <div class="grid">
-        <article class="feat reveal"><span class="feat-no">01</span>
-          <div class="feat-ico">&#9881;</div>
-          <h3>Hubs selfbot et bots</h3>
-          <p>Une connexion par compte, un panneau on/off clair pour chaque module, et le multi-comptes géré proprement. Si la session web enregistrée est encore valide, un token mort est renouvelé tout seul, sans mot de passe ; sinon tu te reconnectes.</p>
-        </article>
-        <article class="feat reveal"><span class="feat-no">02</span>
-          <div class="feat-ico">&#128737;</div>
-          <h3>Gestion de serveurs</h3>
-          <p>De vrais bots pour la modération, l'automod, les logs, tickets, giveaways, formulaires et backups. Plus de 180 commandes, réglables par serveur.</p>
-        </article>
-        <article class="feat reveal"><span class="feat-no">03</span>
-          <div class="feat-ico">&#128241;</div>
-          <h3>Télécommande mobile</h3>
-          <p>Pilote ton PC depuis ton téléphone. Relais sans bot, chiffrement de bout en bout, appairage par QR ou par code. App Android et PWA iPhone.</p>
-        </article>
-        <article class="feat reveal"><span class="feat-no">04</span>
-          <div class="feat-ico">&#9000;</div>
-          <h3>Console dans l'app</h3>
-          <p>Lance n'importe quelle commande de gestion depuis le dashboard, avec une référence cherchable. Le résultat se poste dans le salon choisi.</p>
-        </article>
-        <article class="feat reveal"><span class="feat-no">05</span>
-          <div class="feat-ico">&#127801;</div>
-          <h3>Thèmes vivants</h3>
-          <p>Midnight et sa pluie d'étoiles, Crimson et sa lune rouge, Obsidian et son trou noir, Yandere et ses pétales. Chaque thème a sa propre âme, jusqu'a la typo.</p>
-        </article>
-        <article class="feat reveal"><span class="feat-no">06</span>
-          <div class="feat-ico">&#10084;</div>
-          <h3>Profil et communauté</h3>
-          <p>Ton profil basé sur ton compte Discord, des badges, et des classements publics restés anonymes. Le temps passé, les bots, et plus encore.</p>
-        </article>
-        <article class="feat reveal"><span class="feat-no">07</span>
-          <div class="feat-ico">&#128266;</div>
-          <h3>Bot TTS (bêta)</h3>
-          <p>Ton bot lit les messages dans le salon vocal. 9 voix françaises gratuites, calculées sur ton ordinateur après téléchargement, dont Estelle HD. Il peut annoncer qui arrive et qui part, et /help explique tout aux membres.</p>
-        </article>
-        <article class="feat reveal"><span class="feat-no">08</span>
-          <div class="feat-ico">&#129302;</div>
-          <h3>Bot Hub</h3>
-          <p>Chaque bot a ses propres interrupteurs de modules, affiche son état réel et dit pourquoi quand quelque chose bloque.</p>
-        </article>
-        <article class="feat reveal"><span class="feat-no">09</span>
-          <div class="feat-ico">&#128274;</div>
-          <h3>Coffre</h3>
-          <p>Tes tokens sont chiffrés par ton système et stockés sur ton PC. Chaque compte affiche son état, la connexion réessaie quelques fois après une coupure, et la sauvegarde inclut le coffre (sur un autre PC, les tokens sont à ressaisir).</p>
-        </article>
+      <article class="spot reveal">
+        <div>
+          <h3 data-en="Bot Hub and server management">Bot Hub et gestion de serveurs</h3>
+          <p data-en="Each real bot has its own switches: Management, Greeter, Tickets, Twitch, TTS Bot. You see its real state, and why when something is stuck.">Chaque vrai bot a ses propres interrupteurs : Gestion, Greeter, Tickets, Twitch, Bot TTS. Tu vois son état réel, et pourquoi quand quelque chose bloque.</p>
+          <ul>
+            <li data-en="Moderation, automod, logs, tickets, giveaways, backups">Modération, automod, logs, tickets, giveaways, sauvegardes</li>
+            <li data-en="More than 180 commands, set per server">Plus de 180 commandes, réglables par serveur</li>
+          </ul>
+        </div>
+        <figure class="win"><img src="./img/bothub.webp" width="1280" height="800" loading="lazy" alt="Bot Hub : les modules d’un bot avec leurs interrupteurs" data-en-alt="Bot Hub: the modules of a bot with their switches" /></figure>
+      </article>
+
+      <article class="spot spot-flip reveal">
+        <div>
+          <h3 data-en="TTS Bot (beta)">Bot TTS (bêta)</h3>
+          <p data-en="Your bot reads messages in the voice channel. 9 free French voices are computed on your computer once downloaded.">Ton bot lit les messages dans le salon vocal. 9 voix françaises gratuites sont calculées sur ton ordinateur une fois téléchargées.</p>
+          <ul>
+            <li data-en="It can say who joins and leaves">Il peut annoncer qui arrive et qui part</li>
+            <li data-en="<code>/help</code> explains it to members"><code>/help</code> explique tout aux membres</li>
+            <li data-en="Local voices: Windows and Linux 64-bit">Voix locales : Windows et Linux 64 bits</li>
+          </ul>
+          <a class="more" href="#voices" data-en="Listen to the voices">Écouter les voix</a>
+        </div>
+        <figure class="win"><img src="./img/tts.webp" width="1280" height="800" loading="lazy" alt="Réglages du Bot TTS : la liste des voix" data-en-alt="TTS Bot settings: the list of voices" /></figure>
+      </article>
+
+      <article class="spot reveal">
+        <div>
+          <h3 data-en="Encrypted mobile remote">Télécommande mobile chiffrée</h3>
+          <p data-en="Drive your PC from your phone. End-to-end encryption, pairing by QR code or by code, no bot to create.">Pilote ton PC depuis ton téléphone. Chiffrement de bout en bout, appairage par QR ou par code, aucun bot à créer.</p>
+          <ul>
+            <li data-en="Android app and web app for iPhone">App Android et app web pour iPhone</li>
+            <li data-en="The PC does the hosting: keep it on">C’est le PC qui héberge : garde-le allumé</li>
+          </ul>
+          <a class="more" href="./app/" data-en="Open the web app">Ouvrir l’app web</a>
+        </div>
+        <div class="phone" aria-hidden="true">
+          <span class="phone-heart">&#10084;</span>
+          <b>Darling Remote</b>
+          <i data-en="Selfbot">Selfbot</i><i data-en="Modules">Modules</i><i data-en="Bots">Bots</i>
+          <small data-en="illustration">illustration</small>
+        </div>
+      </article>
+
+      <div class="grid grid-compact">
+        <article class="feat reveal"><h3 data-en="Selfbot hub">Hub selfbot</h3><p data-en="One connection per account and a switch per module. If the saved web session is still valid, a dead token is renewed without a password.">Une connexion par compte et un interrupteur par module. Si la session web enregistrée est encore valide, un token mort est renouvelé sans mot de passe.</p></article>
+        <article class="feat reveal"><h3 data-en="Vault">Coffre</h3><p data-en="Tokens encrypted by your system and stored on your PC, with the state of each account.">Tokens chiffrés par ton système et stockés sur ton PC, avec l’état de chaque compte.</p></article>
+        <article class="feat reveal"><h3 data-en="Console in the app">Console dans l’app</h3><p data-en="Run a management command from the dashboard, with a searchable reference.">Lance une commande de gestion depuis le dashboard, avec une référence cherchable.</p></article>
+        <article class="feat reveal"><h3 data-en="Backup">Sauvegarde</h3><p data-en="Your whole setup in one file. On another PC, tokens have to be typed again.">Toute ta configuration dans un fichier. Sur un autre PC, les tokens sont à ressaisir.</p></article>
+        <article class="feat reveal"><h3 data-en="Living themes">Thèmes vivants</h3><p data-en="Seven animated moods, down to the typography.">Sept ambiances animées, jusqu’à la typo.</p></article>
+        <article class="feat reveal"><h3 data-en="Profile and community">Profil et communauté</h3><p data-en="Your profile from your Discord account, badges and anonymous leaderboards.">Ton profil depuis ton compte Discord, des badges et des classements anonymes.</p></article>
       </div>
     </section>
 
-    <!-- stitch divider -->
+    <section id="voices" class="section">
+      <p class="sec-eyebrow reveal" data-en="// TTS Bot">// Bot TTS</p>
+      <h2 class="display reveal" data-en="Listen to the voices">Écouter les voix</h2>
+      <p class="section-sub reveal" data-en="The same French sentence: <q lang=&quot;fr&quot;>Franchement, je ne m’attendais pas à ça. Tu viens jouer ce soir, ou tu préfères demain ?</q> These voices are computer-generated.">La même phrase : <q>Franchement, je ne m’attendais pas à ça. Tu viens jouer ce soir, ou tu préfères demain ?</q> Voix générées par ordinateur.</p>
+      <div class="voices reveal">
+        <div class="voice"><b>Estelle HD</b><span data-en="Woman, more natural, slower">Femme, plus naturelle, plus lente</span><audio controls preload="none" src="./audio/estelle-hd.wav" aria-label="Estelle HD"></audio></div>
+        <div class="voice"><b>Estelle</b><span data-en="Woman, faster">Femme, plus rapide</span><audio controls preload="none" src="./audio/estelle.wav" aria-label="Estelle"></audio></div>
+        <div class="voice"><b>Timothée</b><span data-en="Man, soft and youthful">Homme, doux et jeune</span><audio controls preload="none" src="./audio/timothee.wav" aria-label="Timothée"></audio></div>
+      </div>
+      <p class="credits">Pocket TTS © Kyutai, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">CC BY 4.0</a> · Supertonic 3 © 2026 Supertone Inc., <a href="https://github.com/KDA-sparkle/darling/blob/main/licences/supertonic-3-OpenRAIL-M.txt" target="_blank" rel="noreferrer">Open RAIL-M</a></p>
+    </section>
+
     <div class="stitch reveal" aria-hidden="true"></div>
 
-    <!-- THEMES -->
     <section id="themes" class="section">
-      <p class="sec-eyebrow reveal">// des ambiances, pas des couleurs</p>
-      <h2 class="display reveal">Sept mondes à habiter</h2>
-      <p class="section-sub reveal">Tout est animé et pensé pour durer des heures sous les yeux.</p>
-      <div class="themes reveal">
-        <div class="tcard"><div class="tprev tp-midnight"></div><b>Midnight</b><span>Lune et étoiles filantes</span></div>
-        <div class="tcard"><div class="tprev tp-crimson"></div><b>Crimson</b><span>Lune rouge, braise</span></div>
-        <div class="tcard"><div class="tprev tp-obsidian"></div><b>Obsidian</b><span>Trou noir animé</span></div>
-        <div class="tcard"><div class="tprev tp-yandere"></div><b>Yandere</b><span>Pétales et néon</span></div>
-        <div class="tcard"><div class="tprev tp-cyber"></div><b>Cyber</b><span>Grille néon</span></div>
-        <div class="tcard"><div class="tprev tp-sober"></div><b>Sober</b><span>Sobre par défaut</span></div>
-        <div class="tcard"><div class="tprev tp-light"></div><b>Light</b><span>Clair et net</span></div>
+      <p class="sec-eyebrow reveal" data-en="// moods, not just colours">// des ambiances, pas des couleurs</p>
+      <h2 class="display reveal" data-en="Seven worlds to live in">Sept mondes à habiter</h2>
+      <p class="section-sub reveal" data-en="Pick a theme to see the app with it.">Choisis un thème pour voir l’app avec.</p>
+      <figure class="win win-theme reveal" id="themeFrame">
+        <img id="themeShot" src="./img/home-crimson.webp" width="1280" height="800" loading="lazy" alt="Darling avec le thème Crimson" />
+      </figure>
+      <div class="themes themes-pick reveal">
+        <button type="button" class="tcard" data-theme="midnight" data-tint="#6c7bff" aria-pressed="false"><span class="tprev tp-midnight"></span><b>Midnight</b><span data-en="Moon and shooting stars">Lune et étoiles filantes</span></button>
+        <button type="button" class="tcard" data-theme="crimson" data-tint="#c2374f" aria-pressed="true"><span class="tprev tp-crimson"></span><b>Crimson</b><span data-en="Red moon, embers">Lune rouge, braise</span></button>
+        <button type="button" class="tcard" data-theme="obsidian" data-tint="#8a6cff" aria-pressed="false"><span class="tprev tp-obsidian"></span><b>Obsidian</b><span data-en="Animated black hole">Trou noir animé</span></button>
+        <button type="button" class="tcard" data-theme="yandere" data-tint="#ff4f8b" aria-pressed="false"><span class="tprev tp-yandere"></span><b>Yandere</b><span data-en="Petals and neon">Pétales et néon</span></button>
+        <button type="button" class="tcard" data-theme="cyber" data-tint="#35d6e8" aria-pressed="false"><span class="tprev tp-cyber"></span><b>Cyber</b><span data-en="Neon grid">Grille néon</span></button>
+        <button type="button" class="tcard" data-theme="sober" data-tint="#7c8799" aria-pressed="false"><span class="tprev tp-sober"></span><b>Sober</b><span data-en="Plain by default">Sobre par défaut</span></button>
+        <button type="button" class="tcard" data-theme="light" data-tint="#e9a35a" aria-pressed="false"><span class="tprev tp-light"></span><b>Light</b><span data-en="Bright and clear">Clair et net</span></button>
       </div>
+      <figure class="win vault-shot reveal"><img src="./img/coffre.webp" width="1280" height="800" loading="lazy" alt="Coffre de tokens avec deux comptes de démonstration" data-en-alt="Token vault with two demo accounts" /><figcaption data-en="The vault, with demo accounts.">Le Coffre, avec des comptes de démonstration.</figcaption></figure>
     </section>
 
     <div class="stitch reveal" aria-hidden="true"></div>
 
-    <!-- PLATFORMS / DOWNLOAD -->
-    <section id="platforms" class="section">
-      <p class="sec-eyebrow reveal">// sur toutes tes machines</p>
-      <h2 class="display reveal">Le PC héberge, le reste suit</h2>
-      <p class="section-sub reveal">Mêmes comptes, mêmes réglages, partout.</p>
-    </section>
-
-    <section id="download" class="download">
+    <section id="download" class="section download">
+      <p class="sec-eyebrow reveal" data-en="// on all your machines">// sur toutes tes machines</p>
+      <h2 class="display reveal" data-en="Download">Télécharger</h2>
+      <p class="section-sub reveal" data-dl-info data-en="Latest version. The PC hosts, the phone drives.">Dernière version. Le PC héberge, le téléphone pilote.</p>
+      <p class="reveal"><a class="btn btn-lg" data-dl href="https://github.com/KDA-sparkle/darling/releases/latest" data-en="Download for free">Télécharger gratuitement</a></p>
       <div class="dl-grid">
-        <a class="dl reveal" href="https://github.com/KDA-sparkle/darling/releases/latest" target="_blank" rel="noreferrer">
-          <div class="dl-ico">&#128421;</div><b>Windows</b><span>Installeur .exe</span><em>télécharger</em>
-        </a>
-        <a class="dl reveal" href="https://github.com/KDA-sparkle/darling/releases/latest" target="_blank" rel="noreferrer">
-          <div class="dl-ico">&#128039;</div><b>Linux</b><span>AppImage, .deb, .pacman</span><em>télécharger</em>
-        </a>
-        <a class="dl reveal" href="https://github.com/KDA-sparkle/darling/releases/latest" target="_blank" rel="noreferrer">
-          <div class="dl-ico">&#129302;</div><b>Android</b><span>APK à installer</span><em>télécharger</em>
-        </a>
-        <a class="dl reveal" href="./app/" target="_blank" rel="noreferrer">
-          <div class="dl-ico">&#128241;</div><b>iPhone</b><span>App web, écran d'accueil</span><em>ouvrir</em>
-        </a>
+        <a class="dl reveal" data-asset="win" href="https://github.com/KDA-sparkle/darling/releases/latest"><div class="dl-ico">&#128421;</div><b>Windows</b><span data-en=".exe installer">Installeur .exe</span><em data-en="download">télécharger</em></a>
+        <a class="dl reveal" data-asset="linux" href="https://github.com/KDA-sparkle/darling/releases/latest"><div class="dl-ico">&#128039;</div><b>Linux</b><span>AppImage</span><em data-en="download">télécharger</em></a>
+        <a class="dl reveal" data-asset="android" href="https://github.com/KDA-sparkle/darling/releases/latest"><div class="dl-ico">&#129302;</div><b>Android</b><span data-en="APK to install">APK à installer</span><em data-en="download">télécharger</em></a>
+        <a class="dl reveal" href="./app/"><div class="dl-ico">&#128241;</div><b>iPhone</b><span data-en="Web app, home screen">App web, écran d’accueil</span><em data-en="open">ouvrir</em></a>
       </div>
-      <p class="dl-hint">
-        Sur iPhone, ouvre l'app web dans Safari, puis Partager et
-        <strong>Sur l'écran d'accueil</strong>. Pas d'App Store, pas de compte Apple.
-      </p>
+      <p class="dl-hint"><a href="https://github.com/KDA-sparkle/darling/releases" target="_blank" rel="noreferrer" data-en="All versions (.deb and .pacman too)">Toutes les versions (.deb et .pacman aussi)</a></p>
+      <p class="dl-hint" data-en="On iPhone, open the web app in Safari, then Share and <strong>Add to Home Screen</strong>.">Sur iPhone, ouvre l’app web dans Safari, puis Partager et <strong>Sur l’écran d’accueil</strong>.</p>
     </section>
 
-    <!-- SUPPORT -->
+    <section id="faq" class="section faq">
+      <p class="sec-eyebrow reveal" data-en="// straight answers">// réponses franches</p>
+      <h2 class="display reveal">FAQ</h2>
+      <details>
+        <summary data-en="Is it free?">Est-ce gratuit ?</summary>
+        <p data-en="Yes. The source code is public so you can read it, but it is not open source.">Oui. Le code source est public pour que tu puisses le lire, mais ce n’est pas de l’open source.</p>
+      </details>
+      <details>
+        <summary data-en="Where are my tokens?">Où sont mes tokens ?</summary>
+        <p data-en="On your PC, encrypted by the system (DPAPI on Windows), and sent to Discord to sign you in. This does not protect against malware already running in your session.">Sur ton PC, chiffrés par le système (DPAPI sous Windows), et envoyés à Discord pour te connecter. Cela ne protège pas d’un logiciel malveillant déjà lancé dans ta session.</p>
+      </details>
+      <details>
+        <summary data-en="What are the risks?">Quels sont les risques ?</summary>
+        <p data-en="Selfbot modules act with your user account. Discord forbids this: the account can be penalised or banned. Real bots are not concerned by that rule.">Les modules selfbot agissent avec ton compte utilisateur. Discord l’interdit : le compte peut être sanctionné, voire banni. Les vrais bots ne sont pas concernés par cette règle.</p>
+      </details>
+      <details>
+        <summary data-en="How do I update?">Comment mettre à jour ?</summary>
+        <p data-en="The Windows app and the Linux AppImage download the new version and offer to restart. The Android app offers it too. For .deb and .pacman, install the new package.">L’app Windows et l’AppImage Linux téléchargent la nouvelle version et proposent de redémarrer. L’app Android la propose aussi. Pour .deb et .pacman, installe le nouveau paquet.</p>
+      </details>
+      <details>
+        <summary data-en="Why does Windows warn me?">Pourquoi Windows affiche un avertissement ?</summary>
+        <p data-en="The installer is not signed, so Windows SmartScreen may warn you. Download it only from this page or from GitHub.">L’installeur n’est pas signé, Windows SmartScreen peut donc t’avertir. Télécharge-le seulement depuis cette page ou depuis GitHub.</p>
+      </details>
+    </section>
+
     <section class="section support reveal">
-      <p class="sec-eyebrow">// merci</p>
-      <h2 class="display">Soutenir Darling</h2>
-      <p class="section-sub">Gratuit, code source visible. Un coup de pouce aide à le garder en vie.</p>
+      <p class="sec-eyebrow" data-en="// thank you">// merci</p>
+      <h2 class="display" data-en="Support Darling">Soutenir Darling</h2>
+      <p class="section-sub" data-en="Free, visible source code. A small gesture helps keep it alive.">Gratuit, code source visible. Un coup de pouce aide à le garder en vie.</p>
       <div class="links">
         <a class="lnk" href="https://ko-fi.com/kda_sparkle" target="_blank" rel="noreferrer">&#9749; Ko-fi</a>
         <a class="lnk" href="https://paypal.me/supportdarling" target="_blank" rel="noreferrer">&#128153; PayPal</a>
-        <a class="lnk" href="https://github.com/KDA-sparkle/darling" target="_blank" rel="noreferrer">&#10084; Mettre une étoile</a>
+        <a class="lnk" href="https://github.com/KDA-sparkle/darling" target="_blank" rel="noreferrer" data-en="&#10084; Star the project">&#10084; Mettre une étoile</a>
       </div>
     </section>
   </main>
 
-  <!-- FOOTER -->
   <footer class="foot">
     <div class="foot-brand"><img src="./logo.png" alt="" width="28" height="28" /><span>Darling</span></div>
     <nav class="foot-links">
@@ -228,9 +224,9 @@
       <a href="https://discord.gg/3B8b6ZVnR" target="_blank" rel="noreferrer">Discord</a>
       <a href="https://yandere.eu" target="_blank" rel="noreferrer">yandere.eu</a>
       <a href="https://valyrix.eu" target="_blank" rel="noreferrer">valyrix.eu</a>
-      <a href="./app/">App web</a>
+      <a href="./app/" data-en="Web app">App web</a>
     </nav>
-    <p class="foot-note">Fait avec soin par KDA. Darling n'est affilié ni à Discord, ni à aucune marque citée.</p>
+    <p class="foot-note" data-en="Made with care by KDA. Darling is not affiliated with Discord or any brand mentioned.">Fait avec soin par KDA. Darling n’est affilié ni à Discord, ni à aucune marque citée.</p>
   </footer>
 
   <script src="./app.js" defer></script>
