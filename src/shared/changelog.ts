@@ -43,6 +43,14 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.122.0',
+    date: '2026-12-30',
+    items: [
+      { kind: 'feat', fr: 'Bot TTS : il peut dire qui rejoint ou quitte le salon vocal (« Alice a rejoint le salon. »). À allumer serveur par serveur avec « Annoncer les arrivées et les départs », éteint par défaut. Les mouvements rapprochés sont regroupés, les autres bots ignorés.', en: 'TTS Bot: it can say who joins or leaves the voice channel (“Alice a rejoint le salon.”). Turn it on server by server with “Announce arrivals and departures”, off by default. Moves close together are grouped, other bots are ignored.' },
+      { kind: 'fix', fr: 'Get Profile, Global User Search et Guild Tag : un blocage Cloudflare n’est plus présenté comme un compte restreint, et un refus 401 conseille de reconnecter le compte si ça continue. Guild Tag explique plus d’erreurs en français.', en: 'Get Profile, Global User Search and Guild Tag: a Cloudflare block is no longer shown as a restricted account, and a 401 refusal suggests reconnecting the account if it keeps happening. Guild Tag explains more errors in French.' }
+    ]
+  },
+  {
     version: '1.121.4',
     date: '2026-12-30',
     items: [
