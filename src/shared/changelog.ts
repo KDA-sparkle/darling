@@ -43,6 +43,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.122.1',
+    date: '2026-12-30',
+    items: [
+      { kind: 'fix', fr: 'Bot TTS : le pseudo n’est plus répété quand la même personne envoie plusieurs messages de suite.', en: 'TTS bot: the name is no longer repeated when the same person sends several messages in a row.' }
+    ]
+  },
+  {
     version: '1.122.0',
     date: '2026-12-30',
     items: [
