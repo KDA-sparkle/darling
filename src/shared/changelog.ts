@@ -43,6 +43,13 @@ export function roadmapSignature(): string {
 
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.122.2',
+    date: '2026-12-30',
+    items: [
+      { kind: 'fix', fr: 'Bot TTS : la voix ne marmonne plus quand il n’y a rien de lisible ; les pseudos décorés sont dits normalement ou remplacés par « Quelqu’un ».', en: 'TTS bot: the voice no longer mumbles when there is nothing to read; decorated names are said normally or replaced by “Quelqu’un” (someone).' }
+    ]
+  },
+  {
     version: '1.122.1',
     date: '2026-12-30',
     items: [
